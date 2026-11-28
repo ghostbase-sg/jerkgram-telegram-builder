@@ -29,7 +29,7 @@ GIT_OPTIONAL_LOCKS=0 python3 -B tools/jerkgram-next/scripts/prepare.py --source-
 python3 -B tools/jerkgram-next/scripts/verify_ipa.py ../../release-1.2.0/Jerkgram-1.2.0.ipa
 ```
 
-For a fresh build checkout, follow [the manual workflow](.github/workflows/jerkgram-next-foundation.yml) on ARM64 macOS with Xcode 27.1 and Bazel 9.2.0. It pins the Bazel download hash and action revisions. The configuration step expects `JERKGRAM_TELEGRAM_API_ID` and `JERKGRAM_TELEGRAM_API_HASH` in the environment. Use an isolated runner with project-specific secrets.
+For a fresh build checkout, follow [the branch workflow](.github/workflows/jerkgram-next-foundation.yml) on ARM64 macOS with Xcode 27.1 and Bazel 9.2.0. It pins the Bazel download hash and action revisions. The configuration step expects `JERKGRAM_TELEGRAM_API_ID` and `JERKGRAM_TELEGRAM_API_HASH` in the environment. Use an isolated runner with project-specific secrets.
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
