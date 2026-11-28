@@ -29,12 +29,17 @@ jobs:
           test "$(sw_vers -productVersion | cut -d. -f1)" = 27
           test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 27.1'
           python3 -c 'import sys; assert sys.version_info >= (3, 10)'
-          GIT_LFS_SKIP_SMUDGE=1 git -c submodule.submodules/TgVoipWebrtc/tgcalls.url=https://github.com/TelegramMessenger/tgcalls.git \
-            submodule update --init --recursive --depth 1
+          echo "Registering the tgcalls URL in the local checkout"
+          git config --local submodule.submodules/TgVoipWebrtc/tgcalls.url https://github.com/TelegramMessenger/tgcalls.git
+          echo "Fetching dependencies at the committed gitlinks"
+          GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --recursive --depth 1
           pins=$(git submodule status --recursive)
-          if printf '%s\n' "$pins" | grep -Eq '^[-+U]'; then
+          printf '%s\n' "$pins"
+          if [[ -z "$pins" ]] || printf '%s\n' "$pins" | grep -Eq '^[-+U]'; then
+            echo "::error::Submodule verification failed (- uninitialized, + wrong gitlink, U conflict)"
             exit 1
           fi
+          echo "Verified all recursive submodule pins"
           mkdir -p build-input
           bazel="$PWD/build-input/bazel-9.2.0-darwin-arm64"
           curl --fail --location --retry 2 --output "$bazel" \
