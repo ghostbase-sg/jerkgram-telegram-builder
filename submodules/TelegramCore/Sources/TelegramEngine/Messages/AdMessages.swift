@@ -456,7 +456,11 @@ private class AdMessagesHistoryContextImpl {
             |> mapToSignal { cachedState -> Signal<State, NoError> in
                 if let cachedState = cachedState, cachedState.timestamp >= Int32(Date().timeIntervalSince1970) - 5 * 60 {
                     return account.postbox.transaction { transaction -> State in
+                        let settings = JerkgramSponsoredContentSettings.read(transaction: transaction)
                         return State(interPostInterval: cachedState.interPostInterval, messages: cachedState.messages.compactMap { message -> Message? in
+                            guard settings.includes(isSponsored: message.messageType == .sponsored) else {
+                                return nil
+                            }
                             return message.toMessage(peerId: peerId, transaction: transaction)
                         })
                     }
@@ -570,7 +574,11 @@ private class AdMessagesHistoryContextImpl {
                             CachedState.setCached(transaction: transaction, peerId: peerId, state: CachedState(timestamp: Int32(Date().timeIntervalSince1970), interPostInterval: postsBetween, messages: parsedMessages))
                         }
                         
+                        let settings = JerkgramSponsoredContentSettings.read(transaction: transaction)
                         return (postsBetween, startDelay, betweenDelay, parsedMessages.compactMap { message -> Message? in
+                            guard settings.includes(isSponsored: message.messageType == .sponsored) else {
+                                return nil
+                            }
                             return message.toMessage(peerId: peerId, transaction: transaction)
                         })
                     case .sponsoredMessagesEmpty:

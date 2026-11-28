@@ -39,10 +39,18 @@ public class AdPeer: Equatable {
 }
 
 func _internal_searchAdPeers(account: Account, query: String) -> Signal<[AdPeer], NoError> {
-    return account.network.request(Api.functions.contacts.getSponsoredPeers(q: query))
-    |> map(Optional.init)
-    |> `catch` { _ in
-        return .single(nil)
+    return account.postbox.transaction { transaction in
+        JerkgramSponsoredContentSettings.read(transaction: transaction).hideSponsoredContent
+    }
+    |> mapToSignal { hideSponsored -> Signal<Api.contacts.SponsoredPeers?, NoError> in
+        guard !hideSponsored else {
+            return .single(nil)
+        }
+        return account.network.request(Api.functions.contacts.getSponsoredPeers(q: query))
+        |> map(Optional.init)
+        |> `catch` { _ in
+            return .single(nil)
+        }
     }
     |> mapToSignal { result in
         guard let result else {
