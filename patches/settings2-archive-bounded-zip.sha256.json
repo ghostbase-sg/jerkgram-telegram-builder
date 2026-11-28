@@ -1,0 +1,61 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "12619a3d9aac8cb08e3cf60df02b72ddbe5f9c22d65902dba2292995cfe2f808",
+  "owners": {
+    "third-party/ZipArchive/PublicHeaders/ZipArchive/JerkgramBoundedZip.h": {
+      "before_sha256": null,
+      "after_sha256": "9aa37cc8f8c62cd0aac8f76690460e19334c38d0b2014ff93546981b2dbcdc23"
+    },
+    "third-party/ZipArchive/PublicHeaders/ZipArchive/ZipArchive.h": {
+      "before_sha256": "1e8855fca3cdc4f3e4a05e7ed6692c5d1c46ebb9d122a8136e579b51fd52ef56",
+      "after_sha256": "67152ffaf4e84269ee32eb155aa7d2d2388f0d4f7541e24c8fa089c1d346f264"
+    },
+    "third-party/ZipArchive/Sources/JerkgramBoundedZip.m": {
+      "before_sha256": null,
+      "after_sha256": "50fd3ca52d6fd10bf58707f2b49341c9ff8a330dbfcfa393b56a9b93d794bbd5"
+    }
+  },
+  "parent_owners": {
+    "submodules/JerkgramCore/Sources/JerkgramArchiveTransaction.swift": "f7c368767de3b690f9d8ec68eaa6924145d16de4d8a6a9dbd9cc613e624108ca",
+    "submodules/JerkgramCore/Sources/JerkgramArchiveV2.swift": "6df50b036ab51a216e4b0a1aba55db4818f2a82e6e96a9697821c75da6b06487",
+    "submodules/JerkgramCore/Sources/JerkgramRetention.swift": "2d193bec9f2e771b22f312d4e3bc5ef596f55bde3747295ce152a24a8a68a2fc",
+    "submodules/JerkgramCore/Sources/JerkgramStore.swift": "030bdef0aa0cbb97438aae6f8ea2e21c6c513609548b13bc054143242a674a9a",
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift": "a15161e7684fc16dbc611153b6c00f3d50fee40aeb6b9eba273d9ded2f42c4ac",
+    "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift": "d9fb12ee8520a281b6fd4ad27a1cf0debc1737eb14ce6519ea388810e1af6008",
+    "submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift": "6e9b2be8f584d7042b8e021a0f2ad1711bd29428005d52a44977853894479b4d",
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift": "dc08b8088a2d8e24f42d0894bf5e0e6de1015b58be60e069c60103ea878b4bd0",
+    "third-party/ZipArchive/BUILD": "cdb7174b427f7855e715f366ddc75084be390420dc12f4ad96a588d753e1addc",
+    "third-party/ZipArchive/PublicHeaders/ZipArchive/SSZipCommon.h": "8720c659d28cda138cd8027ba33dd6bdbecf31c9abc7ae0b726715a79c2d1f9f",
+    "third-party/ZipArchive/PublicHeaders/ZipArchive/ZipArchive.h": "1e8855fca3cdc4f3e4a05e7ed6692c5d1c46ebb9d122a8136e579b51fd52ef56",
+    "third-party/ZipArchive/Sources/minizip/mz.h": "47a4b94e158ed43f518e478d20eacba2b00fe9e01c04c347c4c40849dc21d3e8",
+    "third-party/ZipArchive/Sources/minizip/mz_compat.c": "3ea701d151b69d855fcb005185bd5aee60ea5c61b6adfb69eb99127e85739129",
+    "third-party/ZipArchive/Sources/minizip/mz_compat.h": "6d69be12cef44a2f249ada695bbfe374c12ed7fe3eb9120268f8116a817dfb70",
+    "third-party/ZipArchive/Sources/minizip/mz_crypt.c": "7749d99689ef66437b8a7a16332c900198b9af343cdf0a8f3e35d8e13f3eae09",
+    "third-party/ZipArchive/Sources/minizip/mz_crypt.h": "ad4c0efd6b948f944a9bdb96402a6ea0ed1d868bc23afcdac0c3f7a651f15291",
+    "third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c": "46d78dbe932908abb56d4a16f28e735a8083a032ccb6cfad8f54a2252fea349d",
+    "third-party/ZipArchive/Sources/minizip/mz_os.c": "5f5a6e20f6c15fb97e36e9466dc6a6e71f98f31a83464b919335b9f2236d07ca",
+    "third-party/ZipArchive/Sources/minizip/mz_os.h": "56b7965d8b13a24371a540ca828d9e5389172089a92c485656ab5f68ed2a3d2d",
+    "third-party/ZipArchive/Sources/minizip/mz_os_posix.c": "496d06f22432c66821b3911455f3b12a039c81cf2e9052bebef8e4e62c30a93a",
+    "third-party/ZipArchive/Sources/minizip/mz_strm.c": "49ee46f6e8632e11df7f7bd21ffbbfb98a7cf692b1d42694e21c83e6e6cffb26",
+    "third-party/ZipArchive/Sources/minizip/mz_strm.h": "478ac369b22d4c007f9ad653af16a9a7966ac851168fa4d8bf198679e2fe965a",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_buf.c": "366476acafa966a7f86338b3e8c1ba9e9ea4d1889ea9ab4833cd6941c4f0defd",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_buf.h": "a660a09edea170cfa93e623f1c103924ed5cf79aedc318243d97d1d5e2131a7b",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_mem.c": "ff2e3cf401fc51a44da8bba53cf40759909c6dd6ac8e8fce392a7d3cbde28bef",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_mem.h": "4278c4b98efb3e765f1e23568466e4198f5e45a9c29c8d403b6a32508ec989be",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_os.h": "052cbeb9b5f9f8df5b641e6d3df0c717863a7a6cb8efe6dd5f338d2005d9432f",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_os_posix.c": "e84cb1a98f4df78617aa0d9148ee1aca018f0592e4a2cb6e05d601c058051de7",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_pkcrypt.c": "81fb040f2f1c70f856c636a52a6d49bff024ea2e10f9797761dcccfd84e5445c",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_pkcrypt.h": "9a022b11e8c0ac403a33ba43d35926bd47259e548011be7ea560b406e52a6015",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_split.c": "bfccb76e87f22884de69e66ef0ae7f39fabfe8c934ad0bb73c846f7d6d37c4ae",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_split.h": "fd16246375952dc31596bc6a84553529b25ad09e4c441a876f6e803817076519",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c": "741386367a5565c2e252787de3018ba761e27f9c2e3a65d360e3021d27d00fbf",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.h": "08620ef28508b2c7c80c6f80798d2c95e2600ef23ae0ea3cccb5b12dd29a5b0e",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_zlib.c": "436a31c16862e081a1d7826f7f27904c7ca68a37d3aae4ba6fbf574cc84a88e3",
+    "third-party/ZipArchive/Sources/minizip/mz_strm_zlib.h": "ee2945d83b8d057a406f0037767829518554de5dfd40ad08393a597061d2aab6",
+    "third-party/ZipArchive/Sources/minizip/mz_zip.c": "a974a527cdf90096934a901c48d267fbf79d5ed98b30f2eb84c0b7e35f5c9470",
+    "third-party/ZipArchive/Sources/minizip/mz_zip.h": "a7f457878a34942225b5d094318e11f1858912374deb3e4aa5229df1d666abe1",
+    "third-party/ZipArchive/Sources/minizip/mz_zip_rw.c": "5688b48811b00aa66c294c8293593ac679b92d46a96148995318f06b7435b61e",
+    "third-party/ZipArchive/Sources/minizip/mz_zip_rw.h": "db5d5c43ce9b44149112d588357064e9ce97947250cded39bb8611422e8376fe"
+  },
+  "scope": "Unwired bounded no-follow ZIP staging API prerequisite for approved archive expansion; no archive UI or container version change."
+}

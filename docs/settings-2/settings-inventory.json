@@ -1,0 +1,457 @@
+[
+  {
+    "symbol": "profileEnabled",
+    "key": "jerkgram.Profile.Enabled",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "showIds",
+    "key": "jerkgram.Profile.ShowIds",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "showDCs",
+    "key": "jerkgram.Profile.ShowDCs",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "showRegistration",
+    "key": "jerkgram.Profile.ShowRegistration",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "readMessages",
+    "key": "jerkgram.GhostMode.ReadMessages",
+    "owners": [
+      "submodules/TelegramCore/Sources/State/ManagedSynchronizeConsumeMessageContentsOperations.swift",
+      "submodules/TelegramCore/Sources/State/ManagedSynchronizeViewStoriesOperations.swift",
+      "submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift",
+      "submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift",
+      "submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift",
+      "submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "typingActions",
+    "key": "jerkgram.GhostMode.TypingActions",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "recordingActions",
+    "key": "jerkgram.GhostMode.HideRecording",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "uploadingActions",
+    "key": "jerkgram.GhostMode.HideUploading",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "stickerActivity",
+    "key": "jerkgram.GhostMode.HideStickerActivity",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "gameActivity",
+    "key": "jerkgram.GhostMode.HideGameActivity",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "emojiActivity",
+    "key": "jerkgram.GhostMode.HideEmojiActivity",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "presence",
+    "key": "jerkgram.GhostMode.Presence",
+    "owners": [
+      "submodules/TelegramCore/Sources/State/ManagedAccountPresence.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "scheduledSend",
+    "key": "jerkgram.GhostMode.ScheduledSend",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/TelegramCore/Sources/PendingMessages/StandaloneSendMessage.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift",
+      "submodules/TelegramUI/Sources/ChatControllerNode.swift",
+      "submodules/TelegramUI/Sources/ChatController.swift",
+      "submodules/TelegramUI/Sources/Chat/ChatControllerMediaRecording.swift"
+    ]
+  },
+  {
+    "symbol": "saveDeleted",
+    "key": "jerkgram.Messages.SaveDeleted",
+    "owners": [
+      "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift",
+      "submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "showDeleted",
+    "key": "jerkgram.Messages.ShowDeleted",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift"
+    ]
+  },
+  {
+    "symbol": "saveEditHistory",
+    "key": "jerkgram.Messages.SaveEditHistory",
+    "owners": [
+      "submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "showEditHistory",
+    "key": "jerkgram.Messages.ShowEditHistory",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
+    ]
+  },
+  {
+    "symbol": "hideBlockedMessages",
+    "key": "jerkgram.Messages.HideBlockedMessages",
+    "owners": [
+      "submodules/TelegramCore/Sources/TelegramEngine/Privacy/BlockedPeersContext.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift"
+    ]
+  },
+  {
+    "symbol": "hideBlockedReactions",
+    "key": "jerkgram.Messages.HideBlockedReactions",
+    "owners": [
+      "submodules/TelegramCore/Sources/TelegramEngine/Privacy/BlockedPeersContext.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift"
+    ]
+  },
+  {
+    "symbol": "settingsTranslucency",
+    "key": "jerkgram.Settings.Translucency",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "glassEnabled",
+    "key": "jerkgram.Glass.Enabled",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "profileAvatarBlur",
+    "key": "jerkgram.ProfileBlur.Avatar",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "profileAnimatedBackground",
+    "key": "jerkgram.ProfileBlur.Animated",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "profileBlurTint",
+    "key": "jerkgram.ProfileBlur.Tint",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "profileBlurReduced",
+    "key": "jerkgram.ProfileBlur.Reduced",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "deletedPortableReplies",
+    "key": "jerkgram.Messages.DeletedPortableReplies",
+    "owners": [
+      "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "preserveDeletedMedia",
+    "key": "jerkgram.Messages.PreserveDeletedMedia",
+    "owners": [
+      "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "deletedMediaCacheLimit",
+    "key": "jerkgram.Messages.DeletedMediaCacheLimit",
+    "owners": [
+      "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "deletedMediaRetentionDays",
+    "key": "jerkgram.Messages.DeletedMediaRetentionDays",
+    "owners": [
+      "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "showRamUnderClock",
+    "key": "jerkgram.Appearance.ShowRamUnderClock",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/TelegramRootController.swift"
+    ]
+  },
+  {
+    "symbol": "messageSeconds",
+    "key": "jerkgram.Appearance.MessageSeconds",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "hideOwnPhone",
+    "key": "jerkgram.Appearance.HideOwnPhone",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "protectedEnabled",
+    "key": "jerkgram.ProtectedContent.Enabled",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift",
+      "submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift",
+      "submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift",
+      "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+      "submodules/TelegramUI/Sources/Chat/ChatControllerOpenViewOnceMediaMessage.swift"
+    ]
+  },
+  {
+    "symbol": "protectedGalleryShare",
+    "key": "jerkgram.ProtectedContent.GalleryShare",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "protectedGallerySave",
+    "key": "jerkgram.ProtectedContent.GallerySave",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "protectedGalleryCopy",
+    "key": "jerkgram.ProtectedContent.GalleryCopy",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "chatSave",
+    "key": "jerkgram.ProtectedContent.ChatSave",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
+    ]
+  },
+  {
+    "symbol": "chatCopy",
+    "key": "jerkgram.ProtectedContent.ChatCopy",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
+    ]
+  },
+  {
+    "symbol": "chatForward",
+    "key": "jerkgram.ProtectedContent.ChatForward",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
+    ]
+  },
+  {
+    "symbol": "allowScreenshots",
+    "key": "jerkgram.ProtectedContent.AllowScreenshots",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/SharedMediaPlayer.swift",
+      "submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift",
+      "submodules/TelegramUI/Sources/ChatControllerNode.swift",
+      "submodules/TelegramUI/Sources/ChatController.swift"
+    ]
+  },
+  {
+    "symbol": "allowScreenRecording",
+    "key": "jerkgram.ProtectedContent.AllowScreenRecording",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/SharedMediaPlayer.swift",
+      "submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift",
+      "submodules/TelegramUI/Sources/ChatControllerNode.swift",
+      "submodules/TelegramUI/Sources/ChatController.swift"
+    ]
+  },
+  {
+    "symbol": "oneTimeScreenshots",
+    "key": "jerkgram.ProtectedContent.OneTimeScreenshots",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "oneTimeScreenRecording",
+    "key": "jerkgram.ProtectedContent.OneTimeScreenRecording",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/Chat/ChatControllerOpenViewOnceMediaMessage.swift"
+    ]
+  },
+  {
+    "symbol": "oneTimeSave",
+    "key": "jerkgram.ProtectedContent.OneTimeSave",
+    "owners": [
+      "submodules/TelegramCore/Sources/Account/Account.swift",
+      "submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift",
+      "submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift",
+      "submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift",
+      "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
+    ]
+  },
+  {
+    "symbol": "storySave",
+    "key": "jerkgram.Stories.Save",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "localStarsEnabled",
+    "key": "jerkgram.Stars.LocalBalance.Enabled",
+    "owners": [
+      "submodules/TelegramCore/Sources/TelegramEngine/Payments/Stars.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramStarsEditorController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "localStarsAmount",
+    "key": "jerkgram.Stars.LocalBalance.Amount",
+    "owners": [
+      "submodules/TelegramCore/Sources/TelegramEngine/Payments/Stars.swift",
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramStarsEditorController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  },
+  {
+    "symbol": "localStarsBaseAmount",
+    "key": "jerkgram.Stars.LocalBalance.BaseAmount",
+    "owners": [
+      "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift",
+      "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift"
+    ]
+  }
+]

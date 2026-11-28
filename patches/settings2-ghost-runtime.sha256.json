@@ -1,0 +1,43 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "13410b8c3d39414ea6b2f2ed2dd2337b63f1ba2994659c355c2614865e1dd5ad",
+  "owners": {
+    "submodules/TelegramCore/Sources/Account/Account.swift": {
+      "before_sha256": "8ff49678b722861e0fda77f70334e19a6ffdc791e819b785848fd30ebca6c35f",
+      "after_sha256": "bd160ad01000d145e35330f84ae63a9b940a01c7e940514d21c56d26159f3c58"
+    },
+    "submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift": {
+      "before_sha256": "002e01060e633785ec382c19aa34c6d9228bf6e490cd0633ec805dbea363e623",
+      "after_sha256": "42e243a42ad32fcfc32d08f59b6918fa8e18852e48883c7b28bb8cc079d06692"
+    },
+    "submodules/TelegramCore/Sources/State/ManagedSynchronizeConsumeMessageContentsOperations.swift": {
+      "before_sha256": "ce6c5f88f295b7b789b1eee7d792e42d06618ee8945db3c80498b8593ceff1d8",
+      "after_sha256": "9cde6827305a9d49cd0ffac45a0924a8e978e230b9fa085a05a63051b9743135"
+    },
+    "submodules/TelegramCore/Sources/State/ManagedSynchronizeViewStoriesOperations.swift": {
+      "before_sha256": "9d986a87aca1675427d6b411c52fb783e81a516e3a5ed36732fca361eea668c3",
+      "after_sha256": "1ed53ed63b9a8a28bfa9641dd97311612e34ff899362ed36561098eb572b4dfd"
+    },
+    "submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift": {
+      "before_sha256": "12a3d8e1b4c4609fc1bfda46db2a50728f90d03461b360df741fd55cb39fcb80",
+      "after_sha256": "f99503011cc889311ed6023b4cc06ebb10983f355578232ba84d426b91f7c995"
+    },
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift": {
+      "before_sha256": "db5ca0826494507986e471c667ed08e6e58404555f8b2a606a543c97ee832192",
+      "after_sha256": "8751f759a22fd3bf470ba83e9bec4dcf926c05b931eee4c8d80f6c9f5dd8fc37"
+    },
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift": {
+      "before_sha256": "7281dc501be31eb478e53fbdf8604a80cb23b37e16b6b9ac41ffe3322c4122d7",
+      "after_sha256": "0a6e1091d291bfdfa179ab8631d139460e55d6553d017fd7c5fb2cdbad966b81"
+    },
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift": {
+      "before_sha256": "38944b4f8f6197a1bd9429d8092bf8744c05af7c6808e78259ec587cef0a56ea",
+      "after_sha256": "9da5abcb92e6dea17c2de85f05c20ab2596b9fa0b671151ddfa93872b51409ac"
+    },
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift": {
+      "before_sha256": "ca3f54a77955a1c891dc92f6672b3cfee6a399ab9487a08d6bf438777d05f154",
+      "after_sha256": "500039ed19e0e036921ee9188734d0329747a563da67cb29591eef402c39fcc4"
+    }
+  },
+  "scope": "TelegramCore account-owned ghost read/activity gates and Account lifetime registration only; policy payload installed separately"
+}

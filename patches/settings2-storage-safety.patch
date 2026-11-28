@@ -1,0 +1,134 @@
+--- a/submodules/JerkgramCore/Sources/JerkgramArchiveV2.swift
++++ b/submodules/JerkgramCore/Sources/JerkgramArchiveV2.swift
+@@ -97,6 +97,29 @@
+     public static let maximumPayloadCount = 256
+     public static let maximumUncompressedBytes: Int64 = 2 * 1_073_741_824
+ 
++    public static func validateManifestVersion(_ manifest: JerkgramArchiveManifestV2) throws {
++        guard manifest.schemaVersion == self.schemaVersion else {
++            throw JerkgramArchiveValidationError.unsupportedVersion(manifest.schemaVersion)
++        }
++    }
++
++    public static func validateAccountPayloads(
++        accountPeerId: Int64,
++        settings: JerkgramSettingsSnapshot,
++        retention: JerkgramRetentionConfiguration,
++        events: [JerkgramCanonicalEvent]
++    ) throws {
++        guard settings.accountPeerId == accountPeerId else {
++            throw JerkgramArchiveValidationError.unavailableAccount(settings.accountPeerId)
++        }
++        guard retention.accountPeerId == accountPeerId else {
++            throw JerkgramArchiveValidationError.unavailableAccount(retention.accountPeerId)
++        }
++        if let foreign = events.first(where: { $0.accountPeerId != accountPeerId }) {
++            throw JerkgramArchiveValidationError.unavailableAccount(foreign.accountPeerId)
++        }
++    }
++
+     public static func validateRelativePath(_ value: String) throws {
+         let components = value.split(separator: "/", omittingEmptySubsequences: false)
+         guard !value.isEmpty, !value.hasPrefix("/"),
+@@ -110,9 +133,7 @@
+         manifest: JerkgramArchiveManifestV2,
+         payloads: [String: Data]
+     ) throws {
+-        guard manifest.schemaVersion == self.schemaVersion else {
+-            throw JerkgramArchiveValidationError.unsupportedVersion(manifest.schemaVersion)
+-        }
++        try self.validateManifestVersion(manifest)
+         let descriptors = manifest.accounts.flatMap(\.payloads)
+         guard descriptors.count <= self.maximumPayloadCount else {
+             throw JerkgramArchiveValidationError.sizeMismatch("payload-count")
+--- a/submodules/JerkgramCore/Sources/JerkgramRetention.swift
++++ b/submodules/JerkgramCore/Sources/JerkgramRetention.swift
+@@ -395,18 +395,12 @@
+         mediaRootURL: URL,
+         eventStore: JerkgramEventStore
+     ) throws {
++        // Reject foreign accounts before touching either canonical data or media.
++        for event in originalEvents + plan.retainedEvents where event.accountPeerId != accountPeerId {
++            throw JerkgramCoreError.accountScopeMismatch(expected: accountPeerId, actual: event.accountPeerId)
++        }
+         let removeMediaIds = Set(plan.mediaEventIdsToRemove)
+         let expiredIds = Set(plan.expiredEventIds)
+-        for event in originalEvents where removeMediaIds.contains(event.eventId) || expiredIds.contains(event.eventId) {
+-            guard let relativePath = event.payload.mediaRelativePath,
+-                  !relativePath.hasPrefix("/"),
+-                  !relativePath.split(separator: "/").contains("..") else {
+-                continue
+-            }
+-            try? FileManager.default.removeItem(
+-                at: mediaRootURL.appendingPathComponent(relativePath, isDirectory: false)
+-            )
+-        }
+         let retained = plan.retainedEvents.map { event -> JerkgramCanonicalEvent in
+             guard removeMediaIds.contains(event.eventId) else { return event }
+             var payload = event.payload
+@@ -425,7 +419,21 @@
+                 payload: payload
+             )
+         }
++        // Preserve shared media until the last retained reference is removed.
++        let retainedMediaPaths = Set(retained.compactMap { $0.payload.mediaRelativePath })
++        // A failed canonical commit must leave all original media intact.
+         try eventStore.replaceAtomically(accountPeerId: accountPeerId, events: retained)
++        for event in originalEvents where removeMediaIds.contains(event.eventId) || expiredIds.contains(event.eventId) {
++            guard let relativePath = event.payload.mediaRelativePath,
++                  !retainedMediaPaths.contains(relativePath),
++                  !relativePath.hasPrefix("/"),
++                  !relativePath.split(separator: "/").contains("..") else {
++                continue
++            }
++            try? FileManager.default.removeItem(
++                at: mediaRootURL.appendingPathComponent(relativePath, isDirectory: false)
++            )
++        }
+     }
+ }
+ 
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
+@@ -397,6 +397,7 @@
+                         JerkgramArchiveManifestV2.self,
+                         from: Data(contentsOf: workURL.appendingPathComponent("manifest.json"))
+                     )
++                    try JerkgramArchiveV2.validateManifestVersion(manifest)
+                     let accountPeerId = context.account.peerId.toInt64()
+                     guard let account = manifest.accounts.first(where: { $0.accountPeerId == accountPeerId }) else {
+                         throw JerkgramArchiveValidationError.unavailableAccount(accountPeerId)
+@@ -404,6 +405,7 @@
+ 
+                     var payloads: [String: Data] = [:]
+                     for descriptor in account.payloads {
++                        try JerkgramArchiveV2.validateRelativePath(descriptor.relativePath)
+                         payloads[descriptor.relativePath] = try Data(
+                             contentsOf: workURL.appendingPathComponent(descriptor.relativePath)
+                         )
+@@ -425,6 +427,12 @@
+                     let settings = try decoder.decode(JerkgramSettingsSnapshot.self, from: settingsData)
+                     let retention = try decoder.decode(JerkgramRetentionConfiguration.self, from: retentionData)
+                     let events = try decoder.decode([JerkgramCanonicalEvent].self, from: eventsData)
++                    try JerkgramArchiveV2.validateAccountPayloads(
++                        accountPeerId: accountPeerId,
++                        settings: settings,
++                        retention: retention,
++                        events: events
++                    )
+ 
+                     Queue.mainQueue().async {
+                         let strings = presentationData.strings.jerkgram
+@@ -458,9 +466,10 @@
+                                                     incomingSettings: [accountPeerId: settings],
+                                                     confirmSettingsChanges: true,
+                                                     eventStore: eventStore,
+-                                                    settingsStore: settingsStore
++                                                    settingsStore: settingsStore,
++                                                    incomingRetention: [accountPeerId: retention],
++                                                    retentionStore: JerkgramRuntimeRetentionStore()
+                                                 )
+-                                                try JerkgramRetentionRuntime.save(retention)
+                                                 Queue.mainQueue().async {
+                                                     jerkgramProjectImportedSettingsToActiveDefaults(settings)
+                                                     jerkgramNotifySettingsImported(accountPeerId: accountPeerId)

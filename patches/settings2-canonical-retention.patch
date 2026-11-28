@@ -1,0 +1,57 @@
+--- a/submodules/JerkgramCore/Sources/JerkgramRetention.swift
++++ b/submodules/JerkgramCore/Sources/JerkgramRetention.swift
+@@ -465,6 +465,54 @@
+         )
+     }
+ 
++    /// Canonical history uses the effective chat duration before media budgeting.
++    public static func cleanupPlan(
++        events: [JerkgramCanonicalEvent],
++        configuration: JerkgramRetentionConfiguration,
++        nowMs: Int64
++    ) -> JerkgramCleanupPlan {
++        var retained: [JerkgramCanonicalEvent] = []
++        var expired: [JerkgramEventId] = []
++        for event in events {
++            let policy = configuration.effectivePolicy(chatPeerId: event.chatPeerId).1
++            if let duration = policy.historyDuration.durationMs,
++               event.observedAtMs < nowMs - duration {
++                expired.append(event.eventId)
++            } else {
++                retained.append(event)
++            }
++        }
++        // Event identities keep independent canonical references distinct even
++        // when several events refer to the same physical media file.
++        let files = retained.compactMap { event -> JerkgramNativeMediaFile? in
++            guard event.payload.mediaRelativePath != nil,
++                  let bytes = event.payload.mediaByteCount, bytes > 0 else { return nil }
++            return JerkgramNativeMediaFile(
++                relativePath: event.eventId.rawValue,
++                chatPeerId: event.chatPeerId,
++                bytes: bytes,
++                modifiedAtMs: event.observedAtMs
++            )
++        }
++        let removed = JerkgramNativeMediaRetentionEngine.cleanupPaths(
++            files: files,
++            configuration: configuration,
++            accountPolicy: JerkgramNativeMediaRetentionPolicy(policy: configuration.accountPolicy),
++            nowMs: nowMs
++        )
++        let mediaEvents = retained.filter { removed.contains($0.eventId.rawValue) }
++        let removedBytes = mediaEvents.reduce(Int64(0)) { total, event in
++            let (sum, overflow) = total.addingReportingOverflow(max(0, event.payload.mediaByteCount ?? 0))
++            return overflow ? Int64.max : sum
++        }
++        return JerkgramCleanupPlan(
++            retainedEvents: retained,
++            expiredEventIds: expired,
++            mediaEventIdsToRemove: mediaEvents.map(\.eventId),
++            mediaBytesToRemove: removedBytes
++        )
++    }
++
+     public static func applyCleanup(
+         accountPeerId: Int64,
+         originalEvents: [JerkgramCanonicalEvent],

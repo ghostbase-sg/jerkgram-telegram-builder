@@ -1,0 +1,23 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "aba9fdad2b31612771bb8eb8b9cbfd4293658d7568c07933758a0510c5c45a77",
+  "owners": {
+    "submodules/JerkgramCore/Sources/JerkgramRetention.swift": {
+      "before_sha256": "f87dca6636cd731bbbf2d10d9feff17fe50228532f14da75e5db9a0eb94afc04",
+      "after_sha256": "2d193bec9f2e771b22f312d4e3bc5ef596f55bde3747295ce152a24a8a68a2fc"
+    },
+    "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift": {
+      "before_sha256": "151c1baf8cb400b005dcf9a578d87cecf4884bf7426afb19e30fc377c56f0803",
+      "after_sha256": "d9fb12ee8520a281b6fd4ad27a1cf0debc1737eb14ce6519ea388810e1af6008"
+    },
+    "submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift": {
+      "before_sha256": "13347e8ff73acf907dead5e8bcf797fe132ca15034fab16e9ff49f7b5fd951e6",
+      "after_sha256": "6e9b2be8f584d7042b8e021a0f2ad1711bd29428005d52a44977853894479b4d"
+    },
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift": {
+      "before_sha256": "e39cd2e7e746e9689cc00ff65df7a7390c0b5d6f097b22a12ac72eba8a8b76f9",
+      "after_sha256": "dc08b8088a2d8e24f42d0894bf5e0e6de1015b58be60e069c60103ea878b4bd0"
+    }
+  },
+  "scope": "Account-scoped retained media cleanup using runtime policies, conservative per-chat protection and single-owner exact legacy compatibility. Apply after settings2-storage-safety."
+}

@@ -1,0 +1,139 @@
+--- a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+@@ -1074,29 +1074,88 @@
+         let configuration = JerkgramRetentionRuntime.configuration(accountPeerId: accountPeerId)
+         let accountPolicy = JerkgramRetentionRuntime.nativeMediaAccountPolicy(accountPeerId: accountPeerId)
+ 
++        _ = try? self.cleanupFiles(
++            mediaBox: mediaBox, configuration: configuration,
++            accountPolicy: accountPolicy, now: now
++        )
++    }
++
++    // JG settings2 native cleanup boundary begin
++    static func withExclusiveAccess<T>(_ body: () throws -> T) rethrows -> T {
++        if DispatchQueue.getSpecific(key: self.queueKey) == true {
++            return try body()
++        }
++        return try self.queue.sync(execute: body)
++    }
++
++    // Keep queue-confined Observer/SQL work on its original calling queue.
++    // The body must not dispatch to this paused native queue, including nesting.
++    static func withQueuePaused<T>(_ body: () throws -> T) rethrows -> T {
++        if DispatchQueue.getSpecific(key: self.queueKey) == true {
++            return try body()
++        }
++        let acquired = DispatchSemaphore(value: 0)
++        let released = DispatchSemaphore(value: 0)
++        self.queue.async {
++            acquired.signal()
++            released.wait()
++        }
++        acquired.wait()
++        defer { released.signal() }
++        return try body()
++    }
++
++    static func cleanupManually(account: Account, configuration: JerkgramRetentionConfiguration) throws -> Int {
++        let accountPeerId = account.peerId.toInt64()
++        guard configuration.accountPeerId == accountPeerId else {
++            throw JerkgramCoreError.accountScopeMismatch(expected: accountPeerId, actual: configuration.accountPeerId)
++        }
++        // Preserve legacy custom days/bytes when the caller passes the current
++        // stored configuration; a deliberately different snapshot is explicit.
++        let accountPolicy = configuration == JerkgramRetentionRuntime.configuration(accountPeerId: accountPeerId)
++            ? JerkgramRetentionRuntime.nativeMediaAccountPolicy(accountPeerId: accountPeerId)
++            : JerkgramNativeMediaRetentionPolicy(policy: configuration.accountPolicy)
++        return try self.withExclusiveAccess {
++            try self.cleanupFiles(
++                mediaBox: account.postbox.mediaBox, configuration: configuration,
++                accountPolicy: accountPolicy,
++                now: Date().timeIntervalSince1970
++            )
++        }
++    }
++
++    private static func cleanupFiles(mediaBox: MediaBox, configuration: JerkgramRetentionConfiguration, accountPolicy: JerkgramNativeMediaRetentionPolicy, now: TimeInterval) throws -> Int {
+         let root = self.root(mediaBox: mediaBox)
+         let fm = FileManager.default
++        if (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { return 0 }
+         guard let enumerator = fm.enumerator(
+             at: root,
+             includingPropertiesForKeys: [
+                 .isRegularFileKey,
++                .isSymbolicLinkKey,
+                 .fileSizeKey,
+                 .contentModificationDateKey,
+             ],
+             options: [.skipsHiddenFiles]
+         ) else {
+-            return
++            return 0
+         }
+ 
+         var files: [JerkgramNativeMediaFile] = []
+         var urls: [String: URL] = [:]
+         for case let url as URL in enumerator {
+             guard let values = try? url.resourceValues(forKeys: [
+-                .isRegularFileKey, .fileSizeKey, .contentModificationDateKey
+-            ]), values.isRegularFile == true else { continue }
++                .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey
++            ]) else { continue }
++            if values.isSymbolicLink == true {
++                enumerator.skipDescendants()
++                continue
++            }
++            guard values.isRegularFile == true else { continue }
+             // Native folders are <fullPeerRaw>_<namespace>_<messageId>.
+             // Unknown layouts are preserved rather than assigned another policy.
+             guard url.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL else { continue }
++            guard (try? url.deletingLastPathComponent().resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true else { continue }
+             let folder = url.deletingLastPathComponent().lastPathComponent
+             let parts = folder.split(separator: "_", omittingEmptySubsequences: false)
+             guard parts.count == 3, let chatPeerId = Int64(parts[0]),
+@@ -1113,11 +1172,42 @@
+             files: files, configuration: configuration, accountPolicy: accountPolicy,
+             nowMs: Int64(now * 1000.0)
+         )
++        var removedCount = 0
++        var failure: Error?
+         for path in paths {
+-            if let url = urls[path] { try? fm.removeItem(at: url) }
++            guard let url = urls[path] else { continue }
++            do {
++                try fm.removeItem(at: url)
++                removedCount += 1
++            } catch {
++                if failure == nil { failure = error }
++            }
+         }
+         ghostBasePruneEmptyDeletedMediaDirectories(root: root)
+-    }
++        if let failure { throw failure }
++        return removedCount
++    }
++    // JG settings2 native cleanup boundary end
++
++}
++
++/// Invoke from a background worker while holding the SettingsUI account operation lease.
++/// Keep Observer/store locks outside this boundary: Observer/store -> native queue only.
++public func jerkgramWithRetainedMediaExclusiveAccess<T>(_ body: () throws -> T) rethrows -> T {
++    return try GhostBaseDeletedMediaCache.withExclusiveAccess(body)
++}
++
++/// Pause native preservation through an Observer transaction without moving its
++/// SQL work off the calling session queue. Background callers only; body must
++/// never invoke APIs dispatching to the paused native queue or nest this API.
++public func jerkgramWithRetainedMediaQueuePaused<T>(_ body: () throws -> T) rethrows -> T {
++    return try GhostBaseDeletedMediaCache.withQueuePaused(body)
++}
++
++/// Manual retention cleanup bypasses the automatic five-minute throttle.
++/// Returns the number of removed native files; failures propagate to the caller.
++public func jerkgramCleanupPreservedNativeMedia(account: Account, configuration: JerkgramRetentionConfiguration) throws -> Int {
++    return try GhostBaseDeletedMediaCache.cleanupManually(account: account, configuration: configuration)
+ }
+ 
+ func ghostBaseScheduleDeletedMediaPreservation(

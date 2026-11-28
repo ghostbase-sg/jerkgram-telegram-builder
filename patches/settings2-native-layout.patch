@@ -1,0 +1,2681 @@
+--- a/submodules/ItemListUI/Sources/Items/ItemListDisclosureItem.swift
++++ b/submodules/ItemListUI/Sources/Items/ItemListDisclosureItem.swift
+@@ -68,6 +68,7 @@
+     public let sectionId: ItemListSectionId
+     let style: ItemListStyle
+     let disclosureStyle: ItemListDisclosureStyle
++    let inlineDisclosureExpanded: Bool?
+     let minimumLabelSpacing: CGFloat?
+     let noInsets: Bool
+     let action: (() -> Void)?
+@@ -101,7 +102,8 @@
+         action: (() -> Void)?,
+         clearHighlightAutomatically: Bool = true,
+         tag: ItemListItemTag? = nil,
+-        shimmeringIndex: Int? = nil
++        shimmeringIndex: Int? = nil,
++        inlineDisclosureExpanded: Bool? = nil
+     ) {
+         self.presentationData = presentationData
+         self.systemStyle = systemStyle
+@@ -123,6 +125,7 @@
+         self.sectionId = sectionId
+         self.style = style
+         self.disclosureStyle = disclosureStyle
++        self.inlineDisclosureExpanded = inlineDisclosureExpanded
+         self.minimumLabelSpacing = minimumLabelSpacing
+         self.noInsets = noInsets
+         self.action = action
+@@ -187,6 +190,9 @@
+             return false
+         }
+         if lhs.title != rhs.title {
++            return false
++        }
++        if lhs.inlineDisclosureExpanded != rhs.inlineDisclosureExpanded {
+             return false
+         }
+         if lhs.label != rhs.label {
+@@ -867,6 +873,7 @@
+                         strongSelf.labelImageNode.image = nil
+                     }
+                     
++                    strongSelf.arrowNode.transform = CATransform3DIdentity
+                     if let arrowImage = strongSelf.arrowNode.image {
+                         let arrowRightOffset: CGFloat
+                         switch item.disclosureStyle {
+@@ -878,6 +885,8 @@
+                         strongSelf.arrowNode.frame = CGRect(origin: CGPoint(x: params.width - params.rightInset - arrowRightOffset - arrowImage.size.width, y: floorToScreenPixels((height - arrowImage.size.height) / 2.0)), size: arrowImage.size)
+                     }
+                     
++                    // Reuse the native disclosure arrow and reset its transform for ordinary rows.
++                    strongSelf.arrowNode.transform = CATransform3DMakeRotation(item.inlineDisclosureExpanded == true ? CGFloat.pi / 2.0 : 0.0, 0.0, 0.0, 1.0)
+                     switch item.disclosureStyle {
+                     case .none:
+                         strongSelf.arrowNode.isHidden = true
+--- a/submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift
++++ b/submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift
+@@ -39,9 +39,12 @@
+     let updated: (Bool) -> Void
+     let activatedWhileDisabled: () -> Void
+     let action: (() -> Void)?
++    let inlineDisclosureExpanded: Bool
++    let inlineDisclosureAction: (() -> Void)?
++    let inlineDisclosureAccessibilityLabel: String?
+     public let tag: ItemListItemTag?
+     
+-    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, tag: ItemListItemTag? = nil) {
++    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, inlineDisclosureExpanded: Bool = false, inlineDisclosureAction: (() -> Void)? = nil, inlineDisclosureAccessibilityLabel: String? = nil, tag: ItemListItemTag? = nil) {
+         self.presentationData = presentationData
+         self.systemStyle = systemStyle
+         self.icon = icon
+@@ -62,6 +65,9 @@
+         self.updated = updated
+         self.activatedWhileDisabled = activatedWhileDisabled
+         self.action = action
++        self.inlineDisclosureExpanded = inlineDisclosureExpanded
++        self.inlineDisclosureAction = inlineDisclosureAction
++        self.inlineDisclosureAccessibilityLabel = inlineDisclosureAccessibilityLabel
+         self.tag = tag
+     }
+     
+@@ -158,6 +164,8 @@
+     private var textNode: TextNode?
+     private var switchNode: ASDisplayNode & ItemListSwitchNodeImpl
+     private let switchGestureNode: ASDisplayNode
++    // Jerkgram native inline disclosure v1 — ItemListSwitchItem
++    private var inlineDisclosureButton: UIButton?
+     private var disabledOverlayNode: ASDisplayNode?
+     
+     private var titleBadgeComponentView: ComponentView<Empty>?
+@@ -348,7 +356,7 @@
+                 insets.bottom = 0.0
+             }
+             
+-            let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.title, font: titleFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor), backgroundColor: nil, maximumNumberOfLines: item.maximumNumberOfLines, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - params.rightInset - 64.0, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
++            let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.title, font: titleFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor), backgroundColor: nil, maximumNumberOfLines: item.maximumNumberOfLines, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - params.rightInset - (item.inlineDisclosureAction == nil ? 64.0 : 112.0), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+             
+             contentSize.height = max(contentSize.height, titleLayout.size.height + topInset * 2.0)
+             
+@@ -362,7 +370,7 @@
+                 case .accent:
+                     textColor = item.presentationData.theme.list.itemAccentColor
+                 }
+-                let (textLayout, textApply) = makeTextLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: text, font: textFont, textColor: textColor), backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - params.rightInset - 84.0, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
++                let (textLayout, textApply) = makeTextLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: text, font: textFont, textColor: textColor), backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - params.rightInset - (item.inlineDisclosureAction == nil ? 84.0 : 128.0), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+                 contentSize.height += -1.0 + textLayout.size.height
+                 textLayoutAndApply = (textLayout, textApply)
+             }
+@@ -558,7 +566,7 @@
+                         }
+                         let switchSize = switchView.bounds.size
+                         
+-                        transition.updateFrame(node: strongSelf.switchNode, frame: CGRect(origin: CGPoint(x: params.width - params.rightInset - switchSize.width - 15.0, y: floor((contentSize.height - switchSize.height) / 2.0)), size: switchSize))
++                        transition.updateFrame(node: strongSelf.switchNode, frame: CGRect(origin: CGPoint(x: params.width - params.rightInset - switchSize.width - (item.inlineDisclosureAction == nil ? 15.0 : 55.0), y: floor((contentSize.height - switchSize.height) / 2.0)), size: switchSize))
+                         strongSelf.switchGestureNode.frame = strongSelf.switchNode.frame
+                         if switchView.isOn != item.value {
+                             switchView.setOn(item.value, animated: animated)
+@@ -566,6 +574,35 @@
+                         switchView.isUserInteractionEnabled = item.enableInteractiveChanges
+                     }
+                     strongSelf.switchGestureNode.isHidden = item.enableInteractiveChanges && item.enabled
++                    if item.inlineDisclosureAction != nil && strongSelf.inlineDisclosureButton == nil {
++                        let button = UIButton(type: .system)
++                        button.addTarget(strongSelf, action: #selector(ItemListSwitchItemNode.jerkgramInlineDisclosurePressed), for: .touchUpInside)
++                        button.isAccessibilityElement = true
++                        strongSelf.view.addSubview(button)
++                        strongSelf.inlineDisclosureButton = button
++                    }
++                    if let button = strongSelf.inlineDisclosureButton {
++                        button.isHidden = item.inlineDisclosureAction == nil
++                        if item.inlineDisclosureAction != nil {
++                            button.frame = CGRect(
++                                x: params.width - params.rightInset - 44.0,
++                                y: floor((contentSize.height - 44.0) / 2.0),
++                                width: 44.0, height: 44.0
++                            )
++                            button.setImage(PresentationResourcesItemList.disclosureArrowImage(item.presentationData.theme), for: .normal)
++                            button.tintColor = item.presentationData.theme.list.itemSecondaryTextColor
++                            button.accessibilityLabel = item.inlineDisclosureAccessibilityLabel
++                            // Telegram's native right arrow: down when closed, up when open.
++                            let rotation = CGAffineTransform(rotationAngle: item.inlineDisclosureExpanded ? -CGFloat.pi / 2.0 : CGFloat.pi / 2.0)
++                            if animated && currentItem?.inlineDisclosureExpanded != item.inlineDisclosureExpanded {
++                                UIView.animate(withDuration: 0.28, delay: 0.0, options: [.curveEaseInOut]) {
++                                    button.transform = rotation
++                                }
++                            } else {
++                                button.transform = rotation
++                            }
++                        }
++                    }
+                     
+                     if item.displayLocked {
+                         var lockedIconTransition = transition
+@@ -717,6 +754,10 @@
+         self.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.15, removeOnCompletion: false)
+     }
+     
++    @objc private func jerkgramInlineDisclosurePressed() {
++        self.item?.inlineDisclosureAction?()
++    }
++
+     @objc private func switchValueChanged(_ switchView: UISwitch) {
+         if let item = self.item {
+             let value = switchView.isOn
+--- a/submodules/SettingsUI/BUILD
++++ b/submodules/SettingsUI/BUILD
+@@ -14,6 +14,9 @@
+     deps = [
+         "//third-party/ZipArchive:ZipArchive",
+         "//submodules/JerkgramCore:JerkgramCore",
++        "//submodules/TelegramUI/Components/StorageUsageScreen:StorageUsageScreen",
++        "//submodules/ChatListFilterSettingsHeaderItem:ChatListFilterSettingsHeaderItem",
++        "//submodules/TelegramUI/Components/Premium/PremiumStarComponent:PremiumStarComponent",
+         "//submodules/BuildConfig:BuildConfig",
+         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+--- a/submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift
++++ b/submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift
+@@ -11,6 +11,7 @@
+ import ItemListUI
+ import AccountContext
+ import ItemListPeerItem
++import ChatListFilterSettingsHeaderItem
+ import BuildConfig
+ 
+ // Opt-in refresh callback owner. The existing capture owns the session lifetime.
+@@ -73,6 +74,7 @@
+     static let showDCs = "jerkgram.Profile.ShowDCs"
+     static let showRegistration = "jerkgram.Profile.ShowRegistration"
+ 
++    static let ghostEnabled = "jerkgram.GhostMode.Enabled"
+     static let readMessages = "jerkgram.GhostMode.ReadMessages"
+     static let typingActions = "jerkgram.GhostMode.TypingActions"
+     static let recordingActions = "jerkgram.GhostMode.HideRecording"
+@@ -527,6 +529,7 @@
+         GhostBaseKey.profileAnimatedBackground: .bool(state.profileAnimatedBackground),
+         GhostBaseKey.profileBlurTint: .bool(state.profileBlurTint),
+         GhostBaseKey.profileBlurReduced: .bool(state.profileBlurReduced),
++        GhostBaseKey.ghostEnabled: .bool(state.ghostEnabled),
+         GhostBaseKey.readMessages: .bool(state.readMessages),
+         GhostBaseKey.typingActions: .bool(state.typingActions),
+         GhostBaseKey.recordingActions: .bool(state.recordingActions),
+@@ -569,6 +572,27 @@
+     ]
+ }
+ 
++// Foundation-only Ghost compatibility projection; scoped children stay raw.
++private enum JerkgramGhostCompatibilityProjection {
++    static func values(masterEnabled: Bool, configured: [String: Bool]) -> [String: Bool] {
++        return configured.mapValues { masterEnabled && $0 }
++    }
++}
++
++private func jerkgramGhostConfiguredFlags(_ state: GhostBaseSettingsState) -> [String: Bool] {
++    return [
++        GhostBaseKey.readMessages: state.readMessages,
++        GhostBaseKey.typingActions: state.typingActions,
++        GhostBaseKey.recordingActions: state.recordingActions,
++        GhostBaseKey.uploadingActions: state.uploadingActions,
++        GhostBaseKey.stickerActivity: state.stickerActivity,
++        GhostBaseKey.gameActivity: state.gameActivity,
++        GhostBaseKey.emojiActivity: state.emojiActivity,
++        GhostBaseKey.presence: state.presence,
++        GhostBaseKey.scheduledSend: state.scheduledSend
++    ]
++}
++
+ private func jerkgramPersistChangedSettings(
+     accountPeerId: Int64,
+     previous: GhostBaseSettingsState?,
+@@ -576,7 +600,15 @@
+ ) {
+     let oldValues = previous.map(jerkgramStateValues) ?? [:]
+     let newValues = jerkgramStateValues(current)
+-    let changes = newValues.filter { oldValues[$0.key] != $0.value }
++    var changes = newValues.filter { oldValues[$0.key] != $0.value }
++    let ghostRuntimeValues = JerkgramGhostCompatibilityProjection.values(
++        masterEnabled: current.ghostEnabled,
++        configured: jerkgramGhostConfiguredFlags(current)
++    )
++    if previous == nil || previous?.ghostEnabled != current.ghostEnabled {
++        // A master change reprojects every child without changing scoped choices.
++        for key in ghostRuntimeValues.keys { changes[key] = newValues[key] }
++    }
+     guard !changes.isEmpty else { return }
+     let defaults = UserDefaults.standard
+     var runtimeChangedKeys = Set<String>()
+@@ -584,15 +616,16 @@
+         // Compare each domain before its setter: migration can need only the
+         // scoped value, while an account switch can need only the runtime value.
+         value.write(to: defaults, key: jerkgramScopedSettingsKey(accountPeerId: accountPeerId, key: key))
+-        if !JerkgramSettingsProjection.equal(defaults.object(forKey: key), value.object) {
++        let runtimeValue = ghostRuntimeValues[key].map(JerkgramSettingValue.bool) ?? value
++        if !JerkgramSettingsProjection.equal(defaults.object(forKey: key), runtimeValue.object) {
+             runtimeChangedKeys.insert(key)
+-            value.write(to: defaults, key: key)
++            runtimeValue.write(to: defaults, key: key)
+         }
+         if key == GhostBaseKey.scheduledSend {
+-            value.write(to: UserDefaults(suiteName: "group.com.jerkgram.ios") ?? defaults, key: key)
+-        }
+-    }
+-    // A committed snapshot is immediately ready for the next page. All 49
++            runtimeValue.write(to: UserDefaults(suiteName: "group.com.jerkgram.ios") ?? defaults, key: key)
++        }
++    }
++    // A committed snapshot is immediately ready for the next page. All
+     // compatibility values are committed before publication/account handoff;
+     // no queued write can later overwrite the next account's projection.
+     if changes[JerkgramSponsoredContentPolicy.preferenceKey] != nil {
+@@ -641,7 +674,9 @@
+     if runtimeChangedKeys.contains(GhostBaseKey.showRamUnderClock) {
+         NotificationCenter.default.post(name: Notification.Name("GhostBaseRamOverlayPreferenceChanged"), object: nil)
+     }
+-}
++    JerkgramGhostModePolicy.shared.reload(accountPeerId: accountPeerId)
++}
++
+ 
+ // Called by the existing account activation lifecycle, and after a committed
+ // import. Initial migration preserves scoped > legacy > default precedence.
+@@ -657,6 +692,17 @@
+         JerkgramWave1Instrumentation.add("projectionWrites")
+     }
+     jerkgramPersistChangedSettings(accountPeerId: accountPeerId, previous: nil, current: state)
++    JerkgramGhostModePolicy.shared.reload(accountPeerId: accountPeerId)
++}
++
++// Import may finish after an account switch. Refresh scoped cache regardless,
++// but never replace another active account's compatibility projection.
++func jerkgramRefreshEffectiveSettingsAfterImport(accountPeerId: Int64) {
++    JerkgramGhostModePolicy.shared.reload(accountPeerId: accountPeerId)
++    let active = UserDefaults.standard.object(forKey: "jerkgram.Settings.ActiveProjectionAccount.V176") as? NSNumber
++    if active?.int64Value == accountPeerId {
++        jerkgramActivateAccountSettings(accountPeerId: accountPeerId)
++    }
+ }
+ 
+ // Regression sentinel: bulk defaults enumeration must never return here.
+@@ -674,6 +720,7 @@
+     var profileBlurTint: Bool
+     var profileBlurReduced: Bool
+ 
++    var ghostEnabled: Bool = true
+     var readMessages: Bool
+     var typingActions: Bool
+     var recordingActions: Bool
+@@ -738,6 +785,7 @@
+             profileAnimatedBackground: jerkgramScopedBool(accountPeerId: accountPeerId, key: GhostBaseKey.profileAnimatedBackground, defaultValue: true, allowLegacyFallback: allowLegacyFallback),
+             profileBlurTint: jerkgramScopedBool(accountPeerId: accountPeerId, key: GhostBaseKey.profileBlurTint, defaultValue: true, allowLegacyFallback: allowLegacyFallback),
+             profileBlurReduced: jerkgramScopedBool(accountPeerId: accountPeerId, key: GhostBaseKey.profileBlurReduced, defaultValue: false, allowLegacyFallback: allowLegacyFallback),
++            ghostEnabled: jerkgramScopedBool(accountPeerId: accountPeerId, key: GhostBaseKey.ghostEnabled, defaultValue: true, allowLegacyFallback: allowLegacyFallback),
+             readMessages: jerkgramScopedBool(accountPeerId: accountPeerId, key: GhostBaseKey.readMessages, defaultValue: false, allowLegacyFallback: allowLegacyFallback),
+             typingActions: jerkgramScopedBool(accountPeerId: accountPeerId, key: GhostBaseKey.typingActions, defaultValue: false, allowLegacyFallback: allowLegacyFallback),
+             recordingActions: jerkgramScopedBool(accountPeerId: accountPeerId, key: GhostBaseKey.recordingActions, defaultValue: false, allowLegacyFallback: allowLegacyFallback),
+@@ -826,6 +874,8 @@
+     let background: UInt32
+ 
+     switch name {
++    case "Jerkgram/NativePremium":
++        return PresentationResourcesSettings.premium
+     case "Item List/Icons/Gram":
+         return PresentationResourcesSettings.ton
+     case "Item List/Icons/Brush":
+@@ -949,6 +999,9 @@
+     let openPage: (GhostBaseSettingsPage) -> Void
+     let openDownloadBoost: () -> Void
+     let openSendTextStyle: () -> Void
++    // Jerkgram native inline disclosure v1 — SettingsUI
++    let toggleInlineDisclosure: (String) -> Void
++    let presentPreviewController: (ViewController) -> Void
+ 
+     init(
+         context: AccountContext,
+@@ -957,7 +1010,9 @@
+         updateBool: @escaping (String, Bool) -> Void,
+         openPage: @escaping (GhostBaseSettingsPage) -> Void,
+         openDownloadBoost: @escaping () -> Void,
+-        openSendTextStyle: @escaping () -> Void
++        openSendTextStyle: @escaping () -> Void,
++        toggleInlineDisclosure: @escaping (String) -> Void,
++        presentPreviewController: @escaping (ViewController) -> Void
+     ) {
+         self.context = context
+         self.openAboutChannel = openAboutChannel
+@@ -966,6 +1021,8 @@
+         self.openPage = openPage
+         self.openDownloadBoost = openDownloadBoost
+         self.openSendTextStyle = openSendTextStyle
++        self.toggleInlineDisclosure = toggleInlineDisclosure
++        self.presentPreviewController = presentPreviewController
+     }
+ }
+ 
+@@ -1016,10 +1073,14 @@
+ }
+ 
+ private enum GhostBaseSettingsEntry: ItemListNodeEntry {
++    case messagesPreview(Int32, Bool, Bool, Bool)
++    case mediaAnimation(Int32)
+     case aboutValue(Int32, Int32, String, String)
+     case telemetryToggle(Int32, Int32, String, Bool)
+     case header(Int32, String)
+     case toggle(Int32, Int32, String, String, Bool, enabled: Bool = true)
++    case inlineToggle(Int32, Int32, String, String, Bool, Bool)
++    case ghostDisclosure(Int32, Int32, String, Bool?, Bool)
+     case input(Int32, Int32, String, String, String)
+     case disclosure(Int32, Int32, String, String, GhostBaseSettingsPage)
+     case valueDisclosure(Int32, Int32, String, String, String?, GhostBaseSettingsPage)
+@@ -1033,6 +1094,8 @@
+ 
+     var section: ItemListSectionId {
+         switch self {
++        case let .messagesPreview(section, _, _, _): return section
++        case let .mediaAnimation(section): return section
+         case let .header(section, _):
+             return section
+         case let .aboutValue(section, _, _, _):
+@@ -1040,6 +1103,10 @@
+         case let .telemetryToggle(section, _, _, _):
+             return section
+         case let .toggle(section, _, _, _, _, _):
++            return section
++        case let .ghostDisclosure(section, _, _, _, _):
++            return section
++        case let .inlineToggle(section, _, _, _, _, _):
+             return section
+         case let .input(section, _, _, _, _):
+             return section
+@@ -1066,6 +1133,8 @@
+ 
+     var stableId: Int32 {
+         switch self {
++        case let .messagesPreview(section, _, _, _): return section * 1000 + 1
++        case let .mediaAnimation(section): return section * 1000 + 1
+         case let .header(section, _):
+             return section * 1000
+         case let .aboutValue(section, index, _, _):
+@@ -1073,6 +1142,10 @@
+         case let .telemetryToggle(section, index, _, _):
+             return section * 1000 + index
+         case let .toggle(section, index, _, _, _, _):
++            return section * 1000 + index
++        case let .ghostDisclosure(section, index, _, _, _):
++            return section * 1000 + index
++        case let .inlineToggle(section, index, _, _, _, _):
+             return section * 1000 + index
+         case let .input(section, index, _, _, _):
+             return section * 1000 + index
+@@ -1099,6 +1172,14 @@
+ 
+     static func ==(lhs: GhostBaseSettingsEntry, rhs: GhostBaseSettingsEntry) -> Bool {
+         switch lhs {
++        case let .messagesPreview(section, deleted, edited, portable):
++            if case let .messagesPreview(otherSection, otherDeleted, otherEdited, otherPortable) = rhs {
++                return section == otherSection && deleted == otherDeleted && edited == otherEdited && portable == otherPortable
++            }
++            return false
++        case let .mediaAnimation(section):
++            if case let .mediaAnimation(otherSection) = rhs { return section == otherSection }
++            return false
+         case let .header(ls, lt):
+             if case let .header(rs, rt) = rhs {
+                 return ls == rs && lt == rt
+@@ -1112,6 +1193,16 @@
+         case let .telemetryToggle(ls, li, lt, lv):
+             if case let .telemetryToggle(rs, ri, rt, rv) = rhs {
+                 return ls == rs && li == ri && lt == rt && lv == rv
++            }
++            return false
++        case let .ghostDisclosure(ls, li, lt, lx, le):
++            if case let .ghostDisclosure(rs, ri, rt, rx, re) = rhs {
++                return ls == rs && li == ri && lt == rt && lx == rx && le == re
++            }
++            return false
++        case let .inlineToggle(ls, li, lk, lt, lv, lx):
++            if case let .inlineToggle(rs, ri, rk, rt, rv, rx) = rhs {
++                return ls == rs && li == ri && lk == rk && lt == rt && lv == rv && lx == rx
+             }
+             return false
+         case let .toggle(ls, li, lk, lt, lv, le):
+@@ -1186,6 +1277,10 @@
+         let arguments = arguments as! GhostBaseSettingsArguments
+ 
+         switch self {
++        case let .messagesPreview(_, deleted, edited, portable):
++            return JerkgramMessagesPreviewItem(context: arguments.context, presentationData: arguments.context.sharedContext.currentPresentationData.with { $0 }, showDeleted: deleted, showEditHistory: edited, portableReply: portable, sectionId: self.section, presentController: arguments.presentPreviewController)
++        case .mediaAnimation:
++            return ChatListFilterSettingsHeaderItem(context: arguments.context, theme: presentationData.theme, text: "", animation: .autoRemove, sectionId: self.section)
+         case let .header(_, text):
+             return JerkgramSettingsSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+ 
+@@ -1237,6 +1332,41 @@
+                 }
+             )
+ 
++        case let .ghostDisclosure(_, _, title, expanded, enabled):
++            return ItemListDisclosureItem(
++                presentationData: presentationData,
++                systemStyle: .glass,
++                title: title,
++                enabled: enabled,
++                label: "",
++                sectionId: self.section,
++                style: .blocks,
++                action: {
++                    guard enabled else { return }
++                    if expanded != nil {
++                        arguments.toggleInlineDisclosure("settings2.ghostOtherActions")
++                    } else {
++                        arguments.runResearchAction("settings2GhostExceptions")
++                    }
++                },
++                inlineDisclosureExpanded: expanded
++            )
++        case let .inlineToggle(_, _, key, title, value, expanded):
++            let isRussian = presentationData.strings.jerkgram.languageCode.hasPrefix("ru")
++            return ItemListSwitchItem(
++                presentationData: presentationData,
++                systemStyle: .glass,
++                title: title,
++                value: value,
++                sectionId: self.section,
++                style: .blocks,
++                updated: { newValue in arguments.updateBool(key, newValue) },
++                inlineDisclosureExpanded: expanded,
++                inlineDisclosureAction: { arguments.toggleInlineDisclosure(key) },
++                inlineDisclosureAccessibilityLabel: expanded
++                    ? (isRussian ? "Свернуть параметры" : "Collapse options")
++                    : (isRussian ? "Раскрыть параметры" : "Expand options")
++            )
+         case let .toggle(_, _, key, title, value, enabled):
+             return ItemListSwitchItem(
+                 presentationData: presentationData,
+@@ -1396,7 +1526,7 @@
+             return ItemListDisclosureItem(
+                 presentationData: presentationData,
+                 systemStyle: .glass,
+-                icon: iconName.flatMap { UIImage(bundleImageName: $0) },
++                icon: iconName.flatMap { $0 == "Jerkgram/NativePremium" ? PresentationResourcesSettings.premium : UIImage(bundleImageName: $0) },
+                 title: title,
+                 label: value,
+                 labelStyle: .text,
+@@ -1942,7 +2072,8 @@
+     isBotAccount: Bool,
+     strings: JerkgramStrings,
+     aboutChannelState: JerkgramAboutChannelState,
+-    aboutCommunityState: JerkgramAboutChannelState
++    aboutCommunityState: JerkgramAboutChannelState,
++    inlineExpanded: Set<String>
+ ) -> [GhostBaseSettingsEntry] {
+     // A direct route must honor the same capability as the root destination.
+     if isBotAccount && page == .ghostMode { return [] }
+@@ -2144,13 +2275,15 @@
+             .disclosure(0, 4, strings.protectedContent, "Premium/CopyProtection/NoForward", .protectedContent),
+             .disclosure(0, 5, strings.mediaAndStories, "Item List/Icons/Stories", .mediaStories),
+             .disclosure(0, 6, strings.appearance, "Chat/Context Menu/ApplyTheme", .appearance),
+-            .disclosure(0, 7, strings.debugResearch, "Chat/Context Menu/FormatCode", .debugResearch),
+             .disclosure(0, 8, strings.dataAndBackup, "Item List/Icons/Stories", .dataAndBackup),
+             .disclosure(0, 9, strings.about, "Chat/Context Menu/Info", .about)
+         ]
+         if !isBotAccount {
+             rootEntries.insert(.disclosure(0, 2, strings.ghostMode, "Chat/Context Menu/Eye", .ghostMode), at: 2)
+         }
++        if jerkgramResearchSettingsVisible {
++            rootEntries.append(.disclosure(0, 7, strings.debugResearch, "Chat/Context Menu/FormatCode", .debugResearch))
++        }
+         return rootEntries
+     }
+ 
+@@ -2159,19 +2292,26 @@
+             ? "0"
+             : state.localStarsAmount
+ 
+-        return [
++        var entries: [GhostBaseSettingsEntry] = [
+             .header(0, strings.profileInformation),
+-            .toggle(0, 1, GhostBaseKey.profileEnabled, strings.showProfileInformation, state.profileEnabled),
+-            .toggle(0, 2, GhostBaseKey.showIds, strings.telegramId, state.showIds),
+-            .toggle(0, 3, GhostBaseKey.showDCs, "DC", state.showDCs),
+-            .toggle(0, 4, GhostBaseKey.showRegistration, strings.registrationDate, state.showRegistration),
+-            .header(1, strings.basicFunctions),
++            .inlineToggle(0, 1, GhostBaseKey.profileEnabled, strings.showProfileInformation, state.profileEnabled, inlineExpanded.contains(GhostBaseKey.profileEnabled))
++        ]
++        if inlineExpanded.contains(GhostBaseKey.profileEnabled) {
++            entries.append(contentsOf: [
++                .toggle(0, 2, GhostBaseKey.showIds, strings.telegramId, state.showIds),
++                .toggle(0, 3, GhostBaseKey.showDCs, "DC", state.showDCs),
++                .toggle(0, 4, GhostBaseKey.showRegistration, strings.registrationDate, state.showRegistration)
++            ])
++        }
++        entries.append(contentsOf: [
++            .header(1, strings.languageCode.hasPrefix("ru") ? "Локальные возможности" : "Local Features"),
+             .valueDisclosure(1, 50, strings.starsBalance, strings.starsOverrideSummary(state.localStarsEnabled, balance), nil, .stars),
+             .valueDisclosure(1, 51, strings.gramBalance, strings.gramOverrideSummary(state.localGramEnabled, state.localGramAmount), "Item List/Icons/Gram", .gram),
+-            .header(2, strings.backup),
+-            .disclosure(2, 1, strings.dataAndBackup, "Item List/Icons/Stories", .dataAndBackup),
+-            .disclosure(2, 2, strings.localPremium, "Item List/Icons/Gram", .localPremium)
+-        ]
++            .disclosure(1, 52, strings.localPremium, "Jerkgram/NativePremium", .localPremium),
++            .header(2, strings.languageCode.hasPrefix("ru") ? "Данные" : "Data"),
++            .disclosure(2, 1, strings.languageCode.hasPrefix("ru") ? "Хранение и перенос данных" : "Storage and Data Transfer", "Item List/Icons/Stories", .dataAndBackup)
++        ])
++        return entries
+     }
+ 
+     if page == .localPremium {
+@@ -2180,10 +2320,10 @@
+         let appearance = context.jerkgramLocalAppearance.snapshot
+         var result: [GhostBaseSettingsEntry] = [
+             .header(0, strings.localPremium),
+-            .toggle(0, 1, JerkgramLocalPremiumPolicy.preferenceKey, ru ? "Разблокировать локальный Premium" : "Unlock Local Premium", JerkgramLocalPremiumPolicy.enabled),
++            .toggle(0, 1, JerkgramLocalPremiumPolicy.preferenceKey, ru ? "Включить локальный Premium" : "Enable Local Premium", JerkgramLocalPremiumPolicy.enabled),
+             .header(1, strings.appearance),
+             .toggle(1, 1, JerkgramAppIconAccess.preferenceKey, JerkgramAppIconAccess.title(languageCode: strings.languageCode), JerkgramAppIconAccess.storedUnlockEnabled, enabled: masterEnabled),
+-            .header(2, strings.localPremiumMedia),
++            .header(2, ru ? "Загрузки" : "Downloads"),
+             .downloadBoost(2, 1, state.downloadBoost, enabled: masterEnabled),
+             .info(2, strings.downloadBoostHint),
+             .header(3, strings.messages),
+@@ -2222,96 +2362,87 @@
+     }
+ 
+     if page == .ghostMode {
++        let ru = strings.languageCode.hasPrefix("ru")
++        let expanded = inlineExpanded.contains("settings2.ghostOtherActions")
++        var result: [GhostBaseSettingsEntry] = [
++            .header(0, strings.ghostMode),
++            .toggle(0, 1, GhostBaseKey.ghostEnabled, ru ? "Включить режим призрака" : "Enable Ghost Mode", state.ghostEnabled),
++            .header(1, ru ? "Действия" : "Actions"),
++            .toggle(1, 1, GhostBaseKey.readMessages, strings.readGhost, state.readMessages, enabled: state.ghostEnabled),
++            .toggle(1, 2, GhostBaseKey.typingActions, strings.typing, state.typingActions, enabled: state.ghostEnabled),
++            .toggle(1, 3, GhostBaseKey.recordingActions, strings.recording, state.recordingActions, enabled: state.ghostEnabled),
++            .toggle(1, 4, GhostBaseKey.uploadingActions, strings.uploading, state.uploadingActions, enabled: state.ghostEnabled),
++            .ghostDisclosure(1, 5, ru ? "Другие действия" : "Other Actions", expanded, state.ghostEnabled)
++        ]
++        if expanded {
++            result.append(.toggle(1, 6, GhostBaseKey.stickerActivity, strings.choosingSticker, state.stickerActivity, enabled: state.ghostEnabled))
++            result.append(.toggle(1, 7, GhostBaseKey.gameActivity, strings.gameActivity, state.gameActivity, enabled: state.ghostEnabled))
++            result.append(.toggle(1, 8, GhostBaseKey.emojiActivity, strings.choosingEmoji, state.emojiActivity, enabled: state.ghostEnabled))
++        }
++        result.append(contentsOf: [
++            .header(2, ru ? "Присутствие" : "Presence"),
++            .toggle(2, 1, GhostBaseKey.presence, strings.hideOnline, state.presence, enabled: state.ghostEnabled),
++            .header(3, ru ? "Отправка" : "Sending"),
++            .toggle(3, 1, GhostBaseKey.scheduledSend, strings.scheduledSend, state.scheduledSend, enabled: state.ghostEnabled),
++            .header(4, ru ? "Исключения" : "Exceptions"),
++            .ghostDisclosure(4, 1, ru ? "Исключения" : "Exceptions", nil, state.ghostEnabled)
++        ])
++        return result
++    }
++
++    if page == .messages {
++        let ru = strings.languageCode.hasPrefix("ru")
++        let retainExcluded = JerkgramRetentionRuntime.configuration(accountPeerId: context.account.peerId.toInt64()).accountPolicy.retainExcludedChats
+         return [
+-            .header(0, strings.ghostMode),
+-            .toggle(0, 1, GhostBaseKey.readMessages, strings.readGhost, state.readMessages),
+-            .toggle(0, 2, GhostBaseKey.typingActions, strings.typing, state.typingActions),
+-            .toggle(0, 3, GhostBaseKey.recordingActions, strings.recording, state.recordingActions),
+-            .toggle(0, 4, GhostBaseKey.uploadingActions, strings.uploading, state.uploadingActions),
+-            .toggle(0, 5, GhostBaseKey.stickerActivity, strings.choosingSticker, state.stickerActivity),
+-            .toggle(0, 6, GhostBaseKey.gameActivity, strings.gameActivity, state.gameActivity),
+-            .toggle(0, 7, GhostBaseKey.emojiActivity, strings.choosingEmoji, state.emojiActivity),
+-            .toggle(0, 8, GhostBaseKey.presence, strings.hideOnline, state.presence),
+-            .toggle(0, 9, GhostBaseKey.scheduledSend, strings.scheduledSend, state.scheduledSend)
++            .messagesPreview(0, state.showDeleted, state.showEditHistory, state.deletedPortableReplies),
++            .header(1, strings.deletedMessages),
++            .toggle(1, 1, GhostBaseKey.saveDeleted, strings.saveDeletedMessages, state.saveDeleted),
++            .toggle(1, 2, GhostBaseKey.showDeleted, strings.deletedMessages, state.showDeleted),
++            .toggle(1, 3, GhostBaseKey.preserveDeletedMedia, strings.saveDeletedMedia, state.preserveDeletedMedia),
++            .header(2, strings.editHistory),
++            .toggle(2, 1, GhostBaseKey.saveEditHistory, strings.saveEditHistory, state.saveEditHistory),
++            .toggle(2, 2, GhostBaseKey.showEditHistory, strings.editHistory, state.showEditHistory),
++            .header(3, strings.textSending),
++            .selector(3, 1, strings.sendStyle, state.sendTextStyle),
++            .header(4, strings.deletedReplies),
++            .toggle(4, 1, GhostBaseKey.deletedPortableReplies, strings.portableReply, state.deletedPortableReplies),
++            .info(4, strings.portableReplyHint),
++            .header(5, ru ? "Чаты" : "Chats"),
++            .toggle(5, 1, "settings2.retainedChats", ru ? "Оставлять чаты после исключения" : "Keep Chats After Removal", retainExcluded),
++            .header(6, strings.blockedUsers),
++            .toggle(6, 1, GhostBaseKey.hideBlockedMessages, strings.hideBlockedMessages, state.hideBlockedMessages),
++            .toggle(6, 2, GhostBaseKey.hideBlockedReactions, strings.hideBlockedReactions, state.hideBlockedReactions),
+         ]
+     }
+ 
+-    if page == .messages {
+-        return [
+-            .header(0, strings.deletedMessages),
+-            .toggle(0, 1, GhostBaseKey.saveDeleted, strings.saveDeletedMessages, state.saveDeleted),
+-            .toggle(0, 2, GhostBaseKey.showDeleted, strings.deletedMessages, state.showDeleted),
+-
+-            .header(1, strings.editHistory),
+-            .toggle(1, 3, GhostBaseKey.saveEditHistory, strings.saveEditHistory, state.saveEditHistory),
+-            .toggle(1, 4, GhostBaseKey.showEditHistory, strings.editHistory, state.showEditHistory),
+-
+-            .info(1, strings.savedDataHint),
+-
+-            .header(2, strings.textSending),
+-            .selector(
+-                2,
+-                5,
+-                strings.sendStyle,
+-                state.sendTextStyle
+-            ),
+-            .stylePreview(
+-                2,
+-                6,
+-                state.sendTextStyle
+-            ),
+-            .info(
+-                2,
+-                strings.sendStyleHint
+-            ),
+-            .header(4, strings.deletedReplies),
+-            .toggle(
+-                4,
+-                90,
+-                GhostBaseKey.deletedPortableReplies,
+-                strings.portableReply,
+-                state.deletedPortableReplies
+-            ),
+-            .toggle(
+-                4,
+-                91,
+-                GhostBaseKey.preserveDeletedMedia,
+-                strings.saveDeletedMedia,
+-                state.preserveDeletedMedia
+-            ),
+-            .info(
+-                4,
+-                strings.portableReplyHint
+-            ),
+-        
+-            .header(5, strings.blockedUsers),
+-            .toggle(5, 1, GhostBaseKey.hideBlockedMessages, strings.hideBlockedMessages, state.hideBlockedMessages),
+-            .toggle(5, 2, GhostBaseKey.hideBlockedReactions, strings.hideBlockedReactions, state.hideBlockedReactions),
+-        ]
+-    }
+-
+     if page == .protectedContent {
++        let ru = strings.languageCode.hasPrefix("ru")
+         return [
+             .header(0, strings.protectedContent),
+             .toggle(0, 1, GhostBaseKey.protectedEnabled, strings.protectionEnabled, state.protectedEnabled),
+-            .toggle(0, 2, GhostBaseKey.protectedGalleryShare, strings.shareFromGallery, state.protectedGalleryShare),
+-            .toggle(0, 3, GhostBaseKey.protectedGallerySave, strings.saveFromGallery, state.protectedGallerySave),
+-            .toggle(0, 4, GhostBaseKey.protectedGalleryCopy, strings.copyFromGallery, state.protectedGalleryCopy),
+-            .toggle(0, 5, GhostBaseKey.chatSave, strings.saveFromChat, state.chatSave),
+-            .toggle(0, 6, GhostBaseKey.chatCopy, strings.copyFromChat, state.chatCopy),
+-            .toggle(0, 7, GhostBaseKey.chatForward, strings.forwardFromChat, state.chatForward),
+-            .toggle(0, 8, GhostBaseKey.allowScreenshots, strings.allowScreenshots, state.allowScreenshots),
+-            .toggle(0, 9, GhostBaseKey.allowScreenRecording, strings.allowScreenRecording, state.allowScreenRecording)
++            .header(1, ru ? "В галерее" : "Gallery"),
++            .toggle(1, 1, GhostBaseKey.protectedGalleryShare, strings.shareFromGallery, state.protectedGalleryShare),
++            .toggle(1, 2, GhostBaseKey.protectedGallerySave, strings.saveFromGallery, state.protectedGallerySave),
++            .toggle(1, 3, GhostBaseKey.protectedGalleryCopy, strings.copyFromGallery, state.protectedGalleryCopy),
++            .header(2, ru ? "В чате" : "Chat"),
++            .toggle(2, 1, GhostBaseKey.chatSave, strings.saveFromChat, state.chatSave),
++            .toggle(2, 2, GhostBaseKey.chatCopy, strings.copyFromChat, state.chatCopy),
++            .toggle(2, 3, GhostBaseKey.chatForward, strings.forwardFromChat, state.chatForward),
++            .header(3, ru ? "Снимки и запись экрана" : "Screenshots and Recording"),
++            .toggle(3, 1, GhostBaseKey.allowScreenshots, strings.allowScreenshots, state.allowScreenshots),
++            .toggle(3, 2, GhostBaseKey.allowScreenRecording, strings.allowScreenRecording, state.allowScreenRecording)
+         ]
+     }
+ 
+     if page == .mediaStories {
+         return [
+-            .header(0, strings.mediaAndStories),
+-            .toggle(0, 1, GhostBaseKey.oneTimeScreenshots, strings.oneTimeScreenshots, state.oneTimeScreenshots),
+-            .toggle(0, 2, GhostBaseKey.oneTimeScreenRecording, strings.oneTimeScreenRecording, state.oneTimeScreenRecording),
+-            .toggle(0, 3, GhostBaseKey.oneTimeSave, strings.oneTimeMedia, state.oneTimeSave),
+-            .toggle(0, 4, GhostBaseKey.storySave, strings.storySave, state.storySave),
++            .mediaAnimation(0),
++            .header(1, strings.languageCode.hasPrefix("ru") ? "Одноразовые медиа" : "View-Once Media"),
++            .toggle(1, 1, GhostBaseKey.oneTimeScreenshots, strings.oneTimeScreenshots, state.oneTimeScreenshots),
++            .toggle(1, 2, GhostBaseKey.oneTimeScreenRecording, strings.oneTimeScreenRecording, state.oneTimeScreenRecording),
++            .toggle(1, 3, GhostBaseKey.oneTimeSave, strings.oneTimeMedia, state.oneTimeSave),
++            .header(2, strings.languageCode.hasPrefix("ru") ? "Истории" : "Stories"),
++            .toggle(2, 1, GhostBaseKey.storySave, strings.storySave, state.storySave),
+         ]
+     }
+ 
+@@ -2345,10 +2476,8 @@
+             .header(0, strings.about),
+             .researchAction(0, 1, strings.languageCode.hasPrefix("ru") ? "Канал Jerkgram" : "Jerkgram Channel", "https://t.me/JerkgramApp"),
+             .researchAction(0, 2, strings.languageCode.hasPrefix("ru") ? "Сообщество" : "Community", "https://t.me/JerkgramCommunity"),
+-            .header(1, strings.version),
+-            .aboutValue(1, 1, strings.jerkgramVersion, JerkgramReleaseIdentity.displayVersion),
+-            .aboutValue(1, 2, strings.build, JerkgramReleaseIdentity.build),
+-            .aboutValue(1, 3, strings.telegramBase, JerkgramReleaseIdentity.telegramBase),
++            .researchAction(0, 3, "GitHub", "https://github.com/jerkgram/Jerkgram-iOS"),
++            .researchAction(0, 4, strings.languageCode.hasPrefix("ru") ? "Поддержать проект" : "Support the Project", "settings2Support"),
+             .header(2, strings.privacy),
+             .telemetryToggle(2, 1, strings.anonymousAnalytics, jerkgramTelemetryEnabled()),
+             .info(2, strings.anonymousAnalyticsDescription),
+@@ -2805,7 +2934,7 @@
+     case "appearance":
+         page = .appearance
+     case "debugResearch":
+-        page = .debugResearch
++        page = jerkgramResearchSettingsVisible ? .debugResearch : .home
+     case "about":
+         page = .about
+     default:
+@@ -3010,9 +3139,15 @@
+     context: AccountContext,
+     page: GhostBaseSettingsPage
+ ) -> ViewController {
++    JerkgramGhostModePolicy.shared.reload(accountPeerId: context.account.peerId.toInt64())
+     let initialState = GhostBaseSettingsState.load(accountPeerId: context.account.peerId.toInt64())
+ 
+     let statePromise = ValuePromise(initialState, ignoreRepeated: false)
++    // Transient per-screen UI state: no account storage or runtime policy changes.
++    // Default expanded: preserve all original visible Telegram settings rows.
++    let initialInlineExpanded: Set<String> = [GhostBaseKey.profileEnabled]
++    let inlineExpandedValue = Atomic(value: initialInlineExpanded)
++    let inlineExpandedPromise = ValuePromise(initialInlineExpanded, ignoreRepeated: true)
+     let stateValue = Atomic(value: initialState)
+     let accountPeerId = context.account.peerId.toInt64()
+     // Each pushed page owns a snapshot. Refresh it on appearance so retained
+@@ -3454,6 +3589,8 @@
+     let aboutCommunitySignal = aboutFeed("JerkgramCommunity")
+     var openAboutChannelImpl: ((EnginePeer) -> Void)?
+     var openProjectLinkImpl: ((String) -> Void)?
++    var openSupportImpl: (() -> Void)?
++    var presentPreviewImpl: ((ViewController) -> Void)?
+     var sharePerformanceImpl: (() -> Void)?
+ 
+     let arguments = GhostBaseSettingsArguments(
+@@ -3462,7 +3599,9 @@
+             openAboutChannelImpl?(peer)
+         },
+         runResearchAction: { action in
+-            if action == "https://t.me/JerkgramApp" || action == "https://t.me/JerkgramCommunity" {
++            if action == "settings2Support" { openSupportImpl?(); return }
++            if action == "settings2GhostExceptions" { pushController?(jerkgramGhostExceptionsController(context: context)); return }
++            if action == "https://t.me/JerkgramApp" || action == "https://t.me/JerkgramCommunity" || action == "https://github.com/jerkgram/Jerkgram-iOS" {
+                 openProjectLinkImpl?(action)
+                 return
+             }
+@@ -3837,12 +3976,27 @@
+             }
+         },
+         updateBool: { key, value in
++        if key == "settings2.retainedChats" {
++            var configuration = JerkgramRetentionRuntime.configuration(accountPeerId: context.account.peerId.toInt64())
++            configuration.accountPolicy.retainExcludedChats = value
++            do {
++                try JerkgramRetentionRuntime.save(configuration)
++                statePromise.set(stateValue.with { $0 })
++            } catch {
++                // Keep the last persisted setting visible when a write fails.
++                reloadSettings()
++            }
++            return
++        }
+         let premiumKeys: Set<String> = [JerkgramAppIconAccess.preferenceKey, JerkgramSponsoredContentPolicy.preferenceKey, JerkgramTranslationSettings.preferenceKey, JerkgramLocalPremiumPolicy.savedTagsKey, "jerkgram.LocalPremium.EmojiStatus", "jerkgram.LocalPremium.ProfileColors"]
+         guard !premiumKeys.contains(key) || JerkgramLocalPremiumPolicy.enabled else { return }
+         updateState { state in
+             var updated = state
++            guard state.ghostEnabled || !jerkgramGhostConfiguredFlags(state).keys.contains(key) else { return updated }
+ 
+             switch key {
++            case GhostBaseKey.ghostEnabled:
++                updated.ghostEnabled = value
+             case JerkgramLocalPremiumPolicy.preferenceKey:
+                 UserDefaults.standard.set(value, forKey: JerkgramLocalPremiumPolicy.preferenceKey)
+                 JerkgramLocalPremiumPolicy.update(masterEnabled: value)
+@@ -3964,12 +4118,7 @@
+ 
+             case GhostBaseKey.presence:
+                 updated.presence = value
+-                if value {
+-                    context.account.shouldKeepOnlinePresence.set(.single(false))
+-                } else {
+-                    context.account.shouldKeepOnlinePresence.set(.single(false))
+-                    context.account.shouldKeepOnlinePresence.set(.single(true))
+-                }
++
+ 
+             case GhostBaseKey.scheduledSend:
+                 updated.scheduledSend = value
+@@ -4010,6 +4159,12 @@
+                 updated.protectedEnabled = true
+             }
+ 
++            if updated.ghostEnabled != state.ghostEnabled || updated.presence != state.presence {
++                context.account.shouldKeepOnlinePresence.set(.single(false))
++                if !(updated.ghostEnabled && updated.presence) {
++                    context.account.shouldKeepOnlinePresence.set(.single(true))
++                }
++            }
+             return updated
+         }
+     }, openPage: { selectedPage in
+@@ -4032,6 +4187,16 @@
+         openDownloadBoostImpl?()
+     }, openSendTextStyle: {
+         openSendTextStyleImpl?()
++    }, toggleInlineDisclosure: { key in
++        let next = inlineExpandedValue.modify { current -> Set<String> in
++            var updated = current
++            if updated.contains(key) { updated.remove(key) }
++            else { updated.insert(key) }
++            return updated
++        }
++        inlineExpandedPromise.set(next)
++    }, presentPreviewController: { previewController in
++        presentPreviewImpl?(previewController)
+     })
+ 
+     let performanceChanges: Signal<Int, NoError> = page == .about ? Signal { subscriber in
+@@ -4040,17 +4205,21 @@
+         return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
+     } : .single(0)
+ 
++    let stateAndDisclosure = combineLatest(jerkgramImportRefreshStateSignal, inlineExpandedPromise.get(), aboutVisibility.get())
+     let signal = combineLatest(
+         context.sharedContext.presentationData,
+-        jerkgramImportRefreshStateSignal,
++        stateAndDisclosure,
+         aboutChannelSignal,
+         aboutCommunitySignal,
+         performanceChanges,
+         context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+     )
+     |> deliverOnMainQueue
+-    |> map { presentationData, state, aboutChannelState, aboutCommunityState, _, ownPeer
++    |> map { presentationData, stateAndInline, aboutChannelState, aboutCommunityState, _, ownPeer
+         -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        let state = stateAndInline.0
++        let inlineExpanded = stateAndInline.1
++        let screenVisible = stateAndInline.2
+         let persistentBotAccount = UserDefaults.standard.bool(forKey: "jerkgram.BotAccount.\(context.account.peerId.toInt64())")
+         let isBotAccount: Bool
+         if case let .user(user)? = ownPeer {
+@@ -4075,10 +4244,12 @@
+                 isBotAccount: isBotAccount,
+                 strings: presentationData.strings.jerkgram,
+                 aboutChannelState: aboutChannelState,
+-                aboutCommunityState: aboutCommunityState
++                aboutCommunityState: aboutCommunityState,
++                inlineExpanded: inlineExpanded
+             ),
+             style: .blocks,
+-            animateChanges: false
++            headerItem: page == .localPremium ? JerkgramPremiumSettingsHeaderItem(theme: presentationData.theme, visible: screenVisible) : (page == .about ? JerkgramAboutSettingsHeaderItem(theme: presentationData.theme, strings: presentationData.strings) : nil),
++            animateChanges: page == .home || page == .ghostMode
+         )
+ 
+         return (controllerState, (listState, arguments))
+@@ -4089,9 +4260,7 @@
+         state: signal
+     )
+     controller.refreshSettingsOnAppearance = reloadSettings
+-    if page == .about {
+-        controller.aboutVisibilityChanged = { visible in aboutVisibility.set(visible) }
+-    }
++    controller.aboutVisibilityChanged = { visible in aboutVisibility.set(visible) }
+     controller.diagnosticRoute = page == .about ? "about" : "settingsSubpage"
+     sharePerformanceImpl = { [weak controller] in
+         guard let root = controller?.view.window?.rootViewController else { return }
+@@ -4104,6 +4273,14 @@
+             popover.permittedArrowDirections = []
+         }
+         presenter.present(activity, animated: true)
++    }
++
++    presentPreviewImpl = { [weak controller] previewController in
++        controller?.present(previewController, in: .window(.root))
++    }
++
++    openSupportImpl = { [weak controller] in
++        controller?.present(jerkgramDonationController(context: context), in: .window(.root))
+     }
+ 
+     openProjectLinkImpl = { [weak controller] url in
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutSettingsHeaderItem.swift
+@@ -0,0 +1,125 @@
++import Foundation
++import UIKit
++import Display
++import AsyncDisplayKit
++import TelegramPresentationData
++import ItemListUI
++
++final class JerkgramAboutSettingsHeaderItem: ItemListControllerHeaderItem {
++    let theme: PresentationTheme
++    let strings: PresentationStrings
++
++    init(theme: PresentationTheme, strings: PresentationStrings) {
++        self.theme = theme
++        self.strings = strings
++    }
++
++    func isEqual(to: ItemListControllerHeaderItem) -> Bool {
++        guard let item = to as? JerkgramAboutSettingsHeaderItem else { return false }
++        return self.theme === item.theme && self.strings === item.strings
++    }
++
++    func node(current: ItemListControllerHeaderItemNode?) -> ItemListControllerHeaderItemNode {
++        if let current = current as? JerkgramAboutSettingsHeaderNode {
++            current.update(item: self)
++            return current
++        }
++        return JerkgramAboutSettingsHeaderNode(item: self)
++    }
++}
++
++private final class JerkgramAboutSettingsHeaderNode: ItemListControllerHeaderItemNode {
++    private var item: JerkgramAboutSettingsHeaderItem
++    private let container = ASDisplayNode()
++    private let iconNode = ASImageNode()
++    private let titleNode = ImmediateTextNode()
++    private let detailsNode = ImmediateTextNode()
++    private var validLayout: ContainerViewLayout?
++    private var contentSize = CGSize.zero
++    private var contentOffset: CGFloat = 0.0
++    private var navigationInset: CGFloat = 0.0
++
++    init(item: JerkgramAboutSettingsHeaderItem) {
++        self.item = item
++        super.init()
++        self.isUserInteractionEnabled = false
++        self.iconNode.image = Self.bundledAppIcon()
++        self.iconNode.contentMode = .scaleAspectFit
++        self.iconNode.cornerRadius = 14.0
++        self.iconNode.clipsToBounds = true
++        self.iconNode.isAccessibilityElement = false
++        self.titleNode.maximumNumberOfLines = 0
++        self.detailsNode.maximumNumberOfLines = 0
++        self.titleNode.textAlignment = .center
++        self.detailsNode.textAlignment = .center
++        self.titleNode.isAccessibilityElement = true
++        self.titleNode.accessibilityTraits = .header
++        self.detailsNode.isAccessibilityElement = true
++        self.addSubnode(self.container)
++        self.container.addSubnode(self.iconNode)
++        self.container.addSubnode(self.titleNode)
++        self.container.addSubnode(self.detailsNode)
++    }
++
++    // Read the primary app icon's actual generated names. Icon Composer builds
++    // may expose no loadable PNG, so use the existing Steel Solid app icon then.
++    private static func bundledAppIcon() -> UIImage? {
++        if let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any],
++           let primary = icons["CFBundlePrimaryIcon"] as? [String: Any] {
++            let names = primary["CFBundleIconFiles"] as? [String] ?? []
++            for name in names.reversed() {
++                if let image = UIImage(named: name, in: Bundle.main, compatibleWith: nil) {
++                    return image
++                }
++            }
++        }
++        // AppDelegate's PresentationAppIcon and ThemeSettingsAppIconItem use
++        // this same bundled image name; Telegram/BUILD includes its alticon PNGs.
++        return UIImage(named: "JerkGramSteelSolid", in: Bundle.main, compatibleWith: nil)
++    }
++
++    func update(item: JerkgramAboutSettingsHeaderItem) {
++        self.item = item
++        if let layout = self.validLayout {
++            let _ = self.updateLayout(layout: layout, transition: .immediate)
++        }
++    }
++
++    override func updateLayout(layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) -> CGFloat {
++        self.validLayout = layout
++        let labels = self.item.strings.jerkgram
++        let details = "\(labels.jerkgramVersion): \(JerkgramReleaseIdentity.displayVersion)\n\(labels.build): \(JerkgramReleaseIdentity.build)\n\(labels.telegramBase): \(JerkgramReleaseIdentity.telegramBase)"
++        // Telegram's centered header fonts; measure every line at the user's
++        // current Dynamic Type size rather than clipping to a fixed-height box.
++        let titleFont = UIFontMetrics(forTextStyle: .headline).scaledFont(for: Font.semibold(20.0))
++        let detailsFont = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: Font.regular(15.0))
++        self.titleNode.attributedText = NSAttributedString(string: "Jerkgram", font: titleFont, textColor: self.item.theme.list.itemPrimaryTextColor, paragraphAlignment: .center)
++        self.detailsNode.attributedText = NSAttributedString(string: details, font: detailsFont, textColor: self.item.theme.list.freeTextColor, paragraphAlignment: .center)
++        self.titleNode.accessibilityLabel = "Jerkgram"
++        self.detailsNode.accessibilityLabel = details
++        let left = layout.safeInsets.left + 24.0
++        let width = max(1.0, layout.size.width - left - layout.safeInsets.right - 24.0)
++        let centerX = left + width / 2.0
++        let constrained = CGSize(width: width, height: .greatestFiniteMagnitude)
++        let titleSize = self.titleNode.updateLayout(constrained)
++        let detailsSize = self.detailsNode.updateLayout(constrained)
++        let iconSide: CGFloat = 64.0
++        self.iconNode.frame = CGRect(x: floor(centerX - iconSide / 2.0), y: 16.0, width: iconSide, height: iconSide)
++        self.titleNode.frame = CGRect(x: floor(centerX - titleSize.width / 2.0), y: 92.0, width: titleSize.width, height: titleSize.height)
++        let detailsY = self.titleNode.frame.maxY + 6.0
++        self.detailsNode.frame = CGRect(x: floor(centerX - detailsSize.width / 2.0), y: detailsY, width: detailsSize.width, height: detailsSize.height)
++        let height = max(180.0, self.detailsNode.frame.maxY + 16.0)
++        self.contentSize = CGSize(width: layout.size.width, height: height)
++        // ItemListUI places this header outside the scroll view and adds our
++        // returned height to its navigation inset. Follow that native contract.
++        self.navigationInset = (layout.navigationBarStatusBarHeight ?? 0.0) + 44.0
++        self.updateContentOffset(self.contentOffset, transition: .immediate)
++        // ItemListUI treats headers taller than 300 pt as including navigation.
++        return height > 300.0 ? height + self.navigationInset : height
++    }
++
++    override func updateContentOffset(_ contentOffset: CGFloat, transition: ContainedViewLayoutTransition) {
++        self.contentOffset = contentOffset
++        self.container.frame = CGRect(origin: CGPoint(x: 0.0, y: self.navigationInset - contentOffset), size: self.contentSize)
++    }
++}
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
+@@ -1,19 +1,32 @@
+ import Foundation
++import UIKit
++import StorageUsageScreen
++import AlertUI
+ import Display
+ import SwiftSignalKit
+ import TelegramPresentationData
+ import ItemListUI
+ import AccountContext
++import TelegramCore
+ import JerkgramCore
+ 
+ private final class JerkgramDataAndBackupListController: ItemListController {
++    var refreshStorage: (() -> Void)?
++    var importObserver: NSObjectProtocol?
++    override func viewWillAppear(_ animated: Bool) {
++        super.viewWillAppear(animated)
++        self.refreshStorage?()
++    }
+     deinit {
++        if let observer = self.importObserver { NotificationCenter.default.removeObserver(observer) }
+         JerkgramWave1Instrumentation.add("liveDataBackupControllers", -1)
+     }
+ }
+ 
+ private struct JerkgramDataUIState: Equatable {
+     var configuration: JerkgramRetentionConfiguration
++    var measurement: JerkgramLocalStorageMeasurement? = nil
++    var isCleaning = false
+ }
+ 
+ private final class JerkgramDataUIArguments {
+@@ -112,38 +125,43 @@
+ 
+ private func jerkgramDataEntries(state: JerkgramDataUIState, strings: JerkgramStrings) -> [JerkgramDataUIEntry] {
+     let policy = state.configuration.accountPolicy
+-    let summary = strings.build124DataSummary(
+-        jerkgramDurationTitle(policy.historyDuration, strings: strings),
+-        jerkgramMediaLimitTitle(policy.mediaByteLimit, strings: strings),
+-        state.configuration.accountPeerId
+-    )
++    let ru = strings.languageCode.hasPrefix("ru")
++    let measured = state.measurement
++    func size(_ value: Int64?) -> String {
++        guard let value else { return ru ? "Подсчёт…" : "Calculating…" }
++        return ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
++    }
+     var entries: [JerkgramDataUIEntry] = [
+-        .summary(0, 1, strings.dataAndBackup, summary),
++        .summary(0, 1, ru ? "Восстановленные медиа" : "Recovered Media", size(measured?.recoveredMediaBytes)),
++        .summary(0, 2, ru ? "История сообщений" : "Message History", size(measured?.messageHistoryBytes)),
++        .summary(0, 3, ru ? "История профилей" : "Profile History", size(measured?.profileHistoryBytes)),
++        .summary(0, 4, ru ? "Другие данные" : "Other Data", size(measured?.otherBytes)),
+         .header(1, strings.retentionRules),
+         .action(1, 1, strings.historyDuration, jerkgramDurationTitle(policy.historyDuration, strings: strings), "duration"),
+         .action(1, 2, strings.recoveredMediaLimit, jerkgramMediaLimitTitle(policy.mediaByteLimit, strings: strings), "media"),
+         .toggle(1, 3, strings.archiveSecretChats, "secretChats", policy.archiveSecretChats),
+-
+         .action(1, 4, strings.perChatRules, "", "perChat"),
+-        .action(1, 5, strings.cleanupExpired, "", "cleanup"),
+-        .toggle(1, 6, strings.languageCode == "ru" ? "Оставлять чаты после исключения" : "Keep Chats After Removal", "excludedHistory", policy.retainExcludedChats),
++        .header(2, ru ? "Управление данными" : "Manage Data"),
++        .action(2, 1, state.isCleaning ? (ru ? "Очистка…" : "Cleaning…") : strings.cleanupExpired, "", "cleanup"),
+     ]
++    if measured?.incomplete == true {
++        entries.append(.info(0, ru ? "Часть файлов недоступна. Показан неполный объём." : "Some files are unavailable. The measured size is incomplete."))
++    }
+     if policy.historyDuration == .forever && policy.mediaByteLimit == .unlimited {
+         entries.append(.info(1, strings.foreverUnlimitedWarning))
+     }
+     entries.append(contentsOf: [
+-        .header(2, strings.backup),
+-        .action(2, 1, strings.exportArchive, strings.archiveFormat, "export"),
+-        .action(2, 2, strings.importArchive, strings.archiveFormat, "import"),
+-        .info(2, strings.backupAccountHint(state.configuration.accountPeerId)),
+-        .info(3, strings.languageCode == "ru" ? "После исключения чат остаётся в списке с уже загруженной перепиской и сведениями. Доступен только просмотр. Включите до исключения." : "After removal, keep the chat in the list with locally loaded history and information. Read-only. Enable before removal."),
++        .header(3, strings.backup),
++        .action(3, 1, strings.exportArchive, strings.archiveFormat, "export"),
++        .action(3, 2, strings.importArchive, strings.archiveFormat, "import"),
++        .info(3, strings.backupAccountHint(state.configuration.accountPeerId)),
+     ])
+-    // Explicit experimental action is always reachable after bot account removal.
+-    entries.append(contentsOf: [
+-        .header(4, "BOTBRIDGE1"),
+-        .action(4, 1, strings.languageCode == "ru" ? "Экспорт диагностики BOTBRIDGE1" : "Export BOTBRIDGE1 Diagnostics", "", "botbridgeDiagnostics"),
+-        .info(4, strings.languageCode == "ru" ? "Обезличенная экспериментальная диагностика. Содержимое сообщений и общий журнал не включаются." : "Redacted experimental diagnostics. Message content and general logs are excluded."),
+-    ])
++    if jerkgramResearchSettingsVisible {
++        entries.append(contentsOf: [
++            .header(4, "BOTBRIDGE1"),
++            .action(4, 1, ru ? "Экспорт диагностики BOTBRIDGE1" : "Export BOTBRIDGE1 Diagnostics", "", "botbridgeDiagnostics"),
++        ])
++    }
+     return entries
+ }
+ 
+@@ -156,32 +174,76 @@
+     let statePromise = ValuePromise(initial, ignoreRepeated: true)
+     weak var actionTarget: ItemListController?
+ 
++    var measuring = false
++    weak var clearProgress: JerkgramStorageClearProgressView?
++
++    func showFailure() {
++        guard let controller = actionTarget else { return }
++        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++        let ru = presentationData.strings.jerkgram.languageCode.hasPrefix("ru")
++        controller.present(textAlertController(context: context, title: nil, text: ru ? "Операция не завершена. Попробуйте ещё раз." : "The operation did not finish. Please try again.", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++    }
++
+     func update(_ transform: (inout JerkgramRetentionConfiguration) -> Void) {
+-        let value = stateValue.modify { current in
+-            var current = current
+-            transform(&current.configuration)
+-            try? JerkgramRetentionRuntime.save(current.configuration)
+-            return current
+-        }
+-        statePromise.set(value)
++        guard !stateValue.with({ $0.isCleaning }) else { return }
++        var next = stateValue.with { $0 }
++        transform(&next.configuration)
++        do {
++            try JerkgramRetentionRuntime.save(next.configuration)
++            let _ = stateValue.modify { _ in next }
++            statePromise.set(next)
++        } catch { showFailure() }
++    }
++
++    func refreshStorage() {
++        guard !measuring, !stateValue.with({ $0.isCleaning }) else { return }
++        measuring = true
++        let accountRoot = jerkgramDataCoreRootURL().appendingPathComponent("accounts", isDirectory: true).appendingPathComponent(String(accountPeerId), isDirectory: true)
++        let mediaRoot = URL(fileURLWithPath: context.engine.resources.mediaBasePath, isDirectory: true).appendingPathComponent("ghostbase-deleted-media", isDirectory: true)
++        let profileRoot = URL(fileURLWithPath: context.account.basePath, isDirectory: true).appendingPathComponent("jerkgram-profile-history", isDirectory: true)
++        Queue.concurrentDefaultQueue().async {
++            let measured = JerkgramLocalStorageMeasurement.measure(accountDirectory: accountRoot, mediaDirectory: mediaRoot, profileDirectory: profileRoot)
++            Queue.mainQueue().async {
++                measuring = false
++                let next = stateValue.modify { current -> JerkgramDataUIState in
++                    var current = current
++                    current.measurement = measured
++                    current.configuration = JerkgramRetentionRuntime.configuration(accountPeerId: accountPeerId)
++                    return current
++                }
++                statePromise.set(next)
++            }
++        }
+     }
+ 
+     let durations: [JerkgramHistoryDuration] = [.disabled, .days7, .days30, .days90, .forever]
+     let mediaLimits: [JerkgramMediaByteLimit] = [.disabled, .megabytes250, .megabytes500, .gigabytes1, .gigabytes2, .gigabytes5, .unlimited]
+     let arguments = JerkgramDataUIArguments(action: { action in
++        guard !stateValue.with({ $0.isCleaning }) else { return }
+         switch action {
+-        case "duration":
+-            update { configuration in
+-                let current = configuration.accountPolicy.historyDuration
+-                configuration.accountPolicy.historyDuration = durations[(durations.firstIndex(of: current)! + 1) % durations.count]
+-            }
+-        case "media":
+-            update { configuration in
+-                let current = configuration.accountPolicy.mediaByteLimit
+-                configuration.accountPolicy.mediaByteLimit = mediaLimits[(mediaLimits.firstIndex(of: current)! + 1) % mediaLimits.count]
+-            }
+-        case "botbridgeDiagnostics":
+-            if let controller = actionTarget { jerkgramPresentBotBridgeDiagnosticExport(context: context, controller: controller) }
++        case "duration", "media":
++            guard !stateValue.with({ $0.isCleaning }), let controller = actionTarget else { return }
++            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++            let strings = presentationData.strings.jerkgram
++            let sheet = ActionSheetController(presentationData: presentationData)
++            var choices: [ActionSheetItem] = []
++            if action == "duration" {
++                for value in durations {
++                    choices.append(ActionSheetCheckboxItem(title: jerkgramDurationTitle(value, strings: strings), label: "", value: value == stateValue.with({ $0.configuration.accountPolicy.historyDuration }), action: { _ in
++                        update { $0.accountPolicy.historyDuration = value }
++                        sheet.dismissAnimated()
++                    }))
++                }
++            } else {
++                for value in mediaLimits {
++                    choices.append(ActionSheetCheckboxItem(title: jerkgramMediaLimitTitle(value, strings: strings), label: "", value: value == stateValue.with({ $0.configuration.accountPolicy.mediaByteLimit }), action: { _ in
++                        update { $0.accountPolicy.mediaByteLimit = value }
++                        sheet.dismissAnimated()
++                    }))
++                }
++            }
++            sheet.setItemGroups([ActionSheetItemGroup(items: choices), ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { sheet.dismissAnimated() })])])
++            controller.present(sheet, in: .window(.root))
+         case "export":
+             if let controller = actionTarget { jerkgramPresentArchiveExport(context: context, controller: controller) }
+         case "import":
+@@ -204,22 +266,42 @@
+             }
+             actionTarget?.push(picker)
+         case "cleanup":
++            guard let controller = actionTarget, !stateValue.with({ $0.isCleaning }), let lease = JerkgramLocalStorageOperations.begin(accountPeerId: accountPeerId) else { return }
++            let next = stateValue.modify { current -> JerkgramDataUIState in
++                var current = current; current.isCleaning = true; return current
++            }
++            statePromise.set(next)
++            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++            let overlay = JerkgramStorageClearProgressView(presentationData: presentationData)
++            overlay.frame = controller.view.bounds
++            overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++            controller.view.addSubview(overlay)
++            overlay.updateLayout(size: controller.view.bounds.size, bottomInset: controller.view.safeAreaInsets.bottom)
++            clearProgress = overlay
+             Queue.concurrentDefaultQueue().async {
+-                let store = JerkgramJSONLEventStore(rootURL: jerkgramDataCoreRootURL())
+-                if let events = try? store.events(accountPeerId: accountPeerId, chatPeerId: nil) {
++                var failed = false
++                do {
++                    JerkgramCaptureRecorder.flushSynchronously()
++                    let store = JerkgramJSONLEventStore(rootURL: jerkgramDataCoreRootURL())
++                    try store.withExclusiveAccess {
++                        let events = try store.events(accountPeerId: accountPeerId, chatPeerId: nil)
++                        let configuration = JerkgramRetentionRuntime.configuration(accountPeerId: accountPeerId)
++                        let plan = JerkgramRetentionEngine.cleanupPlan(events: events, configuration: configuration, nowMs: Int64(Date().timeIntervalSince1970 * 1000.0))
++                        try JerkgramRetentionEngine.applyCleanup(accountPeerId: accountPeerId, originalEvents: events, plan: plan, mediaRootURL: jerkgramDataCoreRootURL(), eventStore: store)
++                    }
+                     let configuration = JerkgramRetentionRuntime.configuration(accountPeerId: accountPeerId)
+-                    let plan = JerkgramRetentionEngine.cleanupPlan(
+-                        events: events,
+-                        policy: configuration.accountPolicy,
+-                        nowMs: Int64(Date().timeIntervalSince1970 * 1000.0)
+-                    )
+-                    try? JerkgramRetentionEngine.applyCleanup(
+-                        accountPeerId: accountPeerId,
+-                        originalEvents: events,
+-                        plan: plan,
+-                        mediaRootURL: jerkgramDataCoreRootURL(),
+-                        eventStore: store
+-                    )
++                    _ = try jerkgramCleanupPreservedNativeMedia(account: context.account, configuration: configuration)
++                } catch { failed = true }
++                Queue.mainQueue().async {
++                    clearProgress?.setProgress(1.0)
++                    clearProgress?.removeFromSuperview()
++                    JerkgramLocalStorageOperations.end(accountPeerId: accountPeerId, lease: lease)
++                    let next = stateValue.modify { current -> JerkgramDataUIState in
++                        var current = current; current.isCleaning = false; return current
++                    }
++                    statePromise.set(next)
++                    if failed { showFailure() }
++                    refreshStorage()
+                 }
+             }
+         default:
+@@ -239,20 +321,27 @@
+         return (
+             ItemListControllerState(
+                 presentationData: ItemListPresentationData(presentationData),
+-                title: .text(strings.dataAndBackup),
++                title: .text(strings.languageCode.hasPrefix("ru") ? "Хранение и перенос данных" : "Storage and Data Transfer"),
+                 leftNavigationButton: nil, rightNavigationButton: nil,
+                 backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back)
+             ),
+             (ItemListNodeState(
+                 presentationData: ItemListPresentationData(presentationData),
+                 entries: jerkgramDataEntries(state: state, strings: strings),
+-                style: .blocks, animateChanges: false
++                style: .blocks,
++                headerItem: state.measurement.map { JerkgramStorageSettingsHeaderItem(theme: presentationData.theme, strings: presentationData.strings, measurement: $0) },
++                animateChanges: false
+             ), arguments as Any)
+         )
+     }
+     let controller = JerkgramDataAndBackupListController(context: context, state: signal)
+     JerkgramWave1Instrumentation.add("liveDataBackupControllers")
+     actionTarget = controller
++    controller.refreshStorage = refreshStorage
++    controller.importObserver = NotificationCenter.default.addObserver(forName: Notification.Name("JerkgramSettingsDidImport"), object: nil, queue: .main) { [weak controller] notification in
++        guard (notification.userInfo?["accountPeerId"] as? NSNumber)?.int64Value == accountPeerId else { return }
++        controller?.refreshStorage?()
++    }
+     return controller
+ }
+ 
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift
+@@ -0,0 +1,165 @@
++import Foundation
++import UIKit
++import AsyncDisplayKit
++import SwiftSignalKit
++import Display
++import AccountContext
++import TelegramPresentationData
++import QrCode
++
++// Owner-provided public recipient. Both supported tokens use this TON address.
++private let jerkgramDonationAddress = "UQArdzNSTkjUDwvAVR9xBqRRZeFL_jsWH866XDBSFCgU2zVo"
++
++public func jerkgramDonationController(context: AccountContext) -> ViewController {
++    return JerkgramDonationController(context: context)
++}
++
++private final class JerkgramDonationController: ActionSheetController {
++    private let isRussian: Bool
++    private var selectedCurrency = 0
++
++    init(context: AccountContext) {
++        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++        self.isRussian = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
++        super.init(theme: ActionSheetControllerTheme(presentationData: presentationData))
++
++        let heading = self.isRussian ? "Поддержать Jerkgram" : "Support Jerkgram"
++        let description = self.isRussian
++            ? "Добровольная поддержка развития проекта. Выберите валюту в сети TON."
++            : "Voluntary support for the project's development. Choose a currency on the TON network."
++        self.setItemGroups([
++            ActionSheetItemGroup(items: [
++                ActionSheetTextItem(title: "**\(heading)**\n\n\(description)", font: .large),
++                self.currencyItem(index: 0),
++                self.currencyItem(index: 1),
++                JerkgramDonationQrItem(),
++                JerkgramDonationAddressItem(),
++                self.copyItem(copied: false)
++            ]),
++            ActionSheetItemGroup(items: [
++                ActionSheetButtonItem(title: self.isRussian ? "Закрыть" : "Close", font: .bold, action: { [weak self] in
++                    self?.dismissAnimated()
++                })
++            ])
++        ])
++    }
++
++    required init(coder aDecoder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    private func currencyItem(index: Int) -> ActionSheetItem {
++        return ActionSheetCheckboxItem(
++            title: index == 0 ? "GRAM" : "USDT",
++            label: "TON",
++            value: self.selectedCurrency == index,
++            action: { [weak self] _ in
++                guard let self else {
++                    return
++                }
++                self.selectedCurrency = index
++                for currencyIndex in 0 ..< 2 {
++                    self.updateItem(groupIndex: 0, itemIndex: currencyIndex + 1, { _ in
++                        return self.currencyItem(index: currencyIndex)
++                    })
++                }
++                self.updateItem(groupIndex: 0, itemIndex: 5, { _ in
++                    return self.copyItem(copied: false)
++                })
++            }
++        )
++    }
++
++    private func copyItem(copied: Bool) -> ActionSheetItem {
++        let title: String
++        if copied {
++            title = self.isRussian ? "Адрес скопирован" : "Address copied"
++        } else {
++            title = self.isRussian ? "Скопировать адрес" : "Copy address"
++        }
++        return ActionSheetButtonItem(title: title, color: .accent, font: .bold, action: { [weak self] in
++            UIPasteboard.general.string = jerkgramDonationAddress
++            self?.updateItem(groupIndex: 0, itemIndex: 5, { [weak self] item in
++                return self?.copyItem(copied: true) ?? item
++            })
++        })
++    }
++}
++
++// Preserve the full native multiline address even when the group needs scrolling.
++// ActionSheetTextNode otherwise measures against the group's remaining height.
++private final class JerkgramDonationAddressItem: ActionSheetItem {
++    func node(theme: ActionSheetControllerTheme) -> ActionSheetItemNode {
++        return JerkgramDonationAddressNode(theme: theme)
++    }
++
++    func updateNode(_ node: ActionSheetItemNode) {
++    }
++}
++
++private final class JerkgramDonationAddressNode: ActionSheetItemNode {
++    private let textNode: ActionSheetItemNode
++
++    override init(theme: ActionSheetControllerTheme) {
++        self.textNode = ActionSheetTextItem(title: jerkgramDonationAddress, font: .large, parseMarkdown: false).node(theme: theme)
++        super.init(theme: theme)
++        self.addSubnode(self.textNode)
++    }
++
++    override func updateLayout(constrainedSize: CGSize, transition: ContainedViewLayoutTransition) -> CGSize {
++        let size = self.textNode.updateLayout(constrainedSize: CGSize(width: constrainedSize.width, height: .greatestFiniteMagnitude), transition: transition)
++        self.textNode.frame = CGRect(origin: .zero, size: size)
++        self.updateInternalLayout(size, constrainedSize: constrainedSize)
++        return size
++    }
++}
++
++// The QR content is custom; the sheet, choices, text and actions are Telegram's.
++private final class JerkgramDonationQrItem: ActionSheetItem {
++    func node(theme: ActionSheetControllerTheme) -> ActionSheetItemNode {
++        return JerkgramDonationQrNode(theme: theme)
++    }
++
++    func updateNode(_ node: ActionSheetItemNode) {
++        // This immutable item always renders the same owner-provided recipient.
++    }
++}
++
++private final class JerkgramDonationQrNode: ActionSheetItemNode {
++    private let plateNode = ASDisplayNode()
++    private let imageNode = TransformImageNode()
++
++    override init(theme: ActionSheetControllerTheme) {
++        super.init(theme: theme)
++        self.plateNode.backgroundColor = .white
++        self.plateNode.isUserInteractionEnabled = false
++        self.imageNode.isUserInteractionEnabled = false
++        self.imageNode.isAccessibilityElement = false
++        self.addSubnode(self.plateNode)
++        self.plateNode.addSubnode(self.imageNode)
++        self.imageNode.setSignal(qrCode(
++            string: jerkgramDonationAddress,
++            color: .black,
++            backgroundColor: .white,
++            icon: .none,
++            ecl: "Q"
++        ) |> map { $0.1 })
++    }
++
++    override func updateLayout(constrainedSize: CGSize, transition: ContainedViewLayoutTransition) -> CGSize {
++        let side = max(1.0, min(212.0, constrainedSize.width - 32.0))
++        let inset = min(16.0, side / 4.0)
++        let imageSize = CGSize(width: side - inset * 2.0, height: side - inset * 2.0)
++        let size = CGSize(width: constrainedSize.width, height: side + 24.0)
++        self.plateNode.frame = CGRect(x: floor((size.width - side) / 2.0), y: 12.0, width: side, height: side)
++        self.imageNode.asyncLayout()(TransformImageArguments(
++            corners: ImageCorners(),
++            imageSize: imageSize,
++            boundingSize: imageSize,
++            intrinsicInsets: .zero
++        ))()
++        self.imageNode.frame = CGRect(origin: CGPoint(x: inset, y: inset), size: imageSize)
++        self.updateInternalLayout(size, constrainedSize: constrainedSize)
++        return size
++    }
++}
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift
+@@ -0,0 +1,418 @@
++import Foundation
++import UIKit
++import AsyncDisplayKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import TelegramUIPreferences
++import ItemListUI
++import ItemListPeerItem
++import ItemListPeerActionItem
++import PresentationDataUtils
++import AccountContext
++
++private let ghostExceptionFlags: [JerkgramGhostFlag] = [
++    .readMessages, .typingActions, .recordingActions, .uploadingActions,
++    .stickerActivity, .gameActivity, .emojiActivity
++]
++
++private func ghostExceptionTitle(_ flag: JerkgramGhostFlag, russian: Bool) -> String {
++    switch flag {
++    case .readMessages: return russian ? "Прочтение сообщений" : "Read receipts"
++    case .typingActions: return russian ? "Набор текста" : "Typing"
++    case .recordingActions: return russian ? "Запись голоса и видео" : "Voice and video recording"
++    case .uploadingActions: return russian ? "Загрузка медиа и файлов" : "Media and file uploads"
++    case .stickerActivity: return russian ? "Выбор стикеров" : "Choosing stickers"
++    case .gameActivity: return russian ? "Игра" : "Playing games"
++    case .emojiActivity: return russian ? "Действия с эмодзи" : "Emoji interactions"
++    case .presence, .scheduledSend: return ""
++    }
++}
++
++private func ghostExceptionValue(_ value: JerkgramGhostPeerOverride, russian: Bool) -> String {
++    switch value {
++    case .inherit: return russian ? "По общей настройке" : "Use account setting"
++    case .suppress: return russian ? "Скрывать" : "Hide"
++    case .allow: return russian ? "Показывать" : "Show"
++    }
++}
++
++private struct GhostExceptionsState: Equatable {
++    var peerIds: Set<Int64>
++    var expanded: Set<Int64> = []
++    var editing = false
++    var revealed: Int64?
++    var overrides: [Int64: [JerkgramGhostFlag: JerkgramGhostPeerOverride]]
++}
++
++private final class GhostExceptionsArguments {
++    let context: AccountContext
++    let add: () -> Void
++    let open: (EnginePeer) -> Void
++    let expand: (Int64) -> Void
++    let remove: (Int64) -> Void
++    let reveal: (EnginePeer.Id?, EnginePeer.Id?) -> Void
++    let choose: (Int64, JerkgramGhostFlag) -> Void
++
++    init(context: AccountContext, add: @escaping () -> Void, open: @escaping (EnginePeer) -> Void,
++         expand: @escaping (Int64) -> Void, remove: @escaping (Int64) -> Void,
++         reveal: @escaping (EnginePeer.Id?, EnginePeer.Id?) -> Void,
++         choose: @escaping (Int64, JerkgramGhostFlag) -> Void) {
++        self.context = context
++        self.add = add
++        self.open = open
++        self.expand = expand
++        self.remove = remove
++        self.reveal = reveal
++        self.choose = choose
++    }
++}
++
++// The underlying Telegram peer item owns avatar/name layout, separators, swipe
++// deletion and profile selection. Only its trailing arrow gets an independent
++// 44-point control. No shared ItemListPeerItem implementation is modified.
++private final class GhostDisclosureButton: UIButton {
++    var action: (() -> Void)?
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.addTarget(self, action: #selector(pressed), for: .touchUpInside)
++        self.isExclusiveTouch = true
++    }
++
++    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++    @objc private func pressed() { self.action?() }
++}
++
++private final class GhostExceptionPeerItem: ListViewItem, ItemListRevealOptionsStatefulItem {
++    let base: ListViewItem
++    let sectionId: ItemListSectionId
++    let hasActiveRevealOptions: Bool
++    let editing: Bool
++    let expanded: Bool
++    let buttonTitle: String
++    let theme: PresentationTheme
++    let toggle: () -> Void
++    private static let disclosureTag = 0x4a474558
++
++    var neighborDescriptor: AnyEquatable { self.base.neighborDescriptor }
++    var selectable: Bool { self.base.selectable }
++
++    init(base: ListViewItem, sectionId: ItemListSectionId, editing: Bool, revealed: Bool,
++         expanded: Bool, buttonTitle: String, theme: PresentationTheme, toggle: @escaping () -> Void) {
++        self.base = base
++        self.sectionId = sectionId
++        self.editing = editing
++        self.hasActiveRevealOptions = revealed
++        self.expanded = expanded
++        self.buttonTitle = buttonTitle
++        self.theme = theme
++        self.toggle = toggle
++    }
++
++    private func configure(_ node: ListViewItemNode, params: ListViewItemLayoutParams) {
++        let host: UIView
++        if let peerNode = node as? ItemListPeerItemNode {
++            host = peerNode.controlsContainer.view
++        } else {
++            host = node.view
++        }
++        let button: GhostDisclosureButton
++        if let current = host.viewWithTag(Self.disclosureTag) as? GhostDisclosureButton {
++            button = current
++        } else {
++            button = GhostDisclosureButton(frame: .zero)
++            button.tag = Self.disclosureTag
++            host.addSubview(button)
++        }
++        button.frame = CGRect(x: max(0.0, params.width - params.rightInset - 44.0),
++            y: floor((node.contentSize.height - 44.0) * 0.5), width: 44.0, height: 44.0)
++        let previousTitle = button.accessibilityLabel
++        button.action = self.toggle
++        button.setImage(PresentationResourcesItemList.disclosureArrowImage(self.theme), for: .normal)
++        button.imageView?.transform = CGAffineTransform(rotationAngle: self.expanded ? -.pi / 2.0 : .pi / 2.0)
++        button.accessibilityLabel = self.buttonTitle
++        button.accessibilityTraits = [.button]
++        button.isHidden = self.editing || self.hasActiveRevealOptions
++        // The peer row is one VoiceOver element. Preserve its profile activation
++        // and native delete actions; expose expansion as a separate custom action.
++        var actions = node.view.accessibilityCustomActions ?? []
++        if let previousTitle = previousTitle { actions.removeAll(where: { $0.name == previousTitle }) }
++        if !button.isHidden {
++            actions.append(UIAccessibilityCustomAction(name: self.buttonTitle, actionHandler: { [toggle = self.toggle] _ in
++                toggle()
++                return true
++            }))
++        }
++        node.view.accessibilityCustomActions = actions.isEmpty ? nil : actions
++    }
++
++    func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void,
++        params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors,
++        completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
++        self.base.nodeConfiguredForParams(async: async, params: params, synchronousLoads: synchronousLoads,
++            neighbors: neighbors, completion: { node, getApply in
++                completion(node, {
++                    let (ready, apply) = getApply()
++                    return (ready, { info in
++                        apply(info)
++                        self.configure(node, params: params)
++                    })
++                })
++            })
++    }
++
++    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode,
++        params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation,
++        completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
++        self.base.updateNode(async: async, node: node, params: params, neighbors: neighbors,
++            animation: animation, completion: { layout, apply in
++                completion(layout, { info in
++                    apply(info)
++                    self.configure(node(), params: params)
++                })
++            })
++    }
++
++    func selected(listView: ListView) { self.base.selected(listView: listView) }
++}
++
++private enum GhostExceptionEntryId: Hashable {
++    case add
++    case explanation
++    // Resolution changes replace the native node type (fallback vs avatar row).
++    case peer(Int64, Bool)
++    case flag(Int64, JerkgramGhostFlag)
++    case remove(Int64)
++}
++
++private struct GhostExceptionEntry: ItemListNodeEntry {
++    let stableId: GhostExceptionEntryId
++    let index: Int
++    let section: ItemListSectionId
++    let peer: EnginePeer?
++    let title: String
++    let label: String
++    let expanded: Bool
++    let editing: Bool
++    let revealed: Bool
++    let dateTimeFormat: PresentationDateTimeFormat
++    let nameOrder: PresentationPersonNameOrder
++
++    static func < (lhs: GhostExceptionEntry, rhs: GhostExceptionEntry) -> Bool { lhs.index < rhs.index }
++
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        let arguments = arguments as! GhostExceptionsArguments
++        switch self.stableId {
++        case .add:
++            return ItemListPeerActionItem(presentationData: presentationData, systemStyle: .glass,
++                icon: PresentationResourcesItemList.plusIconImage(presentationData.theme), title: self.title,
++                sectionId: self.section, height: .compactPeerList, editing: false, action: arguments.add)
++        case .explanation:
++            return ItemListTextItem(presentationData: presentationData, text: .plain(self.title), sectionId: self.section)
++        case let .peer(id, _):
++            let base: ListViewItem
++            if let peer = self.peer {
++                base = ItemListPeerItem(presentationData: presentationData, systemStyle: .glass,
++                    dateTimeFormat: self.dateTimeFormat, nameDisplayOrder: self.nameOrder,
++                    context: arguments.context, peer: peer, presence: nil, text: .none, label: .none,
++                    editing: ItemListPeerItemEditing(editable: true, editing: self.editing, revealed: self.revealed),
++                    enabled: true, selectable: true, sectionId: self.section,
++                    action: { arguments.open(peer) }, setPeerIdWithRevealedOptions: arguments.reveal,
++                    removePeer: { _ in arguments.remove(id) })
++            } else {
++                // Never fabricate a peer object for removed or unavailable peers.
++                base = ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass,
++                    title: self.title, label: "", sectionId: self.section, style: .blocks, disclosureStyle: .none, action: nil)
++            }
++            return GhostExceptionPeerItem(base: base, sectionId: self.section, editing: self.editing && self.peer != nil,
++                revealed: self.revealed, expanded: self.expanded, buttonTitle: self.label, theme: presentationData.theme,
++                toggle: { arguments.expand(id) })
++        case let .flag(id, flag):
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass,
++                title: self.title, label: self.label, sectionId: self.section, style: .blocks,
++                action: { arguments.choose(id, flag) })
++        case let .remove(id):
++            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass,
++                title: self.title, kind: .destructive, alignment: .natural, sectionId: self.section,
++                style: .blocks, action: { arguments.remove(id) })
++        }
++    }
++}
++
++public func jerkgramGhostExceptionsController(context: AccountContext) -> ViewController {
++    let policy = JerkgramGhostModePolicy.shared
++    let accountId = context.account.peerId.toInt64()
++    policy.reload(accountPeerId: accountId)
++    let stored = policy.peerOverrides(accountPeerId: accountId)
++    let initial = GhostExceptionsState(peerIds: Set(stored.keys), overrides: stored)
++    let stateValue = Atomic(value: initial)
++    let statePromise = ValuePromise(initial, ignoreRepeated: true)
++    let updateState: (@escaping (GhostExceptionsState) -> GhostExceptionsState) -> Void = { f in
++        statePromise.set(stateValue.modify(f))
++    }
++    var presentImpl: ((ViewController, ViewControllerPresentationArguments?) -> Void)?
++    var pushImpl: ((ViewController) -> Void)?
++    let disposables = DisposableSet()
++    let pickerDisposable = MetaDisposable()
++    disposables.add(pickerDisposable)
++
++    let arguments = GhostExceptionsArguments(context: context, add: {
++        let data = context.sharedContext.currentPresentationData.with { $0 }
++        let russian = data.strings.baseLanguageCode.lowercased().hasPrefix("ru")
++        let picker = context.sharedContext.makeContactMultiselectionController(ContactMultiselectionControllerParams(
++            context: context, mode: .chatSelection(ContactMultiselectionControllerMode.ChatSelection(
++                title: russian ? "Добавить исключения" : "Add Exceptions",
++                searchPlaceholder: data.strings.PrivacySettings_SearchUsersPlaceholder,
++                selectedChats: Set(), additionalCategories: nil, chatListFilters: nil,
++                onlyUsers: false, disableChannels: true, disableBots: false, disableContacts: false)),
++            filters: [.excludeSelf], alwaysEnabled: true))
++        pickerDisposable.set((picker.result |> take(1) |> deliverOnMainQueue).start(next: { [weak picker] result in
++            guard case let .result(peerIds, _) = result else { return }
++            let ids = peerIds.compactMap { value -> Int64? in
++                guard case let .peer(id) = value else { return nil }
++                return id.toInt64()
++            }
++            // No arbitrary suppress/allow default: new peers expand with inherit.
++            // A draft becomes persistent when the user picks an actual override.
++            updateState { current in
++                var state = current
++                state.peerIds.formUnion(ids)
++                state.expanded.formUnion(ids)
++                return state
++            }
++            picker?.dismiss()
++        }))
++        presentImpl?(picker, ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
++    }, open: { peer in
++        if let controller = context.sharedContext.makePeerInfoController(context: context,
++            updatedPresentationData: nil, peer: peer, mode: .generic,
++            avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) {
++            pushImpl?(controller)
++        }
++    }, expand: { id in
++        updateState { current in
++            var state = current
++            if state.expanded.contains(id) { state.expanded.remove(id) }
++            else { state.expanded.insert(id) }
++            return state
++        }
++    }, remove: { id in
++        policy.removePeerOverride(accountPeerId: accountId, peerId: id)
++        updateState { current in
++            var state = current
++            state.peerIds.remove(id)
++            state.expanded.remove(id)
++            state.overrides.removeValue(forKey: id)
++            if state.revealed == id { state.revealed = nil }
++            return state
++        }
++    }, reveal: { id, fromId in
++        updateState { current in
++            var state = current
++            if (id == nil && fromId?.toInt64() == state.revealed) || (id != nil && fromId == nil) {
++                state.revealed = id?.toInt64()
++            }
++            return state
++        }
++    }, choose: { id, flag in
++        let data = context.sharedContext.currentPresentationData.with { $0 }
++        let russian = data.strings.baseLanguageCode.lowercased().hasPrefix("ru")
++        let sheet = ActionSheetController(presentationData: data)
++        var items: [ActionSheetItem] = [ActionSheetTextItem(title: ghostExceptionTitle(flag, russian: russian))]
++        for value in [JerkgramGhostPeerOverride.inherit, .suppress, .allow] {
++            items.append(ActionSheetButtonItem(title: ghostExceptionValue(value, russian: russian), action: { [weak sheet] in
++                sheet?.dismissAnimated()
++                // Ignore a stale sheet if its peer was removed while presented.
++                guard stateValue.with({ $0.peerIds.contains(id) }) else { return }
++                policy.update(accountPeerId: accountId, peerOverrides: [id: [flag: value]])
++                let snapshot = policy.peerOverrides(accountPeerId: accountId)
++                updateState { current in
++                    var state = current
++                    state.overrides = snapshot
++                    return state
++                }
++            }))
++        }
++        sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
++            ActionSheetButtonItem(title: data.strings.Common_Cancel, action: { [weak sheet] in sheet?.dismissAnimated() })
++        ])])
++        presentImpl?(sheet, nil)
++    })
++
++    let peers = statePromise.get()
++    |> map { $0.peerIds }
++    |> distinctUntilChanged
++    |> mapToSignal { ids -> Signal<[Int64: EnginePeer], NoError> in
++        if ids.isEmpty { return .single([:]) }
++        return context.engine.data.subscribe(EngineDataMap(ids.map { TelegramEngine.EngineData.Item.Peer.Peer(id: EnginePeer.Id($0)) }))
++        |> map { values -> [Int64: EnginePeer] in
++            var result: [Int64: EnginePeer] = [:]
++            for (id, maybePeer) in values {
++                if let peer = maybePeer { result[id.toInt64()] = peer }
++            }
++            return result
++        }
++    }
++    let signal = combineLatest(context.sharedContext.presentationData, statePromise.get(), peers)
++    |> deliverOnMainQueue
++    |> map { data, state, peers -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        let russian = data.strings.baseLanguageCode.lowercased().hasPrefix("ru")
++        var entries: [GhostExceptionEntry] = []
++        func append(_ id: GhostExceptionEntryId, section: Int32, peer: EnginePeer? = nil,
++            title: String = "", label: String = "", expanded: Bool = false, revealed: Bool = false) {
++            entries.append(GhostExceptionEntry(stableId: id, index: entries.count, section: section,
++                peer: peer, title: title, label: label, expanded: expanded, editing: state.editing,
++                revealed: revealed, dateTimeFormat: data.dateTimeFormat, nameOrder: data.nameDisplayOrder))
++        }
++        append(.add, section: 0, title: russian ? "Добавить исключение" : "Add Exception")
++        append(.explanation, section: 0, title: russian
++            ? "Исключения действуют, когда режим призрака включён. По общей настройке — использовать переключатель аккаунта."
++            : "Exceptions apply while Ghost Mode is on. Use account setting follows the account's switch.")
++        for (index, id) in state.peerIds.sorted().enumerated() {
++            let section = Int32(index + 1)
++            let expanded = state.expanded.contains(id)
++            append(.peer(id, peers[id] != nil), section: section, peer: peers[id],
++                title: russian ? "Недоступный чат · \(id)" : "Unavailable chat · \(id)",
++                label: expanded ? (russian ? "Свернуть настройки" : "Collapse settings")
++                    : (russian ? "Развернуть настройки" : "Expand settings"),
++                expanded: expanded, revealed: state.revealed == id)
++            if expanded {
++                for flag in ghostExceptionFlags {
++                    append(.flag(id, flag), section: section, title: ghostExceptionTitle(flag, russian: russian),
++                        label: ghostExceptionValue(state.overrides[id]?[flag] ?? .inherit, russian: russian))
++                }
++            }
++            if expanded || state.editing {
++                append(.remove(id), section: section, title: russian ? "Удалить исключение" : "Delete Exception")
++            }
++        }
++        let navigationButton: ItemListNavigationButton? = state.peerIds.isEmpty ? nil : ItemListNavigationButton(
++            content: .text(state.editing ? data.strings.Common_Done : data.strings.Common_Edit),
++            style: state.editing ? .bold : .regular, enabled: true, action: {
++                updateState { current in
++                    var state = current
++                    state.editing = !state.editing
++                    state.revealed = nil
++                    return state
++                }
++            })
++        let presentation = ItemListPresentationData(data)
++        return (ItemListControllerState(presentationData: presentation,
++            title: .text(russian ? "Исключения" : "Exceptions"), leftNavigationButton: nil,
++            rightNavigationButton: navigationButton, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back),
++            animateChanges: true),
++            (ItemListNodeState(presentationData: presentation, entries: entries, style: .blocks,
++                emptyStateItem: nil, animateChanges: true), arguments))
++    }
++    |> afterDisposed { disposables.dispose() }
++    let controller = ItemListController(context: context, state: signal)
++    presentImpl = { [weak controller] child, arguments in
++        controller?.present(child, in: .window(.root), with: arguments)
++    }
++    pushImpl = { [weak controller] child in
++        (controller?.navigationController as? NavigationController)?.pushViewController(child)
++    }
++    return controller
++}
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift
+@@ -0,0 +1,68 @@
++import Foundation
++
++struct JerkgramLocalStorageMeasurement: Equatable {
++    var recoveredMediaBytes: Int64 = 0
++    var messageHistoryBytes: Int64 = 0
++    var profileHistoryBytes: Int64 = 0
++    var otherBytes: Int64 = 0
++    var incomplete = false
++
++    // Called only by the storage screen's utility worker, never during list layout.
++    static func measure(accountDirectory: URL, mediaDirectory: URL, profileDirectory: URL) -> Self {
++        var result = Self()
++        func files(_ directory: URL, add: (URL, Int64) -> Void) {
++            let manager = FileManager.default
++            var isDirectory: ObjCBool = false
++            guard manager.fileExists(atPath: directory.path, isDirectory: &isDirectory) else { return }
++            guard (try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else {
++                result.incomplete = true
++                return
++            }
++            guard isDirectory.boolValue,
++                  let enumeration = manager.enumerator(
++                    at: directory,
++                    includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
++                    options: [.skipsHiddenFiles],
++                    errorHandler: { _, _ in result.incomplete = true; return true }
++                  ) else { result.incomplete = true; return }
++            for case let url as URL in enumeration {
++                do {
++                    let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
++                    if values.isSymbolicLink == true { enumeration.skipDescendants(); continue }
++                    guard values.isRegularFile == true else { continue }
++                    add(url, Int64(max(0, values.fileSize ?? 0)))
++                } catch { result.incomplete = true }
++            }
++        }
++        files(accountDirectory) { url, bytes in
++            if url.lastPathComponent == "events.jsonl" { result.messageHistoryBytes += bytes }
++            else { result.otherBytes += bytes }
++        }
++        files(mediaDirectory) { _, bytes in result.recoveredMediaBytes += bytes }
++        // Includes SQLite, its WAL/SHM and retained migration files in this account only.
++        files(profileDirectory) { _, bytes in result.profileHistoryBytes += bytes }
++        return result
++    }
++}
++
++// One operation per account: the UI does not enqueue repeated cleanup requests.
++// Archive integration must acquire this same lease before mutating account data.
++enum JerkgramLocalStorageOperations {
++    private static let lock = NSLock()
++    private static var leases: [Int64: UUID] = [:]
++
++    static func begin(accountPeerId: Int64) -> UUID? {
++        lock.lock()
++        defer { lock.unlock() }
++        guard leases[accountPeerId] == nil, leases.count < 64 else { return nil }
++        let lease = UUID()
++        leases[accountPeerId] = lease
++        return lease
++    }
++
++    static func end(accountPeerId: Int64, lease: UUID) {
++        lock.lock()
++        defer { lock.unlock() }
++        if leases[accountPeerId] == lease { leases.removeValue(forKey: accountPeerId) }
++    }
++}
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift
+@@ -0,0 +1,206 @@
++import Foundation
++import UIKit
++import AsyncDisplayKit
++import SwiftSignalKit
++import Display
++import TelegramCore
++import TelegramPresentationData
++import ItemListUI
++import AccountContext
++import ContextUI
++
++// Settings-only sample data: never inserted into the account or sent to a peer.
++final class JerkgramMessagesPreviewItem: ListViewItem, ItemListItem {
++    let context: AccountContext
++    let presentationData: PresentationData
++    let showDeleted: Bool
++    let showEditHistory: Bool
++    let portableReply: Bool
++    let sectionId: ItemListSectionId
++    let presentController: (ViewController) -> Void
++
++    init(context: AccountContext, presentationData: PresentationData, showDeleted: Bool, showEditHistory: Bool, portableReply: Bool, sectionId: ItemListSectionId, presentController: @escaping (ViewController) -> Void) {
++        self.context = context
++        self.presentationData = presentationData
++        self.showDeleted = showDeleted
++        self.showEditHistory = showEditHistory
++        self.portableReply = portableReply
++        self.sectionId = sectionId
++        self.presentController = presentController
++    }
++
++    func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
++        Queue.mainQueue().async {
++            let node = JerkgramMessagesPreviewNode()
++            node.configure(item: self, params: params, neighbors: neighbors, completion: { layout, apply in
++                node.contentSize = layout.contentSize
++                node.insets = layout.insets
++                completion(node, { (nil, { _ in apply() }) })
++            })
++        }
++    }
++
++    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
++        Queue.mainQueue().async {
++            guard let node = node() as? JerkgramMessagesPreviewNode else { return }
++            node.configure(item: self, params: params, neighbors: neighbors, completion: { layout, apply in
++                completion(layout, { _ in apply() })
++            })
++        }
++    }
++
++    var russian: Bool { self.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru") }
++    var original: String { self.russian ? "Встречаемся в 18:00." : "Let's meet at 18:00." }
++    var edited: String { self.russian ? "Встречаемся в 19:00." : "Let's meet at 19:00." }
++    var deleted: String { self.russian ? "Я забронировала столик." : "I booked a table." }
++    var reply: String { self.russian ? "Спасибо, до встречи!" : "Thanks, see you there!" }
++    var author: String { self.russian ? "Анна" : "Anna" }
++    var historyTitle: String { self.russian ? "История изменений" : "Edit history" }
++
++    func sampleMessages() -> [EngineMessage] {
++        let peerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(1))
++        let otherPeerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(2))
++        let authorPeer = TelegramUser(id: peerId, accessHash: nil, firstName: self.author, lastName: "", username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
++        let outgoingPeer = TelegramUser(id: otherPeerId, accessHash: nil, firstName: "", lastName: "", username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
++        var peers = EngineSimpleDictionary<EnginePeer.Id, EngineRawPeer>()
++        peers[peerId] = authorPeer
++        peers[otherPeerId] = outgoingPeer
++        func message(id: Int32, text: String, outgoing: Bool = false, attributes: [EngineMessage.Attribute] = [], associated: EngineSimpleDictionary<EngineMessage.Id, EngineRawMessage> = EngineSimpleDictionary()) -> EngineRawMessage {
++            return EngineRawMessage(stableId: UInt32(id), stableVersion: 0, id: EngineMessage.Id(peerId: peerId, namespace: 0, id: id), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 66000 + id * 60, flags: outgoing ? [] : [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: outgoing ? outgoingPeer : authorPeer, text: text, attributes: attributes, media: [], peers: peers, associatedMessages: associated, associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
++        }
++        let deleted = message(id: 1, text: self.deleted, attributes: [GhostBaseMessageAttribute(originalText: self.deleted, editHistoryTexts: [], editHistoryDates: [], isDeleted: true, deletedAt: 66120)])
++        let edited = message(id: 2, text: self.edited, attributes: [
++            EditedMessageAttribute(date: 66200, isHidden: false),
++            GhostBaseMessageAttribute(originalText: self.original, editHistoryTexts: [self.original, self.edited], editHistoryDates: ["18:00", "18:01"], isDeleted: false, deletedAt: 0)
++        ])
++        var messages: [EngineMessage] = []
++        if self.showDeleted { messages.append(EngineMessage(deleted)) }
++        messages.append(EngineMessage(edited))
++        if self.portableReply {
++            // Same text transport as ghostBaseBuildPortableDeletedReply: author and
++            // source in a BlockQuote, then user text. No server reply reference.
++            let quote = self.author + "\n" + self.deleted
++            let entities = [
++                MessageTextEntity(range: 0 ..< (self.author as NSString).length, type: .Bold),
++                MessageTextEntity(range: 0 ..< (quote as NSString).length, type: .BlockQuote(isCollapsed: false))
++            ]
++            messages.append(EngineMessage(message(id: 3, text: quote + "\n\n" + self.reply, outgoing: true, attributes: [TextEntitiesMessageAttribute(entities: entities)])))
++        } else {
++            var associated = EngineSimpleDictionary<EngineMessage.Id, EngineRawMessage>()
++            associated[deleted.id] = deleted
++            messages.append(EngineMessage(message(id: 3, text: self.reply, outgoing: true, attributes: [ReplyMessageAttribute(messageId: deleted.id, threadMessageId: nil, quote: nil, isQuote: false, innerSubject: nil)], associated: associated)))
++        }
++        return messages
++    }
++
++    func openHistory(from view: UIView) {
++        guard self.showEditHistory else { return }
++        let action = ContextMenuActionItem(text: self.historyTitle, icon: { _ in nil }, action: { [weak self] _, dismiss in
++            dismiss(.default)
++            self?.presentHistory()
++        })
++        let controller = makeContextController(presentationData: self.presentationData, source: .reference(JerkgramPreviewContextSource(view: view)), items: .single(ContextController.Items(content: .list([.action(action)]))))
++        self.presentController(controller)
++    }
++
++    private func presentHistory() {
++        let sheet = ActionSheetController(presentationData: self.presentationData)
++        sheet.setItemGroups([
++            ActionSheetItemGroup(items: [
++                ActionSheetTextItem(title: "**\(self.historyTitle)**"),
++                ActionSheetTextItem(title: "18:00\n\(self.original)", font: .large, parseMarkdown: false),
++                ActionSheetTextItem(title: "18:01\n\(self.edited)", font: .large, parseMarkdown: false)
++            ]),
++            ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.russian ? "Закрыть" : "Close", action: { [weak sheet] in sheet?.dismissAnimated() })])
++        ])
++        self.presentController(sheet)
++    }
++}
++
++private final class JerkgramPreviewContextSource: ContextReferenceContentSource {
++    private let view: UIView
++    init(view: UIView) { self.view = view }
++    func transitionInfo() -> ContextControllerReferenceViewInfo? {
++        return ContextControllerReferenceViewInfo(referenceView: self.view, contentAreaInScreenSpace: mainWindowScreenBounds)
++    }
++}
++
++private final class JerkgramPreviewHistoryTarget: UIView {
++    var action: (() -> Void)?
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.backgroundColor = .clear
++        self.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(self.longPress(_:))))
++        self.isAccessibilityElement = true
++        self.accessibilityTraits = .button
++    }
++    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++    @objc private func longPress(_ recognizer: UILongPressGestureRecognizer) {
++        if recognizer.state == .began { self.action?() }
++    }
++    override func accessibilityActivate() -> Bool { self.action?(); return true }
++}
++
++private final class JerkgramMessagesPreviewNode: ListViewItemNode {
++    private let container = ASDisplayNode()
++    private var messageNodes: [ListViewItemNode] = []
++    // Keep the latest immutable item alive for the preview's menu callbacks.
++    private var item: JerkgramMessagesPreviewItem?
++
++    init() {
++        super.init(layerBacked: false)
++        self.container.subnodeTransform = CATransform3DMakeRotation(.pi, 0.0, 0.0, 1.0)
++        self.addSubnode(self.container)
++        self.clipsToBounds = true
++    }
++
++    func configure(item: JerkgramMessagesPreviewItem, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNodeLayout, @escaping () -> Void) -> Void) {
++        let data = item.presentationData
++        let messages = Array(item.sampleMessages().reversed())
++        let items = messages.map { message in
++            item.context.sharedContext.makeChatMessagePreviewItem(context: item.context, messages: [message], theme: data.theme, strings: data.strings, wallpaper: data.chatWallpaper, fontSize: data.chatFontSize, chatBubbleCorners: data.chatBubbleCorners, dateTimeFormat: data.dateTimeFormat, nameOrder: data.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: nil, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: true, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
++        }
++        var nodes: [ListViewItemNode] = []
++        func next(_ index: Int) {
++            if index == items.count {
++                let height = nodes.reduce(CGFloat(8.0)) { $0 + $1.frame.height }
++                let facets = itemListNeighbors(item: item, topFacet: neighbors.previous?.base(ItemListNeighborFacet.self), bottomFacet: neighbors.next?.base(ItemListNeighborFacet.self))
++                let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: height), insets: itemListNeighborsGroupedInsets(facets, params))
++                completion(layout, { [weak self] in
++                    guard let self else { return }
++                    self.item = item
++                    self.backgroundColor = data.theme.chatList.backgroundColor
++                    self.messageNodes.forEach { $0.removeFromSupernode() }
++                    self.messageNodes = nodes
++                    self.container.frame = CGRect(origin: .zero, size: layout.contentSize)
++                    var y: CGFloat = 4.0
++                    for node in nodes {
++                        self.container.addSubnode(node)
++                        node.updateFrame(CGRect(x: 0.0, y: y, width: node.frame.width, height: node.frame.height), within: layout.size)
++                        y += node.frame.height
++                    }
++                })
++                return
++            }
++            items[index].nodeConfiguredForParams(async: { $0() }, params: params, synchronousLoads: true, neighbors: ListViewItemNeighbors(previous: nil, next: nil), completion: { node, apply in
++                apply().1(ListViewItemApply())
++                node.isUserInteractionEnabled = false
++                if messages[index].id.id == 2 && item.showEditHistory {
++                    node.isUserInteractionEnabled = true
++                    let target = JerkgramPreviewHistoryTarget(frame: node.bounds)
++                    target.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++                    target.accessibilityLabel = item.edited
++                    target.accessibilityHint = item.historyTitle
++                    target.action = { [weak item, weak target] in
++                        guard let target else { return }
++                        item?.openHistory(from: target)
++                    }
++                    node.view.addSubview(target)
++                }
++                nodes.append(node)
++                next(index + 1)
++            })
++        }
++        next(0)
++    }
++}
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramPremiumSettingsHeaderItem.swift
+@@ -0,0 +1,111 @@
++import Foundation
++import UIKit
++import Display
++import AsyncDisplayKit
++import ItemListUI
++import ComponentFlow
++import TelegramPresentationData
++import PremiumStarComponent
++
++// Adapter only: the scene, star2 asset, renderer and effects remain Telegram's.
++final class JerkgramPremiumSettingsHeaderItem: ItemListControllerHeaderItem {
++    let theme: PresentationTheme
++    let visible: Bool
++
++    init(theme: PresentationTheme, visible: Bool) {
++        self.theme = theme
++        self.visible = visible
++    }
++
++    func isEqual(to: ItemListControllerHeaderItem) -> Bool {
++        guard let other = to as? JerkgramPremiumSettingsHeaderItem else { return false }
++        return self.theme === other.theme && self.visible == other.visible
++    }
++
++    func node(current: ItemListControllerHeaderItemNode?) -> ItemListControllerHeaderItemNode {
++        if let current = current as? JerkgramPremiumSettingsHeaderNode {
++            current.update(item: self)
++            return current
++        }
++        return JerkgramPremiumSettingsHeaderNode(item: self)
++    }
++}
++
++private final class JerkgramPremiumSettingsHeaderNode: ItemListControllerHeaderItemNode {
++    private var star: ComponentView<Empty>?
++    private var item: JerkgramPremiumSettingsHeaderItem
++    private var layout: ContainerViewLayout?
++    private var contentOffset: CGFloat = 0.0
++    private var inHierarchy = false
++    private var navigationInset: CGFloat = 0.0
++
++    init(item: JerkgramPremiumSettingsHeaderItem) {
++        self.item = item
++        super.init()
++        self.accessibilityElementsHidden = true
++    }
++
++    func update(item: JerkgramPremiumSettingsHeaderItem) {
++        self.item = item
++        self.updateStar()
++    }
++
++    override func didEnterHierarchy() {
++        super.didEnterHierarchy()
++        self.inHierarchy = true
++        self.updateStar()
++    }
++
++    override func didExitHierarchy() {
++        super.didExitHierarchy()
++        self.inHierarchy = false
++        self.updateStar()
++    }
++
++    private func updateStar() {
++        guard let layout = self.layout else { return }
++        // This version of PremiumStarComponent does not consume isVisible.
++        // Release its native scene/timer when the header leaves the screen.
++        guard self.item.visible && self.inHierarchy && self.contentOffset < 180.0 else {
++            self.star?.view?.removeFromSuperview()
++            self.star = nil
++            return
++        }
++        let star: ComponentView<Empty>
++        if let current = self.star { star = current }
++        else { star = ComponentView<Empty>(); self.star = star }
++        let size = star.update(
++            transition: .immediate,
++            component: AnyComponent(PremiumStarComponent(
++                theme: self.item.theme,
++                isIntro: true,
++                isVisible: self.item.visible && self.inHierarchy && self.contentOffset < 180.0,
++                hasIdleAnimations: false,
++                backgroundColor: self.item.theme.list.blocksBackgroundColor
++            )),
++            environment: {},
++            containerSize: CGSize(width: min(414.0, layout.size.width), height: 180.0)
++        )
++        if let view = star.view {
++            if view.superview == nil { self.view.addSubview(view) }
++            view.frame = CGRect(
++                x: floor((layout.size.width - size.width) / 2.0),
++                y: self.navigationInset - self.contentOffset,
++                width: size.width,
++                height: size.height
++            )
++        }
++    }
++
++    override func updateLayout(layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) -> CGFloat {
++        self.layout = layout
++        self.navigationInset = (layout.navigationBarStatusBarHeight ?? 0.0) + 44.0
++        self.updateStar()
++        return 180.0
++    }
++
++    override func updateContentOffset(_ contentOffset: CGFloat, transition: ContainedViewLayoutTransition) {
++        self.contentOffset = contentOffset
++        self.updateStar()
++    }
++}
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsVisibility.swift
+@@ -0,0 +1,2 @@
++// Kept as a single reversible presentation gate; no experimental data is removed.
++public var jerkgramResearchSettingsVisible: Bool { return false }
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramStorageSettingsHeaderItem.swift
+@@ -0,0 +1,72 @@
++import Foundation
++import UIKit
++import Display
++import AsyncDisplayKit
++import ItemListUI
++import TelegramPresentationData
++import StorageUsageScreen
++
++final class JerkgramStorageSettingsHeaderItem: ItemListControllerHeaderItem {
++    let theme: PresentationTheme
++    let strings: PresentationStrings
++    let measurement: JerkgramLocalStorageMeasurement
++
++    init(theme: PresentationTheme, strings: PresentationStrings, measurement: JerkgramLocalStorageMeasurement) {
++        self.theme = theme
++        self.strings = strings
++        self.measurement = measurement
++    }
++
++    func isEqual(to: ItemListControllerHeaderItem) -> Bool {
++        guard let other = to as? JerkgramStorageSettingsHeaderItem else { return false }
++        return self.theme === other.theme && self.strings === other.strings && self.measurement == other.measurement
++    }
++
++    func node(current: ItemListControllerHeaderItemNode?) -> ItemListControllerHeaderItemNode {
++        if let current = current as? JerkgramStorageSettingsHeaderNode {
++            current.update(item: self)
++            return current
++        }
++        return JerkgramStorageSettingsHeaderNode(item: self)
++    }
++}
++
++private final class JerkgramStorageSettingsHeaderNode: ItemListControllerHeaderItemNode {
++    private let chart = JerkgramStorageChartView(frame: .zero)
++    private var item: JerkgramStorageSettingsHeaderItem
++    private var layout: ContainerViewLayout?
++    private var contentOffset: CGFloat = 0.0
++    private var navigationInset: CGFloat = 0.0
++
++    init(item: JerkgramStorageSettingsHeaderItem) {
++        self.item = item
++        super.init()
++        self.view.addSubview(self.chart)
++    }
++
++    func update(item: JerkgramStorageSettingsHeaderItem) {
++        self.item = item
++        if let layout = self.layout { let _ = self.updateLayout(layout: layout, transition: .immediate) }
++    }
++
++    override func updateLayout(layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) -> CGFloat {
++        self.layout = layout
++        self.navigationInset = (layout.navigationBarStatusBarHeight ?? 0.0) + 44.0
++        let ru = self.item.strings.baseLanguageCode.lowercased().hasPrefix("ru")
++        let measurement = self.item.measurement
++        let categories = [
++            JerkgramStorageChartCategory(id: "media", title: ru ? "Восстановленные медиа" : "Recovered Media", bytes: measurement.recoveredMediaBytes, color: self.item.theme.list.itemAccentColor),
++            JerkgramStorageChartCategory(id: "messages", title: ru ? "История сообщений" : "Message History", bytes: measurement.messageHistoryBytes, color: self.item.theme.list.itemSecondaryTextColor),
++            JerkgramStorageChartCategory(id: "profiles", title: ru ? "История профилей" : "Profile History", bytes: measurement.profileHistoryBytes, color: self.item.theme.list.itemCheckColors.fillColor),
++            JerkgramStorageChartCategory(id: "other", title: ru ? "Другие данные" : "Other Data", bytes: measurement.otherBytes, color: self.item.theme.list.itemPrimaryTextColor)
++        ]
++        let size = self.chart.update(theme: self.item.theme, strings: self.item.strings, categories: categories, width: layout.size.width)
++        self.chart.frame = CGRect(x: 0.0, y: self.navigationInset - self.contentOffset, width: size.width, height: size.height)
++        return size.height
++    }
++
++    override func updateContentOffset(_ contentOffset: CGFloat, transition: ContainedViewLayoutTransition) {
++        self.contentOffset = contentOffset
++        self.chart.frame.origin.y = self.navigationInset - contentOffset
++    }
++}
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift
+@@ -0,0 +1,247 @@
++import Foundation
++
++public enum JerkgramGhostFlag: String, CaseIterable {
++    case readMessages = "jerkgram.GhostMode.ReadMessages"
++    case typingActions = "jerkgram.GhostMode.TypingActions"
++    case recordingActions = "jerkgram.GhostMode.HideRecording"
++    case uploadingActions = "jerkgram.GhostMode.HideUploading"
++    case stickerActivity = "jerkgram.GhostMode.HideStickerActivity"
++    case gameActivity = "jerkgram.GhostMode.HideGameActivity"
++    case emojiActivity = "jerkgram.GhostMode.HideEmojiActivity"
++    case presence = "jerkgram.GhostMode.Presence"
++    case scheduledSend = "jerkgram.GhostMode.ScheduledSend"
++
++    public var supportsPeerOverride: Bool {
++        switch self {
++        case .presence, .scheduledSend: return false
++        default: return true
++        }
++    }
++}
++
++public enum JerkgramGhostPeerOverride: Equatable {
++    case inherit
++    case suppress
++    case allow
++}
++
++/// Call reload on account activation, before querying. Queries never read defaults.
++/// All account and peer identifiers are canonical PeerId.toInt64() values.
++public final class JerkgramGhostModePolicy {
++    public static let shared = JerkgramGhostModePolicy()
++
++    /// A live Account owns one token. Duplicate contexts for the same account
++    /// share a reference count; the final token release makes it evictable.
++    public final class Registration {
++        private let release: () -> Void
++        fileprivate init(release: @escaping () -> Void) { self.release = release }
++        deinit { self.release() }
++    }
++
++    private struct Configuration {
++        var masterEnabled = true
++        var flags: [JerkgramGhostFlag: Bool] = [:]
++        var overrides: [Int64: [JerkgramGhostFlag: JerkgramGhostPeerOverride]] = [:]
++        var valid = true
++    }
++
++    private let defaults: UserDefaults
++    private let cacheLimit: Int
++    private let lock = NSLock()
++    private var configurations: [Int64: Configuration] = [:]
++    private var recency: [Int64] = []
++    private var registrations: [Int64: Int] = [:]
++
++    public init(defaults: UserDefaults = .standard, cacheLimit: Int = 8) {
++        self.defaults = defaults
++        self.cacheLimit = min(16, max(4, cacheLimit))
++    }
++
++    private func key(_ accountPeerId: Int64, _ suffix: String) -> String {
++        return "jerkgram.account.\(accountPeerId).setting.\(suffix)"
++    }
++
++    // UserDefaults stores booleans as CFBoolean NSNumbers. Reject numeric/string
++    // coercions: e.g. a corrupted integer/string must not enable privacy behavior.
++    private func boolean(_ object: Any) -> Bool? {
++        guard let number = object as? NSNumber,
++              String(cString: number.objCType) == String(cString: NSNumber(value: true).objCType),
++              number == NSNumber(value: true) || number == NSNumber(value: false) else {
++            return nil
++        }
++        return number.boolValue
++    }
++
++    private func readStored(_ accountPeerId: Int64) -> Configuration {
++        var result = Configuration()
++        if let value = defaults.object(forKey: key(accountPeerId, "jerkgram.GhostMode.Enabled")) {
++            if let enabled = boolean(value) { result.masterEnabled = enabled }
++            else { result.masterEnabled = false; result.valid = false }
++        }
++        for flag in JerkgramGhostFlag.allCases {
++            if let value = defaults.object(forKey: key(accountPeerId, flag.rawValue)) {
++                if let enabled = boolean(value) { result.flags[flag] = enabled }
++                else { result.valid = false }
++            }
++        }
++        guard let object = defaults.object(forKey: key(accountPeerId, "jerkgram.GhostMode.Exceptions")) else {
++            return result
++        }
++        guard let peers = object as? [String: Any] else {
++            result.valid = false
++            return result
++        }
++        for (peerKey, value) in peers {
++            guard let peerId = Int64(peerKey), String(peerId) == peerKey,
++                  let flags = value as? [String: Any] else {
++                result.valid = false
++                continue
++            }
++            for (flagKey, value) in flags {
++                guard let flag = JerkgramGhostFlag(rawValue: flagKey),
++                      flag.supportsPeerOverride, let enabled = boolean(value) else {
++                    result.valid = false
++                    continue
++                }
++                result.overrides[peerId, default: [:]][flag] = enabled ? .suppress : .allow
++            }
++        }
++        return result
++    }
++
++    private func cache(_ configuration: Configuration, for accountPeerId: Int64) {
++        configurations[accountPeerId] = configuration
++        touch(accountPeerId)
++        trimCache()
++    }
++
++    private func trimCache() {
++        // Live contexts are authoritative, never LRU victims. Only inactive
++        // snapshots consume the bounded spare cache; lifetime release reclaims
++        // excess entries without hot-path reads or a guessed account maximum.
++        while recency.count > max(cacheLimit, registrations.count) {
++            guard let index = recency.firstIndex(where: { registrations[$0] == nil }) else { break }
++            configurations.removeValue(forKey: recency.remove(at: index))
++        }
++    }
++
++    public func retain(accountPeerId: Int64) -> Registration {
++        lock.lock()
++        registrations[accountPeerId, default: 0] += 1
++        cache(readStored(accountPeerId), for: accountPeerId)
++        lock.unlock()
++        return Registration(release: { [weak self] in self?.release(accountPeerId: accountPeerId) })
++    }
++
++    private func release(accountPeerId: Int64) {
++        lock.lock()
++        defer { lock.unlock() }
++        if let count = registrations[accountPeerId], count > 1 { registrations[accountPeerId] = count - 1 }
++        else { registrations.removeValue(forKey: accountPeerId) }
++        trimCache()
++    }
++
++    private func touch(_ accountPeerId: Int64) {
++        recency.removeAll(where: { $0 == accountPeerId })
++        recency.append(accountPeerId)
++    }
++
++    public func reload(accountPeerId: Int64) {
++        lock.lock()
++        defer { lock.unlock() }
++        cache(readStored(accountPeerId), for: accountPeerId)
++    }
++
++    public func shouldSuppress(accountPeerId: Int64, peerId: Int64? = nil, flag: JerkgramGhostFlag) -> Bool {
++        lock.lock()
++        defer { lock.unlock() }
++        guard let config = configurations[accountPeerId] else { return false }
++        touch(accountPeerId)
++        guard config.valid, config.masterEnabled else { return false }
++        if flag.supportsPeerOverride, let peerId = peerId,
++           let override = config.overrides[peerId]?[flag] {
++            switch override {
++            case .suppress: return true
++            case .allow: return false
++            case .inherit: break
++            }
++        }
++        return config.flags[flag] ?? false
++    }
++
++    public func masterEnabled(accountPeerId: Int64) -> Bool {
++        lock.lock()
++        defer { lock.unlock() }
++        return configurations[accountPeerId]?.masterEnabled ?? false
++    }
++
++    public func configuredValue(accountPeerId: Int64, flag: JerkgramGhostFlag) -> Bool {
++        lock.lock()
++        defer { lock.unlock() }
++        return configurations[accountPeerId]?.flags[flag] ?? false
++    }
++
++    public func peerOverrides(accountPeerId: Int64) -> [Int64: [JerkgramGhostFlag: JerkgramGhostPeerOverride]] {
++        lock.lock()
++        defer { lock.unlock() }
++        return configurations[accountPeerId]?.overrides ?? [:]
++    }
++
++    /// One serialized account batch. Missing fields retain their stored values.
++    /// .inherit removes that flag; seven inherits remove the entire peer entry.
++    /// Presence/scheduledSend peer entries are ignored and never persisted.
++    public func update(
++        accountPeerId: Int64,
++        masterEnabled: Bool? = nil,
++        flags: [JerkgramGhostFlag: Bool] = [:],
++        peerOverrides: [Int64: [JerkgramGhostFlag: JerkgramGhostPeerOverride]] = [:]
++    ) {
++        lock.lock()
++        defer { lock.unlock() }
++        if let enabled = masterEnabled {
++            defaults.set(enabled, forKey: key(accountPeerId, "jerkgram.GhostMode.Enabled"))
++        }
++        for (flag, enabled) in flags {
++            defaults.set(enabled, forKey: key(accountPeerId, flag.rawValue))
++        }
++        if !peerOverrides.isEmpty {
++            var overrides = readStored(accountPeerId).overrides
++            for (peerId, values) in peerOverrides {
++                for (flag, value) in values where flag.supportsPeerOverride {
++                    switch value {
++                    case .inherit: overrides[peerId]?.removeValue(forKey: flag)
++                    case .suppress, .allow: overrides[peerId, default: [:]][flag] = value
++                    }
++                }
++                if overrides[peerId]?.isEmpty == true { overrides.removeValue(forKey: peerId) }
++            }
++            writeOverrides(overrides, accountPeerId: accountPeerId)
++        }
++        cache(readStored(accountPeerId), for: accountPeerId)
++    }
++
++    public func removePeerOverride(accountPeerId: Int64, peerId: Int64) {
++        lock.lock()
++        defer { lock.unlock() }
++        var overrides = readStored(accountPeerId).overrides
++        overrides.removeValue(forKey: peerId)
++        writeOverrides(overrides, accountPeerId: accountPeerId)
++        cache(readStored(accountPeerId), for: accountPeerId)
++    }
++
++    private func writeOverrides(
++        _ overrides: [Int64: [JerkgramGhostFlag: JerkgramGhostPeerOverride]], accountPeerId: Int64
++    ) {
++        var stored: [String: [String: Bool]] = [:]
++        for (peerId, values) in overrides {
++            for (flag, value) in values where flag.supportsPeerOverride {
++                switch value {
++                case .inherit: break
++                case .suppress: stored[String(peerId), default: [:]][flag.rawValue] = true
++                case .allow: stored[String(peerId), default: [:]][flag.rawValue] = false
++                }
++            }
++        }
++        defaults.set(stored, forKey: key(accountPeerId, "jerkgram.GhostMode.Exceptions"))
++    }
++}
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
+@@ -293,6 +293,7 @@
+         }
+     )
+ )
++    if jerkgramResearchSettingsVisible {
+     items[.ghostbase]!.append(
+     PeerInfoScreenDisclosureItem(
+         id: 6,
+@@ -307,6 +308,7 @@
+         }
+     )
+ )
++    }
+     items[.ghostbase]!.append(
+     PeerInfoScreenDisclosureItem(
+         id: 7,

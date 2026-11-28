@@ -1,0 +1,19 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "3f859fc3181e90ea970d31bdad24812347b61dba051ba7e83373acfa853d1141",
+  "owners": {
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift": {
+      "before_sha256": "cd47c93810cc61bbe7c99a8b876e969e2883b8a771500adb0993e7986e86badb",
+      "after_sha256": "19ac4ba2e01da982161f3ecd8a92c5f263eca66cf173f6a156c1554bb91330a2"
+    },
+    "submodules/TelegramCore/Sources/JerkgramProfileObserver.swift": {
+      "before_sha256": "fc83dc818e0f096c3c754c579cf0fb92461c6fe9ed4e3d0a095e600a44d3b642",
+      "after_sha256": "f97d5f711630b402edfeacc08b82f00c55c12e729d6a6b3f2b48e76a08aea51e"
+    },
+    "submodules/JerkgramCore/Sources/JerkgramStore.swift": {
+      "before_sha256": "030bdef0aa0cbb97438aae6f8ea2e21c6c513609548b13bc054143242a674a9a",
+      "after_sha256": "80567d330733273659302416461cfae2a1389f475708b98d0c9e1f5a5adccc0b"
+    }
+  },
+  "scope": "Same-account expanded archive; additive retryable history/media; Observer SQL atomic; native/app/device pending"
+}

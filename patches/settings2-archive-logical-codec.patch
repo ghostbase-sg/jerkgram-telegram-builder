@@ -1,0 +1,668 @@
+--- a/submodules/TelegramCore/Sources/JerkgramProfileHistoryStore.swift
++++ b/submodules/TelegramCore/Sources/JerkgramProfileHistoryStore.swift
+@@ -680,3 +680,356 @@
+         return "fnv1a64:" + String(hash, radix: 16)
+     }
+ }
++
++// MARK: Logical archive v1 (never a cipher database or key export)
++public enum JerkgramProfileArchiveError: Error {
++    case unsupportedVersion, accountMismatch, malformed, conflict, storageFailure, rollbackFailed, sessionUnavailable
++}
++public enum JerkgramProfileArchiveValue: Codable, Equatable {
++    case null
++    case integer(Int64)
++    case text(String)
++    case bytes(Data)
++}
++public struct JerkgramProfileArchiveRecord: Codable, Equatable {
++    public let table: String
++    public let identity: String
++    public let values: [JerkgramProfileArchiveValue]
++    public let legacySourceIdentity: String?
++}
++public struct JerkgramProfileArchivePage: Codable, Equatable {
++    public let relativePath: String
++    public let recordCount: Int
++    public let byteCount: Int64
++}
++public struct JerkgramProfileHistoryArchiveInventory: Codable, Equatable {
++    public let version: Int
++    public let accountPeerId: Int64
++    public let pages: [JerkgramProfileArchivePage]
++    public let tableCounts: [String: Int64]
++}
++private struct JerkgramProfileArchiveTable {
++    let name: String
++    let columns: [String]
++    let types: [String]
++    let immutable: Bool
++    let legacyIndex: Int?
++}
++private let jerkgramProfileArchiveTables: [JerkgramProfileArchiveTable] = [
++    .init(name: "metadata", columns: ["key", "value"], types: ["t", "t"], immutable: false, legacyIndex: nil),
++    .init(name: "legacy_sources", columns: ["id", "peer_id", "source_key", "fingerprint", "payload", "provenance"], types: ["i", "i", "t", "t", "b", "t"], immutable: true, legacyIndex: nil),
++    .init(name: "watched", columns: ["peer_id", "started_at_ms", "state"], types: ["i", "i", "b"], immutable: false, legacyIndex: nil),
++    .init(name: "events", columns: ["sequence", "peer_id", "observed_at_ms", "kind", "source", "payload", "changed_fields", "legacy_source_id", "legacy_ordinal", "legacy_identity"], types: ["i", "i", "i", "t", "t", "b", "b", "i?", "i?", "t?"], immutable: true, legacyIndex: 7),
++    .init(name: "presence_events", columns: ["sequence", "peer_id", "observed_at_ms", "status", "hidden", "until_value", "last_activity", "source", "payload", "legacy_source_id", "legacy_ordinal", "legacy_identity"], types: ["i", "i", "i", "t", "i", "i?", "i", "t", "b?", "i?", "i?", "t?"], immutable: true, legacyIndex: 9),
++    .init(name: "presence_current", columns: ["peer_id", "status", "hidden"], types: ["i", "t", "i"], immutable: false, legacyIndex: nil),
++    .init(name: "gaps", columns: ["sequence", "observed_at_ms", "dropped_count", "reason"], types: ["i", "i", "i", "t"], immutable: true, legacyIndex: nil),
++]
++
++extension JerkgramProfileHistoryStore {
++    private func archiveRequire(_ value: Bool) throws {
++        if !value { throw JerkgramProfileArchiveError.storageFailure }
++    }
++    private func archiveTransaction<T>(_ body: () throws -> T) throws -> T {
++        try self.archiveRequire(self.open())
++        try self.archiveRequire(self.execute("BEGIN IMMEDIATE"))
++        do {
++            let value = try body()
++            try self.archiveRequire(self.execute("COMMIT"))
++            return value
++        } catch {
++            guard self.execute("ROLLBACK") else { throw JerkgramProfileArchiveError.rollbackFailed }
++            throw error
++        }
++    }
++    private func archiveSchema() throws -> String {
++        // Identity bookkeeping lives inside this existing encrypted DB. It is
++        // not a second history store and transports no local key material.
++        try self.archiveRequire(self.execute("CREATE TABLE IF NOT EXISTS archive_record_ids (identity TEXT PRIMARY KEY, table_name TEXT NOT NULL, local_id INTEGER NOT NULL, source_record BLOB NOT NULL)"))
++        try self.archiveRequire(self.execute("CREATE INDEX IF NOT EXISTS archive_local_record ON archive_record_ids(table_name,local_id)"))
++        guard let query = self.prepare("SELECT value FROM metadata WHERE key='archive_origin_v1'") else { throw JerkgramProfileArchiveError.storageFailure }
++        let result = sqlite3_step(query)
++        let old = result == SQLITE_ROW ? self.text(query, 0) : nil
++        sqlite3_finalize(query)
++        guard result == SQLITE_ROW || result == SQLITE_DONE else { throw JerkgramProfileArchiveError.storageFailure }
++        if let old {
++            guard UUID(uuidString: old) != nil else { throw JerkgramProfileArchiveError.malformed }
++            return old
++        }
++        let origin = UUID().uuidString
++        guard let insert = self.prepare("INSERT INTO metadata(key,value) VALUES('archive_origin_v1',?)") else { throw JerkgramProfileArchiveError.storageFailure }
++        defer { sqlite3_finalize(insert) }
++        try self.archiveRequire(self.bind(origin, 1, insert) && self.finish(insert))
++        return origin
++    }
++    private func archiveRow(_ statement: OpaquePointer, table: JerkgramProfileArchiveTable) throws -> [JerkgramProfileArchiveValue] {
++        var values: [JerkgramProfileArchiveValue] = []
++        for (column, declared) in table.types.enumerated() {
++            let type = sqlite3_column_type(statement, Int32(column))
++            if type == SQLITE_NULL {
++                guard declared.hasSuffix("?") else { throw JerkgramProfileArchiveError.malformed }
++                values.append(.null)
++            } else if declared.hasPrefix("i"), type == SQLITE_INTEGER {
++                values.append(.integer(sqlite3_column_int64(statement, Int32(column))))
++            } else if declared.hasPrefix("t"), type == SQLITE_TEXT {
++                values.append(.text(self.text(statement, Int32(column))))
++            } else if declared.hasPrefix("b"), type == SQLITE_BLOB {
++                values.append(.bytes(self.data(statement, Int32(column))))
++            } else { throw JerkgramProfileArchiveError.malformed }
++        }
++        return values
++    }
++    private func archiveBind(_ values: [JerkgramProfileArchiveValue], to statement: OpaquePointer) throws {
++        for (offset, value) in values.enumerated() {
++            let index = Int32(offset + 1)
++            switch value {
++            case .null: try self.archiveRequire(sqlite3_bind_null(statement, index) == SQLITE_OK)
++            case let .integer(value): try self.archiveRequire(self.bind(value, index, statement))
++            case let .text(value): try self.archiveRequire(self.bind(value, index, statement))
++            case let .bytes(value): try self.archiveRequire(self.bind(value, index, statement))
++            }
++        }
++    }
++    private func archiveMapping(identity: String) throws -> (String, Int64, Data)? {
++        guard let query = self.prepare("SELECT table_name,local_id,source_record FROM archive_record_ids WHERE identity=?") else { throw JerkgramProfileArchiveError.storageFailure }
++        defer { sqlite3_finalize(query) }
++        try self.archiveRequire(self.bind(identity, 1, query))
++        let code = sqlite3_step(query)
++        if code == SQLITE_DONE { return nil }
++        guard code == SQLITE_ROW else { throw JerkgramProfileArchiveError.storageFailure }
++        return (self.text(query, 0), sqlite3_column_int64(query, 1), self.data(query, 2))
++    }
++    private func archiveMapping(table: String, localId: Int64) throws -> JerkgramProfileArchiveRecord? {
++        guard let query = self.prepare("SELECT source_record FROM archive_record_ids WHERE table_name=? AND local_id=? ORDER BY identity LIMIT 1") else { throw JerkgramProfileArchiveError.storageFailure }
++        defer { sqlite3_finalize(query) }
++        try self.archiveRequire(self.bind(table, 1, query) && self.bind(localId, 2, query))
++        let code = sqlite3_step(query)
++        if code == SQLITE_DONE { return nil }
++        guard code == SQLITE_ROW else { throw JerkgramProfileArchiveError.storageFailure }
++        return try self.decoder.decode(JerkgramProfileArchiveRecord.self, from: self.data(query, 0))
++    }
++    private func archiveSaveMapping(_ record: JerkgramProfileArchiveRecord, localId: Int64) throws {
++        let payload = try self.encoder.encode(record)
++        guard let insert = self.prepare("INSERT INTO archive_record_ids(identity,table_name,local_id,source_record) VALUES(?,?,?,?)") else { throw JerkgramProfileArchiveError.storageFailure }
++        defer { sqlite3_finalize(insert) }
++        try self.archiveRequire(self.bind(record.identity, 1, insert) && self.bind(record.table, 2, insert) && self.bind(localId, 3, insert) && self.bind(payload, 4, insert) && self.finish(insert))
++    }
++    private func archiveRecord(table: JerkgramProfileArchiveTable, values: [JerkgramProfileArchiveValue], origin: String) throws -> JerkgramProfileArchiveRecord {
++        guard case let .integer(localId) = values[0] else { throw JerkgramProfileArchiveError.malformed }
++        if table.immutable, let mapped = try self.archiveMapping(table: table.name, localId: localId) {
++            return mapped
++        }
++        var reference: String?
++        if let column = table.legacyIndex, case let .integer(sourceId) = values[column] {
++            guard let source = try self.archiveMapping(table: "legacy_sources", localId: sourceId) else { throw JerkgramProfileArchiveError.malformed }
++            reference = source.identity
++        }
++        let record = JerkgramProfileArchiveRecord(table: table.name, identity: origin + ":" + table.name + ":" + String(localId), values: values, legacySourceIdentity: reference)
++        if table.immutable { try self.archiveSaveMapping(record, localId: localId) }
++        return record
++    }
++
++    func archiveExport(directory: URL, validateSession: () throws -> Void = {}) throws -> JerkgramProfileHistoryArchiveInventory {
++        try self.archiveTransaction {
++            try validateSession()
++            let origin = try self.archiveSchema()
++            guard !FileManager.default.fileExists(atPath: directory.path) else { throw JerkgramProfileArchiveError.malformed }
++            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
++            var pages: [JerkgramProfileArchivePage] = []
++            var counts = Dictionary(uniqueKeysWithValues: jerkgramProfileArchiveTables.map { ($0.name, Int64(0)) })
++            var pending: [JerkgramProfileArchiveRecord] = []
++            var total: Int64 = 0
++            func flush() throws {
++                guard !pending.isEmpty else { return }
++                let data = try self.encoder.encode(pending)
++                guard data.count <= 4 * 1024 * 1024, pages.count < 65536,
++                      Int64(data.count) <= 2 * 1_073_741_824 - total else { throw JerkgramProfileArchiveError.malformed }
++                let name = String(format: "page-%06d.json", pages.count)
++                try data.write(to: directory.appendingPathComponent(name), options: .atomic)
++                pages.append(.init(relativePath: name, recordCount: pending.count, byteCount: Int64(data.count)))
++                total += Int64(data.count)
++                pending.removeAll(keepingCapacity: true)
++            }
++            func append(_ record: JerkgramProfileArchiveRecord) throws {
++                if pending.count == 256 { try flush() }
++                let encoded = try self.encoder.encode(record)
++                guard encoded.count + 2 <= 4 * 1024 * 1024 else { throw JerkgramProfileArchiveError.malformed }
++                // Encoding at most 256 rows bounds transient memory as well as
++                // the on-disk page. A single oversize row fails explicitly.
++                if !pending.isEmpty {
++                    if try self.encoder.encode(pending + [record]).count > 4 * 1024 * 1024 { try flush() }
++                }
++                pending.append(record)
++                counts[record.table, default: 0] += 1
++            }
++            try append(.init(table: "metadata", identity: "metadata:schema_version", values: [.text("schema_version"), .text("2")], legacySourceIdentity: nil))
++            try append(.init(table: "metadata", identity: "metadata:account_peer_id", values: [.text("account_peer_id"), .text(String(self.accountPeerId))], legacySourceIdentity: nil))
++            for table in jerkgramProfileArchiveTables.dropFirst() {
++                var cursor: Int64?
++                repeat {
++                    let sql = "SELECT " + table.columns.joined(separator: ",") + " FROM " + table.name + (cursor == nil ? "" : " WHERE " + table.columns[0] + ">?") + " ORDER BY " + table.columns[0] + " LIMIT 256"
++                    guard let query = self.prepare(sql) else { throw JerkgramProfileArchiveError.storageFailure }
++                    do {
++                        if let cursor { try self.archiveRequire(self.bind(cursor, 1, query)) }
++                        var read = 0
++                        while true {
++                            let code = sqlite3_step(query)
++                            if code == SQLITE_DONE { break }
++                            guard code == SQLITE_ROW else { throw JerkgramProfileArchiveError.storageFailure }
++                            let values = try self.archiveRow(query, table: table)
++                            try append(self.archiveRecord(table: table, values: values, origin: origin))
++                            guard case let .integer(id) = values[0] else { throw JerkgramProfileArchiveError.malformed }
++                            cursor = id
++                            read += 1
++                        }
++                        sqlite3_finalize(query)
++                        if read < 256 { break }
++                    } catch { sqlite3_finalize(query); throw error }
++                } while true
++            }
++            try flush()
++            try validateSession()
++            return .init(version: 1, accountPeerId: self.accountPeerId, pages: pages, tableCounts: counts)
++        }
++    }
++
++    private func archiveValidate(_ record: JerkgramProfileArchiveRecord) throws -> JerkgramProfileArchiveTable {
++        guard let table = jerkgramProfileArchiveTables.first(where: { $0.name == record.table }),
++              record.values.count == table.types.count, !record.identity.isEmpty, record.identity.utf8.count <= 1024 else { throw JerkgramProfileArchiveError.malformed }
++        for (value, type) in zip(record.values, table.types) {
++            switch value {
++            case .null: guard type.hasSuffix("?") else { throw JerkgramProfileArchiveError.malformed }
++            case .integer: guard type.hasPrefix("i") else { throw JerkgramProfileArchiveError.malformed }
++            case .text: guard type.hasPrefix("t") else { throw JerkgramProfileArchiveError.malformed }
++            case .bytes: guard type.hasPrefix("b") else { throw JerkgramProfileArchiveError.malformed }
++            }
++        }
++        if let column = table.legacyIndex {
++            let hasSource = record.values[column] != .null
++            guard hasSource == (record.legacySourceIdentity != nil) else { throw JerkgramProfileArchiveError.malformed }
++        } else if record.legacySourceIdentity != nil { throw JerkgramProfileArchiveError.malformed }
++        if let reference = record.legacySourceIdentity, reference.isEmpty || reference.utf8.count > 1024 { throw JerkgramProfileArchiveError.malformed }
++        return table
++    }
++    private func archiveInsert(_ record: JerkgramProfileArchiveRecord, table: JerkgramProfileArchiveTable) throws {
++        if table.name == "metadata" {
++            guard record.legacySourceIdentity == nil else { throw JerkgramProfileArchiveError.malformed }
++            if record.values == [.text("schema_version"), .text("2")] { return }
++            if record.values == [.text("account_peer_id"), .text(String(self.accountPeerId))] { return }
++            throw JerkgramProfileArchiveError.malformed
++        }
++        if table.immutable, let mapping = try self.archiveMapping(identity: record.identity) {
++            guard mapping.0 == table.name,
++                  try self.decoder.decode(JerkgramProfileArchiveRecord.self, from: mapping.2) == record else { throw JerkgramProfileArchiveError.conflict }
++            return
++        }
++        var values = record.values
++        if let index = table.legacyIndex, let reference = record.legacySourceIdentity {
++            guard let source = try self.archiveMapping(identity: reference), source.0 == "legacy_sources" else { throw JerkgramProfileArchiveError.malformed }
++            values[index] = .integer(source.1)
++        }
++        // Existing legacy identities are globally meaningful; keep aliases for
++        // the archive origin without duplicating their logical history rows.
++        if table.name == "events" || table.name == "presence_events", case let .text(identity) = values[values.count - 1] {
++            guard let query = self.prepare("SELECT " + table.columns.joined(separator: ",") + " FROM " + table.name + " WHERE legacy_identity=?") else { throw JerkgramProfileArchiveError.storageFailure }
++            defer { sqlite3_finalize(query) }
++            try self.archiveRequire(self.bind(identity, 1, query))
++            let code = sqlite3_step(query)
++            if code == SQLITE_ROW {
++                let existing = try self.archiveRow(query, table: table)
++                // Local source IDs may differ while legacy identities point to
++                // equal source payloads. Compare the full source logical row.
++                if let index = table.legacyIndex, case let .integer(existingSource) = existing[index], case let .integer(incomingSource) = values[index], existingSource != incomingSource {
++                    guard try self.archiveLegacySourceEqual(existingSource, incomingSource) else { throw JerkgramProfileArchiveError.conflict }
++                    values[index] = existing[index]
++                }
++                guard Array(existing.dropFirst()) == Array(values.dropFirst()), case let .integer(id) = existing[0] else { throw JerkgramProfileArchiveError.conflict }
++                try self.archiveSaveMapping(record, localId: id)
++                return
++            }
++            guard code == SQLITE_DONE else { throw JerkgramProfileArchiveError.storageFailure }
++        }
++        let columns = table.immutable ? Array(table.columns.dropFirst()) : table.columns
++        let binding = table.immutable ? Array(values.dropFirst()) : values
++        let sql = (table.immutable ? "INSERT INTO " : "INSERT OR IGNORE INTO ") + table.name + "(" + columns.joined(separator: ",") + ") VALUES(" + Array(repeating: "?", count: columns.count).joined(separator: ",") + ")"
++        guard let insert = self.prepare(sql) else { throw JerkgramProfileArchiveError.storageFailure }
++        defer { sqlite3_finalize(insert) }
++        try self.archiveBind(binding, to: insert)
++        try self.archiveRequire(self.finish(insert))
++        if table.immutable {
++            guard let db = self.db else { throw JerkgramProfileArchiveError.storageFailure }
++            try self.archiveSaveMapping(record, localId: sqlite3_last_insert_rowid(db))
++        }
++    }
++    private func archiveLegacySourceEqual(_ first: Int64, _ second: Int64) throws -> Bool {
++        guard let table = jerkgramProfileArchiveTables.first(where: { $0.name == "legacy_sources" }) else { return false }
++        var rows: [[JerkgramProfileArchiveValue]] = []
++        for id in [first, second] {
++            guard let query = self.prepare("SELECT " + table.columns.joined(separator: ",") + " FROM legacy_sources WHERE id=?") else { throw JerkgramProfileArchiveError.storageFailure }
++            do {
++                try self.archiveRequire(self.bind(id, 1, query))
++                guard sqlite3_step(query) == SQLITE_ROW else { throw JerkgramProfileArchiveError.malformed }
++                rows.append(try self.archiveRow(query, table: table))
++                sqlite3_finalize(query)
++            } catch { sqlite3_finalize(query); throw error }
++        }
++        return Array(rows[0].dropFirst()) == Array(rows[1].dropFirst())
++    }
++
++    func archiveImport(directory: URL, inventory: JerkgramProfileHistoryArchiveInventory,
++                       validateSession: () throws -> Void = {},
++                       didInsertWatched: (Int64) -> Void = { _ in },
++                       commitOtherStores: () throws -> Void, rollbackOtherStores: () throws -> Void) throws {
++        guard inventory.version == 1 else { throw JerkgramProfileArchiveError.unsupportedVersion }
++        guard inventory.accountPeerId == self.accountPeerId else { throw JerkgramProfileArchiveError.accountMismatch }
++        guard Set(inventory.tableCounts.keys) == Set(jerkgramProfileArchiveTables.map { $0.name }),
++              inventory.tableCounts.values.allSatisfy({ $0 >= 0 }), inventory.tableCounts["metadata"] == 2,
++              !inventory.pages.isEmpty, inventory.pages.count <= 65536 else { throw JerkgramProfileArchiveError.malformed }
++        var otherStarted = false
++        do {
++            try self.archiveTransaction {
++                try validateSession()
++                _ = try self.archiveSchema()
++                var counts = Dictionary(uniqueKeysWithValues: jerkgramProfileArchiveTables.map { ($0.name, Int64(0)) })
++                var total: Int64 = 0
++                var lastTable = 0
++                var metadata = Set<String>()
++                for (index, page) in inventory.pages.enumerated() {
++                    guard page.relativePath == String(format: "page-%06d.json", index), page.recordCount > 0, page.recordCount <= 256,
++                          page.byteCount >= 0, page.byteCount <= 4 * 1024 * 1024, page.byteCount <= 2 * 1_073_741_824 - total else { throw JerkgramProfileArchiveError.malformed }
++                    total += page.byteCount
++                    let url = directory.appendingPathComponent(page.relativePath)
++                    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
++                    guard attributes[.type] as? FileAttributeType == .typeRegular,
++                          (attributes[.referenceCount] as? NSNumber)?.intValue == 1,
++                          (attributes[.size] as? NSNumber)?.int64Value == page.byteCount else { throw JerkgramProfileArchiveError.malformed }
++                    let data = try Data(contentsOf: url)
++                    guard Int64(data.count) == page.byteCount else { throw JerkgramProfileArchiveError.malformed }
++                    let records = try self.decoder.decode([JerkgramProfileArchiveRecord].self, from: data)
++                    guard records.count == page.recordCount else { throw JerkgramProfileArchiveError.malformed }
++                    for record in records {
++                        let table = try self.archiveValidate(record)
++                        guard let order = jerkgramProfileArchiveTables.firstIndex(where: { $0.name == table.name }), order >= lastTable else { throw JerkgramProfileArchiveError.malformed }
++                        lastTable = order
++                        if table.name == "metadata" {
++                            guard case let .text(key) = record.values[0], metadata.insert(key).inserted else { throw JerkgramProfileArchiveError.malformed }
++                        }
++                        try self.archiveInsert(record, table: table)
++                        if table.name == "watched", case let .integer(peer) = record.values[0] { didInsertWatched(peer) }
++                        counts[table.name, default: 0] += 1
++                    }
++                }
++                guard counts == inventory.tableCounts else { throw JerkgramProfileArchiveError.malformed }
++                try validateSession()
++                otherStarted = true
++                try commitOtherStores()
++                try validateSession()
++            }
++        } catch {
++            if otherStarted {
++                do { try rollbackOtherStores() }
++                catch { throw JerkgramProfileArchiveError.rollbackFailed }
++            }
++            throw error
++        }
++    }
++}
+--- a/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
++++ b/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
+@@ -157,11 +157,12 @@
+         if schedule { self.queue.async { [weak self] in self?.drain(generation: generation) } }
+     }
+ 
+-    private func drain(generation: UInt64) {
++    private func drain(generation: UInt64, maximumEvents: Int = 64, reschedule: Bool = true) {
+         guard self.admission.isCurrent(generation), let store else { return }
+-        // One bounded FIFO; serialize at most64 observations per utility task.
++        // One bounded FIFO; ordinary tasks process 64 observations; archive
++        // boundaries drain the bounded admission backlog before snapshotting.
+         // take() clears the scheduled flag only on the empty transition.
+-        for _ in 0..<64 {
++        for _ in 0..<maximumEvents {
+             guard let event = self.admission.take(generation: generation) else {
+                 self.persistGap(generation: generation, store: store)
+                 return
+@@ -191,7 +192,30 @@
+             }
+         }
+         self.persistGap(generation: generation, store: store)
+-        self.queue.async { [weak self] in self?.drain(generation: generation) }
++        if reschedule { self.queue.async { [weak self] in self?.drain(generation: generation) } }
++    }
++
++    func archivePerform<T>(account: Account, operation: @escaping (JerkgramProfileHistoryStore, () throws -> Void) throws -> T,
++                           completion: @escaping (Result<T, Error>) -> Void) {
++        let generation = self.token()
++        self.queue.async {
++            let validate = {
++                guard self.account === account, self.admission.isCurrent(generation),
++                      JerkgramProfileObserverRegistry.shared.session(account: account) === self,
++                      self.store != nil else { throw JerkgramProfileArchiveError.sessionUnavailable }
++            }
++            do {
++                try validate()
++                guard let store = self.store else { throw JerkgramProfileArchiveError.sessionUnavailable }
++                // The FIFO is bounded to 4096. Drain all observations accepted
++                // before this operation boundary, including rescheduled batches.
++                self.drain(generation: generation, maximumEvents: 4096, reschedule: false)
++                defer { self.queue.async { [weak self] in self?.drain(generation: generation) } }
++                guard self.pendingGap == 0 else { throw JerkgramProfileArchiveError.storageFailure }
++                let result = try operation(store, validate)
++                completion(.success(result))
++            } catch { completion(.failure(error)) }
++        }
+     }
+ 
+     private func persistGap(generation: UInt64, store: JerkgramProfileHistoryStore) {
+@@ -394,3 +418,33 @@
+ public func jerkgramProfileObserverStorageStatus(account: Account) -> Signal<JerkgramProfileObserverStorageStatus, NoError> {
+     return JerkgramProfileObserverRegistry.shared.session(account: account)?.storageStatus.get() ?? .single(.unregistered)
+ }
++
++// Async archive operations share the existing exact Account session and queue.
++// The encryption key never crosses this API. Completions run on that queue;
++// callers dispatch UI work to main and never synchronously wait from this queue.
++public func jerkgramProfileHistoryArchiveExport(account: Account, directory: URL,
++    completion: @escaping (Result<JerkgramProfileHistoryArchiveInventory, Error>) -> Void) {
++    guard let session = JerkgramProfileObserverRegistry.shared.session(account: account) else {
++        completion(.failure(JerkgramProfileArchiveError.sessionUnavailable)); return
++    }
++    session.archivePerform(account: account, operation: { store, validate in
++        try store.archiveExport(directory: directory, validateSession: validate)
++    }, completion: completion)
++}
++
++public func jerkgramProfileHistoryArchiveImport(account: Account, directory: URL,
++    inventory: JerkgramProfileHistoryArchiveInventory,
++    commitOtherStores: @escaping () throws -> Void,
++    rollbackOtherStores: @escaping () throws -> Void,
++    completion: @escaping (Result<Void, Error>) -> Void) {
++    guard let session = JerkgramProfileObserverRegistry.shared.session(account: account) else {
++        completion(.failure(JerkgramProfileArchiveError.sessionUnavailable)); return
++    }
++    session.archivePerform(account: account, operation: { store, validate in
++        try store.archiveImport(directory: directory, inventory: inventory, validateSession: validate,
++            didInsertWatched: { session.admission.addWatched($0) },
++            commitOtherStores: commitOtherStores, rollbackOtherStores: rollbackOtherStores)
++        // A rolled-back watch may leave a Bloom false positive, which the
++        // ordinary exact SQLite membership check rejects. Never a false negative.
++    }, completion: completion)
++}
+--- a/submodules/JerkgramCore/Sources/JerkgramArchiveV2.swift
++++ b/submodules/JerkgramCore/Sources/JerkgramArchiveV2.swift
+@@ -1,21 +1,41 @@
+ import Foundation
++
++public struct JerkgramGhostExceptionsSnapshot: Codable, Equatable {
++    public let version: Int
++    public let peers: [String: [String: Bool]]
++    public init(peers: [String: [String: Bool]]) { self.version = 1; self.peers = peers }
++    public func validate() throws {
++        let allowed: Set<String> = ["jerkgram.GhostMode.ReadMessages", "jerkgram.GhostMode.TypingActions", "jerkgram.GhostMode.HideRecording", "jerkgram.GhostMode.HideUploading", "jerkgram.GhostMode.HideStickerActivity", "jerkgram.GhostMode.HideGameActivity", "jerkgram.GhostMode.HideEmojiActivity"]
++        guard self.version == 1, self.peers.count <= 100000 else { throw JerkgramArchiveValidationError.sizeMismatch("ghost-exceptions") }
++        for (key, flags) in self.peers {
++            guard let peer = Int64(key), String(peer) == key, peer != 0,
++                  !flags.isEmpty, Set(flags.keys).isSubset(of: allowed) else { throw JerkgramArchiveValidationError.unsafePath("ghost-exceptions") }
++        }
++    }
++}
+ 
+ public struct JerkgramSettingsSnapshot: Codable, Equatable {
+     public let accountPeerId: Int64
+     public var toggles: [String: Bool]
+     public var integerValues: [String: Int64]
+     public var stringValues: [String: String]
++    public var ghostExceptions: JerkgramGhostExceptionsSnapshot?
++    public var ghostSettingsVersion: Int?
+ 
+     public init(
+         accountPeerId: Int64,
+         toggles: [String: Bool] = [:],
+         integerValues: [String: Int64] = [:],
+-        stringValues: [String: String] = [:]
++        stringValues: [String: String] = [:],
++        ghostExceptions: JerkgramGhostExceptionsSnapshot? = nil,
++        ghostSettingsVersion: Int? = nil
+     ) {
+         self.accountPeerId = accountPeerId
+         self.toggles = toggles
+         self.integerValues = integerValues
+         self.stringValues = stringValues
++        self.ghostExceptions = ghostExceptions
++        self.ghostSettingsVersion = ghostSettingsVersion
+     }
+ }
+ 
+@@ -109,6 +129,12 @@
+         retention: JerkgramRetentionConfiguration,
+         events: [JerkgramCanonicalEvent]
+     ) throws {
++        if let version = settings.ghostSettingsVersion {
++            guard version == 1 else { throw JerkgramArchiveValidationError.unsupportedVersion(version) }
++        } else if settings.ghostExceptions != nil || settings.toggles["jerkgram.GhostMode.Enabled"] != nil {
++            throw JerkgramArchiveValidationError.unsupportedVersion(0)
++        }
++        try settings.ghostExceptions?.validate()
+         guard settings.accountPeerId == accountPeerId else {
+             throw JerkgramArchiveValidationError.unavailableAccount(settings.accountPeerId)
+         }
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import CoreFoundation
+ import Display
+ import SwiftSignalKit
+ import TelegramCore
+@@ -26,7 +27,7 @@
+     "jerkgram.Profile.ShowRegistration", "jerkgram.Glass.Enabled", "jerkgram.Settings.Translucency",
+     "jerkgram.ProfileBlur.Avatar", "jerkgram.ProfileBlur.Animated",
+     "jerkgram.ProfileBlur.Tint", "jerkgram.ProfileBlur.Reduced",
+-    "jerkgram.GhostMode.ReadMessages", "jerkgram.GhostMode.TypingActions",
++    "jerkgram.GhostMode.Enabled", "jerkgram.GhostMode.ReadMessages", "jerkgram.GhostMode.TypingActions",
+     "jerkgram.GhostMode.HideRecording", "jerkgram.GhostMode.HideUploading",
+     "jerkgram.GhostMode.HideStickerActivity", "jerkgram.GhostMode.HideGameActivity",
+     "jerkgram.GhostMode.HideEmojiActivity", "jerkgram.GhostMode.Presence",
+@@ -59,12 +60,26 @@
+     "jerkgram.Messages.DeletedMediaRetentionDays",
+ ]
+ 
++private func jerkgramValidatePortableSettings(_ snapshot: JerkgramSettingsSnapshot) throws {
++    guard Set(snapshot.toggles.keys).isSubset(of: Set(jerkgramPortableBooleanKeys)),
++          Set(snapshot.integerValues.keys).isSubset(of: Set(jerkgramPortableIntegerKeys)),
++          Set(snapshot.stringValues.keys).isSubset(of: Set(jerkgramPortableStringKeys)) else {
++        throw JerkgramArchiveValidationError.unsafePath("settings-keys")
++    }
++    if let version = snapshot.ghostSettingsVersion {
++        guard version == 1 else { throw JerkgramArchiveValidationError.unsupportedVersion(version) }
++    } else if snapshot.ghostExceptions != nil || snapshot.toggles["jerkgram.GhostMode.Enabled"] != nil {
++        throw JerkgramArchiveValidationError.unsupportedVersion(0)
++    }
++    try snapshot.ghostExceptions?.validate()
++}
++
+ private func jerkgramCoreRootURL() -> URL {
+     return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+         .appendingPathComponent("Jerkgram", isDirectory: true)
+ }
+ 
+-private func jerkgramSettingsSnapshot(accountPeerId: Int64) -> JerkgramSettingsSnapshot {
++private func jerkgramSettingsSnapshot(accountPeerId: Int64) throws -> JerkgramSettingsSnapshot {
+     var toggles: [String: Bool] = [:]
+     var strings: [String: String] = [:]
+     var integers: [String: Int64] = [:]
+@@ -72,7 +87,7 @@
+         let scoped = "jerkgram.account.\(accountPeerId).setting.\(key)"
+         if let value = UserDefaults.standard.object(forKey: scoped) as? Bool {
+             toggles[key] = value
+-        } else if key != JerkgramLocalGramBalance.enabledKey, let value = UserDefaults.standard.object(forKey: key) as? Bool {
++        } else if key != JerkgramLocalGramBalance.enabledKey, key != "jerkgram.GhostMode.Enabled", let value = UserDefaults.standard.object(forKey: key) as? Bool {
+             toggles[key] = value
+         }
+     }
+@@ -92,11 +107,30 @@
+             integers[key] = value.int64Value
+         }
+     }
++    let exceptionKey = "jerkgram.account.\(accountPeerId).setting.jerkgram.GhostMode.Exceptions"
++    var exceptions: JerkgramGhostExceptionsSnapshot?
++    if let object = UserDefaults.standard.object(forKey: exceptionKey) {
++        guard let peers = object as? [String: Any] else { throw JerkgramArchiveValidationError.unsafePath("ghost-exceptions") }
++        var typed: [String: [String: Bool]] = [:]
++        for (peer, object) in peers {
++            guard let values = object as? [String: Any] else { throw JerkgramArchiveValidationError.unsafePath("ghost-exceptions") }
++            typed[peer] = [:]
++            for (flag, object) in values {
++                guard let number = object as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { throw JerkgramArchiveValidationError.unsafePath("ghost-exceptions") }
++                typed[peer]?[flag] = number.boolValue
++            }
++        }
++        let value = JerkgramGhostExceptionsSnapshot(peers: typed)
++        try value.validate()
++        exceptions = value
++    }
+     return JerkgramSettingsSnapshot(
+         accountPeerId: accountPeerId,
+         toggles: toggles,
+         integerValues: integers,
+-        stringValues: strings
++        stringValues: strings,
++        ghostExceptions: exceptions,
++        ghostSettingsVersion: 1
+     )
+ }
+ 
+@@ -164,7 +198,7 @@
+             JerkgramCaptureRecorder.flushSynchronously()
+             try FileManager.default.createDirectory(at: workURL, withIntermediateDirectories: true)
+             let base = "accounts/\(accountPeerId)"
+-            let settings = jerkgramSettingsSnapshot(accountPeerId: accountPeerId)
++            let settings = try jerkgramSettingsSnapshot(accountPeerId: accountPeerId)
+             let retention = JerkgramRetentionRuntime.configuration(accountPeerId: accountPeerId)
+             let eventStore = JerkgramJSONLEventStore(rootURL: jerkgramCoreRootURL())
+ 
+@@ -260,18 +294,21 @@
+ 
+ private final class JerkgramUserDefaultsSnapshotStore: JerkgramSettingsSnapshotStore {
+     func snapshot(accountPeerId: Int64) throws -> JerkgramSettingsSnapshot {
+-        return jerkgramSettingsSnapshot(accountPeerId: accountPeerId)
++        return try jerkgramSettingsSnapshot(accountPeerId: accountPeerId)
+     }
+ 
+     func replace(_ snapshot: JerkgramSettingsSnapshot) throws {
+         // Exact replacement preserves absence for rollback, without rewriting
+         // equal values or removing keys immediately before setting them again.
++        try jerkgramValidatePortableSettings(snapshot)
+         let defaults = UserDefaults.standard
+         var values: [String: Any] = [:]
+         snapshot.toggles.forEach { values[$0.key] = $0.value }
+         snapshot.stringValues.forEach { values[$0.key] = $0.value }
+         snapshot.integerValues.forEach { values[$0.key] = $0.value }
+-        for key in jerkgramPortableBooleanKeys + jerkgramPortableStringKeys + jerkgramPortableIntegerKeys {
++        if let exceptions = snapshot.ghostExceptions { values["jerkgram.GhostMode.Exceptions"] = exceptions.peers }
++        for key in jerkgramPortableBooleanKeys + jerkgramPortableStringKeys + jerkgramPortableIntegerKeys + ["jerkgram.GhostMode.Exceptions"] {
++            if snapshot.ghostSettingsVersion == nil && (key == "jerkgram.GhostMode.Enabled" || key == "jerkgram.GhostMode.Exceptions") { continue }
+             let scoped = "jerkgram.account.\(snapshot.accountPeerId).setting.\(key)"
+             if values[key] == nil, defaults.object(forKey: scoped) != nil {
+                 defaults.removeObject(forKey: scoped)
+@@ -288,6 +325,8 @@
+ }
+ 
+ private func jerkgramProjectImportedSettingsToActiveDefaults(_ snapshot: JerkgramSettingsSnapshot) {
++    let active = UserDefaults.standard.object(forKey: "jerkgram.Settings.ActiveProjectionAccount.V176") as? NSNumber
++    guard active?.int64Value == snapshot.accountPeerId else { return }
+     jerkgramActivateAccountSettings(accountPeerId: snapshot.accountPeerId)
+     // Archive v2 originally used Jerkgram-prefixed portable names while a few
+     // Project both spellings for the three synchronous side-effect settings.
+@@ -303,12 +342,12 @@
+     snapshot.toggles.forEach { values[$0.key] = $0.value }
+     snapshot.stringValues.forEach { values[$0.key] = $0.value }
+     snapshot.integerValues.forEach { values[$0.key] = $0.value }
+-    for (key, value) in values {
++    for (key, value) in values where !key.hasPrefix("jerkgram.GhostMode.") {
+         if JerkgramSettingsProjection.writeIfChanged(value, defaults: defaults, key: key) {
+             JerkgramWave1Instrumentation.add("projectionWrites")
+         }
+     }
+-    for (portableKey, legacyKey) in legacyRuntimeKeys {
++    for (portableKey, legacyKey) in legacyRuntimeKeys where !portableKey.hasPrefix("jerkgram.GhostMode.") {
+         if let value = snapshot.toggles[portableKey] {
+             if defaults.object(forKey: legacyKey) as? Bool != value {
+                 defaults.set(value, forKey: legacyKey)
+@@ -425,6 +464,7 @@
+                         throw JerkgramArchiveValidationError.missingPayload(base)
+                     }
+                     let settings = try decoder.decode(JerkgramSettingsSnapshot.self, from: settingsData)
++                    try jerkgramValidatePortableSettings(settings)
+                     let retention = try decoder.decode(JerkgramRetentionConfiguration.self, from: retentionData)
+                     let events = try decoder.decode([JerkgramCanonicalEvent].self, from: eventsData)
+                     try JerkgramArchiveV2.validateAccountPayloads(
+@@ -472,6 +512,7 @@
+                                                 )
+                                                 Queue.mainQueue().async {
+                                                     jerkgramProjectImportedSettingsToActiveDefaults(settings)
++                                                    jerkgramRefreshEffectiveSettingsAfterImport(accountPeerId: accountPeerId)
+                                                     jerkgramNotifySettingsImported(accountPeerId: accountPeerId)
+                                                 }
+                                             } catch {
+@@ -565,6 +606,7 @@
+                         throw JerkgramArchiveValidationError.missingPayload(base)
+                     }
+                     let settings = try decoder.decode(JerkgramSettingsSnapshot.self, from: settingsData)
++                    try jerkgramValidatePortableSettings(settings)
+                     let retention = try decoder.decode(JerkgramRetentionConfiguration.self, from: retentionData)
+                     let events = try decoder.decode([JerkgramCanonicalEvent].self, from: eventsData)
+                     guard settings.accountPeerId == accountPeerId, retention.accountPeerId == accountPeerId,

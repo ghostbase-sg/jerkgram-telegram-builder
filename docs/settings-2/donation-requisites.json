@@ -1,0 +1,24 @@
+{
+  "provided_by": "project owner, 2026-11-27",
+  "network": "TON",
+  "address": "UQArdzNSTkjUDwvAVR9xBqRRZeFL_jsWH866XDBSFCgU2zVo",
+  "address_checksum": "valid CRC16-XMODEM",
+  "options": [
+    {
+      "label": "GRAM",
+      "network": "TON",
+      "address": "UQArdzNSTkjUDwvAVR9xBqRRZeFL_jsWH866XDBSFCgU2zVo",
+      "evidence": "first owner screenshot: Gram and tokens on TON"
+    },
+    {
+      "label": "USDT",
+      "network": "TON",
+      "address": "UQArdzNSTkjUDwvAVR9xBqRRZeFL_jsWH866XDBSFCgU2zVo",
+      "evidence": "second owner screenshot: USDT and tokens on TON"
+    }
+  ],
+  "supersedes_prototype": [
+    "USDT TRC-20 example"
+  ],
+  "private_keys_or_tokens": false
+}

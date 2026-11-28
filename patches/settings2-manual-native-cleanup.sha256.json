@@ -1,0 +1,11 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "78aa9aa3636f400e77fdc6b9218e15c125880b1294d8b5460fa4942bd1675183",
+  "owners": {
+    "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift": {
+      "before_sha256": "d9fb12ee8520a281b6fd4ad27a1cf0debc1737eb14ce6519ea388810e1af6008",
+      "after_sha256": "a36c8d3b9c13cf832fe1c56e1ba7bd62888dc876ba0fe36eb6da4b28ffed993e"
+    }
+  },
+  "parent_owners": {}
+}

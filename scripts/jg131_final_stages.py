@@ -76,7 +76,14 @@ def source_view(source, target, replacements):
         for name in children.keys() | branch.keys():
             if name not in branch:
                 p = children[name]
-                (destination/name).symlink_to(p, target_is_directory=p.is_dir())
+                if name == '.gitattributes' and p.is_file():
+                    # Git deliberately refuses to follow attribute-file links.
+                    (destination/name).write_bytes(p.read_bytes())
+                    continue
+                # Nested reverse views otherwise build >40-link chains while
+                # checking the historical baseline. Point directly at the
+                # current view's resolved owner, retaining its actual bytes.
+                (destination/name).symlink_to(p.resolve(), target_is_directory=p.is_dir())
             elif isinstance(branch[name], dict):
                 build(original/name, destination/name, branch[name])
             elif branch[name] is not None:

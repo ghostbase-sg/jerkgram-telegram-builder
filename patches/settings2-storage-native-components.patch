@@ -1,0 +1,141 @@
+--- a/submodules/TelegramUI/Components/StorageUsageScreen/Sources/PieChartComponent.swift
++++ b/submodules/TelegramUI/Components/StorageUsageScreen/Sources/PieChartComponent.swift
+@@ -1397,3 +1397,62 @@
+         return view.update(component: self, availableSize: availableSize, state: state, environment: environment, transition: transition)
+     }
+ }
++
++/// Account-local storage categories rendered by Telegram's original chart.
++public struct JerkgramStorageChartCategory {
++    public let id: String
++    public let title: String
++    public let bytes: Int64
++    public let color: UIColor
++
++    public init(id: String, title: String, bytes: Int64, color: UIColor) {
++        self.id = id
++        self.title = title
++        self.bytes = bytes
++        self.color = color
++    }
++}
++
++/// UIKit bridge for list headers outside StorageUsageScreen.
++public final class JerkgramStorageChartView: UIView {
++    private let chart = ComponentView<Empty>()
++
++    public override init(frame: CGRect) {
++        super.init(frame: frame)
++    }
++
++    public required init?(coder: NSCoder) {
++        preconditionFailure()
++    }
++
++    @discardableResult
++    public func update(theme: PresentationTheme, strings: PresentationStrings, categories: [JerkgramStorageChartCategory], width: CGFloat) -> CGSize {
++        let categories = categories.filter { $0.bytes > 0 }
++        let total = categories.reduce(0.0) { $0 + Double($1.bytes) }
++        let items = categories.map { category in
++            let fraction = total > 0.0 ? Double(category.bytes) / total : 0.0
++            return PieChartComponent.ChartData.Item(
++                id: AnyHashable(category.id), displayValue: fraction,
++                displaySize: category.bytes, value: fraction, color: category.color,
++                particle: nil, title: category.title, mergeable: false, mergeFactor: 1.0
++            )
++        }
++        let size = self.chart.update(
++            transition: .immediate,
++            component: AnyComponent(PieChartComponent(
++                theme: theme, strings: strings,
++                emptyColor: theme.list.itemSecondaryTextColor,
++                chartData: PieChartComponent.ChartData(items: items)
++            )),
++            environment: {},
++            containerSize: CGSize(width: max(0.0, width), height: 200.0)
++        )
++        if let view = self.chart.view {
++            if view.superview == nil {
++                self.addSubview(view)
++            }
++            view.frame = CGRect(origin: .zero, size: size)
++        }
++        return size
++    }
++}
+--- a/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift
++++ b/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift
+@@ -3620,6 +3620,12 @@
+     private let progressDisposable = MetaDisposable()
+     
+     private var validLayout: (CGSize, CGFloat)?
++    private var animationEnabled = true
++
++    func setAnimationVisible(_ visible: Bool) {
++        self.animationEnabled = visible
++        self.animationNode.visibility = visible && self.animationNode.alpha > 0.0
++    }
+     
+     init(presentationData: PresentationData) {
+         self.presentationData = presentationData
+@@ -3715,6 +3721,7 @@
+         self.animationNode.frame = animationFrame
+         self.animationNode.updateLayout(size: imageSize)
+         self.animationNode.alpha = displayAnimation ? 1.0 : 0.0
++        self.animationNode.visibility = self.animationEnabled && displayAnimation
+ 
+         let progressTextFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - progressTextSize.width) / 2.0), y: contentOriginY + (displayAnimation ? imageSize.height + spacing : 0.0)), size: progressTextSize)
+         if let progressTextView = self.progressText.view {
+@@ -3797,3 +3804,52 @@
+         return ContextControllerPutBackViewInfo(contentAreaInScreenSpace: mainWindowScreenBounds)
+     }
+ }
++
++
++/// UIKit bridge hosting Telegram's original ClearCache overlay and layout.
++public final class JerkgramStorageClearProgressView: UIView {
++    private let overlay: StorageUsageClearProgressOverlayNode
++    private var bottomInset: CGFloat = 0.0
++
++    public init(presentationData: PresentationData) {
++        self.overlay = StorageUsageClearProgressOverlayNode(presentationData: presentationData)
++        super.init(frame: .zero)
++        self.overlay.setAnimationVisible(false)
++        self.addSubview(self.overlay.view)
++    }
++
++    public required init?(coder: NSCoder) {
++        preconditionFailure()
++    }
++
++    public override var isHidden: Bool {
++        didSet { self.updateAnimationVisibility() }
++    }
++
++    public override func didMoveToWindow() {
++        super.didMoveToWindow()
++        self.updateAnimationVisibility()
++    }
++
++    private func updateAnimationVisibility() {
++        self.overlay.setAnimationVisible(self.window != nil && !self.isHidden)
++    }
++
++    public func setProgress(_ progress: Float) {
++        self.overlay.setProgress(progress.isFinite ? max(0.0, min(1.0, progress)) : 0.0)
++    }
++
++    public func updateLayout(size: CGSize, bottomInset: CGFloat = 0.0) {
++        self.bottomInset = bottomInset
++        self.overlay.frame = CGRect(origin: .zero, size: size)
++        self.overlay.updateLayout(size: size, bottomInset: bottomInset, transition: .immediate)
++        self.updateAnimationVisibility()
++    }
++
++    public override func layoutSubviews() {
++        super.layoutSubviews()
++        self.overlay.frame = self.bounds
++        self.overlay.updateLayout(size: self.bounds.size, bottomInset: self.bottomInset, transition: .immediate)
++        self.updateAnimationVisibility()
++    }
++}

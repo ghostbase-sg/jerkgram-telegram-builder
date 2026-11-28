@@ -1,0 +1,11 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "bcbafd5fb5f6cbbf40a9d644a0243bf2ce2284ecb034db64ed11d611518e2664",
+  "owners": {
+    "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift": {
+      "before_sha256": "e81e6445c8d26999adc45def690740fd3ac4ea2ffb3ef336f571cef569107477",
+      "after_sha256": "6a9885711ec1c6928962a85a69a5f1362e8aeb015cfef5754539fcea81748534"
+    }
+  },
+  "scope": "Settings project channel links only; general channel opening remains a runtime investigation"
+}

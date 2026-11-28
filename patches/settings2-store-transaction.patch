@@ -1,0 +1,66 @@
+--- a/submodules/JerkgramCore/Sources/JerkgramArchiveTransaction.swift
++++ b/submodules/JerkgramCore/Sources/JerkgramArchiveTransaction.swift
+@@ -39,6 +39,37 @@
+     }
+ 
+     public static func apply(
++        selectedAccountPeerIds: Set<Int64>,
++        availableAccountPeerIds: Set<Int64>,
++        incomingEvents: [Int64: [JerkgramCanonicalEvent]],
++        incomingSettings: [Int64: JerkgramSettingsSnapshot],
++        confirmSettingsChanges: Bool,
++        eventStore: JerkgramEventStore,
++        settingsStore: JerkgramSettingsSnapshotStore,
++        incomingRetention: [Int64: JerkgramRetentionConfiguration] = [:],
++        retentionStore: JerkgramRetentionConfigurationStore? = nil
++    ) throws {
++        let operation = {
++            try self.applyUnlocked(
++                selectedAccountPeerIds: selectedAccountPeerIds,
++                availableAccountPeerIds: availableAccountPeerIds,
++                incomingEvents: incomingEvents,
++                incomingSettings: incomingSettings,
++                confirmSettingsChanges: confirmSettingsChanges,
++                eventStore: eventStore,
++                settingsStore: settingsStore,
++                incomingRetention: incomingRetention,
++                retentionStore: retentionStore
++            )
++        }
++        if let store = eventStore as? JerkgramJSONLEventStore {
++            try store.withExclusiveAccess(operation)
++        } else {
++            try operation()
++        }
++    }
++
++    private static func applyUnlocked(
+         selectedAccountPeerIds: Set<Int64>,
+         availableAccountPeerIds: Set<Int64>,
+         incomingEvents: [Int64: [JerkgramCanonicalEvent]],
+--- a/submodules/JerkgramCore/Sources/JerkgramStore.swift
++++ b/submodules/JerkgramCore/Sources/JerkgramStore.swift
+@@ -14,7 +14,7 @@
+         var canonicalLength: UInt64
+     }
+ 
+-    private static let sharedLock = NSLock()
++    private static let sharedLock = NSRecursiveLock()
+     private static var sharedIndexStates: [String: AccountIndexState] = [:]
+     private let rootURL: URL
+     private let decoder = JSONDecoder()
+@@ -25,6 +25,14 @@
+         let encoder = JSONEncoder()
+         encoder.outputFormatting = [.sortedKeys]
+         self.encoder = encoder
++    }
++
++    /// Serialize a complete read/modify/replace operation with all JSONL
++    /// writers, including other store instances and rollback calls.
++    public func withExclusiveAccess<T>(_ body: () throws -> T) rethrows -> T {
++        Self.sharedLock.lock()
++        defer { Self.sharedLock.unlock() }
++        return try body()
+     }
+ 
+     public func append(_ event: JerkgramCanonicalEvent) throws {

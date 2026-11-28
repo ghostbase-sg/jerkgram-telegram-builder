@@ -1,0 +1,131 @@
+--- a/submodules/AccountContext/Sources/AccountContext.swift
++++ b/submodules/AccountContext/Sources/AccountContext.swift
+@@ -158,6 +158,20 @@
+     public static let editScheduledTime = ChatAvailableMessageActionOptions(rawValue: 1 << 9)
+     public static let externalShare = ChatAvailableMessageActionOptions(rawValue: 1 << 10)
+     public static let sendGift = ChatAvailableMessageActionOptions(rawValue: 1 << 11)
++    public static let selectionExternalShare = ChatAvailableMessageActionOptions(rawValue: 1 << 12)
++}
++
++// Insert these capabilities only after the existing structural forward guards pass.
++// Keep raw copy-protection metadata separate from action-specific permission.
++public func jerkgramSelectionActions(isCopyProtected: Bool, canOverrideProtection: Bool, enabled: Bool, allowForward: Bool, allowSave: Bool) -> ChatAvailableMessageActionOptions {
++    var result: ChatAvailableMessageActionOptions = []
++    if !isCopyProtected || (canOverrideProtection && enabled && allowForward) {
++        result.insert(.forward)
++    }
++    if !isCopyProtected || (canOverrideProtection && enabled && allowSave) {
++        result.insert(.selectionExternalShare)
++    }
++    return result
+ }
+ 
+ public struct ChatAvailableMessageActions {
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
+@@ -348,7 +348,7 @@
+         if let _ = self.presentationInterfaceState?.renderedPeer?.peer as? TelegramSecretChat {
+             return
+         }
+-        if let actions = self.actions, actions.isCopyProtected {
++        if let actions = self.actions, actions.isCopyProtected && !actions.options.contains(.forward) {
+             self.interfaceInteraction?.displayCopyProtectionTip(self.forwardButton, false)
+         } else if !self.forwardButton.isImplicitlyDisabled {
+             self.interfaceInteraction?.updateForwardOptionsState { _ in
+@@ -366,7 +366,7 @@
+         if let _ = self.presentationInterfaceState?.renderedPeer?.peer as? TelegramSecretChat {
+             return
+         }
+-        if let actions = self.actions, actions.isCopyProtected {
++        if let actions = self.actions, actions.isCopyProtected && !actions.options.contains(.forward) {
+             self.interfaceInteraction?.displayCopyProtectionTip(
+                 self.forwardWithoutAuthorButton,
+                 false
+@@ -387,7 +387,7 @@
+         if let _ = self.presentationInterfaceState?.renderedPeer?.peer as? TelegramSecretChat {
+             return
+         }
+-        if let actions = self.actions, actions.isCopyProtected {
++        if let actions = self.actions, actions.isCopyProtected && !actions.options.contains(.selectionExternalShare) {
+             self.interfaceInteraction?.displayCopyProtectionTip(self.shareButton, true)
+         } else if !self.shareButton.isImplicitlyDisabled {
+             self.interfaceInteraction?.shareSelectedMessages()
+@@ -540,7 +540,7 @@
+             } else {
+                 self.deleteButton.isEnabled = !actions.disableDelete
+             }
+-            self.shareButton.isImplicitlyDisabled = actions.options.intersection(.forward).isEmpty || actions.options.intersection(.externalShare).isEmpty
++            self.shareButton.isImplicitlyDisabled = actions.options.intersection(.selectionExternalShare).isEmpty || actions.options.intersection(.externalShare).isEmpty
+             self.reportButton.isEnabled = !actions.options.intersection([.report]).isEmpty
+             
+             if self.peerMedia {
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -2740,6 +2740,13 @@
+                 optionsMap[id] = []
+             }
+             if let message = getMessage(id) {
++                let selectionActions = jerkgramSelectionActions(
++                    isCopyProtected: message.isCopyProtected() || message.containsSecretMedia || isPeerCopyProtected(message.id.peerId) == true,
++                    canOverrideProtection: !message.containsSecretMedia && message.paidContent == nil && message.minAutoremoveOrClearTimeout == nil && message.id.peerId.namespace != Namespaces.Peer.SecretChat,
++                    enabled: (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true,
++                    allowForward: (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true,
++                    allowSave: (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatSave") as? Bool) ?? true
++                )
+                 if message.areReactionsTags(accountPeerId: accountPeerId) {
+                     setTag = true
+                     
+@@ -2800,7 +2807,7 @@
+                     let isForwardingDisabled = (message.attributes.first(where: { $0 is EphemeralMessageAttribute }) as? EphemeralMessageAttribute)?.isForwardingDisabled ?? false
+                     let isAction = message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent })
+                     if !isForwardingDisabled && !message.containsSecretMedia && !isAction && !isCopyProtected && !isShareProtected && !(message.flags.isSending || message.flags.contains(.Failed)) {
+-                        optionsMap[id]!.insert(.forward)
++                        optionsMap[id]!.formUnion([.forward, .selectionExternalShare])
+                     }
+                     optionsMap[id]!.insert(.deleteLocally)
+                     if message.flags.contains(.Incoming), message.attributes.contains(where: { $0 is EphemeralMessageAttribute }) {
+@@ -2827,7 +2834,7 @@
+                     }
+                 } else if id.peerId == accountPeerId {
+                     if !(message.flags.isSending || message.flags.contains(.Failed)) && !isShareProtected {
+-                        optionsMap[id]!.insert(.forward)
++                        optionsMap[id]!.formUnion(selectionActions)
+                     }
+                     optionsMap[id]!.insert(.deleteLocally)
+                 } else if let peer = getPeer(id.peerId) {
+@@ -2881,9 +2888,9 @@
+                             }
+                         }
+                         if !message.containsSecretMedia && !isAction && !isShareProtected {
+-                            if message.id.peerId.namespace != Namespaces.Peer.SecretChat && (!message.isCopyProtected() || (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true))) {
++                            if message.id.peerId.namespace != Namespaces.Peer.SecretChat {
+                                 if !(message.flags.isSending || message.flags.contains(.Failed)) {
+-                                    optionsMap[id]!.insert(.forward)
++                                    optionsMap[id]!.formUnion(selectionActions)
+                                 }
+                             }
+                         }
+@@ -2897,9 +2904,9 @@
+                         }
+                     } else if let group = peer as? TelegramGroup {
+                         if message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.containsSecretMedia {
+-                            if !isAction && (!message.isCopyProtected() || (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true))) && !isShareProtected {
++                            if !isAction && !isShareProtected {
+                                 if !(message.flags.isSending || message.flags.contains(.Failed)) {
+-                                    optionsMap[id]!.insert(.forward)
++                                    optionsMap[id]!.formUnion(selectionActions)
+                                 }
+                             }
+                         }
+@@ -2916,9 +2923,9 @@
+                             optionsMap[id]!.insert(.report)
+                         }
+                     } else if let user = peer as? TelegramUser {
+-                        if !isScheduled && message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.containsSecretMedia && !isAction && !message.id.peerId.isReplies && (!message.isCopyProtected() || (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true))) && !isShareProtected {
++                        if !isScheduled && message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.containsSecretMedia && !isAction && !message.id.peerId.isReplies && !isShareProtected {
+                             if !(message.flags.isSending || message.flags.contains(.Failed)) {
+-                                optionsMap[id]!.insert(.forward)
++                                optionsMap[id]!.formUnion(selectionActions)
+                             }
+                         }
+                         optionsMap[id]!.insert(.deleteLocally)

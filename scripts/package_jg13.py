@@ -88,8 +88,9 @@ def writable_candidate(raw, ipa):
         temporary.unlink(missing_ok=True)
 
 
-def main():
-    config = json.loads((ROOT / "jerkgram-migration.json").read_text())
+def main(config=None):
+    if config is None:
+        config = json.loads((ROOT / "jerkgram-migration.json").read_text())
     out = ROOT / "artifacts"
     out.mkdir(exist_ok=True)
     artifact_name = f'Jerkgram-{config["product_version"]}-Build{config["build_number"]}'

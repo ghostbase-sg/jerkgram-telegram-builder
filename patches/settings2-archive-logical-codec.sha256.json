@@ -1,0 +1,23 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "6aff135b3407b722ed0165b20db6df85b5579c99251482ce1b94c4208fc5e5b6",
+  "owners": {
+    "submodules/TelegramCore/Sources/JerkgramProfileHistoryStore.swift": {
+      "before_sha256": "93f7b2aad37d80af6ccadf2e10d604775cc4082ded4e14ad6c1b80a6fc876bd9",
+      "after_sha256": "7fac8a668e4f03c4bca3cb2db499410f7a64b560c9427e8ec5917f02496e794c"
+    },
+    "submodules/TelegramCore/Sources/JerkgramProfileObserver.swift": {
+      "before_sha256": "600777d3d8291301af953e10c8f8f63de676ad309d04f5565b32625c76f83f04",
+      "after_sha256": "fc83dc818e0f096c3c754c579cf0fb92461c6fe9ed4e3d0a095e600a44d3b642"
+    },
+    "submodules/JerkgramCore/Sources/JerkgramArchiveV2.swift": {
+      "before_sha256": "6df50b036ab51a216e4b0a1aba55db4818f2a82e6e96a9697821c75da6b06487",
+      "after_sha256": "77f1c19d622a74c2e50650bff06bde40262dbde0b0693c40a0cda9196568f852"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift": {
+      "before_sha256": "a15161e7684fc16dbc611153b6c00f3d50fee40aeb6b9eba273d9ded2f42c4ac",
+      "after_sha256": "cd47c93810cc61bbe7c99a8b876e969e2883b8a771500adb0993e7986e86badb"
+    }
+  },
+  "status": "Source candidate integrated; native/app/device verification pending"
+}

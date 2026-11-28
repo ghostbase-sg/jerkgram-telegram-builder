@@ -1,0 +1,24 @@
+# Settings2 / Build185 — current checkpoint, 2026-11-28
+
+Builder branch: `dev/settings-2-13.2`; frozen predecessor `aaf28bd970718cbbff5dac997b2fb234b61aa4da` has the same tree as remote product `d5c7f6f3a67b7337a4e92ab7b0843e92afa90c2c`. Telegram13.2 pin remains `24638bc69bd083981b178dd1e7f921eebbf7fc46`. The actual materialized predecessor is read only.
+
+## Implemented source candidate
+
+- Native Settings2 UI, Ghost master/inline controls/exceptions, native message preview, storage diagram/cleanup adapters, About/donation and reversible debug hiding.
+- JG001 independent selection forwarding/save capabilities, JG002 anonymous forwarding in both profile menu builders/all destination branches, JG003 existing warning container material.
+- Account retention/media cleanup fixes and scoped compatibility preservation.
+- Expanded schema3 backup in the existing picker/ZIP, old schema2 reading, logical Observer history, real retained media and typed Ghost settings. See archive-expansion-plan.md for format, bounds and failure semantics.
+- Source-native patches are ordered in scripts/jerkgram_settings2_stages.py. Expanded source projection and reverse restoration of exact Analytics/Observer parents pass.
+- No new startup/capture gates were introduced. The earlier destructive rollback/startup-journal proposal was superseded by additive retryable import. Successfully appended history/media survive partial failure; SQL remains atomic. User-confirmed settings apply after SQL success. This is explicitly not one atomic transaction across all stores.
+
+## Verification and next action
+
+Local targeted source gates pass with native Swift skips explicit. Actual pinned MiniZip C tests pass. The actual SQLCipher SQL probe is available through the tracked --sql-only runner; actual Swift/SQLCipher fixtures and full UIKit/Bazel compilation require macOS.
+
+The single combined workflow is `.github/workflows/settings2-combined-ipa.yml`; use `[settings2-full-compile]` once after publishing the reviewed candidate. It runs focused actual native fixtures before the full app target and retains RAW recovery IPA even if packaging/verification fails. No repeated historical native suite replay.
+
+Native fixtures include cold-index canonical merge, account/conflict validation, repeated import after new live capture, injected SQL/callback failure, real file hashing/path safety, and native queue pause/thread confinement. Root completed the remaining archive source after the helper agents hit their account usage limit; the earlier partial review caught/fixed the two required checkbox label arguments, but no complete independent final review is claimed.
+
+One iPhone test pass is still required for rendered UI, JG001–003 matrices, account switching, archive roundtrip/force-close and performance. Do not claim device success from a green CI. General channel-opening P0 remains unproven; About navigation independence is not a complete resolver fix.
+
+Authoritative isolated UI copies: artifacts/settings2/after. Expanded archive copies: artifacts/settings2/archive-expansion/after. Complete source candidate: artifacts/settings2/combined-build185-expanded. These artifact trees are local work products, not files to upload wholesale. Publish only guarded patches, scripts, fixtures and docs.

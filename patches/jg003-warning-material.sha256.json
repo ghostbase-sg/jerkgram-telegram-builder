@@ -1,0 +1,16 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "a49ca800b7f317b5d586260e18eb45c13194d6b3f8ed411ab2fd0f36d5223582",
+  "owners": {
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift": {
+      "before_sha256": "3bfede3c778dfe3830a61dfafa3be4ae0350d191a4934406ed7804e3fafd3c94",
+      "after_sha256": "577ff9b4ab815cfb4ae604d0c202d98959d1512292fe241c18e478dee794496e"
+    }
+  },
+  "parent_owners": {
+    "submodules/ItemListUI/Sources/Items/ItemListInfoItem.swift": "8a82a4603a2940b2fd6c393924c19658197c743fb99cf0d7695cbecff6f921fa",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/ListItems/PeerInfoScreenInfoItem.swift": "e7ae69c64e6fbdc06055f21dbad54a7926d2fbd7ba0dfa29152fd7a6ed558094",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift": "413509ed4c1961d94415d2fcfdfc3317ec7f555b1463bc83c70365ee2b2e3599",
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenItemSectionContainerNode.swift": "d6f545012387cf331d277287a38ad3ef9a2d50b37da1b88b3aeef75d468bcb13"
+  }
+}

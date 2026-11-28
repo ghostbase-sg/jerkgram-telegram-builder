@@ -1,0 +1,390 @@
+--- a/submodules/JerkgramCore/Sources/JerkgramRetention.swift
++++ b/submodules/JerkgramCore/Sources/JerkgramRetention.swift
+@@ -225,6 +225,13 @@
+         encoder.outputFormatting = [.sortedKeys]
+         let data = try encoder.encode(configuration)
+         self.lock.lock()
++        // Keep exact legacy limits across unrelated flag saves. A changed
++        // duration or byte-limit selection makes the account policy authoritative.
++        if let compatibility = userDefaults.dictionary(forKey: self.nativeMediaCompatibilityKey(configuration.accountPeerId)),
++           compatibility["historyDuration"] as? String != configuration.accountPolicy.historyDuration.rawValue
++            || compatibility["mediaByteLimit"] as? String != configuration.accountPolicy.mediaByteLimit.rawValue {
++            userDefaults.removeObject(forKey: self.nativeMediaCompatibilityKey(configuration.accountPeerId))
++        }
+         userDefaults.set(data, forKey: self.accountKey(configuration.accountPeerId))
+         self.snapshots[configuration.accountPeerId] = Snapshot(configuration: configuration)
+         self.lock.unlock()
+@@ -243,13 +250,83 @@
+         guard let data = userDefaults.data(forKey: self.accountKey(accountPeerId)),
+               let value = try? JSONDecoder().decode(JerkgramRetentionConfiguration.self, from: data),
+               value.accountPeerId == accountPeerId else {
+-            configuration = JerkgramRetentionConfiguration(accountPeerId: accountPeerId)
++            configuration = self.migrateNativeMediaPolicy(accountPeerId: accountPeerId, userDefaults: userDefaults)
+             self.snapshots[accountPeerId] = Snapshot(configuration: configuration)
+             return configuration
+         }
+         configuration = value
+         self.snapshots[accountPeerId] = Snapshot(configuration: configuration)
+         return configuration
++    }
++
++    private static func nativeMediaCompatibilityKey(_ accountPeerId: Int64) -> String {
++        return "jerkgram.nativeMedia.compatibility.account.\(accountPeerId)"
++    }
++
++    // Called under the runtime lock, only when no valid stored configuration
++    // exists. Global legacy values belong to one historical account, never all.
++    private static func migrateNativeMediaPolicy(accountPeerId: Int64, userDefaults: UserDefaults) -> JerkgramRetentionConfiguration {
++        var configuration = JerkgramRetentionConfiguration(accountPeerId: accountPeerId)
++        guard userDefaults.object(forKey: self.accountKey(accountPeerId)) == nil else { return configuration }
++        if let compatibility = userDefaults.dictionary(forKey: self.nativeMediaCompatibilityKey(accountPeerId)),
++           let duration = compatibility["historyDuration"] as? String,
++           let durationValue = JerkgramHistoryDuration(rawValue: duration),
++           let limit = compatibility["mediaByteLimit"] as? String,
++           let limitValue = JerkgramMediaByteLimit(rawValue: limit) {
++            configuration.accountPolicy.historyDuration = durationValue
++            configuration.accountPolicy.mediaByteLimit = limitValue
++            return configuration
++        }
++        let ownerKey = "jerkgram.nativeMedia.compatibilityOwner"
++        let owner = (userDefaults.object(forKey: ownerKey) as? NSNumber)?.int64Value
++        let projected = (userDefaults.object(forKey: "jerkgram.Settings.ActiveProjectionAccount.V176") as? NSNumber)?.int64Value
++        guard owner == nil || owner == accountPeerId,
++              owner != nil || projected == nil || projected == accountPeerId else { return configuration }
++        let days = userDefaults.object(forKey: "jerkgram.Messages.DeletedMediaRetentionDays") as? NSNumber
++        let bytes = userDefaults.object(forKey: "jerkgram.Messages.DeletedMediaCacheLimit") as? NSNumber
++        guard days != nil || bytes != nil else { return configuration }
++        if let days {
++            if days.int64Value < 0 {
++                configuration.accountPolicy.historyDuration = .forever
++            } else if let duration = JerkgramHistoryDuration.allCases.first(where: { $0.durationMs == days.int64Value.multipliedReportingOverflow(by: 86_400_000).partialValue }),
++                      !days.int64Value.multipliedReportingOverflow(by: 86_400_000).overflow {
++                configuration.accountPolicy.historyDuration = duration
++            }
++        }
++        if let bytes {
++            if bytes.int64Value < 0 {
++                configuration.accountPolicy.mediaByteLimit = .unlimited
++            } else if let limit = JerkgramMediaByteLimit.allCases.first(where: { $0.byteCount == bytes.int64Value }) {
++                configuration.accountPolicy.mediaByteLimit = limit
++            }
++        }
++        var compatibility: [String: Any] = [
++            "historyDuration": configuration.accountPolicy.historyDuration.rawValue,
++            "mediaByteLimit": configuration.accountPolicy.mediaByteLimit.rawValue
++        ]
++        if let days { compatibility["days"] = days }
++        if let bytes { compatibility["bytes"] = bytes }
++        userDefaults.set(accountPeerId, forKey: ownerKey)
++        userDefaults.set(compatibility, forKey: self.nativeMediaCompatibilityKey(accountPeerId))
++        return configuration
++    }
++
++    public static func nativeMediaAccountPolicy(accountPeerId: Int64, userDefaults: UserDefaults = .standard) -> JerkgramNativeMediaRetentionPolicy {
++        let configuration = self.configuration(accountPeerId: accountPeerId, userDefaults: userDefaults)
++        var policy = JerkgramNativeMediaRetentionPolicy(policy: configuration.accountPolicy)
++        self.lock.lock()
++        defer { self.lock.unlock() }
++        guard let compatibility = userDefaults.dictionary(forKey: self.nativeMediaCompatibilityKey(accountPeerId)),
++              compatibility["historyDuration"] as? String == configuration.accountPolicy.historyDuration.rawValue,
++              compatibility["mediaByteLimit"] as? String == configuration.accountPolicy.mediaByteLimit.rawValue else { return policy }
++        if let days = compatibility["days"] as? NSNumber {
++            let duration = days.int64Value.multipliedReportingOverflow(by: 86_400_000)
++            policy.historyDurationMs = days.int64Value < 0 || duration.overflow ? nil : duration.partialValue
++        }
++        if let bytes = compatibility["bytes"] as? NSNumber {
++            policy.mediaByteLimit = bytes.int64Value < 0 ? nil : bytes.int64Value
++        }
++        return policy
+     }
+ 
+     public static func shouldRetainExcludedHistory(accountPeerId: Int64, chatPeerId: Int64, userDefaults: UserDefaults = .standard) -> Bool {
+@@ -444,3 +521,76 @@
+     }
+ }
+ // JG170 retained chat policy end
++
++
++/// Actual retained-file limits. Nil means Forever / Unlimited.
++public struct JerkgramNativeMediaRetentionPolicy: Equatable {
++    public var historyDurationMs: Int64?
++    public var mediaByteLimit: Int64?
++
++    public init(policy: JerkgramRetentionPolicy) {
++        self.historyDurationMs = policy.historyDuration.durationMs
++        self.mediaByteLimit = policy.mediaByteLimit.byteCount
++    }
++}
++
++public struct JerkgramNativeMediaFile {
++    public let relativePath: String
++    public let chatPeerId: Int64
++    public let bytes: Int64
++    public let modifiedAtMs: Int64
++
++    public init(relativePath: String, chatPeerId: Int64, bytes: Int64, modifiedAtMs: Int64) {
++        self.relativePath = relativePath
++        self.chatPeerId = chatPeerId
++        self.bytes = bytes
++        self.modifiedAtMs = modifiedAtMs
++    }
++}
++
++/// Pure planning; enumeration and deletion stay on the existing media utility queue.
++public enum JerkgramNativeMediaRetentionEngine {
++    public static func cleanupPaths(files: [JerkgramNativeMediaFile], configuration: JerkgramRetentionConfiguration, accountPolicy: JerkgramNativeMediaRetentionPolicy, nowMs: Int64) -> Set<String> {
++        var overrides: [Int64: JerkgramChatRetentionOverride] = [:]
++        for value in configuration.chatOverrides { overrides[value.chatPeerId] = value }
++        let ordered = files.sorted {
++            if $0.modifiedAtMs != $1.modifiedAtMs { return $0.modifiedAtMs < $1.modifiedAtMs }
++            return $0.relativePath < $1.relativePath
++        }
++        var removed = Set<String>()
++        for file in ordered {
++            let duration: Int64?
++            if let override = overrides[file.chatPeerId]?.historyDuration {
++                duration = override.durationMs
++            } else {
++                duration = accountPolicy.historyDurationMs
++            }
++            if let duration, file.modifiedAtMs < nowMs - duration {
++                removed.insert(file.relativePath)
++            }
++        }
++        // Explicit finite per-chat budgets apply before the account budget.
++        for (chatPeerId, override) in overrides {
++            guard let limit = override.mediaByteLimit?.byteCount else { continue }
++            let group = ordered.filter { $0.chatPeerId == chatPeerId && !removed.contains($0.relativePath) }
++            var bytes = group.reduce(0.0) { $0 + Double(max(0, $1.bytes)) }
++            for file in group where bytes > Double(limit) {
++                removed.insert(file.relativePath)
++                bytes -= Double(max(0, file.bytes))
++            }
++        }
++        if let limit = accountPolicy.mediaByteLimit {
++            let remaining = ordered.filter { !removed.contains($0.relativePath) }
++            var bytes = remaining.reduce(0.0) { $0 + Double(max(0, $1.bytes)) }
++            for file in remaining where bytes > Double(limit) {
++                // A restrictive account budget must not silently override an
++                // explicit Forever/Unlimited chat. Protected bytes may exceed it.
++                if let override = overrides[file.chatPeerId],
++                   override.historyDuration == .forever || override.mediaByteLimit == .unlimited { continue }
++                removed.insert(file.relativePath)
++                bytes -= Double(max(0, file.bytes))
++            }
++        }
++        return removed
++    }
++}
+--- a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+@@ -1,6 +1,7 @@
+ import Foundation
+ import Darwin
+ import Postbox
++import JerkgramCore
+ internal import TelegramApi
+ import SwiftSignalKit
+ import Emoji
+@@ -730,10 +731,6 @@
+     "jerkgram.Messages.SaveDeleted"
+ private let ghostBasePreserveDeletedMediaKey =
+     "jerkgram.Messages.PreserveDeletedMedia"
+-private let ghostBaseDeletedMediaCacheLimitKey =
+-    "jerkgram.Messages.DeletedMediaCacheLimit"
+-private let ghostBaseDeletedMediaRetentionDaysKey =
+-    "jerkgram.Messages.DeletedMediaRetentionDays"
+ 
+ private func ghostBaseDeletedBool(
+     _ key: String,
+@@ -839,7 +836,7 @@
+         return queue
+     }()
+     private static let cleanupLock = NSLock()
+-    private static var lastCleanupTimestamp: TimeInterval = 0.0
++    private static var lastCleanupTimestamp: [Int64: TimeInterval] = [:]
+ 
+     static func root(mediaBox: MediaBox) -> URL {
+         return URL(fileURLWithPath: mediaBox.basePath, isDirectory: true)
+@@ -993,6 +990,7 @@
+     }
+ 
+     static func resolvePath(
++        accountPeerId: Int64,
+         mediaBox: MediaBox,
+         messageId: MessageId,
+         media: Media
+@@ -1005,11 +1003,12 @@
+             messageId: messageId,
+             spec: spec
+         )
+-        self.cleanupIfNeeded(mediaBox: mediaBox)
++        self.cleanupIfNeeded(accountPeerId: accountPeerId, mediaBox: mediaBox)
+         return path
+     }
+ 
+     static func preserve(
++        accountPeerId: Int64,
+         mediaBox: MediaBox,
+         message: Message
+     ) {
+@@ -1034,7 +1033,7 @@
+                     spec: spec
+                 )
+             }
+-            self.cleanupIfNeeded(mediaBox: mediaBox)
++            self.cleanupIfNeeded(accountPeerId: accountPeerId, mediaBox: mediaBox)
+         }
+     }
+ 
+@@ -1058,29 +1057,22 @@
+         }
+     }
+ 
+-    private static func cleanupIfNeeded(mediaBox: MediaBox) {
++    private static func cleanupIfNeeded(accountPeerId: Int64, mediaBox: MediaBox) {
+         if DispatchQueue.getSpecific(key: self.queueKey) != true {
+-            self.queue.async { self.cleanupIfNeeded(mediaBox: mediaBox) }
++            self.queue.async { self.cleanupIfNeeded(accountPeerId: accountPeerId, mediaBox: mediaBox) }
+             return
+         }
+         let now = Date().timeIntervalSince1970
+         self.cleanupLock.lock()
+-        if now - self.lastCleanupTimestamp < 300.0 {
++        if let last = self.lastCleanupTimestamp[accountPeerId], now - last < 300.0 {
+             self.cleanupLock.unlock()
+             return
+         }
+-        self.lastCleanupTimestamp = now
++        self.lastCleanupTimestamp[accountPeerId] = now
+         self.cleanupLock.unlock()
+ 
+-        let defaults = UserDefaults.standard
+-        let retentionDays = (
+-            defaults.object(forKey: ghostBaseDeletedMediaRetentionDaysKey)
+-            as? NSNumber
+-        )?.intValue ?? 30
+-        let limitBytes = (
+-            defaults.object(forKey: ghostBaseDeletedMediaCacheLimitKey)
+-            as? NSNumber
+-        )?.int64Value ?? (1024 * 1024 * 1024)
++        let configuration = JerkgramRetentionRuntime.configuration(accountPeerId: accountPeerId)
++        let accountPolicy = JerkgramRetentionRuntime.nativeMediaAccountPolicy(accountPeerId: accountPeerId)
+ 
+         let root = self.root(mediaBox: mediaBox)
+         let fm = FileManager.default
+@@ -1096,50 +1088,45 @@
+             return
+         }
+ 
+-        var files: [(URL, Int64, Date)] = []
+-        let cutoff: Date? = retentionDays < 0
+-            ? nil
+-            : Date(timeIntervalSinceNow: -Double(retentionDays) * 86400.0)
+-
++        var files: [JerkgramNativeMediaFile] = []
++        var urls: [String: URL] = [:]
+         for case let url as URL in enumerator {
+-            guard let values = try? url.resourceValues(
+-                forKeys: [
+-                    .isRegularFileKey,
+-                    .fileSizeKey,
+-                    .contentModificationDateKey,
+-                ]
+-            ), values.isRegularFile == true else {
+-                continue
+-            }
+-            let date = values.contentModificationDate ?? .distantPast
+-            if let cutoff, date < cutoff {
+-                try? fm.removeItem(at: url)
+-                continue
+-            }
+-            files.append((url, Int64(values.fileSize ?? 0), date))
+-        }
+-
+-        if limitBytes >= 0 {
+-            var total = files.reduce(Int64(0)) { $0 + max(0, $1.1) }
+-            if total > limitBytes {
+-                for item in files.sorted(by: { $0.2 < $1.2 }) {
+-                    if total <= limitBytes {
+-                        break
+-                    }
+-                    try? fm.removeItem(at: item.0)
+-                    total -= max(0, item.1)
+-                }
+-            }
++            guard let values = try? url.resourceValues(forKeys: [
++                .isRegularFileKey, .fileSizeKey, .contentModificationDateKey
++            ]), values.isRegularFile == true else { continue }
++            // Native folders are <fullPeerRaw>_<namespace>_<messageId>.
++            // Unknown layouts are preserved rather than assigned another policy.
++            guard url.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL else { continue }
++            let folder = url.deletingLastPathComponent().lastPathComponent
++            let parts = folder.split(separator: "_", omittingEmptySubsequences: false)
++            guard parts.count == 3, let chatPeerId = Int64(parts[0]),
++                  Int32(parts[1]) != nil, Int32(parts[2]) != nil else { continue }
++            let relativePath = folder + "/" + url.lastPathComponent
++            files.append(JerkgramNativeMediaFile(
++                relativePath: relativePath, chatPeerId: chatPeerId,
++                bytes: Int64(values.fileSize ?? 0),
++                modifiedAtMs: Int64((values.contentModificationDate ?? .distantPast).timeIntervalSince1970 * 1000.0)
++            ))
++            urls[relativePath] = url
++        }
++        let paths = JerkgramNativeMediaRetentionEngine.cleanupPaths(
++            files: files, configuration: configuration, accountPolicy: accountPolicy,
++            nowMs: Int64(now * 1000.0)
++        )
++        for path in paths {
++            if let url = urls[path] { try? fm.removeItem(at: url) }
+         }
+         ghostBasePruneEmptyDeletedMediaDirectories(root: root)
+     }
+ }
+ 
+ func ghostBaseScheduleDeletedMediaPreservation(
++    accountPeerId: Int64,
+     mediaBox: MediaBox,
+     message: Message
+ ) {
+     GhostBaseDeletedMediaCache.preserve(
++        accountPeerId: accountPeerId,
+         mediaBox: mediaBox,
+         message: message
+     )
+@@ -1703,6 +1690,7 @@
+     // The textual Sticker label remains only as the missing-media fallback.
+ 
+     guard let path = GhostBaseDeletedMediaCache.resolvePath(
++        accountPeerId: account.peerId.toInt64(),
+         mediaBox: account.postbox.mediaBox,
+         messageId: source.id,
+         media: media
+--- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+@@ -379,6 +379,7 @@
+             for id in ghostBaseMessageIds {
+                 transaction.updateMessage(id, update: { currentMessage in
+                     ghostBaseScheduleDeletedMediaPreservation(
++                        accountPeerId: accountPeerId.toInt64(),
+                         mediaBox: mediaBox,
+                         message: currentMessage
+                     )
+@@ -498,6 +499,7 @@
+                     continue
+                 }
+                 ghostBaseScheduleDeletedMediaPreservation(
++                    accountPeerId: accountPeerId.toInt64(),
+                     mediaBox: mediaBox,
+                     message: currentMessage
+                 )
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
+@@ -170,6 +170,7 @@
+             let isOwnMessage = (message.author?.id == accountPeerId) || !message.flags.contains(.Incoming)
+             if isOwnMessage && !isGhostBaseDeleted {
+                 ghostBaseScheduleDeletedMediaPreservation(
++                    accountPeerId: accountPeerId.toInt64(),
+                     mediaBox: postbox.mediaBox,
+                     message: message
+                 )

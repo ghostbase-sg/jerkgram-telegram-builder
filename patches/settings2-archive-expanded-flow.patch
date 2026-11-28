@@ -1,0 +1,577 @@
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
+@@ -1,5 +1,6 @@
+ import Foundation
+ import CoreFoundation
++import CryptoKit
+ import Display
+ import SwiftSignalKit
+ import TelegramCore
+@@ -184,14 +185,15 @@
+     controller: ViewController
+ ) {
+     let accountPeerId = context.account.peerId.toInt64()
++    let workURL = FileManager.default.temporaryDirectory
++        .appendingPathComponent("jerkgram-export-\(UUID().uuidString)", isDirectory: true)
++    guard let operation = JerkgramArchiveOperation(accountPeerId: accountPeerId, directory: workURL) else { return }
+ 
+     // Full event snapshotting, JSON encoding and ZIP creation are intentionally
+     // kept off the UI thread. Flush the recorder on this worker first so the
+     // archive does not race the 250 ms capture buffer and silently miss the
+     // newest deleted/edited events.
+     Queue.concurrentDefaultQueue().async {
+-        let workURL = FileManager.default.temporaryDirectory
+-            .appendingPathComponent("jerkgram-export-\(UUID().uuidString)", isDirectory: true)
+         let outputURL = FileManager.default.temporaryDirectory
+             .appendingPathComponent("Jerkgram-\(accountPeerId).jerkgram")
+         do {
+@@ -205,6 +207,11 @@
+             // Never convert a canonical-store failure into an apparently valid
+             // empty archive. If reading history fails, surface that failure and
+             // leave the user's canonical store untouched.
++            let canonicalFile = try jerkgramArchiveOwnedPath(root: jerkgramCoreRootURL(), relative: "accounts/\(accountPeerId)/events.jsonl")
++            if FileManager.default.fileExists(atPath: canonicalFile.path) {
++                let attributes = try FileManager.default.attributesOfItem(atPath: canonicalFile.path)
++                guard ((attributes[.size] as? NSNumber)?.int64Value ?? Int64.max) <= 64 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
++            }
+             let events = try eventStore.events(accountPeerId: accountPeerId, chatPeerId: nil)
+             let descriptors = try [
+                 jerkgramWritePayload(
+@@ -238,12 +245,13 @@
+                     )
+                 ]
+             )
+-            let encoder = JSONEncoder()
+-            encoder.outputFormatting = [.sortedKeys]
+-            try encoder.encode(manifest).write(
+-                to: workURL.appendingPathComponent("manifest.json"),
+-                options: .atomic
++            try jerkgramExpandedExportManifest(context: context, root: workURL, manifest: manifest).write(
++                to: workURL.appendingPathComponent("manifest.json"), options: .atomic
+             )
++            if let entries = FileManager.default.enumerator(at: workURL, includingPropertiesForKeys: nil) {
++                var count = 0
++                for _ in entries { count += 1; if count > 65536 { throw CocoaError(.fileReadTooLarge) } }
++            } else { throw CocoaError(.fileReadUnknown) }
+             try? FileManager.default.removeItem(at: outputURL)
+             guard SSZipArchive.createZipFile(
+                 atPath: outputURL.path,
+@@ -260,18 +268,18 @@
+                     url: outputURL,
+                     documentTypes: [],
+                     dismissed: {
+-                        try? FileManager.default.removeItem(at: workURL)
++                        operation.finish()
+                         try? FileManager.default.removeItem(at: outputURL)
+                     },
+                     completion: { _ in
+-                        try? FileManager.default.removeItem(at: workURL)
++                        operation.finish()
+                         try? FileManager.default.removeItem(at: outputURL)
+                     }
+                 )
+                 controller.present(picker, in: .window(.root), with: nil)
+             }
+         } catch {
+-            try? FileManager.default.removeItem(at: workURL)
++            operation.finish()
+             try? FileManager.default.removeItem(at: outputURL)
+             jerkgramPresentArchiveExportError(
+                 context: context,
+@@ -398,6 +406,9 @@
+         documentTypes: ["public.zip-archive", "public.data"],
+         completion: { urls in
+             guard let sourceURL = urls.first else { return }
++            let workURL = FileManager.default.temporaryDirectory
++                .appendingPathComponent("jerkgram-import-\(UUID().uuidString)", isDirectory: true)
++            guard let operation = JerkgramArchiveOperation(accountPeerId: context.account.peerId.toInt64(), directory: workURL) else { return }
+             let didAccess = sourceURL.startAccessingSecurityScopedResource()
+ 
+             // ZIP enumeration/unzip, payload reads and JSON validation are all
+@@ -409,32 +420,29 @@
+                         sourceURL.stopAccessingSecurityScopedResource()
+                     }
+                 }
+-                let workURL = FileManager.default.temporaryDirectory
+-                    .appendingPathComponent("jerkgram-import-\(UUID().uuidString)", isDirectory: true)
+-                defer { try? FileManager.default.removeItem(at: workURL) }
+-
++                var handedOff = false
++                defer { if !handedOff { operation.finish() } }
+                 do {
+-                    try FileManager.default.createDirectory(at: workURL, withIntermediateDirectories: true)
+-                    guard let entries = SSZipArchive.getEntriesForFile(atPath: sourceURL.path),
+-                          entries.count <= JerkgramArchiveV2.maximumPayloadCount + 1 else {
+-                        throw CocoaError(.fileReadCorruptFile)
+-                    }
+-                    for entry in entries {
+-                        let normalizedPath = entry.path.hasSuffix("/")
+-                            ? String(entry.path.dropLast())
+-                            : entry.path
+-                        if !normalizedPath.isEmpty {
+-                            try JerkgramArchiveV2.validateRelativePath(normalizedPath)
++                    let extracted = sourceURL.path.withCString { archive in
++                        workURL.path.withCString { destination in
++                            JerkgramExtractBoundedZip(archive, destination, UInt64(JerkgramArchiveV2.maximumUncompressedBytes), 65536)
+                         }
+                     }
+-                    guard SSZipArchive.unzipFile(atPath: sourceURL.path, toDestination: workURL.path) else {
+-                        throw CocoaError(.fileReadCorruptFile)
+-                    }
+-
++                    guard extracted == 0 else { throw CocoaError(.fileReadCorruptFile) }
++                    let manifestURL = workURL.appendingPathComponent("manifest.json")
++                    let attributes = try FileManager.default.attributesOfItem(atPath: manifestURL.path)
++                    guard let bytes = (attributes[.size] as? NSNumber)?.int64Value, bytes > 0, bytes <= 4 * 1024 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
++                    let manifestData = try Data(contentsOf: manifestURL)
++                    let header = try JSONSerialization.jsonObject(with: manifestData) as? [String: Any]
++                    if (header?["schemaVersion"] as? NSNumber)?.intValue == 3 {
++                        try jerkgramImportExpandedArchive(context: context, controller: controller, presentationData: presentationData, root: workURL, data: manifestData, operation: operation)
++                        handedOff = true
++                        return
++                    }
+                     let decoder = JSONDecoder()
+                     let manifest = try decoder.decode(
+                         JerkgramArchiveManifestV2.self,
+-                        from: Data(contentsOf: workURL.appendingPathComponent("manifest.json"))
++                        from: manifestData
+                     )
+                     try JerkgramArchiveV2.validateManifestVersion(manifest)
+                     let accountPeerId = context.account.peerId.toInt64()
+@@ -444,10 +452,12 @@
+ 
+                     var payloads: [String: Data] = [:]
+                     for descriptor in account.payloads {
++                        guard descriptor.uncompressedBytes >= 0, descriptor.uncompressedBytes <= 64 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
+                         try JerkgramArchiveV2.validateRelativePath(descriptor.relativePath)
+-                        payloads[descriptor.relativePath] = try Data(
+-                            contentsOf: workURL.appendingPathComponent(descriptor.relativePath)
+-                        )
++                        let payloadURL = workURL.appendingPathComponent(descriptor.relativePath)
++                        let attributes = try FileManager.default.attributesOfItem(atPath: payloadURL.path)
++                        guard (attributes[.size] as? NSNumber)?.int64Value == descriptor.uncompressedBytes else { throw CocoaError(.fileReadCorruptFile) }
++                        payloads[descriptor.relativePath] = try Data(contentsOf: payloadURL)
+                     }
+                     try JerkgramArchiveV2.validateExtractedPayloads(
+                         manifest: JerkgramArchiveManifestV2(
+@@ -474,6 +484,7 @@
+                         events: events
+                     )
+ 
++                    handedOff = true
+                     Queue.mainQueue().async {
+                         let strings = presentationData.strings.jerkgram
+                         let alert = textAlertController(
+@@ -484,7 +495,7 @@
+                                 TextAlertAction(
+                                     type: .genericAction,
+                                     title: presentationData.strings.Common_Cancel,
+-                                    action: {}
++                                    action: { operation.finish() }
+                                 ),
+                                 TextAlertAction(
+                                     type: .defaultAction,
+@@ -494,6 +505,7 @@
+                                         // rewrite the complete canonical account store. Keep
+                                         // that transaction and its rollback away from UI.
+                                         Queue.concurrentDefaultQueue().async {
++                                            defer { operation.finish() }
+                                             do {
+                                                 let eventStore = JerkgramJSONLEventStore(
+                                                     rootURL: jerkgramCoreRootURL()
+@@ -718,3 +730,343 @@
+         }
+     }
+ }
++
++// MARK: Expanded archive v3, additive and retryable across process death
++// Successful portions never replace old history. A failed attempt can leave
++// newly imported history/media; retry verifies immutable identities and resumes.
++// No startup blocking, capture hooks or background polling are introduced.
++private struct JerkgramArchiveFileDescriptor: Codable {
++    let relativePath: String
++    let byteCount: Int64
++    let sha256: String
++    let modifiedAt: Double?
++}
++
++private struct JerkgramExpandedArchiveManifest: Codable {
++    let schemaVersion: Int
++    let accountPeerId: Int64
++    let createdAtMs: Int64
++    let account: JerkgramArchiveAccountManifest
++    let observer: JerkgramProfileHistoryArchiveInventory
++    let files: [JerkgramArchiveFileDescriptor]
++}
++
++private final class JerkgramArchiveOperation {
++    let accountPeerId: Int64
++    let lease: UUID
++    let directory: URL
++    private let lock = NSLock()
++    private var finished = false
++
++    init?(accountPeerId: Int64, directory: URL) {
++        guard let lease = JerkgramLocalStorageOperations.begin(accountPeerId: accountPeerId) else { return nil }
++        self.accountPeerId = accountPeerId
++        self.lease = lease
++        self.directory = directory
++    }
++
++    func finish() {
++        self.lock.lock()
++        let shouldFinish = !self.finished
++        self.finished = true
++        self.lock.unlock()
++        guard shouldFinish else { return }
++        let directory = self.directory, account = self.accountPeerId, lease = self.lease
++        Queue.concurrentDefaultQueue().async {
++            try? FileManager.default.removeItem(at: directory)
++            JerkgramLocalStorageOperations.end(accountPeerId: account, lease: lease)
++        }
++    }
++    deinit { self.finish() }
++}
++
++private func jerkgramArchiveFileDigest(_ url: URL) throws -> (Int64, String) {
++    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
++    guard attributes[.type] as? FileAttributeType == .typeRegular,
++          ((attributes[.referenceCount] as? NSNumber)?.intValue ?? 1) == 1 else { throw CocoaError(.fileReadCorruptFile) }
++    let input = try FileHandle(forReadingFrom: url)
++    defer { try? input.close() }
++    var digest = CryptoKit.SHA256()
++    var count: Int64 = 0
++    while true {
++        let data = try input.read(upToCount: 1024 * 1024) ?? Data()
++        if data.isEmpty { break }
++        guard Int64(data.count) <= JerkgramArchiveV2.maximumUncompressedBytes - count else { throw CocoaError(.fileReadTooLarge) }
++        count += Int64(data.count)
++        digest.update(data: data)
++    }
++    return (count, digest.finalize().map { String(format: "%02x", $0) }.joined())
++}
++
++private func jerkgramArchiveOwnedPath(root: URL, relative: String) throws -> URL {
++    try JerkgramArchiveV2.validateRelativePath(relative)
++    let manager = FileManager.default
++    var current = root
++    if manager.fileExists(atPath: current.path), (try current.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink == true { throw CocoaError(.fileReadCorruptFile) }
++    for component in relative.split(separator: "/") {
++        current.appendPathComponent(String(component))
++        if manager.fileExists(atPath: current.path), (try current.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink == true { throw CocoaError(.fileReadCorruptFile) }
++    }
++    return current
++}
++
++private func jerkgramArchiveCanonicalMediaPath(_ path: String, accountPeerId: Int64) throws {
++    try JerkgramArchiveV2.validateRelativePath(path)
++    let base = "accounts/\(accountPeerId)/"
++    guard path.hasPrefix(base + "media/") || path.hasPrefix(base + "recovered-media/") else {
++        // A media reference must never target events/index/settings or keys.
++        throw CocoaError(.fileReadCorruptFile)
++    }
++}
++
++private func jerkgramArchiveMediaPath(_ path: String) throws {
++    try JerkgramArchiveV2.validateRelativePath(path)
++    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
++    guard parts.count == 2, !parts[1].hasPrefix(".") else { throw CocoaError(.fileReadCorruptFile) }
++    let folder = parts[0].split(separator: "_", omittingEmptySubsequences: false)
++    guard folder.count == 3, Int64(folder[0]) != nil, Int32(folder[1]) != nil, Int32(folder[2]) != nil else { throw CocoaError(.fileReadCorruptFile) }
++}
++
++// This bridge is used only from the user-triggered archive worker, never main
++// or the Observer session queue. There is at most one operation per account.
++private func jerkgramArchiveWait<T>(_ action: (@escaping (Result<T, Error>) -> Void) -> Void) throws -> T {
++    let semaphore = DispatchSemaphore(value: 0)
++    var result: Result<T, Error>?
++    action { value in result = value; semaphore.signal() }
++    semaphore.wait()
++    guard let result else { throw CocoaError(.fileReadUnknown) }
++    return try result.get()
++}
++
++private func jerkgramExpandedExportManifest(context: AccountContext, root: URL, manifest: JerkgramArchiveManifestV2) throws -> Data {
++    let accountId = context.account.peerId.toInt64()
++    guard manifest.accounts.count == 1, let account = manifest.accounts.first, account.accountPeerId == accountId else { throw CocoaError(.fileReadCorruptFile) }
++    let base = "accounts/\(accountId)"
++    let observerRoot = root.appendingPathComponent(base + "/observer", isDirectory: true)
++    let observer: JerkgramProfileHistoryArchiveInventory = try jerkgramArchiveWait { completion in
++        jerkgramProfileHistoryArchiveExport(account: context.account, directory: observerRoot, completion: completion)
++    }
++    var files: [JerkgramArchiveFileDescriptor] = []
++    var total: Int64 = 0
++    func describe(_ relative: String, modifiedAt: Double? = nil) throws {
++        guard files.count < 65535 else { throw CocoaError(.fileReadTooLarge) }
++        if account.payloads.contains(where: { $0.relativePath == relative }) {
++            let attributes = try FileManager.default.attributesOfItem(atPath: root.appendingPathComponent(relative).path)
++            guard ((attributes[.size] as? NSNumber)?.int64Value ?? Int64.max) <= 64 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
++        }
++        let (bytes, hash) = try jerkgramArchiveFileDigest(root.appendingPathComponent(relative))
++        guard bytes <= JerkgramArchiveV2.maximumUncompressedBytes - total else { throw CocoaError(.fileReadTooLarge) }
++        total += bytes
++        files.append(JerkgramArchiveFileDescriptor(relativePath: relative, byteCount: bytes, sha256: hash, modifiedAt: modifiedAt))
++    }
++    for payload in account.payloads { try describe(payload.relativePath) }
++    for page in observer.pages { try describe(base + "/observer/" + page.relativePath) }
++    let mediaRoot = URL(fileURLWithPath: context.engine.resources.mediaBasePath, isDirectory: true).appendingPathComponent("ghostbase-deleted-media", isDirectory: true)
++    try jerkgramWithRetainedMediaQueuePaused {
++        let manager = FileManager.default
++        guard manager.fileExists(atPath: mediaRoot.path) else { return }
++        guard (try mediaRoot.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink != true else { throw CocoaError(.fileReadCorruptFile) }
++        var enumerationFailed = false
++        guard let enumeration = manager.enumerator(at: mediaRoot, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey], errorHandler: { _, _ in enumerationFailed = true; return false }) else { throw CocoaError(.fileReadUnknown) }
++        for case let url as URL in enumeration {
++            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey])
++            guard values.isSymbolicLink != true else { throw CocoaError(.fileReadCorruptFile) }
++            guard values.isRegularFile == true else { continue }
++            let relative = String(url.path.dropFirst(mediaRoot.path.count + 1))
++            try jerkgramArchiveMediaPath(relative)
++            let destination = base + "/native-media/" + relative
++            let target = root.appendingPathComponent(destination)
++            try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
++            try manager.copyItem(at: url, to: target)
++            try describe(destination, modifiedAt: values.contentModificationDate?.timeIntervalSince1970)
++        }
++        if enumerationFailed { throw CocoaError(.fileReadUnknown) }
++    }
++    // Historical canonical media can live under Documents/Jerkgram too.
++    // Only explicit same-account event references are eligible; never sweep
++    // account/session directories or include unrelated local files.
++    let events = try JSONDecoder().decode([JerkgramCanonicalEvent].self, from: Data(contentsOf: root.appendingPathComponent(base + "/events.json")))
++    for relative in Set(events.compactMap { $0.payload.mediaRelativePath }).sorted() {
++        try jerkgramArchiveCanonicalMediaPath(relative, accountPeerId: accountId)
++        let source = try jerkgramArchiveOwnedPath(root: jerkgramCoreRootURL(), relative: relative)
++        guard FileManager.default.fileExists(atPath: source.path) else { continue }
++        let destination = base + "/canonical-media/" + String(relative.dropFirst((base + "/").count))
++        let target = root.appendingPathComponent(destination)
++        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
++        try FileManager.default.copyItem(at: source, to: target)
++        try describe(destination)
++    }
++    let expanded = JerkgramExpandedArchiveManifest(schemaVersion: 3, accountPeerId: accountId, createdAtMs: manifest.createdAtMs, account: account, observer: observer, files: files.sorted { $0.relativePath < $1.relativePath })
++    let data = try JSONEncoder().encode(expanded)
++    guard data.count <= 4 * 1024 * 1024, Int64(data.count) <= JerkgramArchiveV2.maximumUncompressedBytes - total else { throw CocoaError(.fileReadTooLarge) }
++    return data
++}
++
++private struct JerkgramExpandedArchiveInput {
++    let manifest: JerkgramExpandedArchiveManifest
++    let settings: JerkgramSettingsSnapshot
++    let retention: JerkgramRetentionConfiguration
++    let events: [JerkgramCanonicalEvent]
++}
++
++private func jerkgramValidateExpandedArchive(root: URL, manifestData: Data, accountPeerId: Int64) throws -> JerkgramExpandedArchiveInput {
++    let decoder = JSONDecoder()
++    let manifest = try decoder.decode(JerkgramExpandedArchiveManifest.self, from: manifestData)
++    guard manifest.schemaVersion == 3, manifest.accountPeerId == accountPeerId, manifest.account.accountPeerId == accountPeerId, manifest.observer.accountPeerId == accountPeerId,
++          manifest.files.count <= 65535 else { throw CocoaError(.fileReadCorruptFile) }
++    let base = "accounts/\(accountPeerId)"
++    let basicPaths: Set<String> = [base + "/settings.json", base + "/retention.json", base + "/events.json"]
++    guard Set(manifest.account.payloads.map { $0.relativePath }) == basicPaths,
++          manifest.account.payloads.count == 3 else { throw CocoaError(.fileReadCorruptFile) }
++    var expected = basicPaths
++    for (index, page) in manifest.observer.pages.enumerated() {
++        guard page.relativePath == String(format: "page-%06d.json", index) else { throw CocoaError(.fileReadCorruptFile) }
++        expected.insert(base + "/observer/" + page.relativePath)
++    }
++    var seen = Set<String>()
++    var total = Int64(manifestData.count)
++    var mediaPaths = Set<String>()
++    for file in manifest.files {
++        try JerkgramArchiveV2.validateRelativePath(file.relativePath)
++        if basicPaths.contains(file.relativePath), file.byteCount > 64 * 1024 * 1024 { throw CocoaError(.fileReadTooLarge) }
++        guard seen.insert(file.relativePath).inserted, file.byteCount >= 0, file.sha256.count == 64,
++              file.sha256.allSatisfy({ $0.isHexDigit }), file.modifiedAt?.isFinite ?? true else { throw CocoaError(.fileReadCorruptFile) }
++        if file.relativePath.hasPrefix(base + "/native-media/") {
++            let relative = String(file.relativePath.dropFirst((base + "/native-media/").count))
++            try jerkgramArchiveMediaPath(relative)
++            mediaPaths.insert(file.relativePath)
++        } else if file.relativePath.hasPrefix(base + "/canonical-media/") {
++            let relative = String(file.relativePath.dropFirst((base + "/canonical-media/").count))
++            try JerkgramArchiveV2.validateRelativePath(relative)
++            mediaPaths.insert(file.relativePath)
++        } else if !expected.contains(file.relativePath) { throw CocoaError(.fileReadCorruptFile) }
++        let (bytes, hash) = try jerkgramArchiveFileDigest(root.appendingPathComponent(file.relativePath))
++        guard bytes == file.byteCount, hash == file.sha256.lowercased(), bytes <= JerkgramArchiveV2.maximumUncompressedBytes - total else { throw CocoaError(.fileReadCorruptFile) }
++        total += bytes
++    }
++    guard seen == expected.union(mediaPaths) else { throw CocoaError(.fileReadCorruptFile) }
++    // Every regular extracted file must be declared; directories contain no data.
++    var extracted = Set<String>()
++    guard let enumeration = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { throw CocoaError(.fileReadCorruptFile) }
++    for case let url as URL in enumeration {
++        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
++        guard values.isSymbolicLink != true else { throw CocoaError(.fileReadCorruptFile) }
++        if values.isRegularFile == true { extracted.insert(String(url.path.dropFirst(root.path.count + 1))) }
++    }
++    guard extracted == seen.union(["manifest.json"]) else { throw CocoaError(.fileReadCorruptFile) }
++    var payloads: [String: Data] = [:]
++    for path in basicPaths {
++        // JSON payloads are already covered by the global streamed byte bound.
++        payloads[path] = try Data(contentsOf: root.appendingPathComponent(path))
++    }
++    let basicManifest = JerkgramArchiveManifestV2(createdAtMs: manifest.createdAtMs, accounts: [manifest.account])
++    try JerkgramArchiveV2.validateExtractedPayloads(manifest: basicManifest, payloads: payloads)
++    let settings = try decoder.decode(JerkgramSettingsSnapshot.self, from: payloads[base + "/settings.json"]!)
++    try jerkgramValidatePortableSettings(settings)
++    let retention = try decoder.decode(JerkgramRetentionConfiguration.self, from: payloads[base + "/retention.json"]!)
++    let events = try decoder.decode([JerkgramCanonicalEvent].self, from: payloads[base + "/events.json"]!)
++    try JerkgramArchiveV2.validateAccountPayloads(accountPeerId: accountPeerId, settings: settings, retention: retention, events: events)
++    for event in events {
++        if let path = event.payload.mediaRelativePath {
++            try jerkgramArchiveCanonicalMediaPath(path, accountPeerId: accountPeerId)
++        }
++    }
++    let canonicalReferences = Set(events.compactMap { $0.payload.mediaRelativePath }.map {
++        base + "/canonical-media/" + String($0.dropFirst((base + "/").count))
++    })
++    guard mediaPaths.filter({ $0.hasPrefix(base + "/canonical-media/") }).allSatisfy({ canonicalReferences.contains($0) }) else { throw CocoaError(.fileReadCorruptFile) }
++    // Cross-check page sizes against the inventory consumed by the SQL codec.
++    let descriptors = Dictionary(uniqueKeysWithValues: manifest.files.map { ($0.relativePath, $0) })
++    for page in manifest.observer.pages {
++        guard descriptors[base + "/observer/" + page.relativePath]?.byteCount == page.byteCount else { throw CocoaError(.fileReadCorruptFile) }
++    }
++    return JerkgramExpandedArchiveInput(manifest: manifest, settings: settings, retention: retention, events: events)
++}
++
++private func jerkgramImportExpandedArchive(context: AccountContext, controller: ViewController, presentationData: PresentationData, root: URL, data: Data, operation: JerkgramArchiveOperation) throws {
++    let accountId = context.account.peerId.toInt64()
++    let input = try jerkgramValidateExpandedArchive(root: root, manifestData: data, accountPeerId: accountId)
++    Queue.mainQueue().async {
++        let strings = presentationData.strings.jerkgram
++        let ru = strings.languageCode.hasPrefix("ru")
++        let alert = textAlertController(context: context, title: strings.importArchive,
++            text: strings.importSettingsConfirmation(accountId) + (ru ? "\n\nИстория и медиа добавляются к существующим данным. При прерывании повторите импорт этого архива." : "\n\nHistory and media are added to existing data. If interrupted, import this archive again."), actions: [
++                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: { operation.finish() }),
++                TextAlertAction(type: .defaultAction, title: strings.importSettings, action: {
++                    Queue.concurrentDefaultQueue().async {
++                        defer { operation.finish() }
++                        do {
++                            JerkgramCaptureRecorder.flushSynchronously()
++                            let store = JerkgramJSONLEventStore(rootURL: jerkgramCoreRootURL())
++                            let mediaRoot = URL(fileURLWithPath: context.engine.resources.mediaBasePath, isDirectory: true).appendingPathComponent("ghostbase-deleted-media", isDirectory: true)
++                            let prefix = "accounts/\(accountId)/native-media/"
++                            let canonicalPrefix = "accounts/\(accountId)/canonical-media/"
++                            let files = input.manifest.files.filter { $0.relativePath.hasPrefix(prefix) || $0.relativePath.hasPrefix(canonicalPrefix) }
++                            func destination(_ file: JerkgramArchiveFileDescriptor) throws -> URL {
++                                if file.relativePath.hasPrefix(prefix) {
++                                    return try jerkgramArchiveOwnedPath(root: mediaRoot, relative: String(file.relativePath.dropFirst(prefix.count)))
++                                }
++                                let relative = "accounts/\(accountId)/" + String(file.relativePath.dropFirst(canonicalPrefix.count))
++                                return try jerkgramArchiveOwnedPath(root: jerkgramCoreRootURL(), relative: relative)
++                            }
++                            let _: Void = try jerkgramArchiveWait { completion in
++                                jerkgramProfileHistoryArchiveImport(account: context.account, directory: root.appendingPathComponent("accounts/\(accountId)/observer"), inventory: input.manifest.observer,
++                                    withOtherStoresExclusiveAccess: { body in
++                                        do {
++                                            try jerkgramWithRetainedMediaQueuePaused {
++                                                // SQL executes on its original session queue.
++                                                // Publish retention before native cleanup resumes.
++                                                try body()
++                                                try JerkgramUserDefaultsSnapshotStore().replace(input.settings)
++                                                try JerkgramRetentionRuntime.save(input.retention)
++                                            }
++                                        }
++                                    },
++                                    commitOtherStores: {
++                                        do {
++                                            do {
++                                                let manager = FileManager.default
++                                                // Validate every existing destination before any append/copy.
++                                                if manager.fileExists(atPath: mediaRoot.path), (try mediaRoot.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink == true { throw CocoaError(.fileReadCorruptFile) }
++                                                for file in files {
++                                                    let target = try destination(file)
++                                                    let folder = target.deletingLastPathComponent()
++                                                    if manager.fileExists(atPath: folder.path), (try folder.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink == true { throw CocoaError(.fileReadCorruptFile) }
++                                                    if manager.fileExists(atPath: target.path) {
++                                                        let (bytes, hash) = try jerkgramArchiveFileDigest(target)
++                                                        guard bytes == file.byteCount, hash == file.sha256.lowercased() else { throw CocoaError(.fileReadCorruptFile) }
++                                                    }
++                                                }
++                                                try store.mergeArchiveEvents(accountPeerId: accountId, events: input.events)
++                                                for file in files {
++                                                    let target = try destination(file)
++                                                    guard !manager.fileExists(atPath: target.path) else { continue }
++                                                    try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
++                                                    let temporary = target.deletingLastPathComponent().appendingPathComponent(".import-" + UUID().uuidString)
++                                                    defer { try? manager.removeItem(at: temporary) }
++                                                    try manager.copyItem(at: root.appendingPathComponent(file.relativePath), to: temporary)
++                                                    if let modified = file.modifiedAt { try manager.setAttributes([.modificationDate: Date(timeIntervalSince1970: modified)], ofItemAtPath: temporary.path) }
++                                                    try manager.moveItem(at: temporary, to: target)
++                                                }
++                                            }
++                                        }
++                                    },
++                                    // Additive history/files survive failure. SQL rolls back its own
++                                    // transaction; retry deduplicates the already imported portion.
++                                    rollbackOtherStores: {}, completion: completion)
++                            }
++                            Queue.mainQueue().async {
++                                jerkgramProjectImportedSettingsToActiveDefaults(input.settings)
++                                jerkgramRefreshEffectiveSettingsAfterImport(accountPeerId: accountId)
++                                jerkgramNotifySettingsImported(accountPeerId: accountId)
++                            }
++                        } catch {
++                            jerkgramPresentArchiveImportError(context: context, controller: controller, presentationData: presentationData,
++                                text: ru ? "Импорт не завершён. Существующая история сохранена; часть данных архива могла быть добавлена. Повторите импорт того же файла." : "Import did not finish. Existing history is preserved; some archive data may have been added. Import the same file again.")
++                        }
++                    }
++                })
++            ])
++        controller.present(alert, in: .window(.root), with: nil)
++    }
++}
+--- a/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
++++ b/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
+@@ -434,6 +434,7 @@
+ 
+ public func jerkgramProfileHistoryArchiveImport(account: Account, directory: URL,
+     inventory: JerkgramProfileHistoryArchiveInventory,
++    withOtherStoresExclusiveAccess: @escaping (_ body: () throws -> Void) throws -> Void = { try $0() },
+     commitOtherStores: @escaping () throws -> Void,
+     rollbackOtherStores: @escaping () throws -> Void,
+     completion: @escaping (Result<Void, Error>) -> Void) {
+@@ -441,9 +442,11 @@
+         completion(.failure(JerkgramProfileArchiveError.sessionUnavailable)); return
+     }
+     session.archivePerform(account: account, operation: { store, validate in
+-        try store.archiveImport(directory: directory, inventory: inventory, validateSession: validate,
+-            didInsertWatched: { session.admission.addWatched($0) },
+-            commitOtherStores: commitOtherStores, rollbackOtherStores: rollbackOtherStores)
++        try withOtherStoresExclusiveAccess {
++            try store.archiveImport(directory: directory, inventory: inventory, validateSession: validate,
++                didInsertWatched: { session.admission.addWatched($0) },
++                commitOtherStores: commitOtherStores, rollbackOtherStores: rollbackOtherStores)
++        }
+         // A rolled-back watch may leave a Bloom false positive, which the
+         // ordinary exact SQLite membership check rejects. Never a false negative.
+     }, completion: completion)
+--- a/submodules/JerkgramCore/Sources/JerkgramStore.swift
++++ b/submodules/JerkgramCore/Sources/JerkgramStore.swift
+@@ -71,6 +71,24 @@
+                 allowExistingIdentical: allowExistingIdentical
+             )
+         }
++    }
++
++    /// Archive retry is append-only. Existing identities and all newly captured
++    /// events survive a process death; callers never restore an old snapshot.
++    /// Validate the complete incoming batch before the first append.
++    public func mergeArchiveEvents(accountPeerId: Int64, events: [JerkgramCanonicalEvent]) throws {
++        Self.sharedLock.lock()
++        defer { Self.sharedLock.unlock() }
++        for event in events {
++            guard event.schemaVersion == 1 else { throw JerkgramCoreError.unsupportedSchemaVersion(event.schemaVersion) }
++            guard event.accountPeerId == accountPeerId else {
++                throw JerkgramCoreError.accountScopeMismatch(expected: accountPeerId, actual: event.accountPeerId)
++            }
++        }
++        // Recovering capture append can intentionally operate without a warm
++        // index. Import must build it first to deduplicate against all history.
++        _ = try self.ensureIndexLocked(accountPeerId)
++        try self.appendLocked(accountPeerId: accountPeerId, events: events, allowExistingIdentical: true)
+     }
+ 
+     public func indexRecords(

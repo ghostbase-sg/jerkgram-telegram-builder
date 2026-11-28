@@ -1,0 +1,201 @@
+--- a/submodules/TelegramCore/Sources/Account/Account.swift
++++ b/submodules/TelegramCore/Sources/Account/Account.swift
+@@ -985,60 +985,32 @@
+     case online(proxy: AccountNetworkProxyState?)
+ }
+ 
+-private struct JerkgramActivityGhostSettings {
+-    let typing: Bool
+-    let recording: Bool
+-    let uploading: Bool
+-    let sticker: Bool
+-    let game: Bool
+-    let emoji: Bool
+-}
+-
+ public enum JerkgramActivityGhostRuntime {
+-    private static let cached = Atomic(value: JerkgramActivityGhostSettings?.none)
+-
++    // Kept for existing settings projection callers; policy updates publish
++    // their account snapshot directly and have no global cache to invalidate.
+     public static func invalidate() {
+-        let _ = self.cached.modify { _ in nil }
+-    }
+-
+-    private static func settings() -> JerkgramActivityGhostSettings {
+-        // Load and publish under the same lock used by invalidate().
+-        return self.cached.modify { cached in
+-            if let cached = cached { return cached }
+-            let defaults = UserDefaults.standard
+-            func value(_ key: String) -> Bool {
+-                return defaults.object(forKey: key) as? Bool ?? false
+-            }
+-            let loaded = JerkgramActivityGhostSettings(
+-                typing: value("jerkgram.GhostMode.TypingActions"),
+-                recording: value("jerkgram.GhostMode.HideRecording"),
+-                uploading: value("jerkgram.GhostMode.HideUploading"),
+-                sticker: value("jerkgram.GhostMode.HideStickerActivity"),
+-                game: value("jerkgram.GhostMode.HideGameActivity"),
+-                emoji: value("jerkgram.GhostMode.HideEmojiActivity")
+-            )
+-            return loaded
+-        }!
+-    }
+-
+-    public static func shouldSuppress(_ activity: PeerInputActivity) -> Bool {
+-        let settings = self.settings()
++    }
++
++    public static func shouldSuppress(accountPeerId: PeerId, peerId: PeerId, _ activity: PeerInputActivity) -> Bool {
++        let flag: JerkgramGhostFlag
+         switch activity {
+         case .typingText:
+-            return settings.typing
++            flag = .typingActions
+         case .recordingVoice, .recordingInstantVideo:
+-            return settings.recording
++            flag = .recordingActions
+         case .uploadingFile(_), .uploadingPhoto(_), .uploadingVideo(_), .uploadingInstantVideo(_):
+-            return settings.uploading
++            flag = .uploadingActions
+         case .choosingSticker:
+-            return settings.sticker
++            flag = .stickerActivity
+         case .playingGame:
+-            return settings.game
++            flag = .gameActivity
+         case .interactingWithEmoji(_, _, _), .seeingEmojiInteraction(_):
+-            return settings.emoji
++            flag = .emojiActivity
+         default:
+             return false
+         }
++        return JerkgramGhostModePolicy.shared.shouldSuppress(
++            accountPeerId: accountPeerId.toInt64(), peerId: peerId.toInt64(), flag: flag)
+     }
+ }
+ 
+@@ -1372,6 +1344,7 @@
+     public let network: Network
+     public let networkArguments: NetworkInitializationArguments
+     public let peerId: PeerId
++    private let ghostModePolicyRegistration: JerkgramGhostModePolicy.Registration
+     
+     public let auxiliaryMethods: AccountAuxiliaryMethods
+     
+@@ -1475,6 +1448,9 @@
+         self.network = network
+         self.networkArguments = networkArguments
+         self.peerId = peerId
++        // Load before creating any account-owned consumers, and pin until all
++        // managed operations are disposed by Account deinit.
++        self.ghostModePolicyRegistration = JerkgramGhostModePolicy.shared.retain(accountPeerId: peerId.toInt64())
+         
+         let ghostBaseBotSafeMode = ghostBaseBotSafeModeEnabled(peerId)
+         if ghostBaseBotSafeMode {
+@@ -1989,7 +1965,7 @@
+     }
+     
+     public func updateLocalInputActivity(peerId: PeerActivitySpace, activity: PeerInputActivity, isPresent: Bool) {
+-        if isPresent && JerkgramActivityGhostRuntime.shouldSuppress(activity) {
++        if isPresent && JerkgramActivityGhostRuntime.shouldSuppress(accountPeerId: self.peerId, peerId: peerId.peerId, activity) {
+             return
+         }
+ 
+--- a/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift
+@@ -142,7 +142,7 @@
+ }
+ 
+ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64?, activity: PeerInputActivity?) -> Signal<Void, NoError> {
+-    if let activity, JerkgramActivityGhostRuntime.shouldSuppress(activity) {
++    if let activity, JerkgramActivityGhostRuntime.shouldSuppress(accountPeerId: accountPeerId, peerId: peerId, activity) {
+         return .complete()
+     }
+ 
+--- a/submodules/TelegramCore/Sources/State/ManagedSynchronizeConsumeMessageContentsOperations.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedSynchronizeConsumeMessageContentsOperations.swift
+@@ -110,7 +110,7 @@
+ }
+ 
+ private func synchronizeConsumeMessageContents(transaction: Transaction, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeConsumeMessageContentsOperation) -> Signal<Void, NoError> {
+-    let ghostBaseReadGhostExtras = (UserDefaults.standard.object(forKey: "jerkgram.GhostMode.ReadMessages") as? Bool) ?? false
++    let ghostBaseReadGhostExtras = JerkgramGhostModePolicy.shared.shouldSuppress(accountPeerId: stateManager.accountPeerId.toInt64(), peerId: peerId.toInt64(), flag: .readMessages)
+     if ghostBaseReadGhostExtras && peerId.namespace != Namespaces.Peer.SecretChat {
+         return .complete()
+     }
+--- a/submodules/TelegramCore/Sources/State/ManagedSynchronizeViewStoriesOperations.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedSynchronizeViewStoriesOperations.swift
+@@ -119,7 +119,7 @@
+ }
+ 
+ private func pushStoriesAreSeen(postbox: Postbox, network: Network, stateManager: AccountStateManager, peer: Peer, operation: SynchronizeViewStoriesOperation) -> Signal<Void, NoError> {
+-    let ghostBaseReadGhostExtras = (UserDefaults.standard.object(forKey: "jerkgram.GhostMode.ReadMessages") as? Bool) ?? false
++    let ghostBaseReadGhostExtras = JerkgramGhostModePolicy.shared.shouldSuppress(accountPeerId: stateManager.accountPeerId.toInt64(), peerId: peer.id.toInt64(), flag: .readMessages)
+     if ghostBaseReadGhostExtras {
+         return .complete()
+     }
+--- a/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift
++++ b/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift
+@@ -252,7 +252,7 @@
+ }
+ 
+ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
+-    let ghostBaseReadGhost = (UserDefaults.standard.object(forKey: "jerkgram.GhostMode.ReadMessages") as? Bool) ?? false
++    let ghostBaseReadGhost = JerkgramGhostModePolicy.shared.shouldSuppress(accountPeerId: stateManager.accountPeerId.toInt64(), peerId: peerId.toInt64(), flag: .readMessages)
+     if ghostBaseReadGhost && peerId.namespace != Namespaces.Peer.SecretChat {
+         return .single(readState)
+     }
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift
+@@ -112,7 +112,7 @@
+             }
+         }
+     } else if index.id.peerId.namespace == Namespaces.Peer.CloudUser || index.id.peerId.namespace == Namespaces.Peer.CloudGroup || index.id.peerId.namespace == Namespaces.Peer.CloudChannel {
+-        let ghostBaseReadGhost = (UserDefaults.standard.object(forKey: "jerkgram.GhostMode.ReadMessages") as? Bool) ?? false
++        let ghostBaseReadGhost = JerkgramGhostModePolicy.shared.shouldSuppress(accountPeerId: stateManager.accountPeerId.toInt64(), peerId: index.id.peerId.toInt64(), flag: .readMessages)
+         if !ghostBaseReadGhost {
+             stateManager.notifyAppliedIncomingReadMessages([index.id])
+         }
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
+@@ -3,7 +3,7 @@
+ internal import TelegramApi
+ import SwiftSignalKit
+ 
+-func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messageId: MessageId) -> Signal<Void, NoError> {
++func _internal_markMessageContentAsConsumedInteractively(accountPeerId: PeerId, postbox: Postbox, messageId: MessageId) -> Signal<Void, NoError> {
+     return postbox.transaction { transaction -> Void in
+         if let message = transaction.getMessage(messageId), message.flags.contains(.Incoming) {
+             var updateMessage = false
+@@ -38,7 +38,7 @@
+                                 }
+                             }
+                         } else {
+-                            let ghostBaseReadGhostExtras = (UserDefaults.standard.object(forKey: "jerkgram.GhostMode.ReadMessages") as? Bool) ?? false
++                            let ghostBaseReadGhostExtras = JerkgramGhostModePolicy.shared.shouldSuppress(accountPeerId: accountPeerId.toInt64(), peerId: message.id.peerId.toInt64(), flag: .readMessages)
+                             let ghostBaseShouldSuppressConsumedSync = ghostBaseReadGhostExtras && message.id.peerId.namespace != Namespaces.Peer.SecretChat
+                             if !ghostBaseShouldSuppressConsumedSync {
+                                 addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [message.id])
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
+@@ -2108,7 +2108,7 @@
+ }
+ 
+ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPinned: Bool) -> Signal<Never, NoError> {
+-    let ghostBaseReadGhostExtras = (UserDefaults.standard.object(forKey: "jerkgram.GhostMode.ReadMessages") as? Bool) ?? false
++    let ghostBaseReadGhostExtras = JerkgramGhostModePolicy.shared.shouldSuppress(accountPeerId: account.peerId.toInt64(), peerId: peerId.toInt64(), flag: .readMessages)
+     if ghostBaseReadGhostExtras {
+         return .complete()
+     }
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+@@ -425,7 +425,7 @@
+         }
+ 
+         public func markMessageContentAsConsumedInteractively(messageId: MessageId) -> Signal<Void, NoError> {
+-            return _internal_markMessageContentAsConsumedInteractively(postbox: self.account.postbox, messageId: messageId)
++            return _internal_markMessageContentAsConsumedInteractively(accountPeerId: self.account.peerId, postbox: self.account.postbox, messageId: messageId)
+         }
+ 
+         public func installInteractiveReadMessagesAction(peerId: PeerId, threadId: Int64?) -> Disposable {

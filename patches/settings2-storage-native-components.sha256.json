@@ -1,0 +1,15 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "e19f305684dfcadd36fa5f1e60c8a136f0f12b74fd1ae9d301a61ae5a308c9d7",
+  "owners": {
+    "submodules/TelegramUI/Components/StorageUsageScreen/Sources/PieChartComponent.swift": {
+      "before_sha256": "3201dff91ae439b112e64b20093f1136affb0c32b37c8578c0b3bbbaee14b60a",
+      "after_sha256": "cb28ecedde7ea0bde755c71dfb469ab3743db6d01f399dd90642cd1831f98c21"
+    },
+    "submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift": {
+      "before_sha256": "11e96281498d3413cff20076883a3fc87105020d4a17b9f7a8d7ab666426fbf6",
+      "after_sha256": "f7a0612a4e8b110175dc6f1c25cb568a67e7ba4c01abb860793dd98099da2daa"
+    }
+  },
+  "scope": "Small UIKit adapters reusing the original PieChartComponent and StorageUsageClearProgressOverlayNode in their existing module; no ItemListUI dependency and no new renderer."
+}

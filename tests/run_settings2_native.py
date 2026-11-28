@@ -1,0 +1,83 @@
+"""One focused native run on the combined source; no historical suite replay."""
+import argparse
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(source):
+    compiler = shutil.which('swiftc')
+    if platform.system() != 'Darwin' or not compiler:
+        raise RuntimeError('Native Settings2 verification requires macOS Swift; NOT executed')
+    with tempfile.TemporaryDirectory(prefix='settings2-native-') as folder:
+        directory = Path(folder)
+
+        def execute(name, files):
+            binary = directory / name
+            subprocess.run([compiler, '-O', *map(str, files), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+        execute('ghost-policy', [source / 'submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift', ROOT / 'tests/settings2_ghost_native/main.swift'])
+        account_context = (source / 'submodules/AccountContext/Sources/AccountContext.swift').read_text()
+        selection = account_context.split('public struct ChatAvailableMessageActionOptions:', 1)[1].split('public struct ChatAvailableMessageActions', 1)[0]
+        small = directory / 'selection'
+        small.mkdir()
+        main = small / 'main.swift'
+        main.write_text('import Foundation\npublic struct ChatAvailableMessageActionOptions:' + selection + (ROOT / 'tests/settings2_selection_native/main.swift').read_text())
+        execute('selection-policy', [main])
+
+        controller = (source / 'submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift').read_text()
+        projection = controller.split('private enum JerkgramGhostCompatibilityProjection', 1)[1].split('private func jerkgramGhostConfiguredFlags', 1)[0]
+        small = directory / 'projection'
+        small.mkdir()
+        main = small / 'main.swift'
+        main.write_text('import Foundation\nprivate enum JerkgramGhostCompatibilityProjection' + projection + (ROOT / 'tests/settings2_ghost_ui_native/main.swift').read_text())
+        execute('ghost-projection', [main])
+
+        # Compile the actual final Foundation module once with four independent
+        # regressions. File-private fixture names remain isolated by source file.
+        fixtures = [
+            ROOT / 'tests/settings2_storage_native/StorageSafetyTests.swift',
+            ROOT / 'tests/settings2_storage_native/NativeMediaRetentionTests.swift',
+            ROOT / 'tests/settings2_storage_native/StoreTransactionTests.swift',
+            ROOT / 'tests/settings2_canonical_native/CanonicalRetentionTests.swift',
+            ROOT / 'tests/settings2_storage_native/ArchiveMergeTests.swift',
+        ]
+        copies = []
+        for fixture in fixtures:
+            target = directory / fixture.name
+            target.write_text(fixture.read_text().replace('@main struct ', 'struct '))
+            copies.append(target)
+        driver = directory / 'StorageDriver.swift'
+        calls = '\n'.join('try ' + fixture.stem + '.main()' for fixture in fixtures)
+        driver.write_text('@main struct Settings2StorageDriver { static func main() throws {\n' + calls + '\n} }\n')
+        execute('storage-regressions', [*sorted((source / 'submodules/JerkgramCore/Sources').glob('*.swift')), *copies, driver])
+        flow = (source / 'submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift').read_text()
+        helpers = flow.split('private func jerkgramArchiveFileDigest', 1)[1].split('// This bridge is used only', 1)[0]
+        safety = directory / 'ArchiveFileSafetyTests.swift'
+        safety.write_text('import Foundation\nimport CryptoKit\nprivate func jerkgramArchiveFileDigest' + helpers + (ROOT / 'tests/settings2_archive_native/FileSafetyTests.swift').read_text())
+        execute('archive-file-safety', [*sorted((source / 'submodules/JerkgramCore/Sources').glob('*.swift')), safety])
+        enqueue = (source / 'submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift').read_text()
+        boundary = enqueue.split('    // JG settings2 native cleanup boundary begin\n', 1)[1].split('    // JG settings2 native cleanup boundary end', 1)[0]
+        retention = (source / 'submodules/JerkgramCore/Sources/JerkgramRetention.swift').read_text()
+        policy = retention.split('public enum JerkgramHistoryDuration', 1)[1].split('public final class JerkgramRetentionStore', 1)[0]
+        planner = retention.split('/// Actual retained-file limits.', 1)[1]
+        prune = 'private func ghostBasePruneEmptyDeletedMediaDirectories' + enqueue.split('private func ghostBasePruneEmptyDeletedMediaDirectories', 1)[1].split('private enum GhostBaseDeletedMediaCache', 1)[0]
+        code = (ROOT / 'tests/settings2_native_cleanup/main.swift').read_text().replace('// PRODUCTION_BOUNDARY', boundary).replace('// PRODUCTION_PRUNE', prune.replace('Darwin.rmdir', 'rmdir'))
+        folder = directory / 'native-media'; folder.mkdir()
+        main = folder / 'main.swift'
+        main.write_text('import Foundation\npublic enum JerkgramHistoryDuration' + policy + '\n' + planner + '\n' + code)
+        execute('native-media-queue', [main])
+
+
+    print('Settings2 focused native components PASS; UIKit app/device verification remains separate', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source-root', type=Path, required=True)
+    run(parser.parse_args().source_root.resolve())

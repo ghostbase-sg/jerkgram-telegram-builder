@@ -1,0 +1,15 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "165cbc431a7479c11a5117312d45e2d38fb5c4e39583b2ef2fa730f9b42f6c68",
+  "owners": {
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift": {
+      "before_sha256": "413509ed4c1961d94415d2fcfdfc3317ec7f555b1463bc83c70365ee2b2e3599",
+      "after_sha256": "2ccda78e78225585f01cee5ce8fc380e5ab363b193d709a1d642bc4adb1f114c"
+    },
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenMessageActions.swift": {
+      "before_sha256": "2738635b8645dcdc24b5de635847d8371cf888102da983bd89efda02280a24d7",
+      "after_sha256": "533637955358974da4e6b933c474e6074b7b0dc7f385072d08372645e619428f"
+    }
+  },
+  "scope": "jg002-profile-forward-anonymous; isolated Build184 source parent, unapplied; device verification pending"
+}

@@ -1,0 +1,19 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "e75eadfc145a72fa54963ee2723d107ab999892aa0db0c55a8a731d9fa0c3ee6",
+  "owners": {
+    "submodules/AccountContext/Sources/AccountContext.swift": {
+      "before_sha256": "c653e919989ff485d2219b8d2c08e669ee152d2ba52b1fca2f4524e11ecf9ffb",
+      "after_sha256": "781ee241348be3b3d5b2f2a970f92d3fc364cdb2f35ce6f461f01ee1b2821c9a"
+    },
+    "submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift": {
+      "before_sha256": "ac90338d7fbffe6cf8a8aa3f50a7e1b583e41416e8dd33ea0eb86a8d2d5e6afa",
+      "after_sha256": "9d9611b5629020241c67e4ae1a1c9b1d347600b780f77b569d04b36de6379ec6"
+    },
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": {
+      "before_sha256": "df7fcf7f99b51e7773d4ff83b2e265f60ba606e33e1f89fc02e53eed9ba9e947",
+      "after_sha256": "fdd2967458ea3ce4076de7322fffbc449d370d8882ee86c83df14b600becbdd4"
+    }
+  },
+  "scope": "jg001-selection-permissions; isolated Build184 source parent, unapplied; device verification pending"
+}

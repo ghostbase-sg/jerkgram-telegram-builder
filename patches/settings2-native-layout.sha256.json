@@ -1,0 +1,67 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "dec0d39bdecdf3bf0e85cf1ad849df088d352abed1a48db8386627bf1d561892",
+  "owners": {
+    "submodules/ItemListUI/Sources/Items/ItemListDisclosureItem.swift": {
+      "before_sha256": "3de107b080b5592b618c4786aff0820a0518b8242d721ea1c6d761f572b186e5",
+      "after_sha256": "d59bc201d5c55c33d2f79b14d50ebd9e6c956f2c84b3193301a651fa347ce192"
+    },
+    "submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift": {
+      "before_sha256": "a7fd8174d5044b6d3bc51aee21d3750fdd100d50403d2cf5c983b015aed0bacd",
+      "after_sha256": "24c0c12d3dede5ffb464e826dd40a36dd3979d388fb9e4380e55f09670b8d4c5"
+    },
+    "submodules/SettingsUI/BUILD": {
+      "before_sha256": "795fb4bb224db829194405da80ebba2e535a75c9c3e13f92f16b4d2dd2e75d03",
+      "after_sha256": "5324927b3fa75e965e896ad54e124fccdebb1a5209b903f22e9ed75a55787380"
+    },
+    "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift": {
+      "before_sha256": "6a9885711ec1c6928962a85a69a5f1362e8aeb015cfef5754539fcea81748534",
+      "after_sha256": "d509b732d420f3c3ae199123521219fabecd1318e8fd726c1d214fcdc7a55247"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutSettingsHeaderItem.swift": {
+      "before_sha256": null,
+      "after_sha256": "da7664e610e00013e97eb6fe59e19898ef8d6e3fad481e28661a5a7806af94a2"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift": {
+      "before_sha256": "852a35db8f0d0c85443f60d2465d066073b3767c7e476aa24d287f2f6cc8d633",
+      "after_sha256": "c1140e04d03a072c46a4a52bd3269b3ad8239abd3e137881df469000d15c8baf"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift": {
+      "before_sha256": null,
+      "after_sha256": "ac625b68b72eb657edabaa2337d9f37a07f101022553618ffa6df932752db627"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift": {
+      "before_sha256": null,
+      "after_sha256": "6afdfc71d4e129e9f231497bea31ddba35be1af023923dafefe33bed23f306f3"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift": {
+      "before_sha256": null,
+      "after_sha256": "f2eab8da06cfbbe8628e960150877c0c3b238e3f2828d71b7089a6da46c21a3b"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift": {
+      "before_sha256": null,
+      "after_sha256": "8060843661a6e6ea67191e9bbaca5e38cf50ee95d2c960a25d27506bf30f42a7"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramPremiumSettingsHeaderItem.swift": {
+      "before_sha256": null,
+      "after_sha256": "ccc357f59f2f58234e35a8e0de2d07fc41f848d2955d41a8588525c8b7c10758"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsVisibility.swift": {
+      "before_sha256": null,
+      "after_sha256": "cae13133641cd486bf556537347540efa28e06c9b9c9e4b38093a73d4e227ad6"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramStorageSettingsHeaderItem.swift": {
+      "before_sha256": null,
+      "after_sha256": "5de37825326b10071e48d93a0725c7d1ed5c5cee5e10bad1ee813d67570394fa"
+    },
+    "submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift": {
+      "before_sha256": null,
+      "after_sha256": "916744c3caa43722e7e2160d1e44bd9c938495ff8a0adfac517129291a6a03de"
+    },
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift": {
+      "before_sha256": "b703cbbfeecdfd5bb789d030909aa4f06824f84d9483c5ca12001e56493761a6",
+      "after_sha256": "e83f81ad503907923609cdb38971fe3b343893db46946253398c1cf534f99a7d"
+    }
+  },
+  "scope": "Native Settings 2 UI and same-owner controls; no device verification claim"
+}

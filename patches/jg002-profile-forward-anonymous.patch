@@ -1,0 +1,89 @@
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+@@ -237,6 +237,14 @@
+ }
+ 
+ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodeProtocol, ASScrollViewDelegate {
++    private var jerkgramProfileForwardWithoutAuthorEnabled: Bool {
++        let key = "jerkgram.Messages.ForwardWithoutAuthor"
++        let scopedKey = "jerkgram.account.\(self.context.account.peerId.toInt64()).setting.\(key)"
++        return (UserDefaults.standard.object(forKey: scopedKey) as? Bool)
++            ?? (UserDefaults.standard.object(forKey: key) as? Bool)
++            ?? true
++    }
++
+     private func ensureJerkgramBackground(settings: GhostBaseProfileBlurSettings, attachToRoot: Bool) -> GhostBaseProfileBackgroundView {
+         let background: GhostBaseProfileBackgroundView
+         if let current = self.ghostBaseProfileBackgroundView {
+@@ -1031,6 +1039,16 @@
+                             }
+                         })
+                     })))
++                    if strongSelf.jerkgramProfileForwardWithoutAuthorEnabled,
++                       !message.containsSecretMedia,
++                       message.minAutoremoveOrClearTimeout == nil,
++                       !message.media.contains(where: { $0 is TelegramMediaPaidContent || $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
++                        items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.jerkgram.forwardWithoutAuthor, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { c, _ in
++                            c?.dismiss(completion: {
++                                self?.forwardMessages(messageIds: [message.id], options: ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false))
++                            })
++                        })))
++                    }
+                 }
+                 if actions.options.contains(.deleteLocally) || actions.options.contains(.deleteGlobally) {
+                     let context = strongSelf.context
+@@ -1156,6 +1174,16 @@
+                                     }
+                                 })
+                             })))
++                            if strongSelf.jerkgramProfileForwardWithoutAuthorEnabled,
++                               !message.containsSecretMedia,
++                               message.minAutoremoveOrClearTimeout == nil,
++                               !message.media.contains(where: { $0 is TelegramMediaPaidContent || $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
++                                items.append(.action(ContextMenuActionItem(text: strings.jerkgram.forwardWithoutAuthor, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { c, _ in
++                                    c?.dismiss(completion: {
++                                        self?.forwardMessages(messageIds: [message.id], options: ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false))
++                                    })
++                                })))
++                            }
+                         }
+                         
+                         if actions.options.contains(.deleteLocally) || actions.options.contains(.deleteGlobally) {
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenMessageActions.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenMessageActions.swift
+@@ -70,7 +70,7 @@
+         }
+     }
+     
+-    func forwardMessages(messageIds: Set<EngineMessage.Id>?) {
++    func forwardMessages(messageIds: Set<EngineMessage.Id>?, options: ChatInterfaceForwardOptionsState? = nil) {
+         if let messageIds = messageIds ?? self.state.selectedMessageIds, !messageIds.isEmpty {
+             let peerSelectionController = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, filter: [.onlyWriteable, .excludeDisabled], hasFilters: true, multipleSelection: true, selectForumThreads: true))
+             peerSelectionController.multiplePeersSelected = { [weak self, weak peerSelectionController] peers, peerMap, messageText, mode, forwardOptions, _ in
+@@ -95,7 +95,7 @@
+                 }
+                 
+                 var attributes: [EngineMessage.Attribute] = []
+-                attributes.append(ForwardOptionsMessageAttribute(hideNames: forwardOptions?.hideNames == true, hideCaptions: forwardOptions?.hideCaptions == true))
++                attributes.append(ForwardOptionsMessageAttribute(hideNames: options?.hideNames == true || forwardOptions?.hideNames == true, hideCaptions: options?.hideCaptions == true || forwardOptions?.hideCaptions == true))
+                 
+                 result.append(contentsOf: messageIds.map { messageId -> EnqueueMessage in
+                     return .forward(source: messageId, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
+@@ -208,7 +208,7 @@
+                         strongSelf.performNavigationButtonAction?(.selectionDone, nil, nil)
+                         
+                         let _ = (enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: messageIds.map { id -> EnqueueMessage in
+-                            return .forward(source: id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
++                            return .forward(source: id, threadId: nil, grouping: .auto, attributes: options.map { [ForwardOptionsMessageAttribute(hideNames: $0.hideNames, hideCaptions: $0.hideCaptions)] as [EngineMessage.Attribute] } ?? [], correlationId: nil)
+                         })
+                         |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
+                             if let strongSelf = self {
+@@ -235,7 +235,7 @@
+                         }
+                     } else {
+                         let _ = (ChatInterfaceState.update(engine: strongSelf.context.engine, peerId: peerId, threadId: threadId, { currentState in
+-                            return currentState.withUpdatedForwardMessageIds(Array(messageIds))
++                            return currentState.withUpdatedForwardMessageIds(Array(messageIds)).withUpdatedForwardOptionsState(options ?? currentState.forwardOptionsState)
+                         })
+                         |> deliverOnMainQueue).startStandalone(completed: {
+                             if let strongSelf = self {

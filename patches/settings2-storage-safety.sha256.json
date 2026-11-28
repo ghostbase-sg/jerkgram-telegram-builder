@@ -1,0 +1,19 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "760dbc8c14370b90cad70d956320ebd685bc162e2a48eddf22e1021137dff4a9",
+  "owners": {
+    "submodules/JerkgramCore/Sources/JerkgramArchiveV2.swift": {
+      "before_sha256": "df3b96cda3423cff53e56a2f6da8e144dc6c082f5e48d6c4e962186cdcee12d9",
+      "after_sha256": "6df50b036ab51a216e4b0a1aba55db4818f2a82e6e96a9697821c75da6b06487"
+    },
+    "submodules/JerkgramCore/Sources/JerkgramRetention.swift": {
+      "before_sha256": "2eb63880346e230bcfbcbb999cd67563a7953f3bcbf4ad52775468b72245687a",
+      "after_sha256": "f87dca6636cd731bbbf2d10d9feff17fe50228532f14da75e5db9a0eb94afc04"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift": {
+      "before_sha256": "9435ecf4d95c516d46a36e59ae5ee3cc69a75a1f5e34743b81cc5c26edceae7b",
+      "after_sha256": "a15161e7684fc16dbc611153b6c00f3d50fee40aeb6b9eba273d9ded2f42c4ac"
+    }
+  },
+  "scope": "Public archive import version/account validation and existing retention rollback; cleanup commit before deletion, account guard and shared media preservation. No new backup format."
+}

@@ -1,0 +1,11 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "c277950f193b508435d64db0049560a927aba51bd1db2f2b64640fd128435dec",
+  "owners": {
+    "submodules/JerkgramCore/Sources/JerkgramRetention.swift": {
+      "before_sha256": "2d193bec9f2e771b22f312d4e3bc5ef596f55bde3747295ce152a24a8a68a2fc",
+      "after_sha256": "3668fb6752c4b47974c983c47486ff0cfac2f59ed183424bc8ed55498be1bd34"
+    }
+  },
+  "parent_owners": {}
+}

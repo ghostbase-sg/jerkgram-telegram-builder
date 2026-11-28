@@ -1,0 +1,15 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "2dafa8bf7c11cd3647f5188f7fc68f0c1490a28f774610d443674b81ac854084",
+  "owners": {
+    "submodules/JerkgramCore/Sources/JerkgramArchiveTransaction.swift": {
+      "before_sha256": "4dc69244c8c0e763518fede45da56e4011371ae176f144d46e9d89cbc87bf3b1",
+      "after_sha256": "f7c368767de3b690f9d8ec68eaa6924145d16de4d8a6a9dbd9cc613e624108ca"
+    },
+    "submodules/JerkgramCore/Sources/JerkgramStore.swift": {
+      "before_sha256": "02691361152ba6daae382659140cea58e834a9c99826f82b4fa349c5fa238827",
+      "after_sha256": "030bdef0aa0cbb97438aae6f8ea2e21c6c513609548b13bc054143242a674a9a"
+    }
+  },
+  "scope": "JSONL shared recursive exclusive operation boundary and archive transaction read/merge/replace/rollback serialization; protocol fixture stores unchanged."
+}

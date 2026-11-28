@@ -1,0 +1,77 @@
+--- a/submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift
++++ b/submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift
+@@ -2339,21 +2339,12 @@
+     }
+ 
+     if page == .about {
+-        func channelEntry(index: Int32, username: String, state: JerkgramAboutChannelState) -> GhostBaseSettingsEntry {
+-            switch state {
+-            case .loading:
+-                return .aboutChannel(0, index, username, nil, strings.communityLoading, true)
+-            case let .available(peer, preview):
+-                let visiblePreview = preview.isEmpty ? strings.communityNoPosts : "@\(username) · \(preview)"
+-                return .aboutChannel(0, index, username, peer, visiblePreview, false)
+-            case .unavailable:
+-                return .aboutChannel(0, index, username, nil, strings.communityUnavailable, false)
+-            }
+-        }
++        // Settings 2.0: navigation is independent of optional channel history.
++        // Telegram's native URL resolver owns progress, peer fetching and errors.
+         return [
+             .header(0, strings.about),
+-            channelEntry(index: 1, username: "JerkgramApp", state: aboutChannelState),
+-            channelEntry(index: 2, username: "JerkgramCommunity", state: aboutCommunityState),
++            .researchAction(0, 1, strings.languageCode.hasPrefix("ru") ? "Канал Jerkgram" : "Jerkgram Channel", "https://t.me/JerkgramApp"),
++            .researchAction(0, 2, strings.languageCode.hasPrefix("ru") ? "Сообщество" : "Community", "https://t.me/JerkgramCommunity"),
+             .header(1, strings.version),
+             .aboutValue(1, 1, strings.jerkgramVersion, JerkgramReleaseIdentity.displayVersion),
+             .aboutValue(1, 2, strings.build, JerkgramReleaseIdentity.build),
+@@ -3456,14 +3447,13 @@
+ 
+     let aboutVisibility = ValuePromise(false, ignoreRepeated: true)
+     func aboutFeed(_ username: String) -> Signal<JerkgramAboutChannelState, NoError> {
+-        guard page == .about else { return .single(.unavailable) }
+-        return jerkgramVisibleFeed(visible: aboutVisibility.get(), initial: .loading, source: {
+-            jerkgramAboutChannelState(context: context, enabled: true, username: username)
+-        })
++        // Project links do not subscribe to history views or channel polling.
++        return .single(.unavailable)
+     }
+     let aboutChannelSignal = aboutFeed("JerkgramApp")
+     let aboutCommunitySignal = aboutFeed("JerkgramCommunity")
+     var openAboutChannelImpl: ((EnginePeer) -> Void)?
++    var openProjectLinkImpl: ((String) -> Void)?
+     var sharePerformanceImpl: (() -> Void)?
+ 
+     let arguments = GhostBaseSettingsArguments(
+@@ -3472,6 +3462,10 @@
+             openAboutChannelImpl?(peer)
+         },
+         runResearchAction: { action in
++            if action == "https://t.me/JerkgramApp" || action == "https://t.me/JerkgramCommunity" {
++                openProjectLinkImpl?(action)
++                return
++            }
+             switch action {
+             case "performanceStart":
+                 JerkgramPerformanceDiagnostics.shared.start()
+@@ -4112,6 +4106,19 @@
+         presenter.present(activity, animated: true)
+     }
+ 
++    openProjectLinkImpl = { [weak controller] url in
++        guard let controller, let navigationController = controller.navigationController as? NavigationController else { return }
++        context.sharedContext.openExternalUrl(
++            context: context,
++            urlContext: .generic,
++            url: url,
++            forceExternal: false,
++            presentationData: context.sharedContext.currentPresentationData.with { $0 },
++            navigationController: navigationController,
++            dismissInput: { [weak controller] in controller?.view.endEditing(true) }
++        )
++    }
++
+     openAboutChannelImpl = { [weak controller] peer in
+         guard let navigationController = controller?.navigationController
+             as? NavigationController else {
