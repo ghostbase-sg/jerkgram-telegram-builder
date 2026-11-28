@@ -164,11 +164,10 @@
              let value = switchView.isOn
 --- a/submodules/SettingsUI/BUILD
 +++ b/submodules/SettingsUI/BUILD
-@@ -14,6 +14,9 @@
+@@ -14,6 +14,8 @@
      deps = [
          "//third-party/ZipArchive:ZipArchive",
          "//submodules/JerkgramCore:JerkgramCore",
-+        "//submodules/TelegramUI/Components/StorageUsageScreen:StorageUsageScreen",
 +        "//submodules/ChatListFilterSettingsHeaderItem:ChatListFilterSettingsHeaderItem",
 +        "//submodules/TelegramUI/Components/Premium/PremiumStarComponent:PremiumStarComponent",
          "//submodules/BuildConfig:BuildConfig",

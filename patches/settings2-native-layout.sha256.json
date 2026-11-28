@@ -1,6 +1,6 @@
 {
   "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
-  "patch_sha256": "dec0d39bdecdf3bf0e85cf1ad849df088d352abed1a48db8386627bf1d561892",
+  "patch_sha256": "92d660341e7b7d6839d5694a043ab666ffeec9c0fbc1122f9636b3445481a8ba",
   "owners": {
     "submodules/ItemListUI/Sources/Items/ItemListDisclosureItem.swift": {
       "before_sha256": "3de107b080b5592b618c4786aff0820a0518b8242d721ea1c6d761f572b186e5",
@@ -12,7 +12,7 @@
     },
     "submodules/SettingsUI/BUILD": {
       "before_sha256": "795fb4bb224db829194405da80ebba2e535a75c9c3e13f92f16b4d2dd2e75d03",
-      "after_sha256": "5324927b3fa75e965e896ad54e124fccdebb1a5209b903f22e9ed75a55787380"
+      "after_sha256": "ccc51ae6177d47bf7085d214f1140e1aa6f0f24c05de18beda4513e7a3297532"
     },
     "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift": {
       "before_sha256": "6a9885711ec1c6928962a85a69a5f1362e8aeb015cfef5754539fcea81748534",
