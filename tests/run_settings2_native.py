@@ -39,7 +39,7 @@ def run(source):
         folder = directory / 'rework-format'; folder.mkdir()
         main = folder / 'main.swift'
         main.write_text('import Foundation\nstruct PresentationDateTimeFormat { let groupingSeparator: String; let decimalSeparator: String }\n' + grouping + '\n' + balance + '\n' + currency + '\n' + (ROOT / 'tests/settings2_rework_native/main.swift').read_text())
-        execute('rework-format', [main])
+        execute('rework-format-test', [main])
 
         execute('ghost-policy', [source / 'submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift', ROOT / 'tests/settings2_ghost_native/main.swift'])
         account_context = (source / 'submodules/AccountContext/Sources/AccountContext.swift').read_text()
