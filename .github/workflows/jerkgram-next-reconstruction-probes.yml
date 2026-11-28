@@ -1,0 +1,115 @@
+name: Jerkgram Next | Reconstruction probes
+on:
+  push:
+    branches:
+      - next/reconstruction-probes
+permissions:
+  contents: read
+jobs:
+  focused-probes:
+    if: ${{ contains(github.event.head_commit.message, '[run-next-probes]') }}
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout the probe commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify toolchain and prepare pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 27
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 27.1'
+          python3 -c 'import sys; assert sys.version_info >= (3, 10)'
+          GIT_LFS_SKIP_SMUDGE=1 git -c submodule.submodules/TgVoipWebrtc/tgcalls.url=https://github.com/TelegramMessenger/tgcalls.git \
+            submodule update --init --recursive --depth 1
+          pins=$(git submodule status --recursive)
+          if printf '%s\n' "$pins" | grep -Eq '^[-+U]'; then
+            exit 1
+          fi
+          mkdir -p build-input
+          bazel="$PWD/build-input/bazel-9.2.0-darwin-arm64"
+          curl --fail --location --retry 2 --output "$bazel" \
+            https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-arm64
+          printf '%s  %s\n' dd466352a3e4d3581b8898740ee1ff208866ccbe25f8d367c5dcb950219587e6 "$bazel" | shasum -a 256 -c -
+          chmod +x "$bazel"
+          "$bazel" --version
+      - name: Generate synthetic simulator configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          config=build-input/configuration-repository
+          mkdir "$config"
+          touch "$config/BUILD"
+          cat > "$config/MODULE.bazel" <<'MODULE'
+          module(name = "build_configuration", version = "0.0.0")
+          MODULE
+          cat > "$config/variables.bzl" <<'VARIABLES'
+          telegram_bundle_id = "org.example.jerkgram.probes"
+          telegram_api_id = "0"
+          telegram_api_hash = "00000000000000000000000000000000"
+          telegram_team_id = "0000000000"
+          telegram_is_internal_build = "false"
+          telegram_is_appstore_build = "false"
+          telegram_appstore_id = "0"
+          telegram_app_specific_url_scheme = "jerkgram-probe"
+          telegram_premium_iap_product_id = "org.example.jerkgram.probes.premium"
+          telegram_aps_environment = "development"
+          telegram_enable_siri = False
+          telegram_enable_icloud = False
+          telegram_enable_watch = False
+          telegram_bazel_path = "."
+          telegram_use_xcode_managed_codesigning = False
+          VARIABLES
+      - name: Verify labels and XCTest source
+        shell: bash
+        run: |
+          set -euo pipefail
+          bazel=(build-input/bazel-9.2.0-darwin-arm64 --nosystem_rc --nohome_rc "--output_user_root=$RUNNER_TEMP/jerkgram-next-probes-bazel")
+          "${bazel[@]}" query 'set(//submodules/TelegramCore:TelegramCore //submodules/TelegramCore:TelegramCoreTests //submodules/SettingsUI:SettingsUI)'
+          source=//submodules/TelegramCore:Tests/JerkgramSponsoredContentTests.swift
+          members=$("${bazel[@]}" query "labels(srcs, //submodules/TelegramCore:TelegramCoreTestsLib) intersect $source" --output=label)
+          test "$members" = "$source"
+          test_library=//submodules/TelegramCore:TelegramCoreTestsLib
+          test_deps=$("${bazel[@]}" query "labels(deps, labels(deps, //submodules/TelegramCore:TelegramCoreTests)) intersect $test_library" --output=label)
+          test "$test_deps" = "$test_library"
+      - name: Compile the two library targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          build-input/bazel-9.2.0-darwin-arm64 --nosystem_rc --nohome_rc \
+            "--output_user_root=$RUNNER_TEMP/jerkgram-next-probes-bazel" build \
+            -c dbg --xcode_version=27.1 --ios_minimum_os=15.0 \
+            --platforms=@build_bazel_apple_support//platforms:ios_sim_arm64 \
+            --cpu=ios_sim_arm64 --ios_multi_cpus=sim_arm64 --watchos_cpus=arm64_32 \
+            --check_direct_dependencies=off --define=buildNumber=10000 \
+            --remote_cache= --disk_cache= \
+            //submodules/TelegramCore:TelegramCore \
+            //submodules/SettingsUI:SettingsUI
+      - name: Run the focused TelegramCore XCTest
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl list runtimes available -j | python3 -c '
+          import json, sys
+          assert any(runtime["version"] == "26.5" and runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-") and runtime["isAvailable"] for runtime in json.load(sys.stdin)["runtimes"]), "TelegramCoreTests requires iOS Simulator 26.5"
+          '
+          xcrun simctl list devicetypes -j | python3 -c '
+          import json, sys
+          assert any(device["name"] == "iPhone 17" for device in json.load(sys.stdin)["devicetypes"]), "TelegramCoreTests requires iPhone 17"
+          '
+          build-input/bazel-9.2.0-darwin-arm64 --nosystem_rc --nohome_rc \
+            "--output_user_root=$RUNNER_TEMP/jerkgram-next-probes-bazel" test \
+            -c dbg --xcode_version=27.1 --ios_multi_cpus=sim_arm64 --watchos_cpus=arm64_32 \
+            --check_direct_dependencies=off --define=buildNumber=10000 \
+            --remote_cache= --disk_cache= --nocache_test_results --test_output=all \
+            --test_filter=JerkgramSponsoredContentTests \
+            //submodules/TelegramCore:TelegramCoreTests
