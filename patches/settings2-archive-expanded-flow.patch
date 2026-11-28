@@ -525,6 +525,15 @@
 +}
 --- a/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
 +++ b/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
+@@ -198,7 +198,7 @@
+     func archivePerform<T>(account: Account, operation: @escaping (JerkgramProfileHistoryStore, () throws -> Void) throws -> T,
+                            completion: @escaping (Result<T, Error>) -> Void) {
+         let generation = self.token()
+-        self.queue.async {
++        self.queue.async { [self] in
+             let validate = {
+                 guard self.account === account, self.admission.isCurrent(generation),
+                       JerkgramProfileObserverRegistry.shared.session(account: account) === self,
 @@ -434,6 +434,7 @@
  
  public func jerkgramProfileHistoryArchiveImport(account: Account, directory: URL,

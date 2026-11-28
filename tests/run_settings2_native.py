@@ -21,6 +21,15 @@ def run(source):
             subprocess.run([compiler, '-O', *map(str, files), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
+        observer = (source / 'submodules/TelegramCore/Sources/JerkgramProfileObserver.swift').read_text()
+        archive_method = '    func archivePerform<T>' + observer.split('    func archivePerform<T>', 1)[1].split('    private func persistGap', 1)[0]
+        folder = directory / 'observer-archive'; folder.mkdir()
+        main = folder / 'main.swift'
+        main.write_text((ROOT / 'tests/settings2_observer_archive_native/main.swift').read_text().replace('    // PRODUCTION_ARCHIVE_PERFORM', archive_method))
+        binary = folder / 'test'
+        subprocess.run([compiler, '-warnings-as-errors', str(main), '-o', str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
+
         execute('ghost-policy', [source / 'submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift', ROOT / 'tests/settings2_ghost_native/main.swift'])
         account_context = (source / 'submodules/AccountContext/Sources/AccountContext.swift').read_text()
         selection = account_context.split('public struct ChatAvailableMessageActionOptions:', 1)[1].split('public struct ChatAvailableMessageActions', 1)[0]

@@ -22,3 +22,15 @@ Native fixtures include cold-index canonical merge, account/conflict validation,
 One iPhone test pass is still required for rendered UI, JG001–003 matrices, account switching, archive roundtrip/force-close and performance. Do not claim device success from a green CI. General channel-opening P0 remains unproven; About navigation independence is not a complete resolver fix.
 
 Authoritative isolated UI copies: artifacts/settings2/after. Expanded archive copies: artifacts/settings2/archive-expansion/after. Complete source candidate: artifacts/settings2/combined-build185-expanded. These artifact trees are local work products, not files to upload wholesale. Publish only guarded patches, scripts, fixtures and docs.
+
+## Combined macOS continuation (2026-11-28)
+
+Remote candidate `be3b43a3b84daa78ea48e8f11d9bf09ff5cfa389` / local `ea122a9` (same tree `07c2a103259ac3c0e9b78eeed71cce04ccf53d59`). Combined run: https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46126334282 .
+
+Actual macOS execution in predecessor run46124949908 passed all focused Swift components, real MiniZip extraction and the actual SQLCipher Swift logical archive fixture (pagination, NULL semantics, account isolation, identities, repeated import and injected callback rollback). That run reached Bazel analysis and failed because SettingsUI contained shorthand and fully-qualified labels for the same StorageUsageScreen dependency. The new candidate removes the redundant label, retains the native existing dependency and passes reverse source-chain verification. No UIKit/full-app/device success is implied by these native results.
+
+Earlier fixture-only failures are fixed: preserve the extracted Swift comment prefix; link macOS iconv; link SQLCipher CoreFoundation. Xcode version checks consume all output to avoid a broken-pipe crash from head.
+
+Full compile and IPA are pending. Do not confuse prior native passes with full build or device success. Archive legacy custom numeric retention values across devices remain outside the verified native roundtrip matrix; current account retention and media policy tests pass.
+
+Run46126334282 reached actual TelegramCore compilation and failed on JerkgramProfileObserver.swift:213 (`weak` nested capture versus implicit strong outer capture). The archive method now explicitly captures `[self]` in its already-strong outer operation; rescheduled drain remains weak. Existing account/generation guards and queue execution are unchanged. The early focused native runner now extracts this exact method and compiles with warnings as errors, exercising queue/drain ordering and account/gap rejection. Native results for this followup remain pending until macOS executes it.
