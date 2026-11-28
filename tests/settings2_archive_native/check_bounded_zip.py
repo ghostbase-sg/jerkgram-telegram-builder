@@ -2,6 +2,7 @@
 """Execute the real prepared C extractor against pinned MiniZip, never a model."""
 import argparse
 import ctypes
+import platform
 from pathlib import Path
 import shutil
 import stat
@@ -23,7 +24,9 @@ with tempfile.TemporaryDirectory(prefix='jerkgram-zip-native-') as temporary:
     root = Path(temporary)
     library = root / 'extract.so'
     sources = [str(p) for p in sorted(dependency.glob('*.c')) if p.name not in ('mz_crypt_apple.c', 'mz_strm_wzaes.c', 'mz_strm_pkcrypt.c')]
-    subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-DHAVE_ZLIB', '-DMZ_ZIP_NO_ENCRYPTION', '-DHAVE_STDINT_H', '-DHAVE_INTTYPES_H', '-I', str(dependency.parent), '-I', str(dependency.parents[1] / 'PublicHeaders'), '-I', str(prepared / 'third-party/ZipArchive/PublicHeaders'), '-x', 'c', str(helper), *sources, '-lz', '-o', str(library)], check=True)
+    # macOS exposes iconv through a separate system library; glibc includes it.
+    platform_libraries = ['-liconv'] if platform.system() == 'Darwin' else []
+    subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-DHAVE_ZLIB', '-DMZ_ZIP_NO_ENCRYPTION', '-DHAVE_STDINT_H', '-DHAVE_INTTYPES_H', '-I', str(dependency.parent), '-I', str(dependency.parents[1] / 'PublicHeaders'), '-I', str(prepared / 'third-party/ZipArchive/PublicHeaders'), '-x', 'c', str(helper), *sources, '-lz', *platform_libraries, '-o', str(library)], check=True)
     native = ctypes.CDLL(str(library))
     extract = native.JerkgramExtractBoundedZip
     extract.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint64, ctypes.c_uint32]
