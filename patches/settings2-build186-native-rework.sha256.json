@@ -1,0 +1,115 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "9074f36b821d4fcb18630c34bd47ecc7678ccf7dc3225a5e4361fafd0d7ce438",
+  "owners": {
+    "submodules/ItemListPeerItem/Sources/ItemListPeerItem.swift": {
+      "before_sha256": "afdd43319ad81703d58d9437b1c7e6cd448d5cfd555048bae397ffd9cf925c1e",
+      "after_sha256": "1b1d8e581d81654ad0280439af4622db83a179187ca7043c4691e59a2ee16500"
+    },
+    "submodules/ItemListUI/Sources/Items/ItemListDisclosureItem.swift": {
+      "before_sha256": "d59bc201d5c55c33d2f79b14d50ebd9e6c956f2c84b3193301a651fa347ce192",
+      "after_sha256": "d89c742d1863a7e47348c80b2b89f0f8593871a3c08e2b800c630ea56ec40e26"
+    },
+    "submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift": {
+      "before_sha256": "24c0c12d3dede5ffb464e826dd40a36dd3979d388fb9e4380e55f09670b8d4c5",
+      "after_sha256": "d8967a148555884be8d51c80eaabee972ead00ef0ba76de94ad552ea8c1eda6a"
+    },
+    "submodules/PremiumUI/Sources/JerkgramLocalPremiumScreen.swift": {
+      "before_sha256": null,
+      "after_sha256": "e0cd88acec1c30d7e63c63127211de20999f655342d9a4fc5efb8cd19c72b44f"
+    },
+    "submodules/SettingsUI/BUILD": {
+      "before_sha256": "ccc51ae6177d47bf7085d214f1140e1aa6f0f24c05de18beda4513e7a3297532",
+      "after_sha256": "ecc7e2747fa9dbd52b2f57185baa420db33a676f31b739950ebf772ce82fc39d"
+    },
+    "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift": {
+      "before_sha256": "d509b732d420f3c3ae199123521219fabecd1318e8fd726c1d214fcdc7a55247",
+      "after_sha256": "9d8a9e24f709bab6ea2d0302178865d5e7fe2cf037b67abb012e3b9b8121ceef"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutSettingsHeaderItem.swift": {
+      "before_sha256": "da7664e610e00013e97eb6fe59e19898ef8d6e3fad481e28661a5a7806af94a2",
+      "after_sha256": "6e985853ff56b7cb98f2da28c1052835db13b2c0da4e69445ebd3e6757c4d6ef"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift": {
+      "before_sha256": "9fe8d465eca3653e11c9ac69ae0495deeb13a6179f9c94d0ebf22b4f206691a1",
+      "after_sha256": "526de50f92785090f35101fbd8ef2186fec2e47f42360082d97c8ae7104a0980"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift": {
+      "before_sha256": "ac625b68b72eb657edabaa2337d9f37a07f101022553618ffa6df932752db627",
+      "after_sha256": "a2f8ce4a0d3685509dcb75ea02e8a44eee0568fc2e116e1979e94eeb5aeaf377"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift": {
+      "before_sha256": "6afdfc71d4e129e9f231497bea31ddba35be1af023923dafefe33bed23f306f3",
+      "after_sha256": "2deffbcdc883e8d60bc822bd5b070505b7339265f13d4e1b44a7c173e09f47bd"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramGramEditorController.swift": {
+      "before_sha256": "685089acf981292f3e7dec5e1feb786e399e25612b869ad242693b11f7cfca39",
+      "after_sha256": "2b2d677a5eef9635e1dec5f2f8a1d2f2037cdbddeae494070b2975760875bec9"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalBalanceHeaderItem.swift": {
+      "before_sha256": null,
+      "after_sha256": "d7c593e38eb0f87a3d778fdd1f9e8253f86a4ac93b221202f38385ecad5dddde"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalBalancePresentation.swift": {
+      "before_sha256": null,
+      "after_sha256": "fdaa7e2bea9b564293c338c43133e57c22a5fd1812ead89e0f5caeeb0853245d"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift": {
+      "before_sha256": "f2eab8da06cfbbe8628e960150877c0c3b238e3f2828d71b7089a6da46c21a3b",
+      "after_sha256": "528f793e92402a4cc167dc22d4ad4989e71a1e2e9d7a32ed43f3a617e6808de9"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift": {
+      "before_sha256": "16a6263dee1f0782c44abe10bb84f76075545d443e7148d14d2b870d1448673c",
+      "after_sha256": "16602369004cba1584a2220035539b31a54de1dc7f721ac6b1bee39e989c0b62"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramPremiumSettingsHeaderItem.swift": {
+      "before_sha256": "92245206a4fd9e901e6f5a6029499d42191736dc7a725a07699df7d47b6b67de",
+      "after_sha256": "83a54f5192d6d4b535dc0a331f829153e0a70373d0b36a00ec8261d2f5dd4fee"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramSendStylePreviewItem.swift": {
+      "before_sha256": null,
+      "after_sha256": "4548aa6fff754e9032bbc24b8ef27c7bdb710a33b88cb78c6df7a5211936076e"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramStarsEditorController.swift": {
+      "before_sha256": "79ef6438230912da765a930766bdf55c7be8bc23864e72be2dd16feeff58d905",
+      "after_sha256": "d248db898f276007c74638d9dac286beeb82b9dda8cec6e1f21bcadeb89c8620"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramStorageSettingsHeaderItem.swift": {
+      "before_sha256": "5de37825326b10071e48d93a0725c7d1ed5c5cee5e10bad1ee813d67570394fa",
+      "after_sha256": "02732b560169b3dd5fd083a32850b0e91864b59986e98d5d32961dd923e744fa"
+    },
+    "submodules/SettingsUI/Sources/Themes/ThemeSettingsChatPreviewItem.swift": {
+      "before_sha256": "eb46b4717ececeb9adbfb281f38a86bd8721bcacbd6e9c6736a6cffad335e2da",
+      "after_sha256": "963437fd4924dda8e8ab6b5a806a2024b7a1f124fd01e282aab0a600fe806fb6"
+    },
+    "submodules/TelegramPresentationData/Sources/JerkgramStrings.swift": {
+      "before_sha256": "e2504d53b9de9a7170237d98ddbf44b843bc7ad3caf9384255544e0f3d33ad13",
+      "after_sha256": "2043458396be7e98027f6d8995b79b9f0b4f03648c417559cef5fc385edad52c"
+    },
+    "submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsBalanceComponent.swift": {
+      "before_sha256": "3d5456d7e34005fa01f583c2ca5985034e6a95dd4ac95ce8de9f1ee145ace63a",
+      "after_sha256": "89779a650a30384a9bbee8c89576cce86de5cc0d72c25fa042034de8189a8acf"
+    },
+    "submodules/TelegramUI/Components/StorageUsageScreen/Sources/PieChartComponent.swift": {
+      "before_sha256": "cb28ecedde7ea0bde755c71dfb469ab3743db6d01f399dd90642cd1831f98c21",
+      "after_sha256": "10dce5e2dbe4d4f117350aa26d80bff5cfd6575f327b576b3196f359a2c0b248"
+    },
+    "submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageCategoriesComponent.swift": {
+      "before_sha256": "010ab2fa175d5ee52ebde9bd74b5c7b08cc102e8254948333333c56bde6e1814",
+      "after_sha256": "9e4d805e6d122c2fdf69f7a79d8eac6f43fcb0f0cb54100e6f5d8e1b467742af"
+    },
+    "submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageCategoryItemCompoment.swift": {
+      "before_sha256": "f69bf14998aef5dac2760ac608562636091e94cc40855bbdb6c67b77b4380612",
+      "after_sha256": "e921c2f39757fdf153c671a049648d190dfa71f246a6b41a2eb8e22c221fc66d"
+    },
+    "submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Contents.json": {
+      "before_sha256": null,
+      "after_sha256": "4ca7c93887b40a9834c78ff5d77f90ded0e31ec77d3d7425b9bd54461142e706"
+    },
+    "submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Plane.svg": {
+      "before_sha256": null,
+      "after_sha256": "bf53330c359bb661f93b86f292d48206a31027b107e7b92d274c8663d2ceb61a"
+    }
+  },
+  "scope": "Rejected Build185 successor: original Telegram composition and native adapters; Candidate186, no device acceptance claim"
+}

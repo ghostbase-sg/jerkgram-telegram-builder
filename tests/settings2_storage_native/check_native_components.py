@@ -13,10 +13,17 @@ def contract(source):
     base = source / 'submodules/TelegramUI/Components/StorageUsageScreen/Sources'
     chart = (base / 'PieChartComponent.swift').read_text()
     screen = (base / 'StorageUsageScreen.swift').read_text()
-    assert 'public final class JerkgramStorageChartView: UIView' in chart
-    adapter = chart.split('public final class JerkgramStorageChartView: UIView', 1)[1]
-    assert 'ComponentView<Empty>()' in adapter and 'AnyComponent(PieChartComponent(' in adapter
-    assert 'PieChartComponent.ChartData(items: items)' in adapter
+    if 'public final class JerkgramStorageOverviewView: UIView' in chart:
+        adapter = chart.split('private final class JerkgramStorageOverviewComponent:', 1)[1]
+        assert 'AnyComponent(PieChartComponent(' in adapter
+        assert 'AnimatedTextComponent(' in adapter and 'StorageCategoriesComponent(' in adapter
+        assert 'displayValue: fraction' in adapter and 'category.title' in adapter
+    else:
+        # The frozen historical stage remains independently reversible.
+        assert 'public final class JerkgramStorageChartView: UIView' in chart
+        adapter = chart.split('public final class JerkgramStorageChartView: UIView', 1)[1]
+        assert 'ComponentView<Empty>()' in adapter and 'AnyComponent(PieChartComponent(' in adapter
+        assert 'PieChartComponent.ChartData(items: items)' in adapter
     assert 'public final class JerkgramStorageClearProgressView: UIView' in screen
     wrapper = screen.split('public final class JerkgramStorageClearProgressView: UIView', 1)[1]
     assert 'StorageUsageClearProgressOverlayNode(presentationData: presentationData)' in wrapper

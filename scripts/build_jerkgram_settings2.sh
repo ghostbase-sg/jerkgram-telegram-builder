@@ -31,7 +31,7 @@ preserve_compiled_ipa() {
 }
 trap preserve_compiled_ipa EXIT
 "${BAZEL_BIN:-bazelisk}" build \
-  -c opt --ios_multi_cpus=arm64 --check_direct_dependencies=off \
+  -c opt --keep_going --ios_multi_cpus=arm64 --check_direct_dependencies=off \
   --experimental_ui_max_stdouterr_bytes=10485760 \
   --//Telegram:disableExtensions=false --//Telegram:disableProvisioningProfiles=true \
   --features=disable_legacy_signing --define=buildNumber="$product_build" //Telegram:Telegram

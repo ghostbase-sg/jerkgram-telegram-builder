@@ -30,6 +30,17 @@ def run(source):
         subprocess.run([compiler, '-warnings-as-errors', str(main), '-o', str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
 
+        balance = (source / 'submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalBalancePresentation.swift').read_text()
+        balance = '\n'.join(line for line in balance.splitlines() if not line.startswith('import '))
+        numeric = (source / 'submodules/TelegramPresentationData/Sources/NumericFormat.swift').read_text()
+        grouping = 'public func presentationStringsFormattedNumber(_ count: Int64' + numeric.split('public func presentationStringsFormattedNumber(_ count: Int64', 1)[1].split('public func presentationStringsFormattedNumber(_ starsAmount:', 1)[0]
+        donation = (source / 'submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift').read_text()
+        currency = 'enum JerkgramDonationCurrency:' + donation.split('enum JerkgramDonationCurrency:', 1)[1].split('public func jerkgramDonationController', 1)[0]
+        folder = directory / 'rework-format'; folder.mkdir()
+        main = folder / 'main.swift'
+        main.write_text('import Foundation\nstruct PresentationDateTimeFormat { let groupingSeparator: String; let decimalSeparator: String }\n' + grouping + '\n' + balance + '\n' + currency + '\n' + (ROOT / 'tests/settings2_rework_native/main.swift').read_text())
+        execute('rework-format', [main])
+
         execute('ghost-policy', [source / 'submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift', ROOT / 'tests/settings2_ghost_native/main.swift'])
         account_context = (source / 'submodules/AccountContext/Sources/AccountContext.swift').read_text()
         selection = account_context.split('public struct ChatAvailableMessageActionOptions:', 1)[1].split('public struct ChatAvailableMessageActions', 1)[0]
