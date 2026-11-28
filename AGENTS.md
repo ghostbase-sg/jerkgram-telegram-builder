@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## Jerkgram Next reconstruction
+
+Visual Parity and Functional Parity are mandatory across all 22 architecture zones. Reconstruct implementation while preserving the approved product's original design, icons and graphic assets, screen composition, typography, dimensions and spacing, themes and colors, animations and transitions, Glass and other effects, profile presentation, navigation, user flows and visual settings. Existing UI components and assets may be reused when they fit the architecture. Obtain the owner's approval for intentional design changes and for reductions in visual quality proposed for performance.
+
+Build 183 / Jerkgram 1.2.0 is the current approved product reference. Settings 2 / Build 185 requires corrections and owner acceptance. Add its final approved UI and behavior to the parity baseline only after acceptance. Continue independent work without importing the candidate runtime. Preserve architecture, data compatibility and performance gates. Use Ghostgram as an engineering reference and compare product parity with approved Jerkgram.
+
 Guidance for coding agents working in this repository. The project guide is [`CLAUDE.md`](CLAUDE.md): how to build,
 which simulators to use, how to drive them (XcodeBuildMCP) and the invariants of each subsystem. Read it first.
 
