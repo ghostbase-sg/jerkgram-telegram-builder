@@ -24,3 +24,10 @@
 На Arch локальная fixture Bazel 9.2.0 дала: один стабильный `aquery` key после изменения только README, реальный `disk cache hit` при новом output root; после изменения входного файла тот же `aquery` key и реальный промах; для dbg → opt изменился идентификатор вывода (одна запись ушла, одна появилась). Это демонстрирует, почему `aquery` — описание графа, а попадания по input digests проверяются по счётчикам Bazel. На iOS workflow сравнит предыдущий и новый `aquery` snapshot из кэша. Сравнения между scopes выполняются отдельно на raw snapshot при одинаковых условиях. Не считать результаты синтетической fixture доказательством стабильности Swift actions.
 
 На разрешённом runner измерить первый miss и повтор на одинаковом SHA, затем отдельное локальное изменение Swift. Записать Xcode/SDK, hash scope, cache restore/save wall time и размер, количество disk hits, длительность aquery, компиляции и тестов. Проверить реальное совпадение simulator configurations после Apple test transition. Для оценки эффективности сравнить суммарное время включая трафик и архивацию с 3151 с. macOS cache и размер Swift artifacts пока не измерены.
+
+
+## Обновление к Phase 5A
+
+Preflight перечисляет локально установленные iOS runtimes, создаёт iPhone 17 и проверяет загрузку до checkout. XCTest получает UDID напрямую через `--destination` pinned `rules_apple`. Жёсткая зависимость workflow от runtime 26.5 снята. Симулятор удаляется после job. Этот порядок проверен локально по shell и источнику runner; доступное окружение ARM64 macOS ещё предстоит подтвердить.
+
+Аудит и compile probe используют один набор `TelegramCore`, `SettingsUI`, `TelegramUI`. Compile cache сохраняется перед XCTest. При превышении лимита workflow показывает размер и крупнейшие каталоги. Три существующих sponsored и два новых account lifecycle XCTest запускаются в одном test invocation после проверки target membership. XCTest по-прежнему использует отдельные от shared cache результаты. Cold/warm, процент reuse, объём и длительность архива, диагностика при реальном переполнении, wall time и прохождение тестов остаются измерениями следующего разрешённого CI.

@@ -31,5 +31,16 @@
 По сообщению владельца, run 46174462193 успешно скомпилировал TelegramCore и SettingsUI за 3151 с (2851 Bazel actions). XCTest не стартовал без iOS Simulator 26.5. Запуск CI и публикации требуют отдельного разрешения. IPA не собиралась.
 
 - Локально реализованы ранний runner preflight, persistent compile-only Bazel disk cache с ограничением размера, проверка границы synthetic graph, сравнение action keys и проверка фактических трёх XCTest без test-result cache. Linux fixture показала reuse результатов между запусками, промах при изменении входов и различие конфигураций. [Маршрут и измерения](docs/jerkgram-next/reconstruction-probes.md)
-- Вынесена чистая sponsored policy с автономной Swift-проверкой того же production файла. На Arch компилятор отсутствует, проверка Swift ожидает toolchain. Native Engine Preservation закреплён в AGENTS и Architecture V2. CoreList и native rendering сохраняются, историческая глобальная диагностика остаётся вне горячих путей.
+- Вынесена чистая sponsored policy с автономной Swift-проверкой того же production файла. Portable Swift 6.2.1 на Linux подтверждён независимым ревью Prompt 9, повторное локальное выполнение записано ниже. Native Engine Preservation закреплён в AGENTS и Architecture V2. CoreList и native rendering сохраняются, историческая глобальная диагностика остаётся вне горячих путей.
 - Ещё нужны замеры на macOS: cold/warm на одном SHA, один source edit, cache hits, стабильность Swift action keys, суммарная стоимость с восстановлением и сохранением архива. Исполнение XCTest и availability runtime остаются отдельными gates. Ускорение в минутах не заявлено.
+
+
+## Phase 5A — Runtime Reconstruction
+
+Ветка `next/reconstruction`. База Prompt 9 сохранена в `46af7bad70`. Runtime и тесты — `aae4a6f8af32671933e1d9eb6bad508e3f14779b`. Целевой workflow — `0b050ab8804aadff40c7185bd4cbe46723f1c7b2`. [Границы, сравнение и приёмка Phase 5A](docs/jerkgram-next/phase-5a-runtime.md)
+
+- S01: record/Postbox, peer и environment, bootstrap до менеджеров, атомарная миграция scoped legacy и отдельное pre-auth состояние. Аккаунт закрывает snapshot при logout. Данные без однозначного владельца требуют отдельного решения о совместимости.
+- S02/S05: девять настроек Ghost Mode с нативными точками интеграции, Safe Login, отдельные фильтры истории и реакций в группах. Visual и Functional Parity с Build 183, phone-entry, полная маршрутизация расширений и счётчики остаются критериями приёмки. Нативный CoreList, выбор backend, серверный killswitch, unread-теги и рендеринг сохранены.
+- Проверено локально: 37 исполняемых проверок Swift 6.2.1 в Linux-контейнере, parser для 28 изменённых Swift-файлов, YAML и вложенный Bash workflow, порядок preflight/save/test, `git diff --check`. XCTest написаны, ни они, ни iOS-компиляция и device-тесты пока не выполнялись.
+- Workflow локально выбирает установленный runtime, создаёт и проверяет симулятор до checkout, передаёт его UDID в runner. Кэш синтетической библиотечной компиляции сохраняется до XCTest, при превышении 5 GiB выводятся подробности. Критерий на будущее — каждый из 5 XCTest явно присутствует в логе. Реальные cache hits, длительность и размер требуют измерения.
+- Следующее действие после отдельного разрешения — опубликовать только целевую ветку и выполнить один объединённый gate TelegramCore / SettingsUI / TelegramUI и пять XCTest. Затем проверить матрицу S01/S02/S05 на устройстве. Полная IPA, push и CI в Phase 5A не запускались.
