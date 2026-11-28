@@ -25,3 +25,11 @@
 - Исправление в `0d396af33af8c184e8a6742b6412f2541605c870`: URL зарегистрирован в локальном checkout, выводится полный recursive status. Проверка отклоняет пустой результат, uninitialized, wrong pin и conflict. YAML и каждый Bash-блок проверены. Runtime и gitlinks не менялись.
 - Повторный [run 46174462193](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46174462193) запущен только на `next/reconstruction-probes`. При сохранении checkpoint выполнялся. Подтвердить отдельно компиляцию TelegramCore и SettingsUI и три записи passed для `JerkgramSponsoredContentTests`. Полная IPA-сборка не запускалась.
 - Visual и Functional Parity обязательны во всех 22 зонах. Эталон — Build 183 / Jerkgram 1.2.0. Финальные Settings 2 добавляются после исправлений и приёмки владельцем. До этого кандидат не импортируется. Требования зафиксированы в AGENTS, архитектуре, стратегии и критериях плана, отдельный коммит `78cf3efee0`.
+
+## Ускорение итераций — CI на паузе
+
+По сообщению владельца, run 46174462193 успешно скомпилировал TelegramCore и SettingsUI за 3151 с (2851 Bazel actions). XCTest не стартовал без iOS Simulator 26.5. Запуск CI и публикации требуют отдельного разрешения. IPA не собиралась.
+
+- Локально реализованы ранний runner preflight, persistent compile-only Bazel disk cache с ограничением размера, проверка границы synthetic graph, сравнение action keys и проверка фактических трёх XCTest без test-result cache. Linux fixture показала reuse результатов между запусками, промах при изменении входов и различие конфигураций. [Маршрут и измерения](docs/jerkgram-next/reconstruction-probes.md)
+- Вынесена чистая sponsored policy с автономной Swift-проверкой того же production файла. На Arch компилятор отсутствует, проверка Swift ожидает toolchain. Native Engine Preservation закреплён в AGENTS и Architecture V2. CoreList и native rendering сохраняются, историческая глобальная диагностика остаётся вне горячих путей.
+- Ещё нужны замеры на macOS: cold/warm на одном SHA, один source edit, cache hits, стабильность Swift action keys, суммарная стоимость с восстановлением и сохранением архива. Исполнение XCTest и availability runtime остаются отдельными gates. Ускорение в минутах не заявлено.

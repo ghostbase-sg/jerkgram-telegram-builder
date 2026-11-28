@@ -9,6 +9,10 @@ Build 183 / Jerkgram 1.2.0 is the current approved product reference. Settings 2
 Guidance for coding agents working in this repository. The project guide is [`CLAUDE.md`](CLAUDE.md): how to build,
 which simulators to use, how to drive them (XcodeBuildMCP) and the invariants of each subsystem. Read it first.
 
+## Native Engine Preservation
+
+Preserve Telegram's native CoreList and rendering paths. Add narrow feature adapters at native owner boundaries. Keep historical global diagnostics, synchronous logging, and process-global presentation invalidation out of hot paths. Demonstrate functional and visual parity against the accepted Jerkgram reference independently of compile and performance checks.
+
 ## Visual features and animations: judge them from recorded frames
 
 A green build and passing unit tests say nothing about how a change looks or moves. For any visual change, and always

@@ -1,11 +1,8 @@
 import Postbox
 import SwiftSignalKit
 
-struct JerkgramSponsoredContentSettings: Codable, Equatable {
+extension JerkgramSponsoredContentSettings {
     static let key = applicationSpecificPreferencesKey(0x4a47)
-    static let defaults = Self(hideSponsoredContent: false)
-
-    let hideSponsoredContent: Bool
 
     static func decode(_ entry: PreferencesEntry?) -> Self {
         return entry?.get(Self.self) ?? self.defaults
@@ -13,10 +10,6 @@ struct JerkgramSponsoredContentSettings: Codable, Equatable {
 
     static func read(transaction: Transaction) -> Self {
         return self.decode(transaction.getPreferencesEntry(key: self.key))
-    }
-
-    func includes(isSponsored: Bool) -> Bool {
-        return !self.hideSponsoredContent || !isSponsored
     }
 }
 
