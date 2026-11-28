@@ -30,6 +30,10 @@ public final class AuthorizationSequenceSplashController: ViewController {
     private let activateLocalizationDisposable = MetaDisposable()
     
     private let startButton: SolidRoundedButtonNode
+    private let safeLoginButton: SolidRoundedButtonNode
+    private let buttonContainer = UIView()
+    private let safeLoginDisposable = MetaDisposable()
+    private var safeLoginEnabled = true
     
     init(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount, theme: PresentationTheme) {
         self.accountManager = accountManager
@@ -81,6 +85,8 @@ public final class AuthorizationSequenceSplashController: ViewController {
 
         self.startButton = SolidRoundedButtonNode(title: "Start Messaging", theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 50.0 * 0.5, isShimmering: true)
         self.startButton.accessibilityIdentifier = "Auth.Welcome.StartButton"
+        self.safeLoginButton = SolidRoundedButtonNode(title: "👻 Ghost Mode: ON", theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 25.0)
+        self.safeLoginButton.accessibilityIdentifier = "Auth.Welcome.GhostModeButton"
 
         super.init(navigationBarPresentationData: nil)
         
@@ -103,9 +109,28 @@ public final class AuthorizationSequenceSplashController: ViewController {
             self?.activateLocalization("en")
         }
         
+        self.safeLoginDisposable.set((account.jerkgramSafeLogin
+        |> deliverOnMainQueue).start(next: { [weak self] enabled in
+            self?.safeLoginEnabled = enabled
+            self?.safeLoginButton.title = enabled ? "👻 Ghost Mode: ON" : "👻 Ghost Mode: OFF"
+        }))
+        self.safeLoginButton.pressed = { [weak self] in
+            guard let self else { return }
+            let _ = self.account.setJerkgramSafeLogin(enabled: !self.safeLoginEnabled).start()
+        }
+
         self.controller.createStartButton = { [weak self] width in
-            let _ = self?.startButton.updateLayout(width: width, transition: .immediate)
-            return self?.startButton.view
+            guard let self else { return nil }
+            let _ = self.safeLoginButton.updateLayout(width: width, transition: .immediate)
+            let _ = self.startButton.updateLayout(width: width, transition: .immediate)
+            self.buttonContainer.frame = CGRect(x: 0, y: 0, width: width, height: 110)
+            self.safeLoginButton.view.frame = CGRect(x: 0, y: 0, width: width, height: 50)
+            self.startButton.view.frame = CGRect(x: 0, y: 60, width: width, height: 50)
+            if self.safeLoginButton.view.superview == nil {
+                self.buttonContainer.addSubview(self.safeLoginButton.view)
+                self.buttonContainer.addSubview(self.startButton.view)
+            }
+            return self.buttonContainer
         }
     }
     
@@ -114,6 +139,7 @@ public final class AuthorizationSequenceSplashController: ViewController {
     }
     
     deinit {
+        self.safeLoginDisposable.dispose()
         self.activateLocalizationDisposable.dispose()
     }
     

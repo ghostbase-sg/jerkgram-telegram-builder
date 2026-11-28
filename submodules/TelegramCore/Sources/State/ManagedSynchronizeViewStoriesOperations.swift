@@ -119,6 +119,11 @@ func managedSynchronizeViewStoriesOperations(postbox: Postbox, network: Network,
 }
 
 private func pushStoriesAreSeen(postbox: Postbox, network: Network, stateManager: AccountStateManager, peer: Peer, operation: SynchronizeViewStoriesOperation) -> Signal<Void, NoError> {
+    if let privacy = stateManager.jerkgramPrivacy {
+        guard let settings = privacy.snapshot else { return .complete() }
+        if settings[.readMessages] { return .complete() }
+    }
+
     guard let inputPeer = apiInputPeer(peer) else {
         return .complete()
     }

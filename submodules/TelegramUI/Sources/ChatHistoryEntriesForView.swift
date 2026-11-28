@@ -61,6 +61,96 @@ func isUndisplayedForumTopicRoot(_ message: Message, location: ChatLocation, add
     return false
 }
 
+struct JerkgramBlockedHistoryProjection: Equatable {
+    let settings: JerkgramPrivacySettings
+    let blockedAuthors: Set<Int64>
+
+    func projectReactions(_ message: Message, accountPeerId: PeerId) -> (Message, ReactionsMessageAttribute?) {
+        guard self.settings[.blockedReactions], !self.blockedAuthors.isEmpty else { return (message, nil) }
+        var projection: ReactionsMessageAttribute?
+        let attributes = message.attributes.map { attribute -> MessageAttribute in
+            guard let reactions = attribute as? ReactionsMessageAttribute, !reactions.isTags else { return attribute }
+            var removed: [MessageReaction.Reaction: Set<PeerId>] = [:]
+            let peers = reactions.recentPeers.filter { peer in
+                if peer.peerId != accountPeerId, !peer.isMy, self.blockedAuthors.contains(peer.peerId.toInt64()) {
+                    removed[peer.value, default: []].insert(peer.peerId)
+                    return false
+                }
+                return true
+            }
+            let topPeers = reactions.topPeers.filter { peer in
+                guard let id = peer.peerId, id != accountPeerId, !peer.isMy else { return true }
+                return !self.blockedAuthors.contains(id.toInt64())
+            }
+            guard !removed.isEmpty || topPeers.count != reactions.topPeers.count else { return attribute }
+            let counts = reactions.reactions.compactMap { reaction -> MessageReaction? in
+                // Paid/anonymous totals may contain contributions absent from the local list.
+                guard reaction.value != .stars else { return reaction }
+                let blocked = Int32(clamping: removed[reaction.value]?.count ?? 0)
+                let visible = JerkgramPrivacySettings.visibleReactionCount(total: reaction.count, knownBlocked: blocked, isSelected: reaction.chosenOrder != nil)
+                return visible > 0 ? MessageReaction(value: reaction.value, count: visible, chosenOrder: reaction.chosenOrder) : nil
+            }
+            let updated = ReactionsMessageAttribute(canViewList: reactions.canViewList, isTags: reactions.isTags, reactions: counts, recentPeers: peers, topPeers: topPeers)
+            projection = updated
+            return updated
+        }
+        return (projection == nil ? message : message.withUpdatedAttributes(attributes), projection)
+    }
+}
+
+func jerkgramBlockedHistoryProjection(context: AccountContext, peerId: PeerId) -> Signal<JerkgramBlockedHistoryProjection?, NoError> {
+    guard !context.account.supplementary else { return .single(nil) }
+    let flags = context.account.jerkgramPrivacySettings
+    |> map { settings -> JerkgramPrivacySettings? in
+        guard let settings, settings[.blockedMessages] || settings[.blockedReactions] else { return nil }
+        var relevant = JerkgramPrivacySettings()
+        relevant[.blockedMessages] = settings[.blockedMessages]
+        relevant[.blockedReactions] = settings[.blockedReactions]
+        return relevant
+    }
+    |> distinctUntilChanged
+    |> deliverOnMainQueue
+
+    let peers = flags
+    |> map { $0 != nil }
+    |> distinctUntilChanged
+    |> mapToSignal { enabled -> Signal<Set<Int64>, NoError> in
+        guard enabled else { return .single([]) }
+        return context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+        |> map { peer -> Bool in
+            switch peer {
+            case .legacyGroup: return true
+            case let .channel(channel):
+                if case .group = channel.info { return true }
+                return false
+            default: return false
+            }
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue
+        |> mapToSignal { isGroup -> Signal<Set<Int64>, NoError> in
+            guard isGroup else { return .single([]) }
+            let blocked = context.account.jerkgramBlockedPeersContext()
+            var requestedPageAt: Int?
+            return blocked.state
+            |> map { state in
+                if state.canLoadMore, !state.isLoadingMore, requestedPageAt != state.peers.count {
+                    requestedPageAt = state.peers.count
+                    Queue.mainQueue().async { [weak blocked] in blocked?.loadMore() }
+                }
+                return Set(state.peers.map { $0.peerId.toInt64() })
+            }
+            |> afterDisposed { withExtendedLifetime(blocked) {} }
+        }
+    }
+    return .single(nil)
+    |> then(combineLatest(flags, peers)
+    |> map { settings, peers in
+        settings.map { JerkgramBlockedHistoryProjection(settings: $0, blockedAuthors: peers) }
+    }
+    |> distinctUntilChanged)
+}
+
 func chatHistoryEntriesForView(
     currentState: ChatHistoryEntriesForViewState,
     context: AccountContext,
@@ -88,7 +178,8 @@ func chatHistoryEntriesForView(
     adMessage: Message?,
     dynamicAdMessages: [Message],
     isMusicPlaylist: Bool,
-    pinToTopStableId: EngineMessage.StableId?
+    pinToTopStableId: EngineMessage.StableId?,
+    blockedProjection: JerkgramBlockedHistoryProjection? = nil
 ) -> ([ChatHistoryEntry], ChatHistoryEntriesForViewState) {
     var currentState = currentState
     
@@ -171,6 +262,15 @@ func chatHistoryEntriesForView(
     var count = 0
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
+        var projectedReactions: ReactionsMessageAttribute?
+        if let projection = blockedProjection, !projection.blockedAuthors.isEmpty {
+            let author = message.author?.id.toInt64()
+            let ownPeer = context.account.peerId
+            if projection.settings.hidesBlockedMessage(author: author, account: ownPeer.toInt64(), blockedAuthors: projection.blockedAuthors) {
+                continue
+            }
+            (message, projectedReactions) = projection.projectReactions(message, accountPeerId: ownPeer)
+        }
         var isRead = entry.isRead
         
         var pinToTop = false
@@ -276,7 +376,7 @@ func chatHistoryEntriesForView(
                     isCentered = link.isCentered
                 }
                 
-                let attributes = ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: isCentered, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop)
+                let attributes = ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: isCentered, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop, projectedReactions: projectedReactions)
                 
                 let groupStableId = currentState.messageGroupStableId(messageStableId: message.stableId, groupId: messageGroupingKey, isLocal: Namespaces.Message.allLocal.contains(message.id.namespace))
                 var found = false
@@ -330,7 +430,7 @@ func chatHistoryEntriesForView(
                     isCentered = link.isCentered
                 }
                 
-                entries.append(.MessageEntry(message, presentationData, isRead, entry.location, selection, ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: isCentered, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop)))
+                entries.append(.MessageEntry(message, presentationData, isRead, entry.location, selection, ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: isCentered, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop, projectedReactions: projectedReactions)))
             }
         } else {
             let selection: ChatHistoryMessageSelection
@@ -340,7 +440,7 @@ func chatHistoryEntriesForView(
                 selection = .none
             }
             
-            entries.append(.MessageEntry(message, presentationData, isRead, entry.location, selection, ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: false, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop)))
+            entries.append(.MessageEntry(message, presentationData, isRead, entry.location, selection, ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: false, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop, projectedReactions: projectedReactions)))
         }
     }
     

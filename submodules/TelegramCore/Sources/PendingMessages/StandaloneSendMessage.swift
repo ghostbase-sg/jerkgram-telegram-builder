@@ -384,6 +384,13 @@ private func sendUploadedMessageContent(
             var replyTodoItemId: Int32?
             var replyPollOption: Buffer?
             var scheduleTime: Int32?
+            if stateManager.jerkgramPrivacy?.snapshot?[.scheduledSend] == true {
+                scheduleTime = stateManager.jerkgramPrivacy?.snapshot?.automaticSchedule(
+                    now: Int32(clamping: Int64(network.globalTime)),
+                    isSecret: peerId.namespace == Namespaces.Peer.SecretChat,
+                    hasExplicitSchedule: attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute })
+                )
+            }
             var scheduleRepeatPeriod: Int32?
             var videoTimestamp: Int32?
             var sendAsPeerId: PeerId?
@@ -391,7 +398,7 @@ private func sendUploadedMessageContent(
             var allowPaidStars: Int64?
             var suggestedPost: Api.SuggestedPost?
             
-            var flags: Int32 = 0
+            var flags: Int32 = scheduleTime == nil ? 0 : 1 << 10
 
             for attribute in attributes {
                 if let replyAttribute = attribute as? ReplyMessageAttribute {
@@ -709,6 +716,13 @@ private func sendMessageContent(account: Account, peerId: PeerId, attributes: [M
             var replyMessageId: Int32?
             var replyToStoryId: StoryId?
             var scheduleTime: Int32?
+            if let privacy = account.jerkgramPrivacy.snapshot, privacy[.scheduledSend] {
+                scheduleTime = privacy.automaticSchedule(
+                    now: Int32(clamping: Int64(account.network.globalTime)),
+                    isSecret: false,
+                    hasExplicitSchedule: attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute })
+                )
+            }
             var scheduleRepeatPeriod: Int32?
             var sendAsPeerId: PeerId?
             var allowPaidStars: Int64?
@@ -716,6 +730,7 @@ private func sendMessageContent(account: Account, peerId: PeerId, attributes: [M
             
             var flags: Int32 = 0
             flags |= (1 << 7)
+            if scheduleTime != nil { flags |= 1 << 10 }
             
             for attribute in attributes {
                 if let replyAttribute = attribute as? ReplyMessageAttribute {

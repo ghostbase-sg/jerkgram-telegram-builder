@@ -388,6 +388,11 @@ private class ReplyThreadHistoryContextImpl {
                 }
             }
 
+            // Local thread state above is still advanced through Telegram's native path.
+            guard strongSelf.account.jerkgramPrivacy.snapshot?[.readMessages] == false else {
+                strongSelf.readDisposable.set(nil)
+                return
+            }
             if let subPeerId {
                 let signal = strongSelf.account.network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeerId, maxId: messageIndex.id.id))
                 |> `catch` { _ -> Signal<Api.Bool, NoError> in

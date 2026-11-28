@@ -146,6 +146,11 @@ public final class BlockedPeersContext {
         }))
     }
 
+    func refresh() {
+        assert(Queue.mainQueue().isCurrent())
+        self.applyUpdatedPeers(self._state.peers, totalCount: self._state.totalCount)
+    }
+
     private func applyUpdatedPeers(_ peers: [RenderedPeer], totalCount: Int?) {
         self.requestGeneration &+= 1
         let generation = self.requestGeneration

@@ -252,6 +252,11 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
 }
 
 private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
+    if let privacy = stateManager.jerkgramPrivacy {
+        guard let settings = privacy.snapshot else { return .single(readState) }
+        if settings.suppressReadReceipt(isSecret: peerId.namespace == Namespaces.Peer.SecretChat) { return .single(readState) }
+    }
+
     if peerId.namespace == Namespaces.Peer.SecretChat {
         // Decide whether a request is needed before looking the peer up: inputSecretChat goes
         // through loadedPeerWithId, which never emits when the peer row is missing and fails

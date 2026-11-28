@@ -378,13 +378,15 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                                             return .unauthorized(UnauthorizedAccount(accountManager: accountManager, networkArguments: networkArguments, id: id, rootPath: rootPath, basePath: path, testingEnvironment: unauthorizedState.isTestingEnvironment, postbox: postbox, network: network, shouldKeepAutoConnection: shouldKeepAutoConnection))
                                         }
                                 case let authorizedState as AuthorizedAccountState:
-                                    return postbox.transaction { transaction -> String? in
-                                        return (transaction.getPeer(authorizedState.peerId) as? TelegramUser)?.phone
+                                    return postbox.transaction { transaction -> (String?, JerkgramPrivacySettings) in
+                                        let phone = (transaction.getPeer(authorizedState.peerId) as? TelegramUser)?.phone
+                                        let privacy = JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: id, peerId: authorizedState.peerId, testing: authorizedState.isTestingEnvironment, supplementary: supplementary)
+                                        return (phone, privacy)
                                     }
-                                    |> mapToSignal { phoneNumber in
+                                    |> mapToSignal { phoneNumber, privacy in
                                         return initializedNetwork(accountId: id, arguments: networkArguments, supplementary: supplementary, datacenterId: Int(authorizedState.masterDatacenterId), keychain: keychain, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, languageCode: localizationSettings?.primaryComponent.languageCode, proxySettings: proxySettings, networkSettings: networkSettings, networkEngine: networkEngine, phoneNumber: phoneNumber, useRequestTimeoutTimers: useRequestTimeoutTimers, appConfiguration: appConfig)
                                         |> map { network -> AccountResult in
-                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser))
+                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, initialPrivacy: privacy))
                                         }
                                     }
                                 case _:
@@ -1228,6 +1230,7 @@ public enum NetworkSpeedLimitedEvent {
 }
 
 public class Account {
+    let jerkgramPrivacy: JerkgramAccountPrivacy
     static let sharedQueue = Queue(name: "Account-Shared")
     
     public let id: AccountRecordId
@@ -1323,7 +1326,8 @@ public class Account {
     public let filteredStorySubscriptionsContext: StorySubscriptionsContext?
     public let hiddenStorySubscriptionsContext: StorySubscriptionsContext?
     
-    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool) {
+    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool, initialPrivacy: JerkgramPrivacySettings = JerkgramPrivacySettings()) {
+        self.jerkgramPrivacy = JerkgramAccountPrivacy(settings: initialPrivacy)
         self.accountManager = accountManager
         self.id = id
         self.basePath = basePath
@@ -1355,7 +1359,7 @@ public class Account {
         
         self.mediaReferenceRevalidationContext = MediaReferenceRevalidationContext()
         
-        self.stateManager = AccountStateManager(accountPeerId: self.peerId, accountManager: accountManager, postbox: self.postbox, network: self.network, callSessionManager: self.callSessionManager, shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), peerInputActivityManager: self.peerInputActivityManager, auxiliaryMethods: auxiliaryMethods, ignoresShortSentMessages: supplementary)
+        self.stateManager = AccountStateManager(accountPeerId: self.peerId, accountManager: accountManager, postbox: self.postbox, network: self.network, callSessionManager: self.callSessionManager, shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), peerInputActivityManager: self.peerInputActivityManager, auxiliaryMethods: auxiliaryMethods, ignoresShortSentMessages: supplementary, jerkgramPrivacy: self.jerkgramPrivacy)
         
         self.viewTracker = AccountViewTracker(account: self)
         self.viewTracker.resetPeerHoleManagement = { [weak self] peerId in
@@ -1375,7 +1379,10 @@ public class Account {
         
         self.contactSyncManager = ContactSyncManager(postbox: postbox, network: network, accountPeerId: peerId, stateManager: self.stateManager)
         self.localInputActivityManager = PeerInputActivityManager()
-        self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), network: network)
+        let keepOnline = combineLatest(self.shouldKeepOnlinePresence.get(), self.jerkgramPrivacy.signal)
+        |> map { requested, privacy in requested && privacy?[.online] == false }
+        |> distinctUntilChanged
+        self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: keepOnline, network: network)
         #if os(iOS)
         // iOS only for now: the Rust engine is the macOS default, and its online keepalive cadence
         // (pings every 1-2 s while the account is in front) has not been measured there.
@@ -1405,6 +1412,7 @@ public class Account {
         self.network.loggedOut = { [weak self] in
             Logger.shared.log("Account", "network logged out")
             if let strongSelf = self {
+                strongSelf.jerkgramPrivacy.close()
                 strongSelf._loggedOut.set(true)
                 strongSelf.callSessionManager.dropAll()
             }
@@ -1512,7 +1520,7 @@ public class Account {
         self.managedOperationsDisposable.add(managedPendingWalletTransferMessages(postbox: self.postbox).start())
         self.managedOperationsDisposable.add(managedSynchronizeViewStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager).start())
         self.managedOperationsDisposable.add(managedSynchronizePeerStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager).start())
-        self.managedOperationsDisposable.add(managedLocalTypingActivities(activities: self.localInputActivityManager.allActivities(), postbox: self.stateManager.postbox, network: self.stateManager.network, accountPeerId: self.stateManager.accountPeerId).start())
+        self.managedOperationsDisposable.add(managedLocalTypingActivities(activities: self.localInputActivityManager.allActivities(), postbox: self.stateManager.postbox, network: self.stateManager.network, accountPeerId: self.stateManager.accountPeerId, jerkgramPrivacy: self.jerkgramPrivacy).start())
         
         let extractedExpr1: [Signal<AccountRunningImportantTasks, NoError>] = [
             self.walletTransferTasksRunning.get() |> map { hasTasks in
@@ -1648,6 +1656,7 @@ public class Account {
     }
     
     deinit {
+        self.jerkgramPrivacy.close()
         self.managedContactsDisposable.dispose()
         self.managedStickerPacksDisposable.dispose()
         self.managedServiceViewsDisposable.dispose()

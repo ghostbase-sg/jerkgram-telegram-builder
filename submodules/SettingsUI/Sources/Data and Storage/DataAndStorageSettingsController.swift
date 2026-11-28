@@ -35,6 +35,7 @@ private final class DataAndStorageControllerArguments {
     let openIntents: () -> Void
     let toggleSensitiveContent: (Bool) -> Void
     let toggleHideSponsoredContent: (Bool) -> Void
+    let updatePrivacy: (JerkgramPrivacySetting, Bool) -> Void
 
     init(
         openStorageUsage: @escaping () -> Void,
@@ -50,7 +51,8 @@ private final class DataAndStorageControllerArguments {
         toggleDownloadInBackground: @escaping (Bool) -> Void,
         openIntents: @escaping () -> Void,
         toggleSensitiveContent: @escaping (Bool) -> Void,
-        toggleHideSponsoredContent: @escaping (Bool) -> Void
+        toggleHideSponsoredContent: @escaping (Bool) -> Void,
+        updatePrivacy: @escaping (JerkgramPrivacySetting, Bool) -> Void
     ) {
         self.openStorageUsage = openStorageUsage
         self.openNetworkUsage = openNetworkUsage
@@ -66,6 +68,7 @@ private final class DataAndStorageControllerArguments {
         self.openIntents = openIntents
         self.toggleSensitiveContent = toggleSensitiveContent
         self.toggleHideSponsoredContent = toggleHideSponsoredContent
+        self.updatePrivacy = updatePrivacy
     }
 }
 
@@ -130,6 +133,7 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
     case connectionHeader(PresentationTheme, String)
     case connectionProxy(PresentationTheme, String, String)
     case hideSponsoredContent(String, Bool)
+    case jerkgramPrivacy(Int, JerkgramPrivacySetting, String, Bool)
     
     var section: ItemListSectionId {
         switch self {
@@ -149,7 +153,7 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 return DataAndStorageSection.sensitiveContent.rawValue
             case .connectionHeader, .connectionProxy:
                 return DataAndStorageSection.connection.rawValue
-            case .hideSponsoredContent:
+            case .hideSponsoredContent, .jerkgramPrivacy:
                 return DataAndStorageSection.jerkgramContent.rawValue
         }
     }
@@ -204,6 +208,8 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 return 39
             case .hideSponsoredContent:
                 return 40
+            case let .jerkgramPrivacy(index, _, _, _):
+                return 41 + index
         }
     }
     
@@ -341,6 +347,11 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 } else {
                     return false
                 }
+            case let .jerkgramPrivacy(lhsIndex, lhsSetting, lhsText, lhsValue):
+                if case let .jerkgramPrivacy(rhsIndex, rhsSetting, rhsText, rhsValue) = rhs {
+                    return lhsIndex == rhsIndex && lhsSetting == rhsSetting && lhsText == rhsText && lhsValue == rhsValue
+                }
+                return false
             case let .hideSponsoredContent(lhsText, lhsValue):
                 if case let .hideSponsoredContent(rhsText, rhsValue) = rhs {
                     return lhsText == rhsText && lhsValue == rhsValue
@@ -447,6 +458,10 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
             case let .connectionHeader(_, text):
                 return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+            case let .jerkgramPrivacy(_, setting, text, value):
+                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, enableInteractiveChanges: false, sectionId: self.section, style: .blocks, updated: { value in
+                    arguments.updatePrivacy(setting, value)
+                })
             case let .hideSponsoredContent(text, value):
                 return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, enableInteractiveChanges: false, sectionId: self.section, style: .blocks, updated: { value in
                     arguments.toggleHideSponsoredContent(value)
@@ -621,7 +636,7 @@ private func autosaveLabelAndValue(presentationData: PresentationData, settings:
     return (label, value)
 }
 
-private func dataAndStorageControllerEntries(context: AccountContext, state: DataAndStorageControllerState, data: DataAndStorageData, presentationData: PresentationData, contentSettingsConfiguration: ContentSettingsConfiguration?, networkUsage: Int64, storageUsage: Int64, mediaAutoSaveSettings: MediaAutoSaveSettings, autosaveExceptionPeers: [EnginePeer.Id: EnginePeer?], mediaSettings: MediaDisplaySettings, showSensitiveContentSetting: Bool, hideSponsoredContent: Bool) -> [DataAndStorageEntry] {
+private func dataAndStorageControllerEntries(context: AccountContext, state: DataAndStorageControllerState, data: DataAndStorageData, presentationData: PresentationData, contentSettingsConfiguration: ContentSettingsConfiguration?, networkUsage: Int64, storageUsage: Int64, mediaAutoSaveSettings: MediaAutoSaveSettings, autosaveExceptionPeers: [EnginePeer.Id: EnginePeer?], mediaSettings: MediaDisplaySettings, showSensitiveContentSetting: Bool, hideSponsoredContent: Bool, privacy: JerkgramPrivacySettings?) -> [DataAndStorageEntry] {
     var entries: [DataAndStorageEntry] = []
     
     entries.append(.storageUsage(presentationData.theme, presentationData.strings.ChatSettings_Cache, dataSizeString(storageUsage, compact: true, formatting: DataSizeStringFormatting(presentationData: presentationData))))
@@ -682,6 +697,25 @@ private func dataAndStorageControllerEntries(context: AccountContext, state: Dat
     if !context.account.supplementary {
         let title = presentationData.strings.baseLanguageCode == "ru" ? "Скрывать рекламу" : "Hide sponsored content"
         entries.append(.hideSponsoredContent(title, hideSponsoredContent))
+        if let privacy {
+            let isRussian = presentationData.strings.baseLanguageCode == "ru"
+            let options: [(JerkgramPrivacySetting, String, String)] = [
+                (.readMessages, "Hide read receipts", "Скрывать прочтение"),
+                (.typing, "Hide typing", "Скрывать набор текста"),
+                (.recording, "Hide recording", "Скрывать запись"),
+                (.uploading, "Hide uploading", "Скрывать отправку файлов"),
+                (.stickers, "Hide sticker activity", "Скрывать выбор стикера"),
+                (.games, "Hide game activity", "Скрывать запуск игры"),
+                (.emoji, "Hide emoji activity", "Скрывать активность эмодзи"),
+                (.online, "Hide online status", "Скрывать статус онлайн"),
+                (.scheduledSend, "Delay outgoing messages", "Отложенная отправка"),
+                (.blockedMessages, "Hide blocked users’ messages", "Скрывать сообщения заблокированных"),
+                (.blockedReactions, "Hide blocked users’ reactions", "Скрывать реакции заблокированных")
+            ]
+            for (index, option) in options.enumerated() {
+                entries.append(.jerkgramPrivacy(index, option.0, isRussian ? option.2 : option.1, privacy[option.0]))
+            }
+        }
     }
         
     return entries
@@ -938,6 +972,8 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
         // A tap belongs to this controller's account. The transaction can
         // finish after dismissal without being redirected to another account.
         let _ = setJerkgramHideSponsoredContent(account: context.account, enabled: value).start()
+    }, updatePrivacy: { setting, value in
+        let _ = context.account.setJerkgramPrivacy(setting, enabled: value).start()
     })
     
     let preferences = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: ApplicationSpecificPreferencesKeys.mediaAutoSaveSettings))
@@ -965,9 +1001,10 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
         preferences,
         usageSignal,
         autosaveExceptionPeers,
-        jerkgramHideSponsoredContent(account: context.account)
+        jerkgramHideSponsoredContent(account: context.account),
+        context.account.jerkgramPrivacySettings
     )
-    |> map { presentationData, state, dataAndStorageData, sharedData, contentSettingsConfiguration, mediaAutoSaveSettings, usageSignal, autosaveExceptionPeers, hideSponsoredContent -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, state, dataAndStorageData, sharedData, contentSettingsConfiguration, mediaAutoSaveSettings, usageSignal, autosaveExceptionPeers, hideSponsoredContent, privacy -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
         
         let previousSensitiveContent = sensitiveContent.swap(contentSettingsConfiguration?.sensitiveContentEnabled)
@@ -982,7 +1019,7 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
         let showSensitiveContentSetting = canAdjustSensitiveContent.with { $0 } ?? false
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.ChatSettings_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: dataAndStorageControllerEntries(context: context, state: state, data: dataAndStorageData, presentationData: presentationData, contentSettingsConfiguration: contentSettingsConfiguration, networkUsage: usageSignal.network, storageUsage: usageSignal.storage, mediaAutoSaveSettings: mediaAutoSaveSettings, autosaveExceptionPeers: autosaveExceptionPeers, mediaSettings: mediaSettings, showSensitiveContentSetting: showSensitiveContentSetting, hideSponsoredContent: hideSponsoredContent), style: .blocks, ensureVisibleItemTag: focusOnItemTag, emptyStateItem: nil, animateChanges: animateChanges)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: dataAndStorageControllerEntries(context: context, state: state, data: dataAndStorageData, presentationData: presentationData, contentSettingsConfiguration: contentSettingsConfiguration, networkUsage: usageSignal.network, storageUsage: usageSignal.storage, mediaAutoSaveSettings: mediaAutoSaveSettings, autosaveExceptionPeers: autosaveExceptionPeers, mediaSettings: mediaSettings, showSensitiveContentSetting: showSensitiveContentSetting, hideSponsoredContent: hideSponsoredContent, privacy: privacy), style: .blocks, ensureVisibleItemTag: focusOnItemTag, emptyStateItem: nil, animateChanges: animateChanges)
         
         return (controllerState, (listState, arguments))
     } |> afterDisposed {

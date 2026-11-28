@@ -82,6 +82,7 @@ final class MessagesRemovedContext {
 }
 
 public final class AccountStateManager {
+    let jerkgramPrivacy: JerkgramAccountPrivacy?
     /// How long a pushed batch with a common pts/qts/seq hole waits before the getDifference that fills it (the
     /// `gapWait` operation queued by `processBatch`) when `init` is not given another `gapWaitTimeout`;
     /// `Tests/StateSync` passes a shorter one. Production: 2 s.
@@ -1158,10 +1159,12 @@ public final class AccountStateManager {
         peerInputActivityManager: PeerInputActivityManager?,
         auxiliaryMethods: AccountAuxiliaryMethods,
         ignoresShortSentMessages: Bool,
-        gapWaitTimeout: Double = AccountStateManager.defaultGapWaitTimeout
+        gapWaitTimeout: Double = AccountStateManager.defaultGapWaitTimeout,
+        jerkgramPrivacy: JerkgramAccountPrivacy? = nil
     ) {
         let queue = Queue(name: "AccountStateManager")
         
+        self.jerkgramPrivacy = jerkgramPrivacy
         self.accountPeerId = accountPeerId
         self.postbox = postbox
         self.network = network

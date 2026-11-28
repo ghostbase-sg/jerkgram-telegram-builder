@@ -30,6 +30,12 @@ func _internal_requestUpdatePeerIsBlocked(account: Account, peerId: PeerId, isBl
                                 }
                                 return previous.withUpdatedIsBlocked(isBlocked)
                             })
+                            transaction.afterCommit { [weak account] in
+                                Queue.mainQueue().async { [weak account] in
+                                    guard let account, account.jerkgramPrivacy.snapshot != nil else { return }
+                                    account.jerkgramPrivacy.blockedPeersContext?.refresh()
+                                }
+                            }
                         }
                     }
                 }

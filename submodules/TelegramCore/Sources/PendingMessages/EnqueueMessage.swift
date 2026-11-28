@@ -894,6 +894,20 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
 }
 
 func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
+    var messages = messages
+    if let privacy = account.jerkgramPrivacy.snapshot, privacy[.scheduledSend], peerId.namespace != Namespaces.Peer.SecretChat {
+        let now = Int32(clamping: Int64(account.network.globalTime))
+        if let timestamp = privacy.automaticSchedule(now: now, isSecret: false, hasExplicitSchedule: false) {
+            messages = messages.map { transformed, message in
+                guard !message.attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute || $0 is OutgoingQuickReplyMessageAttribute }) else {
+                    return (transformed, message)
+                }
+                return (transformed, message.withUpdatedAttributes { attributes in
+                    return attributes + [OutgoingScheduleInfoMessageAttribute(scheduleTime: timestamp, repeatPeriod: nil)]
+                })
+            }
+        }
+    }
     /**
      * If it is a support account, mark messages as read here as they are
      * not marked as read when chat is opened.

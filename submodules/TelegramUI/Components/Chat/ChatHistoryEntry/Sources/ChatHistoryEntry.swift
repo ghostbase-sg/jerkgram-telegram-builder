@@ -21,12 +21,13 @@ public struct ChatMessageEntryAttributes: Equatable {
     public var displayContinueThreadFooter: Bool
     public var pinToTop: Bool
     public var isGiftMessageComposerPreview: Bool
+    public var projectedReactions: ReactionsMessageAttribute?
     /// Set on a message of an album shown alone, before the rest of the album is loaded: the stable id
     /// of the album entry it becomes. The entry keeps that identity, so the album replaces it in place
     /// rather than as a new row (a row held where it was scrolled to would otherwise be lost).
     public var groupStableId: Int64?
     
-    public init(rank: CachedChannelAdminRank?, isContact: Bool, contentTypeHint: ChatMessageEntryContentType, updatingMedia: ChatUpdatingMessageMedia?, isPlaying: Bool, isCentered: Bool, authorStoryStats: EnginePeerStoryStats?, displayContinueThreadFooter: Bool, pinToTop: Bool, isGiftMessageComposerPreview: Bool = false) {
+    public init(rank: CachedChannelAdminRank?, isContact: Bool, contentTypeHint: ChatMessageEntryContentType, updatingMedia: ChatUpdatingMessageMedia?, isPlaying: Bool, isCentered: Bool, authorStoryStats: EnginePeerStoryStats?, displayContinueThreadFooter: Bool, pinToTop: Bool, isGiftMessageComposerPreview: Bool = false, projectedReactions: ReactionsMessageAttribute? = nil) {
         self.rank = rank
         self.isContact = isContact
         self.contentTypeHint = contentTypeHint
@@ -37,6 +38,7 @@ public struct ChatMessageEntryAttributes: Equatable {
         self.displayContinueThreadFooter = displayContinueThreadFooter
         self.pinToTop = pinToTop
         self.isGiftMessageComposerPreview = isGiftMessageComposerPreview
+        self.projectedReactions = projectedReactions
         self.groupStableId = nil
     }
     
@@ -51,6 +53,7 @@ public struct ChatMessageEntryAttributes: Equatable {
         self.displayContinueThreadFooter = false
         self.pinToTop = false
         self.isGiftMessageComposerPreview = false
+        self.projectedReactions = nil
         self.groupStableId = nil
     }
 }

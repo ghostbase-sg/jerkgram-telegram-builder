@@ -677,6 +677,11 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             return true
         })
         |> deliverOnMainQueue).start(next: { primaryId, records, authRecord in
+            if let accounts = self.activeAccountsValue?.accounts {
+                for (id, context, _) in accounts where records[id] == nil {
+                    context.account.closeJerkgramPrivacySession()
+                }
+            }
             var addedSignals: [Signal<AddedAccountResult, NoError>] = []
             var addedAuthSignal: Signal<UnauthorizedAccount?, NoError> = .single(nil)
             for (id, attributes) in records {

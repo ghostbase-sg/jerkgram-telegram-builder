@@ -3,8 +3,8 @@ import Postbox
 internal import TelegramApi
 import SwiftSignalKit
 
-func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messageId: MessageId) -> Signal<Void, NoError> {
-    return postbox.transaction { transaction -> Void in
+func _internal_markMessageContentAsConsumedInteractively(account: Account, messageId: MessageId) -> Signal<Void, NoError> {
+    return account.postbox.transaction { transaction -> Void in
         if let message = transaction.getMessage(messageId), message.flags.contains(.Incoming) {
             var updateMessage = false
             var updatedAttributes = message.attributes
@@ -37,7 +37,7 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
                                     }
                                 }
                             }
-                        } else {
+                        } else if account.jerkgramPrivacy.snapshot?[.readMessages] == false {
                             addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [message.id])
                         }
                     }
@@ -127,8 +127,8 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
     }
 }
 
-func _internal_markReactionsOrPollVotesAsSeenInteractively(postbox: Postbox, messageId: MessageId) -> Signal<Void, NoError> {
-    return postbox.transaction { transaction -> Void in
+func _internal_markReactionsOrPollVotesAsSeenInteractively(account: Account, messageId: MessageId) -> Signal<Void, NoError> {
+    return account.postbox.transaction { transaction -> Void in
         if let message = transaction.getMessage(messageId), (message.tags.contains(.unseenReaction) || message.tags.contains(.unseenPollVote)) {
             var updateMessage = false
             var updatedAttributes = message.attributes
