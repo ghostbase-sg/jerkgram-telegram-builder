@@ -1,6 +1,6 @@
 {
   "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
-  "patch_sha256": "9bf5167764f768e68a584fbb60f841d537550ca4b66f1f8b7b65edc9d2e38204",
+  "patch_sha256": "78bf493e4b064eb74a1ffe67a24cec042eb84d7149a6a5030c03a588ade6e768",
   "owners": {
     "submodules/ItemListUI/Sources/Items/ItemListDisclosureItem.swift": {
       "before_sha256": "3de107b080b5592b618c4786aff0820a0518b8242d721ea1c6d761f572b186e5",
@@ -60,7 +60,7 @@
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift": {
       "before_sha256": "b703cbbfeecdfd5bb789d030909aa4f06824f84d9483c5ca12001e56493761a6",
-      "after_sha256": "e83f81ad503907923609cdb38971fe3b343893db46946253398c1cf534f99a7d"
+      "after_sha256": "6681e82ad58bac4074e92fa04e932aab0dc17802761d20124e120744b273a003"
     }
   },
   "scope": "Native Settings 2 UI and same-owner controls; no device verification claim"

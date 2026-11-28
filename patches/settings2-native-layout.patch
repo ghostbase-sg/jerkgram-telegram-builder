@@ -2663,7 +2663,15 @@
 +}
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
-@@ -293,6 +293,7 @@
+@@ -6,6 +6,7 @@
+ import TelegramCore
+ import PhoneNumberFormat
+ import ItemListUI
++import SettingsUI
+ import SwiftSignalKit
+ import PhotoResources
+ import ItemListPeerItem
+@@ -293,6 +294,7 @@
          }
      )
  )
@@ -2671,7 +2679,7 @@
      items[.ghostbase]!.append(
      PeerInfoScreenDisclosureItem(
          id: 6,
-@@ -307,6 +308,7 @@
+@@ -307,6 +309,7 @@
          }
      )
  )
