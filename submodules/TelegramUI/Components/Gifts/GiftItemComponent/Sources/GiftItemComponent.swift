@@ -22,6 +22,7 @@ import AnimatedTextComponent
 public final class GiftItemComponent: Component {
     public enum Style {
         case glass
+        case ghostBase
         case legacy
     }
     
@@ -538,7 +539,7 @@ public final class GiftItemComponent: Component {
                 }
                 iconSize = CGSize(width: 88.0, height: 88.0)
                 switch component.style {
-                case .glass:
+                case .glass, .ghostBase:
                     cornerRadius = 16.0
                 case .legacy:
                     cornerRadius = 10.0
@@ -548,7 +549,7 @@ public final class GiftItemComponent: Component {
                 let side = floor(88.0 * availableSize.height / 116.0)
                 iconSize = CGSize(width: side, height: side)
                 switch component.style {
-                case .glass:
+                case .glass, .ghostBase:
                     cornerRadius = 16.0
                 case .legacy:
                     cornerRadius = 10.0
@@ -561,7 +562,7 @@ public final class GiftItemComponent: Component {
                 size = CGSize(width: availableSize.width, height: availableSize.width)
                 iconSize = CGSize(width: floor(size.width * 0.7), height: floor(size.width * 0.7))
                 switch component.style {
-                case .glass:
+                case .glass, .ghostBase:
                     cornerRadius = 16.0
                 case .legacy:
                     cornerRadius = 10.0
@@ -601,6 +602,17 @@ public final class GiftItemComponent: Component {
             }
             
             self.backgroundLayer.cornerRadius = cornerRadius
+            // Cells stay lightweight: no live blur, lens, transform or shadow per item.
+            if case .glass = component.style, GhostBaseGlassStyle.isEnabled {
+                self.backgroundLayer.borderWidth = UIScreenPixel
+                self.backgroundLayer.borderColor = (component.theme.overallDarkAppearance ? UIColor.white.withAlphaComponent(0.14) : UIColor.white.withAlphaComponent(0.34)).cgColor
+            } else {
+                self.backgroundLayer.borderWidth = 0.0
+                self.backgroundLayer.borderColor = nil
+            }
+            self.backgroundLayer.shadowOpacity = 0.0
+            self.backgroundLayer.shadowRadius = 0.0
+            self.backgroundLayer.shadowOffset = .zero
             
             if component.isLoading {
                 let loadingBackground: ComponentView<Empty>
@@ -1378,7 +1390,15 @@ public final class GiftItemComponent: Component {
                 avatarNode.view.removeFromSuperview()
             }
             
-            if let backgroundColor, let _ = secondBackgroundColor {
+            if case .glass = component.style, GhostBaseGlassStyle.isEnabled {
+                if let backgroundColor, let _ = secondBackgroundColor {
+                    self.backgroundLayer.backgroundColor = backgroundColor.withAlphaComponent(GhostBaseGlassStyle.usesReducedEffects ? 0.86 : 0.54).cgColor
+                } else if ![.buttonIcon, .tableIcon].contains(component.mode) {
+                    // Theme-derived neutral surface. Never inherit a stale peer tint.
+                    let base = component.theme.list.itemBlocksBackgroundColor
+                    self.backgroundLayer.backgroundColor = base.withAlphaComponent(GhostBaseGlassStyle.usesReducedEffects ? 0.92 : 0.58).cgColor
+                }
+            } else if let backgroundColor, let _ = secondBackgroundColor {
                 self.backgroundLayer.backgroundColor = backgroundColor.cgColor
             } else {
                 if [.buttonIcon, .tableIcon].contains(component.mode) {
@@ -1386,7 +1406,40 @@ public final class GiftItemComponent: Component {
                 } else if case .upgradePreview = component.mode {
                     self.backgroundLayer.backgroundColor = component.theme.list.itemModalBlocksBackgroundColor.cgColor
                 } else {
-                    self.backgroundLayer.backgroundColor = component.theme.list.itemBlocksBackgroundColor.cgColor
+                    switch component.style {
+                    case .ghostBase:
+                        //
+                        // No per-card blur and no shared masked blur.
+                        // A stable translucent scrim keeps text readable
+                        // over bright gifts and white sender avatars.
+                        let isDark =
+                            component
+                                .theme
+                                .overallDarkAppearance
+
+                        self.backgroundLayer
+                            .backgroundColor =
+                            UIColor(
+                                white:
+                                    isDark
+                                    ? 0.0
+                                    : 1.0,
+                                alpha:
+                                    isDark
+                                    ? 0.42
+                                    : 0.34
+                            )
+                            .cgColor
+
+                    case .glass, .legacy:
+                        // Preserve Official Telegram outside
+                        self.backgroundLayer.backgroundColor =
+                            component
+                                .theme
+                                .list
+                                .itemBlocksBackgroundColor
+                                .cgColor
+                    }
                 }
             }
             
@@ -1600,7 +1653,7 @@ public final class GiftItemComponent: Component {
                 
                 var cornerRadius: CGFloat
                 switch component.style {
-                case .glass:
+                case .glass, .ghostBase:
                     cornerRadius = 14.0
                 case .legacy:
                     cornerRadius = 6.0

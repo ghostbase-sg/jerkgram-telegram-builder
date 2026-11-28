@@ -18,6 +18,16 @@ import ChatMessageStickerItemNode
 import ChatMessageAnimatedStickerItemNode
 import ChatMessageBubbleItemNode
 
+private func jerkgramAppearanceContent(_ content: ChatMessageItemContent, context: AccountContext) -> ChatMessageItemContent {
+    guard context.jerkgramLocalAppearance.snapshot.renderToken != nil else { return content }
+    switch content {
+    case let .message(message, read, selection, attributes, location):
+        return .message(message: context.jerkgramLocalAppearance.projectMessage(message), read: read, selection: selection, attributes: attributes, location: location)
+    case let .group(messages):
+        return .group(messages: messages.map { (context.jerkgramLocalAppearance.projectMessage($0.0), $0.1, $0.2, $0.3, $0.4) })
+    }
+}
+
 public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible {
     public let presentationData: ChatPresentationData
     public let context: AccountContext
@@ -106,6 +116,7 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
     }
     
     public init(presentationData: ChatPresentationData, context: AccountContext, chatLocation: ChatLocation, associatedData: ChatMessageItemAssociatedData, controllerInteraction: ChatControllerInteraction, content: ChatMessageItemContent, disableDate: Bool = false, additionalContent: ChatMessageItemAdditionalContent? = nil) {
+        let content = jerkgramAppearanceContent(content, context: context)
         self.presentationData = presentationData
         self.context = context
         self.chatLocation = chatLocation
@@ -389,8 +400,8 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
         }
         
         let configure = {
-            let node = (viewClassName as! ChatMessageItemView.Type).init(rotated: self.controllerInteraction.chatIsRotated)
-            node.setupItem(self, synchronousLoad: synchronousLoads)
+            let node = JerkgramPerformanceDiagnostics.shared.measureOperation(.historyNodeCreate) { (viewClassName as! ChatMessageItemView.Type).init(rotated: self.controllerInteraction.chatIsRotated) }
+            JerkgramPerformanceDiagnostics.shared.measureOperation(.historyNodeSetup) { node.setupItem(self, synchronousLoad: synchronousLoads) }
             
             let nodeLayout = node.asyncLayout()
             let (top, bottom, dateAtBottom) = self.merged(with: ChatHistoryItemNeighbors(neighbors), isRotated: self.controllerInteraction.chatIsRotated)
@@ -405,7 +416,7 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
                 }
             }
             
-            let (layout, apply) = nodeLayout(self, params, top, bottom, disableDate ? ChatMessageHeaderSpec(hasDate: false, hasTopic: false, hasBubbleAbove: dateAtBottom.hasBubbleAbove, hasBubbleBelow: dateAtBottom.hasBubbleBelow) : dateAtBottom)
+            let (layout, apply) = JerkgramPerformanceDiagnostics.shared.measureOperation(.historyNodeCompute) { nodeLayout(self, params, top, bottom, disableDate ? ChatMessageHeaderSpec(hasDate: false, hasTopic: false, hasBubbleAbove: dateAtBottom.hasBubbleAbove, hasBubbleBelow: dateAtBottom.hasBubbleBelow) : dateAtBottom) }
             
             node.contentSize = layout.contentSize
             node.insets = layout.insets
@@ -417,7 +428,7 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
             Queue.mainQueue().async {
                 completion(node, {
                     return (nil, { info in
-                        apply(.None, info, synchronousLoads)
+                        JerkgramPerformanceDiagnostics.shared.measureOperation(.historyNodeApply) { apply(.None, info, synchronousLoads) }
                     })
                 })
             }
@@ -540,7 +551,7 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
     public func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
         Queue.mainQueue().async {
             if let nodeValue = node() as? ChatMessageItemView {
-                nodeValue.setupItem(self, synchronousLoad: false)
+                JerkgramPerformanceDiagnostics.shared.measureOperation(.historyNodeSetup) { nodeValue.setupItem(self, synchronousLoad: false) }
                 
                 let nodeLayout = nodeValue.asyncLayout()
                 
@@ -559,10 +570,10 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
                         }
                     }
                     
-                    let (layout, apply) = nodeLayout(self, params, top, bottom, disableDate ? ChatMessageHeaderSpec(hasDate: false, hasTopic: false, hasBubbleAbove: dateAtBottom.hasBubbleAbove, hasBubbleBelow: dateAtBottom.hasBubbleBelow) : dateAtBottom)
+                    let (layout, apply) = JerkgramPerformanceDiagnostics.shared.measureOperation(.historyNodeCompute) { nodeLayout(self, params, top, bottom, disableDate ? ChatMessageHeaderSpec(hasDate: false, hasTopic: false, hasBubbleAbove: dateAtBottom.hasBubbleAbove, hasBubbleBelow: dateAtBottom.hasBubbleBelow) : dateAtBottom) }
                     Queue.mainQueue().async {
                         completion(layout, { info in
-                            apply(animation, info, false)
+                            JerkgramPerformanceDiagnostics.shared.measureOperation(.historyNodeApply) { apply(animation, info, false) }
                             if let nodeValue = node() as? ChatMessageItemView {
                                 nodeValue.safeInsets = UIEdgeInsets(top: 0.0, left: params.leftInset, bottom: 0.0, right: params.rightInset)
                                 nodeValue.updateSelectionState(animated: false)

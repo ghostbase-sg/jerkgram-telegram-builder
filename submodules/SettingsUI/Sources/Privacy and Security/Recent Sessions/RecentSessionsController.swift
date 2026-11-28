@@ -847,20 +847,20 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
             removeSessionImpl(session.hash, {
                 completion()
             })
-        })
+        }, settingsGlass: true)
         pushControllerImpl?(controller)
     }, openConnectedBotSession: { bot in
         let controller = RecentSessionScreen(context: context, subject: .connectedBot(bot), updateAcceptSecretChats: { _ in
         }, updateAcceptIncomingCalls: { _ in
         }, remove: { completion in
             completion()
-        })
+        }, settingsGlass: true)
         pushControllerImpl?(controller)
     }, openWebSession: { session, peer in
         let controller = RecentSessionScreen(context: context, subject: .website(session, peer), updateAcceptSecretChats: { _ in }, updateAcceptIncomingCalls: { _ in }, remove: { completion in
             removeWebSessionImpl(session.hash)
             completion()
-        })
+        }, settingsGlass: true)
         pushControllerImpl?(controller)
     }, removeWebSession: { sessionId in
         removeWebSessionImpl(sessionId)

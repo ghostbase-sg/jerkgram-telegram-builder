@@ -34,9 +34,7 @@ cc_library(
     copts = [
         "-Ithird-party/webrtc/crc32c/third_party/crc32c/src/include"
     ],
-    cxxopts = [
-        "-std=c++17",
-    ],
+
     deps = [
     ],
     includes = [

@@ -153,6 +153,7 @@ enum PeerInfoMemberAction {
 }
 
 enum PeerInfoContextSubject {
+    case copyValue(String)
     case bio
     case phone(String)
     case link(customLink: String?)
@@ -162,6 +163,7 @@ enum PeerInfoContextSubject {
 }
 
 enum PeerInfoSettingsSection {
+    case ghostbase
     case avatar
     case edit
     case proxy
@@ -235,6 +237,75 @@ final class PeerInfoScrollNode: ASScrollNode {
 }
 
 final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodeProtocol, ASScrollViewDelegate {
+    private func ensureJerkgramBackground(settings: GhostBaseProfileBlurSettings, attachToRoot: Bool) -> GhostBaseProfileBackgroundView {
+        let background: GhostBaseProfileBackgroundView
+        if let current = self.ghostBaseProfileBackgroundView {
+            background = current
+        } else {
+            background = GhostBaseProfileBackgroundView(context: self.context, settings: settings)
+            self.ghostBaseProfileBackgroundView = background
+            background.requestUpdate = { [weak self] in
+                guard let self, self.ghostBaseProfileSceneVisible, let (layout, navigationHeight) = self.validLayout else { return }
+                self.containerLayoutUpdated(layout: layout, navigationHeight: navigationHeight, transition: .immediate)
+            }
+        }
+        if attachToRoot {
+            if background.superview !== self.view { self.view.insertSubview(background, at: 0) }
+            self.headerNode.avatarListNode.avatarContainerNode.performanceProbe = background.performanceProbe
+            self.headerNode.ghostBasePerformanceProbe = background.performanceProbe
+            background.setSceneActive(true)
+        }
+        return background
+    }
+
+    // Reconcile once per coherent revision, before the normal native layout.
+    func reconcileJerkgramVisualState(revision: UInt64) {
+        self.ghostBaseProfileSceneVisible = true
+        let settings = GhostBaseGlassStyle.allowsTransparentSurfaces ? GhostBaseProfileGlassRuntime.loadSettings() : nil
+        let glassEnabled = settings != nil
+        if let settings {
+            _ = self.ensureJerkgramBackground(settings: settings, attachToRoot: true)
+        } else if let background = self.ghostBaseProfileBackgroundView {
+            background.setSceneActive(false)
+            background.removeFromSuperview()
+            self.ghostBaseProfileBackgroundView = nil
+            self.headerNode.avatarListNode.avatarContainerNode.performanceProbe = nil
+            self.headerNode.ghostBasePerformanceProbe = nil
+        }
+        self.ghostBaseProfileMetricsSettings = GhostBaseProfileMetricsSettings.load()
+        self.headerNode.updateJerkgramVisualState(settings: settings)
+        self.paneContainerNode.updateJerkgramVisualState(glassEnabled: glassEnabled, revision: revision)
+        for (sectionId, sectionNode) in self.regularSections {
+            sectionNode.updateJerkgramVisualState(glassEnabled: glassEnabled, darkBackgroundAlpha: self.isSettings && sectionId == AnyHashable(SettingsSection.ghostbase) ? 0.44 : nil)
+        }
+        for sectionNode in self.editingSections.values {
+            sectionNode.updateJerkgramVisualState(glassEnabled: glassEnabled)
+        }
+        let fill = glassEnabled ? UIColor.clear : self.presentationData.theme.list.blocksBackgroundColor
+        self.backgroundColor = fill
+        self.scrollNode.backgroundColor = fill
+        self.scrollNode.view.backgroundColor = fill
+    }
+
+    func setGhostBaseProfileBackgroundActive(_ active: Bool) {
+        self.ghostBaseProfileSceneVisible = active
+        self.ghostBaseProfileBackgroundView?.setSceneActive(active)
+    }
+    func makeSettingsBackdropView(existing: UIView? = nil) -> UIView? {
+        guard self.isSettings, GhostBaseGlassStyle.allowsTransparentSurfaces,
+            let settings = GhostBaseProfileGlassRuntime.loadSettings() else { return nil }
+        // The source scene is admitted for a visible descendant; hidden root
+        // sections/header/layout remain dirty until the root appears.
+        let background = self.ensureJerkgramBackground(settings: settings, attachToRoot: false)
+        if background.bounds.isEmpty {
+            background.frame = CGRect(origin: .zero, size: self.validLayout?.0.size ?? self.view.bounds.size)
+        }
+        // Refresh static source/theme state while hidden without activating video.
+        background.update(peer: self.data?.peer, cachedData: self.data?.cachedData,
+            presentationData: self.presentationData, isSettings: true,
+            avatarItem: self.headerNode.avatarListNode.item, allowInactiveSettingsExport: true)
+        return background.makeSettingsBackdropView(existing: existing)
+    }
     weak var controller: PeerInfoScreenImpl?
     
     let context: AccountContext
@@ -269,6 +340,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     var regularSections: [AnyHashable: PeerInfoScreenItemSectionContainerNode] = [:]
     var editingSections: [AnyHashable: PeerInfoScreenItemSectionContainerNode] = [:]
     let paneContainerNode: PeerInfoPaneContainerNode
+    fileprivate var ghostBaseProfileBackgroundView: GhostBaseProfileBackgroundView?
+    private var ghostBaseProfileMetricsSettings: GhostBaseProfileMetricsSettings
+    private var ghostBaseProfileSceneVisible = false
     var ignoreScrolling: Bool = false
     lazy var hapticFeedback = { HapticFeedback() }()
 
@@ -503,6 +577,15 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.switchToGiftsTarget = switchToGiftsTarget
         self.sharedMediaFromForumTopic = sharedMediaFromForumTopic
         self.sharedMediaChatLocation = peerInfoSharedMediaChatLocation(peerId: peerId, chatLocation: chatLocation, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic)
+        self.ghostBaseProfileMetricsSettings = GhostBaseProfileMetricsSettings.load()
+        if GhostBaseGlassStyle.allowsTransparentSurfaces, let settings = GhostBaseProfileGlassRuntime.loadSettings() {
+            self.ghostBaseProfileBackgroundView = GhostBaseProfileBackgroundView(
+                context: context,
+                settings: settings
+            )
+        } else {
+            self.ghostBaseProfileBackgroundView = nil
+        }
         
         self.scrollNode = PeerInfoScrollNode()
         self.scrollNode.view.delaysContentTouches = false
@@ -524,9 +607,42 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             break
         }
         
-        self.paneContainerNode = PeerInfoPaneContainerNode(context: context, updatedPresentationData: controller.updatedPresentationData, peerId: peerId, chatLocation: chatLocation, sharedMediaFromForumTopic: sharedMediaFromForumTopic, chatLocationContextHolder: chatLocationContextHolder, isMediaOnly: self.isMediaOnly, initialPaneKey: initialPaneKey, initialStoryFolderId: switchToStoryFolder, initialGiftCollectionId: switchToGiftCollection, switchToMediaTarget: switchToMediaTarget)
+        self.paneContainerNode = PeerInfoPaneContainerNode(context: context, updatedPresentationData: controller.updatedPresentationData, peerId: peerId, chatLocation: chatLocation, sharedMediaFromForumTopic: sharedMediaFromForumTopic, chatLocationContextHolder: chatLocationContextHolder, isMediaOnly: self.isMediaOnly, initialPaneKey: initialPaneKey, initialStoryFolderId: switchToStoryFolder, initialGiftCollectionId: switchToGiftCollection, switchToMediaTarget: switchToMediaTarget, ghostBaseGlassEnabled: self.ghostBaseProfileBackgroundView != nil)
         
         super.init()
+        if let ghostBaseProfileBackgroundView = self.ghostBaseProfileBackgroundView {
+            self.headerNode.avatarListNode.avatarContainerNode.performanceProbe = ghostBaseProfileBackgroundView.performanceProbe
+            self.headerNode.ghostBasePerformanceProbe = ghostBaseProfileBackgroundView.performanceProbe
+            self.view.insertSubview(
+                ghostBaseProfileBackgroundView,
+                at: 0
+            )
+
+            ghostBaseProfileBackgroundView
+                .requestUpdate = { [weak self] in
+
+                guard
+                    let self, self.ghostBaseProfileSceneVisible,
+                    let (
+                        layout,
+                        navigationHeight
+                    ) = self.validLayout
+                else {
+                    return
+                }
+
+                self.containerLayoutUpdated(
+                    layout:
+                        layout,
+                    navigationHeight:
+                        navigationHeight,
+                    transition:
+                        .immediate,
+                    additive:
+                        false
+                )
+            }
+        }
         
         self.paneContainerNode.parentController = controller
         
@@ -1366,6 +1482,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         })
         
         self.backgroundColor = self.presentationData.theme.list.blocksBackgroundColor
+        if self.ghostBaseProfileBackgroundView != nil {
+            self.backgroundColor = .clear
+            self.scrollNode.backgroundColor = .clear
+            self.scrollNode.view.backgroundColor = .clear
+            // PeerInfoPaneContainerNode owns its translucent glass material.
+        }
         
         self.scrollNode.view.showsVerticalScrollIndicator = false
         if #available(iOS 11.0, *) {
@@ -2315,9 +2437,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                         areCustomEmojiEnabled: true,
                         chatPeerId: strongSelf.context.account.peerId,
                         selectedItems: selectedItems,
-                        topStatusTitle: topStatusTitle
+                        topStatusTitle: topStatusTitle,
+                        forceHasPremium: strongSelf.context.jerkgramLocalAppearance.snapshot.emojiUnlocked
                     ),
                     currentSelection: currentSelectedFileId,
+                    localAppearance: strongSelf.context.jerkgramLocalAppearance.snapshot.emojiUnlocked,
                     destinationItemView: { [weak sourceView] in
                         return sourceView
                     }
@@ -2354,10 +2478,43 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 previousTimestamp = currentTimestamp
                 
                 let premiumConfiguration = PremiumConfiguration.with(appConfiguration: strongSelf.context.currentAppConfiguration.with { $0 })
-                guard !premiumConfiguration.isPremiumDisabled else {
+                guard !premiumConfiguration.isPremiumDisabled || (peer.id == strongSelf.context.account.peerId && strongSelf.context.jerkgramLocalAppearance.snapshot.emojiUnlocked) else {
                     return
                 }
                 
+                if peer.id == strongSelf.context.account.peerId, strongSelf.context.jerkgramLocalAppearance.snapshot.emojiUnlocked {
+                let emojiStatusSelectionController = EmojiStatusSelectionController(
+                    context: strongSelf.context,
+                    mode: .statusSelection,
+                    sourceView: sourceView,
+                    emojiContent: EmojiPagerContentComponent.emojiInputData(
+                        context: strongSelf.context,
+                        animationCache: strongSelf.context.animationCache,
+                        animationRenderer: strongSelf.context.animationRenderer,
+                        isStandalone: false,
+                        subject: .status,
+                        hasTrending: false,
+                        topReactionItems: [],
+                        areUnicodeEmojiEnabled: false,
+                        areCustomEmojiEnabled: true,
+                        chatPeerId: strongSelf.context.account.peerId,
+                        selectedItems: Set(peer.emojiStatus.map { [EngineMedia.Id(namespace: Namespaces.Media.CloudFile, id: $0.fileId)] } ?? []),
+                        topStatusTitle: nil,
+                        forceHasPremium: strongSelf.context.jerkgramLocalAppearance.snapshot.emojiUnlocked
+                    ),
+                    currentSelection: peer.emojiStatus?.fileId,
+                    localAppearance: strongSelf.context.jerkgramLocalAppearance.snapshot.emojiUnlocked,
+                    destinationItemView: { [weak sourceView] in
+                        return sourceView
+                    }
+                )
+                emojiStatusSelectionController.pushController = { [weak self] c in
+                    self?.controller?.push(c)
+                }
+                strongSelf.emojiStatusSelectionController = emojiStatusSelectionController
+                strongSelf.controller?.present(emojiStatusSelectionController, in: .window(.root))
+                    return
+                }
                 let source: Signal<PremiumSource, NoError>
                 if let peerStatus = peerStatus {
                     source = emojiStatusFileAndPack
@@ -2574,9 +2731,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             reactionSourceMessage = .single(nil)
         }
 
+        let localPresentationData: Signal<PeerInfoScreenData, NoError>
+        if peerId == context.account.peerId {
+            localPresentationData = combineLatest(screenData, context.jerkgramLocalAppearance.updates)
+            |> map { [weak self] data, appearance -> PeerInfoScreenData in
+                guard let self else { return data }
+                let peer = context.jerkgramLocalAppearance.project(data.peer, snapshot: appearance)
+                let chatPeer = context.jerkgramLocalAppearance.project(data.chatPeer, snapshot: appearance)
+                let savedMessagesPeer = context.jerkgramLocalAppearance.project(data.savedMessagesPeer, snapshot: appearance)
+                guard peer != data.peer || chatPeer != data.chatPeer || savedMessagesPeer != data.savedMessagesPeer else { return data }
+                return data.withPresentationPeer(peer, chatPeer: chatPeer, savedMessagesPeer: savedMessagesPeer, isSettings: self.isSettings)
+            }
+
+        } else {
+            localPresentationData = screenData
+        }
+
         self.dataDisposable = combineLatest(
             queue: Queue.mainQueue(),
-            screenData,
+            localPresentationData,
             self.forceIsContactPromise.get(),
             reactionSourceMessage
         ).startStrict(next: { [weak self] data, forceIsContact, reactionSourceMessage in
@@ -2848,6 +3021,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     private var didPreloadShareTheme = false
 
     private func updateData(_ data: PeerInfoScreenData) {
+        let timing = self.ghostBaseProfileBackgroundView?.beginPerformanceSpan(.data)
+        defer { if let timing { self.ghostBaseProfileBackgroundView?.endPerformanceSpan(.data, timing) } }
         let previousData = self.data
         if !self.didPreloadShareTheme, let peer = data.peer, peer.id != self.context.account.peerId, let addressName = peer.addressName, !addressName.isEmpty {
             self.didPreloadShareTheme = true
@@ -2865,6 +3040,19 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
         }
         self.data = data
+        if let peer = data.peer, case .user = peer {
+            // Bounded asynchronous observation; no JSON or file I/O here.
+            ghostBaseRecordObservedProfileV11G(
+                accountPeerId: self.context.account.peerId,
+                peer: peer,
+                cachedData: data.cachedData
+            )
+            ghostBaseRecordPersonalChannelObservationV11G(
+                accountPeerId: self.context.account.peerId,
+                targetPeerId: peer.id,
+                personalChannel: data.personalChannel
+            )
+        }
         if previousData?.members?.membersContext !== data.members?.membersContext {
             if let peer = data.peer, let _ = data.members {
                 self.groupMembersSearchContext = GroupMembersSearchContext(context: self.context, peerId: peer.id)
@@ -3001,7 +3189,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
         }
         
-        setLayerDisableScreenshots(self.layer, peerInfoIsCopyProtected(data: data, sharedMediaFromForumTopic: self.sharedMediaFromForumTopic))
+        setLayerDisableScreenshots(self.layer, JerkgramProfileCapturePolicy.isProtected(nativeProtected: peerInfoIsCopyProtected(data: data, sharedMediaFromForumTopic: self.sharedMediaFromForumTopic)))
     }
     
     func scrollToTop() {
@@ -4159,7 +4347,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             return
         }
         if self.peerId == self.context.account.peerId {
-            controller.push(UserAppearanceScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData))
+            controller.push(UserAppearanceScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, localAppearance: self.context.jerkgramLocalAppearance.snapshot.colorsUnlocked))
         } else if case .channel = self.data?.peer {
             controller.push(ChannelAppearanceScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, peerId: self.peerId, boostStatus: self.boostStatus))
         }
@@ -5633,7 +5821,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
 
     func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
-        
+        // Keep the source current for a visible descendant, but defer the
+        // hidden root's header/panes/sections until its appearance revision.
+        guard self.ghostBaseProfileSceneVisible else { return }
         self.updateBackgroundColor()
     
         
@@ -5674,7 +5864,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             self.layoutHeldDuringExpansion = (layout, navigationHeight)
             return
         }
+        let timing = self.ghostBaseProfileBackgroundView?.beginPerformanceSpan(.layout)
+        defer { if let timing { self.ghostBaseProfileBackgroundView?.endPerformanceSpan(.layout, timing) } }
         self.validLayout = (layout, navigationHeight)
+        if let ghostBaseProfileBackgroundView = self.ghostBaseProfileBackgroundView {
+            transition.updateFrame(
+                view: ghostBaseProfileBackgroundView,
+                frame: CGRect(origin: .zero, size: layout.size)
+            )
+            ghostBaseProfileBackgroundView.update(
+                peer: self.data?.peer,
+                cachedData: self.data?.cachedData,
+                presentationData: self.presentationData,
+                isSettings: self.isSettings,
+                avatarItem:
+                    self.headerNode
+                        .avatarListNode
+                        .item
+            )
+        }
         
         self.headerNode.customNavigationContentNode = self.paneContainerNode.currentPane?.node.navigationContentNode
         
@@ -5707,7 +5915,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             let edgeEffectHeight: CGFloat = layout.intrinsicInsets.bottom
             let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: layout.size.height - edgeEffectHeight), size: CGSize(width: layout.size.width, height: edgeEffectHeight))
             transition.updateFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
-            self.edgeEffectView.update(content: self.presentationData.theme.list.blocksBackgroundColor, rect: edgeEffectFrame, edge: .bottom, edgeSize: edgeEffectFrame.height, transition: ComponentTransition(transition))
+            let edgeContent: UIColor =
+                self.ghostBaseProfileBackgroundView != nil
+                ? .clear
+                : self.presentationData.theme.list.blocksBackgroundColor
+
+            self.edgeEffectView.update(
+                content: edgeContent,
+                rect: edgeEffectFrame,
+                edge: .bottom,
+                edgeSize: edgeEffectFrame.height,
+                transition:
+                    ComponentTransition(
+                        transition
+                    )
+            )
         }
         
         let sectionSpacing: CGFloat = 24.0
@@ -5717,7 +5939,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         let sideInsets = peerInfoSideInsets(layout: layout)
         let headerInset = sideInsets.base
         
+        let headerTiming = self.ghostBaseProfileBackgroundView?.beginPerformanceSpan(.header)
         let headerHeight = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : self.scrollNode.view.contentOffset.y, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: self.data?.savedMessagesPeer ?? self.data?.peer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: transition.isAnimated)
+        if let headerTiming { self.ghostBaseProfileBackgroundView?.endPerformanceSpan(.header, headerTiming) }
+        self.ghostBaseProfileBackgroundView?.refreshAnimatedVideoOwner(
+            self.headerNode.avatarListNode.avatarContainerNode.videoNode
+        )
         
         let headerFrame = CGRect(origin: CGPoint(x: 0.0, y: contentHeight), size: CGSize(width: layout.size.width, height: layout.size.height))
         if additive {
@@ -5731,11 +5958,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         
         var validRegularSections: [AnyHashable] = []
         if !self.isMediaOnly {
+            let sectionsTiming = self.ghostBaseProfileBackgroundView?.beginPerformanceSpan(.sections)
+            defer { if let sectionsTiming { self.ghostBaseProfileBackgroundView?.endPerformanceSpan(.sections, sectionsTiming) } }
             var insets = UIEdgeInsets()
             insets.left += sideInsets.sectionLeft
             insets.right += sideInsets.sectionRight
             
-            let items = self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile)
+            let items = self.jgMeasureSection("settings.sectionsBuild") { self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile, ghostBaseMetricsSettings: self.ghostBaseProfileMetricsSettings) }
             
             contentHeight += headerHeight
             if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {
@@ -5753,11 +5982,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 if let current = self.regularSections[sectionId] {
                     sectionNode = current
                 } else {
-                    sectionNode = PeerInfoScreenItemSectionContainerNode()
+                    sectionNode = PeerInfoScreenItemSectionContainerNode(ghostBaseGlassEnabled: self.ghostBaseProfileBackgroundView != nil)
                     self.regularSections[sectionId] = sectionNode
                     self.scrollNode.insertSubnode(sectionNode, belowSubnode: self.paneContainerNode)
                     wasAdded = true
                 }
+                sectionNode.updateJerkgramVisualState(glassEnabled: self.ghostBaseProfileBackgroundView != nil, darkBackgroundAlpha: self.isSettings && sectionId == AnyHashable(SettingsSection.ghostbase) ? 0.44 : nil)
                 
                 if wasAdded && transition.isAnimated && (self.isSettings || self.isMyProfile) && !self.state.isEditing {
                     sectionNode.alpha = 0.0
@@ -5770,7 +6000,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                         contentHeight -= 16.0
                     }
                 }
-                let sectionHeight = sectionNode.update(context: self.context, width: sectionWidth, safeInsets: UIEdgeInsets(), hasCorners: !insets.left.isZero, presentationData: self.presentationData, items: sectionItems, transition: transition)
+                let sectionHeight = self.jgMeasureSection("settings.sectionsRegularUpdate") { sectionNode.update(context: self.context, width: sectionWidth, safeInsets: UIEdgeInsets(), hasCorners: !insets.left.isZero, presentationData: self.presentationData, items: sectionItems, transition: transition) }
+                self.jgMeasureSection("settings.sectionsRegularPlacement") {
                 let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                 if additive {
                     transition.updateFrameAdditive(node: sectionNode, frame: sectionFrame)
@@ -5782,11 +6013,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 } else {
                     transition.updateAlpha(node: sectionNode, alpha: self.state.isEditing ? 0.0 : self.underHeaderContentsAlpha)
                 }
+                }
                 if !sectionHeight.isZero && !self.state.isEditing {
                     contentHeight += sectionHeight
                     contentHeight += sectionSpacing
                 }
             }
+            self.jgMeasureSection("settings.sectionsRegularRemoval") {
             var removeRegularSections: [AnyHashable] = []
             for (sectionId, _) in self.regularSections {
                 if !validRegularSections.contains(sectionId) {
@@ -5809,8 +6042,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 }
             }
             
+            }
             var validEditingSections: [AnyHashable] = []
-            let editItems = (self.isSettings || self.isMyProfile) ? settingsEditingItems(data: self.data, state: self.state, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isMyProfile: self.isMyProfile) : editingItems(data: self.data, boostStatus: self.boostStatus, state: self.state, chatLocation: self.chatLocation, context: self.context, presentationData: self.presentationData, interaction: self.interaction)
+            let editItems = self.jgMeasureSection("settings.sectionsEditingBuild") { (self.isSettings || self.isMyProfile) ? settingsEditingItems(data: self.data, state: self.state, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isMyProfile: self.isMyProfile, hideOwnPhone: GhostBaseGlassStyle.profileHideOwnPhone) : editingItems(data: self.data, boostStatus: self.boostStatus, state: self.state, chatLocation: self.chatLocation, context: self.context, presentationData: self.presentationData, interaction: self.interaction) }
 
             for (sectionId, sectionItems) in editItems {
                 var insets = UIEdgeInsets()
@@ -5825,13 +6059,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     sectionNode = current
                 } else {
                     wasAdded = true
-                    sectionNode = PeerInfoScreenItemSectionContainerNode()
+                    sectionNode = PeerInfoScreenItemSectionContainerNode(ghostBaseGlassEnabled: self.ghostBaseProfileBackgroundView != nil)
                     self.editingSections[sectionId] = sectionNode
                     self.scrollNode.insertSubnode(sectionNode, belowSubnode: self.paneContainerNode)
                 }
                 
                 let sectionWidth = layout.size.width - insets.left - insets.right
-                let sectionHeight = sectionNode.update(context: self.context, width: sectionWidth, safeInsets: UIEdgeInsets(), hasCorners: !insets.left.isZero, presentationData: self.presentationData, items: sectionItems, transition: transition)
+                let sectionHeight = self.jgMeasureSection("settings.sectionsEditingUpdate") { sectionNode.update(context: self.context, width: sectionWidth, safeInsets: UIEdgeInsets(), hasCorners: !insets.left.isZero, presentationData: self.presentationData, items: sectionItems, transition: transition) }
+                self.jgMeasureSection("settings.sectionsEditingPlacement") {
                 let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                 
                 if wasAdded {
@@ -5845,11 +6080,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     }
                     transition.updateAlpha(node: sectionNode, alpha: self.state.isEditing ? 1.0 : 0.0)
                 }
+                }
                 if !sectionHeight.isZero && self.state.isEditing {
                     contentHeight += sectionHeight
                     contentHeight += sectionSpacing
                 }
             }
+            self.jgMeasureSection("settings.sectionsEditingRemoval") {
             var removeEditingSections: [AnyHashable] = []
             for (sectionId, _) in self.editingSections {
                 if !validEditingSections.contains(sectionId) {
@@ -5861,8 +6098,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     sectionNode.removeFromSupernode()
                 }
             }
+            }
+
         }
         
+        let panesTiming = self.ghostBaseProfileBackgroundView?.beginPerformanceSpan(.panesAndTail)
+        defer { if let panesTiming { self.ghostBaseProfileBackgroundView?.endPerformanceSpan(.panesAndTail, panesTiming) } }
         let paneContainerSize = CGSize(width: layout.size.width, height: layout.size.height - navigationHeight)
         var restoreContentOffset: CGPoint?
         if additive {
@@ -6081,6 +6322,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     }
     
     private func updateBackgroundColor() {
+        if self.ghostBaseProfileBackgroundView != nil {
+            self.backgroundColor = .clear
+            return
+        }
         let color: UIColor
         if self.paneContainerNode.currentPaneKey == .gifts {
             color = self.presentationData.theme.list.blocksBackgroundColor
@@ -6094,12 +6339,22 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.backgroundColor = color
     }
         
+    private func jgMeasureSection<T>(_ key: String, _ operation: () -> T) -> T {
+        guard self.isSettings, JerkgramPerformanceDiagnostics.shared.isRecording else { return operation() }
+        let started = ProcessInfo.processInfo.systemUptime
+        let result = operation()
+        JerkgramPerformanceDiagnostics.shared.measure(key, milliseconds: (ProcessInfo.processInfo.systemUptime - started) * 1000, startedAt: started, owner: 0)
+        return result
+    }
+
     private var hasQrButton = false
     fileprivate func updateNavigation(transition: ContainedViewLayoutTransition, additive: Bool, animateHeader: Bool) {
         // Held with the layout while an expansion has the header's views; the held layout's application runs it.
         if self.isLentToExpansion {
             return
         }
+        let navigationTiming = self.ghostBaseProfileBackgroundView?.beginPerformanceSpan(.navigation)
+        defer { if let navigationTiming { self.ghostBaseProfileBackgroundView?.endPerformanceSpan(.navigation, navigationTiming) } }
         let offsetY = self.scrollNode.view.contentOffset.y
         
         if self.isSettings, !(self.controller?.movingInHierarchy == true) {
@@ -6134,7 +6389,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 let sideInsets = peerInfoSideInsets(layout: layout)
                 let headerInset = sideInsets.base
 
+                let scrollHeaderTiming = self.ghostBaseProfileBackgroundView?.beginPerformanceSpan(.scrollHeader)
                 let _ = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : offsetY, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: self.data?.savedMessagesPeer ?? self.data?.peer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: animateHeader)
+                if let scrollHeaderTiming { self.ghostBaseProfileBackgroundView?.endPerformanceSpan(.scrollHeader, scrollHeaderTiming) }
             }
             
             let paneAreaExpansionDistance: CGFloat = 32.0
@@ -6170,7 +6427,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             // iPhone Duo: the panes and tabs stay out of the side strip; the container stays full width.
             let paneSideInsets = peerInfoSideInsets(layout: layout)
             self.paneContainerNode.stripInsets = (paneSideInsets.stripLeft, paneSideInsets.stripRight)
+            let scrollPanesTiming = self.ghostBaseProfileBackgroundView?.beginPerformanceSpan(.scrollPanes)
             self.paneContainerNode.update(size: self.paneContainerNode.bounds.size, sideInset: paneSideInsets.paneSideInset, topInset: paneContainerTopInset, bottomInset: bottomInset, deviceMetrics: layout.deviceMetrics, visibleHeight: visibleHeight, expansionFraction: self.initialExpandPanes ? 1.0 : effectiveAreaExpansionFraction, presentationData: self.presentationData, data: self.data, areTabsHidden: self.headerNode.customNavigationContentNode != nil, disableTabSwitching: disableTabSwitching, navigationHeight: navigationHeight, transition: transition)
+            if let scrollPanesTiming { self.ghostBaseProfileBackgroundView?.endPerformanceSpan(.scrollPanes, scrollPanesTiming) }
           
             // iPhone Duo unfolded portrait: the search field ends left of the status island.
             let navigationButtonsWidth = layout.size.width - layout.safeInsets.left - layout.safeInsets.right - layout.navigationBarTrailingButtonsInset
@@ -6588,6 +6847,8 @@ public struct PeerInfoSwitchToMediaTarget {
 }
 
 public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortcutResponder {
+    public override var jerkgramAcceptsSettingsSurface: Bool { return false }
+
     let context: AccountContext
     let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?
     public let peerId: EnginePeer.Id
@@ -6767,8 +7028,15 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
         ))
         
         self._hasGlassStyle = true
-        
-                
+        GhostBaseGlassStyle.publishThemeChange(identity: ObjectIdentifier(self.presentationData.theme))
+        self.jerkgramTracksVisualSettings = true
+        self.jerkgramSettingsHasOwnBackdrop = isSettings
+        self.jerkgramSettingsScope = isSettings
+        self.jerkgramSettingsBackdropProvider = { [weak self] existing in
+            guard let self, self.isNodeLoaded else { return nil }
+            return self.controllerNode.makeSettingsBackdropView(existing: existing)
+        }
+
         if isSettings || isMyProfile {
             let activeSessionsContextAndCountSignal = deferred { () -> Signal<(ActiveSessionsContext, Int, WebSessionsContext)?, NoError> in
                 let activeSessionsContext = context.engine.privacy.activeSessions()
@@ -7000,6 +7268,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                 
                 if previousTheme !== presentationData.theme || previousStrings !== presentationData.strings {
                     strongSelf.controllerNode.updatePresentationData(strongSelf.presentationData)
+                    if previousTheme !== presentationData.theme {
+                        GhostBaseGlassStyle.publishThemeChange(identity: ObjectIdentifier(presentationData.theme))
+                    }
                     
                     if strongSelf.navigationItem.backBarButtonItem != nil {
                         strongSelf.navigationItem.backBarButtonItem = UIBarButtonItem(title: strongSelf.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
@@ -7132,8 +7403,25 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
         super.present(controller, in: context, with: arguments, blockInteraction: blockInteraction, completion: completion)
     }
     
+    override public func jerkgramSettingsVisualStateUpdated() {
+        guard self.isNodeLoaded else { return }
+        self.controllerNode.reconcileJerkgramVisualState(revision: GhostBaseGlassStyle.visualRevision)
+    }
+
+    override public func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        JerkgramPerformanceDiagnostics.shared.setVisibleRoute(self.isSettings ? "settings" : "profile", owner: self)
+        self.controllerNode.setGhostBaseProfileBackgroundActive(true)
+    }
+
+    override public func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        self.controllerNode.setGhostBaseProfileBackgroundActive(false)
+    }
+
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        JerkgramPerformanceDiagnostics.shared.clearVisibleRoute(owner: self)
 
         self.controllerNode.logoutConfirmationDisposable.set(nil)
         
@@ -7297,6 +7585,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
     
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        JerkgramPerformanceDiagnostics.shared.setVisibleRoute(self.isSettings ? "settings" : "profile", owner: self)
         
         DispatchQueue.main.async { [weak self] in
             self?.didAppear = true
@@ -7598,6 +7887,213 @@ func getUserPeer(engine: TelegramEngine, peerId: EnginePeer.Id) -> Signal<Engine
             return .single(peer)
         }
     }
+}
+
+// Exact settingsEditingItems overload: injected preference only; locked owner unchanged.
+private func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, context: AccountContext, presentationData: PresentationData, interaction: PeerInfoInteraction, isMyProfile: Bool, hideOwnPhone: Bool) -> [(AnyHashable, [PeerInfoScreenItem])] {
+    guard let data = data else {
+        return []
+    }
+
+    enum Section: Int, CaseIterable {
+        case help
+        case bio
+        case birthday
+        case info
+        case account
+        case logout
+    }
+
+    var items: [Section: [PeerInfoScreenItem]] = [:]
+    for section in Section.allCases {
+        items[section] = []
+    }
+
+    let ItemNameHelp = 0
+    let ItemBio: AnyHashable = AnyHashable("bio_edit")
+    let ItemBioHelp = 2
+    let ItemPhoneNumber = 3
+    let ItemUsername = 4
+    let ItemAddAccount = 5
+    let ItemAddAccountHelp = 6
+    let ItemLogout = 7
+    let ItemPeerColor = 8
+    let ItemBirthday = 9
+    let ItemBirthdayPicker = 10
+    let ItemBirthdayRemove = 11
+    let ItemBirthdayHelp = 12
+    let ItemPeerPersonalChannel = 13
+    let ItemPeerChatAutomation = 14
+    let ItemPeerChatAutomationHelp = 15
+
+    items[.help]!.append(PeerInfoScreenCommentItem(id: ItemNameHelp, text: presentationData.strings.EditProfile_NameAndPhotoOrVideoHelp))
+
+    if let cachedData = data.cachedData as? CachedUserData {
+        let currentBio = state.updatingBio ?? (cachedData.about ?? "")
+        items[.bio]!.append(PeerInfoScreenMultilineInputItem(id: ItemBio, text: currentBio, placeholder: presentationData.strings.UserInfo_About_Placeholder, textUpdated: { updatedText in
+            interaction.updateBio(updatedText)
+        }, action: {
+            interaction.dismissInput()
+        }, maxLength: Int(data.globalSettings?.userLimits.maxAboutLength ?? 70)))
+
+
+        var bioPrivacyInfo = presentationData.strings.Settings_About_PrivacyHelpEmpty
+        if let bioPrivacy = data.globalSettings?.privacySettings?.bio, !currentBio.isEmpty {
+            switch bioPrivacy {
+            case .enableEveryone:
+                bioPrivacyInfo = presentationData.strings.Settings_About_PrivacyHelpEveryone
+            case .enableContacts:
+                bioPrivacyInfo = presentationData.strings.Settings_About_PrivacyHelpContacts
+            case .disableEveryone:
+                bioPrivacyInfo = presentationData.strings.Settings_About_PrivacyHelpNobody
+            }
+        }
+        items[.bio]!.append(PeerInfoScreenCommentItem(id: ItemBioHelp, text: bioPrivacyInfo, linkAction: { _ in
+            interaction.openBioPrivacy()
+        }))
+    }
+
+    var birthday: TelegramBirthday?
+    if let updatingBirthDate = state.updatingBirthDate {
+        birthday = updatingBirthDate
+    } else {
+        birthday = (data.cachedData as? CachedUserData)?.birthday
+    }
+
+    var birthDateString: String
+    if let birthday {
+        birthDateString = stringForCompactBirthday(birthday, strings: presentationData.strings)
+    } else {
+        birthDateString = presentationData.strings.Settings_Birthday_Add
+    }
+
+    let isEditingBirthDate = state.isEditingBirthDate
+    items[.birthday]!.append(PeerInfoScreenDisclosureItem(id: ItemBirthday, label: .coloredText(birthDateString, isEditingBirthDate ? .accent : .generic), text: presentationData.strings.Settings_Birthday, icon: PresentationResourcesSettings.birthday, hasArrow: false, action: {
+        interaction.updateIsEditingBirthdate(!isEditingBirthDate)
+    }))
+    if isEditingBirthDate, let birthday {
+        items[.birthday]!.append(PeerInfoScreenBirthdatePickerItem(id: ItemBirthdayPicker, value: birthday, valueUpdated: { value in
+            interaction.updateBirthdate(value)
+        }))
+        items[.birthday]!.append(PeerInfoScreenActionItem(id: ItemBirthdayRemove, text: presentationData.strings.Settings_Birthday_Remove, alignment: .natural, action: {
+            interaction.updateBirthdate(.some(nil))
+            interaction.updateIsEditingBirthdate(false)
+        }))
+    }
+
+    var birthdayPrivacyInfo = ""
+    if let birthdayPrivacy = data.globalSettings?.privacySettings?.birthday {
+        switch birthdayPrivacy {
+        case .enableEveryone:
+            birthdayPrivacyInfo = presentationData.strings.Settings_Birthday_PrivacyHelpEveryone
+        case .enableContacts:
+            birthdayPrivacyInfo = presentationData.strings.Settings_Birthday_PrivacyHelpContacts
+        case .disableEveryone:
+            birthdayPrivacyInfo = presentationData.strings.Settings_Birthday_PrivacyHelpNobody
+        }
+    }
+    if !birthdayPrivacyInfo.isEmpty {
+        items[.birthday]!.append(PeerInfoScreenCommentItem(id: ItemBirthdayHelp, text: birthdayPrivacyInfo, linkAction: { _ in
+            interaction.openBirthdatePrivacy()
+        }))
+    }
+
+    if case let .user(user) = data.peer {
+        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPhoneNumber, label: .text(hideOwnPhone ? "" : (user.phone.flatMap({ formatPhoneNumber(context: context, number: $0) }) ?? "")), text: presentationData.strings.Settings_PhoneNumber, icon: PresentationResourcesSettings.recentCalls, action: {
+            interaction.openSettings(.phoneNumber)
+        }))
+    }
+    var username = ""
+    if let addressName = data.peer?.addressName, !addressName.isEmpty {
+        username = "@\(addressName)"
+    }
+    items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemUsername, label: .text(username), text: presentationData.strings.Settings_Username, icon: PresentationResourcesSettings.email, action: {
+          interaction.openSettings(.username)
+    }))
+
+    if case let .user(peer) = data.peer {
+        var colors: [PeerNameColors.Colors] = []
+        if let nameColor = peer.nameColor {
+            let nameColors: PeerNameColors.Colors
+            switch nameColor {
+            case let .preset(nameColor):
+                nameColors = context.peerNameColors.get(nameColor, dark: presentationData.theme.overallDarkAppearance)
+            case let .collectible(collectibleColor):
+                nameColors = collectibleColor.peerNameColors(dark: presentationData.theme.overallDarkAppearance)
+            }
+            colors.append(nameColors)
+        }
+        if let profileColor = peer.effectiveProfileColor.flatMap({ context.peerNameColors.getProfile($0, dark: presentationData.theme.overallDarkAppearance, subject: .palette) }) {
+            colors.append(profileColor)
+        }
+        let colorImage = generateSettingsMenuPeerColorsLabelIcon(colors: colors)
+
+        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPeerColor, label: .image(colorImage, colorImage.size), text: presentationData.strings.Settings_YourColor, icon: PresentationResourcesSettings.yourColor, action: {
+            interaction.editingOpenNameColorSetup()
+        }))
+
+        var displayPersonalChannel = false
+        if data.personalChannel != nil {
+            displayPersonalChannel = true
+        } else if let personalChannels = state.personalChannels, !personalChannels.isEmpty {
+            displayPersonalChannel = true
+        }
+        if displayPersonalChannel {
+            var personalChannelTitle: String?
+            if let personalChannel = data.personalChannel, let peer = personalChannel.peer.chatOrMonoforumMainPeer {
+                personalChannelTitle = peer.compactDisplayTitle
+            }
+
+            items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPeerPersonalChannel, label: .text(personalChannelTitle ?? presentationData.strings.Settings_PersonalChannelEmptyValue), text: presentationData.strings.Settings_PersonalChannelItem, icon: PresentationResourcesSettings.channels, action: {
+                interaction.editingOpenPersonalChannel()
+            }))
+        }
+    }
+
+    let automationBotTitle: String
+    if let botPeer = data.businessConnectedBot {
+        let _ = botPeer
+        automationBotTitle = "@\(botPeer.compactDisplayTitle)"
+    } else {
+        automationBotTitle = presentationData.strings.Settings_ChatAutomationOff
+    }
+    items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPeerChatAutomation, label: .text(automationBotTitle), additionalBadgeLabel: nil, text: presentationData.strings.Settings_ChatAutomation, icon: PresentationResourcesSettings.aiTools, action: {
+        interaction.editingOpenBusinessChatBots()
+    }))
+    items[.info]!.append(PeerInfoScreenCommentItem(id: ItemPeerChatAutomationHelp, text: presentationData.strings.Settings_ChatAutomationInfo))
+
+    items[.account]!.append(PeerInfoScreenActionItem(id: ItemAddAccount, text: presentationData.strings.Settings_AddAnotherAccount, alignment: .center, action: {
+        interaction.openSettings(.addAccount)
+    }))
+
+    var hasPremiumAccounts = false
+    if data.peer?.isPremium == true && !context.account.testingEnvironment {
+        hasPremiumAccounts = true
+    }
+    if let settings = data.globalSettings {
+        for (accountContext, peer, _) in settings.accountsAndPeers {
+            if !accountContext.account.testingEnvironment {
+                if peer.isPremium {
+                    hasPremiumAccounts = true
+                    break
+                }
+            }
+        }
+    }
+
+    items[.account]!.append(PeerInfoScreenCommentItem(id: ItemAddAccountHelp, text: hasPremiumAccounts ? presentationData.strings.Settings_AddAnotherAccount_PremiumHelp : presentationData.strings.Settings_AddAnotherAccount_Help))
+
+    items[.logout]!.append(PeerInfoScreenActionItem(id: ItemLogout, text: presentationData.strings.Settings_Logout, color: .destructive, alignment: .center, action: {
+        interaction.openSettings(.logout)
+    }))
+
+    var result: [(AnyHashable, [PeerInfoScreenItem])] = []
+    for section in Section.allCases {
+        if let sectionItems = items[section], !sectionItems.isEmpty {
+            result.append((section, sectionItems))
+        }
+    }
+    return result
 }
 
 final class ContextControllerContentSourceImpl: ContextControllerContentSource {

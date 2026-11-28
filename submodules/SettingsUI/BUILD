@@ -12,6 +12,9 @@ swift_library(
         "-warnings-as-errors",
     ],
     deps = [
+        "//third-party/ZipArchive:ZipArchive",
+        "//submodules/JerkgramCore:JerkgramCore",
+        "//submodules/BuildConfig:BuildConfig",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
         "//submodules/Display:Display",

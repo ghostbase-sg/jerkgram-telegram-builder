@@ -1289,6 +1289,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
     
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition protoTransition: ContainedViewLayoutTransition, listViewTransaction: (ListViewUpdateSizeAndInsets, CGFloat, Bool, @escaping () -> Void) -> Void, updateExtraNavigationBarBackgroundHeight: (CGFloat, CGFloat, ContainedViewLayoutTransition) -> Void) {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.keyboardLayout)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         let transition: ContainedViewLayoutTransition
         if let _ = self.scheduledAnimateInAsOverlayFromNode {
             transition = .immediate
@@ -1326,7 +1328,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
         }
         
-        let isSecret = self.chatPresentationInterfaceState.copyProtectionEnabled || self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat || self.chatLocation.peerId?.isVerificationCodes == true
+        let ghostBaseAllowCapture = (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true))
+        let isSecret = self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat || self.chatLocation.peerId?.isVerificationCodes == true || (!ghostBaseAllowCapture && self.chatPresentationInterfaceState.copyProtectionEnabled)
         if self.historyNodeContainer.isSecret != isSecret {
             #if DEBUG
             self.historyNodeContainer.isSecret = false
@@ -3274,6 +3277,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
         }
         
+        if self.chatPresentationInterfaceState.historyFilter?.localSavedTagId != nil { displayInlineSearch = false }
         var showNavigateButtons = true
         if let _ = self.chatPresentationInterfaceState.inputTextPanelState.mediaRecordingState {
             showNavigateButtons = false
@@ -3311,8 +3315,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             let mappedContents: ChatInlineSearchResultsListComponent.Contents
             if let _ = self.chatPresentationInterfaceState.search?.resultsState {
                 mappedContents = .search(query: self.chatPresentationInterfaceState.search?.query ?? "", includeSavedPeers: self.alwaysShowSearchResultsAsList && self.includeSavedPeersInSearchResults)
-            } else if let historyFilter = self.chatPresentationInterfaceState.historyFilter {
-                mappedContents = .tag(historyFilter.customTag)
+            } else if let cloudTag = self.chatPresentationInterfaceState.historyFilter?.customTag {
+                mappedContents = .tag(cloudTag)
             } else if let search = self.chatPresentationInterfaceState.search, self.alwaysShowSearchResultsAsList {
                 if !search.query.isEmpty {
                     mappedContents = .search(query: search.query, includeSavedPeers: self.alwaysShowSearchResultsAsList && self.includeSavedPeersInSearchResults)
@@ -3368,7 +3372,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 forceNew: true,
                                 animated: true
                             )
-                        } else if let historyFilter = self.chatPresentationInterfaceState.historyFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: historyFilter.customTag), let peerId = self.chatLocation.peerId, historyFilter.isActive {
+                        } else if let historyFilter = self.chatPresentationInterfaceState.historyFilter, let cloudTag = historyFilter.customTag, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: cloudTag), let peerId = self.chatLocation.peerId, historyFilter.isActive {
                             let _ = (self.context.engine.messages.searchMessages(
                                 location: .peer(peerId: peerId, fromId: nil, tags: nil, reactions: [reaction], threadId: self.chatLocation.threadId, minDate: nil, maxDate: nil),
                                 query: "",
@@ -3391,7 +3395,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 }
                                 
                                 self.controller?.updateChatPresentationInterfaceState(animated: false, interactive: false, { state in
-                                    guard var filter = state.historyFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: filter.customTag) else {
+                                    guard var filter = state.historyFilter, let cloudTag = filter.customTag, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: cloudTag) else {
                                         return state
                                     }
                                     filter.isActive = false
@@ -3973,7 +3977,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             if let _ = self.chatPresentationInterfaceState.search, let interfaceInteraction = self.interfaceInteraction {
                 var activate = false
                 if self.searchNavigationNode == nil {
-                    if !self.chatPresentationInterfaceState.hasSearchTags {
+                    if !self.chatPresentationInterfaceState.hasSearchTags && !self.chatPresentationInterfaceState.hasLocalSavedTags {
                         activate = true
                     }
                     self.searchNavigationNode = ChatSearchNavigationContentNode(context: self.context, theme: self.chatPresentationInterfaceState.theme, strings: self.chatPresentationInterfaceState.strings, chatLocation: self.chatPresentationInterfaceState.chatLocation, interaction: interfaceInteraction, presentationInterfaceState: self.chatPresentationInterfaceState)
@@ -4509,6 +4513,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
     
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyScroll)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         if let scrollContainerNode = self.scrollContainerNode, scrollView === scrollContainerNode.view {
             let dismissStatus = abs(scrollView.contentOffset.y) > 50.0
             if dismissStatus != self.scrollViewDismissStatus {
@@ -5096,6 +5102,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     }
                 ),
                 inputText: composedInputText,
+                localOnly: self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat,
                 copyResult: { [weak self] text in
                     guard let self, let controller = self.controller else {
                         return
@@ -5158,6 +5165,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
 
     func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, completion: @escaping () -> Void = {}) {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.sendCurrent)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
             return
         }
@@ -5181,7 +5190,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 isScheduledMessages = true
             }
             
-            if let _ = effectivePresentationInterfaceState.slowmodeState, !isScheduledMessages && scheduleTime == nil {
+            let ghostBaseRuntimeScheduledSend = ((JerkgramHotSettings.object(forKey: "jerkgram.GhostMode.ScheduledSend") as? Bool) ?? false) && scheduleTime == nil && !isScheduledMessages
+
+            if let _ = effectivePresentationInterfaceState.slowmodeState, !isScheduledMessages && scheduleTime == nil && !ghostBaseRuntimeScheduledSend {
                 if let rect = self.frameForInputActionButton() {
                     self.interfaceInteraction?.displaySlowmodeTooltip(self.view, rect)
                 }
@@ -5544,7 +5555,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                         messages[messages.count - 1] = messages[messages.count - 1].withUpdatedCorrelationId(correlationId)
                         
                         var replyPanel: ChatInputAccessoryPanelView?
-                        if self.shouldAnimateMessageTransition, let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode, let textInput = inputPanelNode.makeSnapshotForTransition() {
+                        if !ghostBaseRuntimeScheduledSend && self.shouldAnimateMessageTransition, let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode, let textInput = inputPanelNode.makeSnapshotForTransition() {
                             replyPanel = inputPanelNode.accessoryPanelView
                             
                             usedCorrelationId = correlationId
@@ -5586,7 +5597,38 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     }, usedCorrelationId)
                     completion()
                     
-                    self.sendMessages(messages, silentPosting, scheduleTime, repeatPeriod, messages.count > 1, postpone)
+                    JerkgramPerformanceDiagnostics.shared.measureOperation(.sendEnqueue) { self.sendMessages(messages, silentPosting, scheduleTime, repeatPeriod, messages.count > 1, postpone) }
+
+                    let ghostBaseScheduledSendEnabled = (JerkgramHotSettings.object(forKey: "jerkgram.GhostMode.ScheduledSend") as? Bool) ?? false
+
+                    if ghostBaseScheduledSendEnabled && scheduleTime == nil {
+                        self.collapseInput()
+
+                        self.ignoreUpdateHeight = true
+
+                        if let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
+                            textInputPanelNode.text = ""
+                        }
+
+                        self.requestUpdateChatInterfaceState(.immediate, overrideThreadId == nil, { state in
+                            var state = state
+
+                            state = state.withUpdatedReplyMessageSubject(nil)
+                            state = state.withUpdatedSendMessageEffect(nil)
+
+                            state = state.withUpdatedForwardMessageIds(nil)
+                            state = state.withUpdatedForwardOptionsState(nil)
+
+                            state = state.withUpdatedComposeDisableUrlPreviews([])
+                            state = state.withUpdatedComposeInputState(ChatTextInputState(inputText: NSAttributedString(string: "")))
+
+                            state = state.withUpdatedEffectiveInputState(ChatTextInputState(inputText: NSAttributedString(string: "")))
+
+                            return state
+                        })
+
+                        self.ignoreUpdateHeight = false
+                    }
                 }
                 
                 var targetThreadId: Int64?

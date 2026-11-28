@@ -232,11 +232,28 @@ public func updateChatTranslationStateInteractively(engine: TelegramEngine, peer
     }
 }
 
+// Foundation-only recognition sample: keep offsets stable for overlapping entities.
+private func jerkgramTranslationRecognitionSample(_ text: String, maskedRanges: [Range<Int>]) -> String {
+    let sample = String(text.prefix(256))
+    let utf16 = sample as NSString
+    let count = utf16.length
+    func isBoundary(_ offset: Int) -> Bool {
+        if offset == 0 || offset == count { return true }
+        // Validate code units explicitly; Foundation accepts some ranges that
+        // divide a surrogate pair. Combining-mark scalar boundaries stay valid.
+        return !((0xD800 ... 0xDBFF).contains(utf16.character(at: offset - 1)) && (0xDC00 ... 0xDFFF).contains(utf16.character(at: offset)))
+    }
+    let masked = NSMutableString(string: sample)
+    for range in maskedRanges {
+        let end = min(range.upperBound, count)
+        guard range.lowerBound >= 0, range.lowerBound < end,
+              isBoundary(range.lowerBound), isBoundary(end) else { continue }
+        masked.replaceCharacters(in: NSRange(location: range.lowerBound, length: end - range.lowerBound), with: String(repeating: " ", count: end - range.lowerBound))
+    }
+    return masked as String
+}
 
-@available(iOS 12.0, *)
-private let languageRecognizer = NLLanguageRecognizer()
-
-public func translateMessageIds(context: AccountContext, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String) -> Signal<Never, NoError> {
+public func translateMessageIds(context: AccountContext, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, onLocalFailure: (() -> Void)? = nil) -> Signal<Never, NoError> {
     return context.account.postbox.transaction { transaction -> Signal<Never, NoError> in
         var messageIdsToTranslate: [EngineMessage.Id] = []
         var messageIdsSet = Set<EngineMessage.Id>()
@@ -244,7 +261,7 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
             if let message = transaction.getMessage(messageId) {
                 if let replyAttribute = message.attributes.first(where: { $0 is ReplyMessageAttribute }) as? ReplyMessageAttribute, let replyMessage = message.associatedMessages[replyAttribute.messageId] {
                     if !replyMessage.text.isEmpty {
-                        if let translation = replyMessage.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == toLang {
+                        if let translation = replyMessage.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == toLang, !translation.jerkgramUnavailable, translation.isValidForMessage(replyMessage, accountPeerId: context.account.peerId.toInt64()) {
                         } else {
                             if !messageIdsSet.contains(replyMessage.id) {
                                 messageIdsToTranslate.append(replyMessage.id)
@@ -256,7 +273,7 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
                 guard message.author?.id != context.account.peerId else {
                     continue
                 }
-                if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == toLang {
+                if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == toLang, !translation.jerkgramUnavailable, translation.isValidForMessage(message, accountPeerId: context.account.peerId.toInt64()) {
                     continue
                 }
                 
@@ -291,6 +308,7 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
         
         let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
         var enableLocalIfPossible = false
+        let enhanced = jerkgramEnhancedTranslationEnabled(context: context) && !context.isPremium
         switch translationConfiguration.auto {
         case .system:
             if #available(iOS 18.0, *) {
@@ -299,20 +317,21 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
         default:
             break
         }
-        return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible)
+        return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible, enhanced: enhanced)
         |> `catch` { _ -> Signal<Never, NoError> in
+            if enhanced { Queue.mainQueue().async { onLocalFailure?() } }
             return .complete()
         }
     } |> switchToLatest
 }
 
-public func chatTranslationState(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?) -> Signal<ChatTranslationState?, NoError> {
+public func chatTranslationState(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?, forcePredict: Bool = false) -> Signal<ChatTranslationState?, NoError> {
     let sharesPeerChoice = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
     |> map { peer -> Bool in
         return chatTranslationSharesPeerChoice(peer: peer)
     }
     
-    return chatTranslationLocationState(context: context, peerId: peerId, threadId: threadId)
+    return chatTranslationLocationState(context: context, peerId: peerId, threadId: threadId, forcePredict: forcePredict)
     |> mapToSignal { state -> Signal<ChatTranslationState?, NoError> in
         guard let state else {
             return .single(nil)
@@ -332,7 +351,7 @@ public func chatTranslationState(context: AccountContext, peerId: EnginePeer.Id,
     |> distinctUntilChanged
 }
 
-private func chatTranslationLocationState(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?) -> Signal<ChatTranslationState?, NoError> {
+private func chatTranslationLocationState(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?, forcePredict: Bool = false) -> Signal<ChatTranslationState?, NoError> {
     if peerId.id == EnginePeer.Id.Id._internalFromInt64Value(777000) {
         return .single(nil)
     }
@@ -358,7 +377,7 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
             context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.AutoTranslateEnabled(id: peerId))
         )
         |> mapToSignal { settings, autoTranslateEnabled in
-            if !settings.translateChats && !autoTranslateEnabled {
+            if !settings.translateChats && !autoTranslateEnabled && !(forcePredict && jerkgramEnhancedTranslationEnabled(context: context)) {
                 return .single(nil)
             }
             
@@ -376,7 +395,7 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
             |> mapToSignal { cached in
                 let currentTime = Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)
                 if let cached, let timestamp = cached.timestamp, cached.baseLang == baseLang && currentTime - timestamp < 60 * 60 {
-                    if !dontTranslateLanguages.contains(cached.fromLang) {
+                    if !cached.fromLang.isEmpty && !dontTranslateLanguages.contains(cached.fromLang) {
                         return .single(cached)
                     } else {
                         return .single(nil)
@@ -406,34 +425,16 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
                                             count += 1
                                         }
                                     } else {
-                                        var text = String(message.text.prefix(256))
-                                        if var entities = message.textEntitiesAttribute?.entities.filter({ entity in
+                                        // Mask against the original UTF-16 sample, including overlaps.
+                                        let entities = (message.textEntitiesAttribute?.entities ?? []).filter { entity in
                                             switch entity.type {
-                                            case .Pre, .Code, .Url, .Email, .Mention, .Hashtag, .BotCommand:
-                                                return true
-                                            default:
-                                                return false
+                                            case .Pre, .Code, .Url, .Email, .Mention, .Hashtag, .BotCommand: return true
+                                            default: return false
                                             }
-                                        }) {
-                                            entities = entities.sorted(by: { $0.range.lowerBound > $1.range.lowerBound })
-                                            var ranges: [Range<String.Index>] = []
-                                            for entity in entities {
-                                                if entity.range.lowerBound > text.count || entity.range.upperBound > text.count {
-                                                    continue
-                                                }
-                                                ranges.append(text.index(text.startIndex, offsetBy: entity.range.lowerBound) ..< text.index(text.startIndex, offsetBy: entity.range.upperBound))
-                                            }
-                                            for range in ranges {
-                                                if range.upperBound < text.endIndex {
-                                                    text.removeSubrange(range)
-                                                }
-                                            }
-                                        }
-                                        
-                                        if message.text.count < 10 {
-                                            continue
-                                        }
-                                        
+                                        }.sorted { $0.range.lowerBound > $1.range.lowerBound }
+                                        let text = jerkgramTranslationRecognitionSample(message.text, maskedRanges: entities.map(\.range))
+                                        guard text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 10 else { continue }
+                                        let languageRecognizer = NLLanguageRecognizer()
                                         languageRecognizer.processString(text)
                                         let hypotheses = languageRecognizer.languageHypotheses(withMaximum: 4)
                                         languageRecognizer.reset()
@@ -442,7 +443,6 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
                                         if let language = filteredLanguages.first {
                                             let fromLang = normalizeTranslationLanguage(language.key.rawValue)
                                             if loggingEnabled && !["en", "ru"].contains(fromLang) && !dontTranslateLanguages.contains(fromLang) {
-                                                Logger.shared.log("ChatTranslation", "\(text)")
                                                 Logger.shared.log("ChatTranslation", "Recognized as: \(fromLang), other hypotheses: \(hypotheses.map { $0.key.rawValue }.joined(separator: ",")) ")
                                             }
                                             fromLangs[fromLang] = (fromLangs[fromLang] ?? 0) + message.text.count
@@ -466,6 +466,7 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
                                 }
                             }
                             let fromLang = mostFrequent?.0 ?? ""
+                            guard !fromLang.isEmpty else { return nil }
                             if loggingEnabled {
                                 Logger.shared.log("ChatTranslation", "Ended with: \(fromLang)")
                             }

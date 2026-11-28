@@ -148,6 +148,11 @@ public class ItemListInfoItem: InfoListItem, ItemListItem {
 }
 
 public class InfoItemNode: ListViewItemNode {
+    // Opt-in for an enclosing profile material. Stock callers remain unchanged.
+    public func setBackgroundOwnedByContainer(_ value: Bool) {
+        self.backgroundNode.isHidden = value
+    }
+
     private let backgroundNode: ASDisplayNode
     private let topStripeNode: ASDisplayNode
     private let bottomStripeNode: ASDisplayNode

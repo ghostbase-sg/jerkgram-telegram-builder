@@ -168,7 +168,20 @@ final class PeerInfoHeaderMultiLineTextFieldNode: ASDisplayNode, PeerInfoHeaderT
         let hasTopCorners = hasCorners && !hasPrevious
         let hasBottomCorners = hasCorners && !hasNext
         
-        self.maskNode.image = hasCorners ? PresentationResourcesItemList.cornersImage(presentationData.theme, top: hasTopCorners, bottom: hasBottomCorners, glass: true) : nil
+        // JG169 field corners begin
+        // Clip the card itself: a theme-colored corner image paints black over the profile backdrop.
+        self.maskNode.image = nil
+        self.backgroundNode.cornerRadius = hasCorners ? 26.0 : 0.0
+        self.backgroundNode.clipsToBounds = hasCorners
+        var fieldCorners: CACornerMask = []
+        if hasTopCorners {
+            fieldCorners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner])
+        }
+        if hasBottomCorners {
+            fieldCorners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner])
+        }
+        self.backgroundNode.layer.maskedCorners = fieldCorners
+        // JG169 field corners end
         self.maskNode.frame = CGRect(origin: CGPoint(x: leftInset, y: 0.0), size: CGSize(width: width - leftInset - rightInset, height: height))
         
         return height

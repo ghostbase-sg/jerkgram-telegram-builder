@@ -123,6 +123,9 @@ public final class AccountContextImpl: AccountContext {
     }
     public let account: Account
     public let engine: TelegramEngine
+    public let jerkgramLocalAppearance: JerkgramLocalAppearanceStore
+    private var jerkgramAppearanceActiveDisposable: Disposable?
+    private let jerkgramBlockedPeersObserver: JerkgramBlockedPeersObserver?
     
     public let fetchManager: FetchManager
     public let prefetchManager: PrefetchManager?
@@ -312,6 +315,10 @@ public final class AccountContextImpl: AccountContext {
         self.sharedContextImpl = sharedContext
         self.account = account
         self.engine = TelegramEngine(account: account)
+        self.jerkgramLocalAppearance = JerkgramLocalAppearanceStore(account: account)
+        self.jerkgramBlockedPeersObserver = sharedContext.applicationBindings.isMainApp && !temp
+            ? JerkgramBlockedPeersObserver(account: account)
+            : nil
         
         self.imageCache = DirectMediaImageCache(account: account)
         
@@ -680,9 +687,17 @@ public final class AccountContextImpl: AccountContext {
                 return try await requestPasscodeAuthentication(context: self, scope: .resource(namespace: request.namespace), lifetime: request.lifetime, biometricReason: self.sharedContext.currentPresentationData.with { $0 }.strings.Wallet_AuthenticationReason, authenticateBiometrics: authenticateBiometrics)
             }
         }
+        if sharedContext.applicationBindings.isMainApp && !temp {
+            self.jerkgramAppearanceActiveDisposable = (sharedContext.activeAccountContexts
+            |> deliverOnMainQueue).start(next: { [weak self] primary, _, _ in
+                guard let self else { return }
+                self.jerkgramLocalAppearance.setActive(primary === self)
+            })
+        }
     }
 
     deinit {
+        self.jerkgramAppearanceActiveDisposable?.dispose()
         if self.walletContext != nil {
             self.account.walletTransferTasksRunning.set(.single(false))
         }

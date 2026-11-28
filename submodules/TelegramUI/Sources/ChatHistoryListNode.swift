@@ -22,6 +22,7 @@ import ChatPresentationInterfaceState
 import TelegramNotices
 import ChatControllerInteraction
 import TranslateUI
+import UndoUI
 import ChatHistoryEntry
 import ChatOverscrollControl
 import ChatInputPanelNode
@@ -228,8 +229,13 @@ extension ListMessageItemInteraction {
 }
 
 private func mappedInsertEntries(context: AccountContext, chatLocation: ChatLocation, associatedData: ChatMessageItemAssociatedData, controllerInteraction: ChatControllerInteraction, mode: ChatHistoryListMode, lastHeaderId: Int64, isSavedMusic: Bool, canReorder: Bool, richMessageQueueId: EngineMessage.Id?, entries: [ChatHistoryViewTransitionInsertEntry], systemStyle: ItemListSystemStyle) -> [ChatHistoryListViewInsertItem] {
+    // Custom chats normally suppress floating dates. Edit history is the one
+    // exception: it supplies real edit-event timestamps and explicitly opts
+    // out of hashtag-search navigation, so it should use Telegram's native
+    // date separators without changing any other custom-chat screen.
     var disableFloatingDateHeaders = false
-    if case .customChatContents = chatLocation {
+    if case let .customChatContents(contents) = associatedData.subject,
+       !contents.ghostBaseSuppressSearchJump {
         disableFloatingDateHeaders = true
     }
     
@@ -283,8 +289,13 @@ private func mappedInsertEntries(context: AccountContext, chatLocation: ChatLoca
 }
 
 private func mappedUpdateEntries(context: AccountContext, chatLocation: ChatLocation, associatedData: ChatMessageItemAssociatedData, controllerInteraction: ChatControllerInteraction, mode: ChatHistoryListMode, lastHeaderId: Int64, isSavedMusic: Bool, canReorder: Bool, richMessageQueueId: EngineMessage.Id?, entries: [ChatHistoryViewTransitionUpdateEntry], systemStyle: ItemListSystemStyle) -> [ChatHistoryListViewUpdateItem] {
+    // Custom chats normally suppress floating dates. Edit history is the one
+    // exception: it supplies real edit-event timestamps and explicitly opts
+    // out of hashtag-search navigation, so it should use Telegram's native
+    // date separators without changing any other custom-chat screen.
     var disableFloatingDateHeaders = false
-    if case .customChatContents = chatLocation {
+    if case let .customChatContents(contents) = associatedData.subject,
+       !contents.ghostBaseSuppressSearchJump {
         disableFloatingDateHeaders = true
     }
     
@@ -338,6 +349,8 @@ private func mappedUpdateEntries(context: AccountContext, chatLocation: ChatLoca
 }
 
 private func mappedChatHistoryViewListTransition(context: AccountContext, chatLocation: ChatLocation, associatedData: ChatMessageItemAssociatedData, controllerInteraction: ChatControllerInteraction, mode: ChatHistoryListMode, lastHeaderId: Int64, isSavedMusic: Bool, canReorder: Bool, richMessageQueueId: EngineMessage.Id?, animateFromPreviousFilter: Bool, transition: ChatHistoryViewTransition, systemStyle: ItemListSystemStyle) -> ChatHistoryListViewTransition {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyMap)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
     return ChatHistoryListViewTransition(historyView: transition.historyView, deleteItems: transition.deleteItems, insertItems: mappedInsertEntries(context: context, chatLocation: chatLocation, associatedData: associatedData, controllerInteraction: controllerInteraction, mode: mode, lastHeaderId: lastHeaderId, isSavedMusic: isSavedMusic, canReorder: canReorder, richMessageQueueId: richMessageQueueId, entries: transition.insertEntries, systemStyle: systemStyle), updateItems: mappedUpdateEntries(context: context, chatLocation: chatLocation, associatedData: associatedData, controllerInteraction: controllerInteraction, mode: mode, lastHeaderId: lastHeaderId, isSavedMusic: isSavedMusic, canReorder: canReorder, richMessageQueueId: richMessageQueueId, entries: transition.updateEntries, systemStyle: systemStyle), options: transition.options, scrollToItem: transition.scrollToItem, stationaryItemRange: transition.stationaryItemRange, initialData: transition.initialData, keyboardButtonsMessage: transition.keyboardButtonsMessage, cachedData: transition.cachedData, cachedDataMessages: transition.cachedDataMessages, readStateData: transition.readStateData, scrolledToIndex: transition.scrolledToIndex, scrolledToSomeIndex: transition.scrolledToSomeIndex, peerType: associatedData.automaticDownloadPeerType, networkType: associatedData.automaticDownloadNetworkType, animateIn: transition.animateIn, reason: transition.reason, flashIndicators: transition.flashIndicators, animateFromPreviousFilter: animateFromPreviousFilter, pinnedAnchor: transition.pinnedAnchor, keepInPlaceAnchor: transition.keepInPlaceAnchor)
 }
 
@@ -498,6 +511,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private let systemStyle: ItemListSystemStyle
     private(set) var chatLocation: ChatLocation
     private let chatLocationContextHolder: Atomic<ChatLocationContextHolder?>
+    private var localSavedTagsHistory: JerkgramLocalSavedTagsHistory?
+    private var localSavedTagsStatusPresented = false
+    private var localSavedTagsClear: (() -> Void)?
+    private var savedUnfilteredLocation: ChatHistoryLocationInput?
+    private var savedUnfilteredAnchor: (MessageIndex, CGFloat)?
     private let source: ChatHistoryListSource
     private let subject: ChatControllerSubject?
     // The subject this node was created with. It can differ from the owning controller's `subject`: an in-place
@@ -569,7 +587,29 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private var chatHistoryLocationValue: ChatHistoryLocationInput? {
         didSet {
             if let chatHistoryLocationValue = self.chatHistoryLocationValue, chatHistoryLocationValue != oldValue {
-                self.chatHistoryLocationPromise.set(chatHistoryLocationValue)
+                let requiresNormalHistory: Bool
+                if let local = self.localSavedTagsHistory {
+                    switch chatHistoryLocationValue.content {
+                    case let .Scroll(subject, _, _, _, _, _, _):
+                        if case let .message(index) = subject.index { requiresNormalHistory = !local.contains(index) }
+                        else { requiresNormalHistory = false }
+                    case .InitialSearch: requiresNormalHistory = true
+                    default: requiresNormalHistory = false
+                    }
+                } else { requiresNormalHistory = false }
+                if requiresNormalHistory, let local = self.localSavedTagsHistory {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.localSavedTagsHistory === local else { return }
+                        let cleared = self.localSavedTagsClear ?? {}
+                        jerkgramResolveLocalSavedTagsNavigation(clearHistory: {
+                            self.updateLocalSavedTag(nil, cleared: cleared)
+                        }, replayLocation: {
+                            self.chatHistoryLocationValue = chatHistoryLocationValue
+                        }, notifyFilterCleared: cleared)
+                    }
+                } else {
+                    self.chatHistoryLocationPromise.set(chatHistoryLocationValue)
+                }
             }
         }
     }
@@ -800,7 +840,21 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     
     private let clientId: Atomic<Int32>
     
-    private var translationLang: (fromLang: String?, toLang: String)?
+    private var jerkgramTranslationRequests: [MessageId: MetaDisposable] = [:]
+    private var jerkgramVisibleTranslationIds = Set<MessageId>()
+    private var jerkgramVisibleTranslationSources: [MessageId: Message] = [:]
+    private var jerkgramTranslationCooldown: [MessageId: Double] = [:]
+    private var jerkgramTranslationGeneration = 0
+    private var jerkgramTranslationFailureShown = false
+    private var jerkgramTranslationNeedsImmediateRefresh = false
+    private var jerkgramTranslationObservers: [NSObjectProtocol] = []
+    private var translationLang: (fromLang: String?, toLang: String)? {
+        didSet {
+            if oldValue?.fromLang != self.translationLang?.fromLang || oldValue?.toLang != self.translationLang?.toLang {
+                self.cancelJerkgramTranslations()
+            }
+        }
+    }
     
     private var allowDustEffect: Bool = true
     private var dustEffectLayer: DustEffectLayer?
@@ -983,13 +1037,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         nextClientId += 1
 
         self.rotated = rotated
-        // CoreList is the DEFAULT backend for the rotated history — the bottom-up chat proper, which is
-        // the only surface it has been built and verified against. `rotated` is `false` by default on
-        // this initializer, so every other list built from it (the overlay audio player's playlist, the
-        // shared-context message list, an embedded chat preview) keeps `ListViewImpl` without naming it.
-        var useCoreListBackend = rotated
-        // The Debug Settings switch keeps its original meaning — force CoreList on — which after the
-        // default flip is only reachable for the non-rotated lists above.
+        // Jerkgram: use the established asynchronous ListView backend by default.
+        // CoreList remains available only through its explicit experimental switch.
+        var useCoreListBackend = false
         if context.sharedContext.immediateExperimentalUISettings.coreListChatBackend {
             useCoreListBackend = true
         }
@@ -1068,9 +1118,49 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             context?.account.viewTracker.refreshStoriesForMessageIds(messageIds: Set(messageIds.map(\.messageId)))
         }
         self.translationProcessingManager.process = { [weak self, weak context] messageIds in
-            if let context, let translationLang = self?.translationLang {
-                let _ = translateMessageIds(context: context, messageIds: Array(messageIds.map(\.messageId)), fromLang: translationLang.fromLang, toLang: translationLang.toLang).startStandalone()
+            guard let self, let context, let translationLang = self.translationLang,
+                  self.isInHierarchy, UIApplication.shared.applicationState == .active else { return }
+            let generation = self.jerkgramTranslationGeneration
+            let now = CFAbsoluteTimeGetCurrent()
+            for message in messageIds {
+                let id = message.messageId
+                guard self.jerkgramVisibleTranslationIds.contains(id), self.jerkgramTranslationRequests[id] == nil,
+                      (self.jerkgramTranslationCooldown[id] ?? 0) <= now else { continue }
+                guard let source = self.jerkgramVisibleTranslationSources[id] else { continue }
+                let request = MetaDisposable()
+                self.jerkgramTranslationRequests[id] = request
+                request.set((translateMessageIds(context: context, messageIds: [id], fromLang: translationLang.fromLang, toLang: translationLang.toLang, onLocalFailure: { [weak self] in
+                    guard let self, self.jerkgramTranslationGeneration == generation, self.isInHierarchy,
+                          let currentSource = self.jerkgramVisibleTranslationSources[id],
+                          jerkgramTranslationSourceMatches(source, currentSource), !self.jerkgramTranslationFailureShown else { return }
+                    self.jerkgramTranslationFailureShown = true
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    self.controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData,
+                        content: .info(title: nil, text: presentationData.strings.jerkgram.localTranslationUnavailable, timeout: nil, customUndoText: nil),
+                        action: { _ in false }), nil)
+                })
+                |> deliverOnMainQueue).start(completed: { [weak self, weak request] in
+                    guard let self, self.jerkgramTranslationGeneration == generation,
+                          self.jerkgramTranslationRequests[id] === request else { return }
+                    self.jerkgramTranslationRequests.removeValue(forKey: id)
+                    self.jerkgramTranslationCooldown[id] = CFAbsoluteTimeGetCurrent() + 15.0
+                }))
             }
+        }
+        for name in [UIApplication.willResignActiveNotification, UIApplication.didBecomeActiveNotification, Notification.Name("JerkgramTranslationPolicyChanged")] {
+            self.jerkgramTranslationObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: { [weak self] notification in
+                guard let self else { return }
+                if name == Notification.Name("JerkgramTranslationPolicyChanged") {
+                    guard notification.object as? Int64 == self.context.account.peerId.toInt64() else { return }
+                    self.cancelJerkgramTranslations()
+                    // Native history subscription reconciles the visible window once.
+                    return
+                }
+                if name == UIApplication.willResignActiveNotification { self.cancelJerkgramTranslations() }
+                else if self.isInHierarchy {
+                    self.translationProcessingManager.process?(Set(self.jerkgramVisibleTranslationIds.map { MessageAndThreadId(messageId: $0, threadId: nil) }))
+                }
+            }))
         }
         self.factCheckProcessingManager.process = { [weak context] messageIds in
             if let context {
@@ -1168,6 +1258,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         self.beginPresentationDataManagement(updated: updatedPresentationData.signal)
         
         self.listView.visibleContentOffsetChanged = { [weak self] offset, _ in
+            let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyScroll)
+            defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
             if let strongSelf = self {
                 strongSelf.contentPositionChanged(offset)
                 strongSelf.updateBubblelessSelectionVisibleTops()
@@ -1327,7 +1419,29 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         self.loadNextGenericReactionEffect(context: context)
     }
     
+    private func cancelJerkgramTranslations() {
+        self.jerkgramTranslationGeneration += 1
+        self.jerkgramTranslationFailureShown = false
+        self.jerkgramTranslationNeedsImmediateRefresh = true
+        for request in self.jerkgramTranslationRequests.values { request.dispose() }
+        self.jerkgramTranslationRequests.removeAll()
+        self.jerkgramTranslationCooldown.removeAll()
+    }
+
+    override public func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.cancelJerkgramTranslations()
+    }
+
+    override public func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        self.translationProcessingManager.process?(Set(self.jerkgramVisibleTranslationIds.map { MessageAndThreadId(messageId: $0, threadId: nil) }))
+    }
+
     deinit {
+        self.localSavedTagsHistory?.dispose()
+        self.cancelJerkgramTranslations()
+        for observer in self.jerkgramTranslationObservers { NotificationCenter.default.removeObserver(observer) }
         self.historyDisposable.dispose()
         self.readHistoryDisposable.dispose()
         self.interactiveReadActionDisposable?.dispose()
@@ -1352,6 +1466,48 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
     }
     
+    public func updateLocalSavedTag(_ tagId: String?, cleared: @escaping () -> Void) {
+        guard self.chatLocation.peerId == self.context.account.peerId, self.chatLocation.threadId == nil else { return }
+        guard self.localSavedTagsHistory?.tagId != tagId else { return }
+        if self.localSavedTagsHistory == nil, tagId != nil {
+            self.savedUnfilteredLocation = self.chatHistoryLocationValue
+            self.forEachVisibleMessageItemNode { node in
+                if self.savedUnfilteredAnchor == nil, let item = node.item, let frame = self.listView.itemNodeFrame(node) {
+                    self.savedUnfilteredAnchor = (item.message.index, frame.minY - self.insets.top)
+                }
+            }
+        }
+        self.localSavedTagsHistory?.dispose()
+        self.localSavedTagsClear = cleared
+        self.localSavedTagsStatusPresented = false
+        self.localSavedTagsHistory = tagId.map { JerkgramLocalSavedTagsHistory(context: self.context, tagId: $0, cleared: cleared) }
+        self.localSavedTagsHistory?.status = { [weak self] text in
+            guard let self, let local = self.localSavedTagsHistory, !self.localSavedTagsStatusPresented else { return }
+            self.localSavedTagsStatusPresented = true
+            let presentation = self.context.sharedContext.currentPresentationData.with { $0 }
+            let strings = JerkgramSavedTagsStrings(presentation.strings)
+            let sheet = ActionSheetController(presentationData: presentation)
+            sheet.setItemGroups([ActionSheetItemGroup(items: [
+                ActionSheetTextItem(title: text),
+                ActionSheetButtonItem(title: strings.text("Older tagged messages", "Сообщения с тегом старее"), color: .accent, action: { [weak self, weak sheet] in sheet?.dismissAnimated(); guard let self, self.localSavedTagsHistory === local else { return }; self.localSavedTagsStatusPresented = false; local.loadBoundary(earlier: true) }),
+                ActionSheetButtonItem(title: strings.text("Newer tagged messages", "Сообщения с тегом новее"), color: .accent, action: { [weak self, weak sheet] in sheet?.dismissAnimated(); guard let self, self.localSavedTagsHistory === local else { return }; self.localSavedTagsStatusPresented = false; local.loadBoundary(earlier: false) }),
+                ActionSheetButtonItem(title: strings.text("Retry", "Повторить"), color: .accent, action: { [weak self, weak sheet] in sheet?.dismissAnimated(); guard let self, self.localSavedTagsHistory === local else { return }; self.localSavedTagsStatusPresented = false; local.retry() }),
+                ActionSheetButtonItem(title: strings.text("Clear local filter", "Сбросить локальный фильтр"), color: .accent, action: { [weak sheet] in sheet?.dismissAnimated(); cleared() })
+            ])])
+            self.controllerInteraction.presentController(sheet, nil)
+        }
+        if tagId != nil {
+            self.chatHistoryLocationValue = ChatHistoryLocationInput(content: .Initial(count: historyMessageCount), id: self.takeNextHistoryLocationId())
+        }
+        if tagId == nil {
+            if let (index, offset) = self.savedUnfilteredAnchor {
+                self.chatHistoryLocationValue = ChatHistoryLocationInput(content: .Scroll(subject: MessageHistoryScrollToSubject(index: .message(index), quote: nil), anchorIndex: .message(index), sourceIndex: .message(index), scrollPosition: .top(offset), animated: false, highlight: false, setupReply: false), id: self.takeNextHistoryLocationId())
+            } else { self.chatHistoryLocationValue = self.savedUnfilteredLocation }
+            self.savedUnfilteredAnchor = nil; self.savedUnfilteredLocation = nil
+        }
+        self.beginChatHistoryTransitions(resetScrolling: false, switchedToAnotherSource: true)
+    }
+
     public func updateTag(tag: HistoryViewInputTag?) {
         if self.tag == tag {
             return
@@ -1364,6 +1520,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     public func updateChatLocation(chatLocation: ChatLocation) {
         if self.chatLocation == chatLocation {
             return
+        }
+        if self.localSavedTagsHistory != nil {
+            self.localSavedTagsHistory?.dispose(); self.localSavedTagsHistory = nil
+            self.savedUnfilteredLocation = nil; self.savedUnfilteredAnchor = nil
+            self.localSavedTagsClear?()
         }
         self.chatLocation = chatLocation
         
@@ -1433,7 +1594,13 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         let context = self.context
         let chatLocation = self.chatLocation
         let subject = self.subject
-        let source = self.source
+        let source: ChatHistoryListSource = self.localSavedTagsHistory.map { .customView(historyView: $0.signal) } ?? self.source
+        let selectedHistoryView: Signal<(MessageHistoryView, ViewUpdateType), NoError>?
+        if let localSavedTagsHistory = self.localSavedTagsHistory {
+            selectedHistoryView = localSavedTagsHistory.signal
+        } else if case let .customView(historyView) = source {
+            selectedHistoryView = historyView
+        } else { selectedHistoryView = nil }
         let tag = self.tag
         let chatLocationContextHolder = self.chatLocationContextHolder
         let controllerInteraction = self.controllerInteraction
@@ -1535,7 +1702,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         var isSavedMusic = false
         var canReorder = false
         var richMessageQueueId: EngineMessage.Id?
-        if case let .custom(messages, at, quote, isSavedMusicValue, canReorderValue, richMessageIdValue, _) = self.source {
+        if case let .custom(messages, at, quote, isSavedMusicValue, canReorderValue, richMessageIdValue, _) = source {
             isSavedMusic = isSavedMusicValue
             canReorder = canReorderValue
             richMessageQueueId = richMessageIdValue
@@ -1559,7 +1726,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 
                 return (ChatHistoryViewUpdate.HistoryView(view: MessageHistoryView(tag: nil, namespaces: .all, entries: messages.reversed().map { MessageHistoryEntry(message: $0, isRead: false, location: nil, monthLocation: nil, attributes: MutableMessageHistoryEntryAttributes(authorIsContact: false)) }, holeEarlier: hasMore, holeLater: false, isLoading: false), type: .Generic(type: version > 0 ? ViewUpdateType.Generic : ViewUpdateType.Initial), scrollPosition: scrollPosition, flashIndicators: false, originalScrollPosition: nil, initialData: ChatHistoryCombinedInitialData(initialData: nil, buttonKeyboardMessage: nil, cachedData: nil, cachedDataMessages: nil, readStateData: nil), id: 0), version, nil, nil, Set())
             }
-        } else if case let .customView(historyView) = self.source {
+        } else if let historyView = selectedHistoryView {
             historyViewUpdate = combineLatest(queue: .mainQueue(),
                 self.chatHistoryLocationPromise.get(),
                 self.ignoreMessagesInTimestampRangePromise.get(),
@@ -1945,7 +2112,15 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             stopHistoryViewUpdates = .single(false)
         }
         
-        let historyViewUpdateValue = historyViewUpdate
+        // Rebuild visible entries when either the Telegram blocked list or a
+        // Jerkgram visibility switch changes; no chat reload/restart required.
+        let historyViewUpdateValue = combineLatest(
+            historyViewUpdate,
+            JerkgramBlockedReactionPolicy.presentationUpdates
+        )
+        |> map { update, _ in
+            return update
+        }
         historyViewUpdate = stopHistoryViewUpdates |> mapToSignal { value in
             if value {
                 return .never()
@@ -1977,7 +2152,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             audioTranscriptionSuggestion |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_audioTranscriptionSuggestion"),
             promises |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_promises"),
             topicAuthorId |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_topicAuthorId"),
-            translationState |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_translationState"),
+            combineLatest(translationState, jerkgramTranslationPolicyChanges(context: context))
+                |> map { state, _ in state }
+                |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_translationState"),
             maxReadStoryId |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_maxReadStoryId"),
             recommendedChannels |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_recommendedChannels"),
             audioTranscriptionTrial |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_audioTranscriptionTrial"),
@@ -1985,6 +2162,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             deviceContactsNumbers |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_deviceContactsNumbers"),
             contentSettings |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_contentSettings")
         ) |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_firstChatHistoryTransition")).startStrict(next: { [weak self] update, chatPresentationData, selectedMessages, updatingMedia, networkType, preferredStoryHighQuality, animatedEmojiAndGiftStickers, additionalAnimatedEmojiStickers, customChannelDiscussionReadState, customThreadOutgoingReadState, availableReactions, availableMessageEffects, savedMessageTags, defaultReaction, accountPeer, accountCountry, suggestAudioTranscription, promises, topicAuthorId, translationState, maxReadStoryId, recommendedChannels, audioTranscriptionTrial, chatThemes, deviceContactsNumbers, contentSettings in
+            let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyPrepare)
+            defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
             let (animatedEmojiStickers, premiumGiftStickers, tonGiftStickers) = animatedEmojiAndGiftStickers
             let (historyAppearsCleared, pendingUnpinnedAllMessages, pendingRemovedMessages, currentlyPlayingMessageIdAndType, scrollToMessageId, chatHasBots, allAdMessages) = promises
             
@@ -2219,7 +2398,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 )
                 
                 var translateToLanguage: (fromLang: String, toLang: String)?
-                if let translationState, (isPremium || autoTranslate)  && translationState.isEnabled {
+                if let translationState, (isPremium || autoTranslate || jerkgramEnhancedTranslationEnabled(context: context)) && translationState.isEnabled {
                     var languageCode = translationState.toLang ?? chatPresentationData.strings.baseLanguageCode
                     let rawSuffix = "-raw"
                     if languageCode.hasSuffix(rawSuffix) {
@@ -2364,11 +2543,6 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 
                 var scrollAnimationCurve: ListViewAnimationCurve? = nil
                 if let strongSelf = self, case .default = source {
-                    if let translateToLanguage {
-                        strongSelf.translationLang = (fromLang: translateToLanguage.fromLang, toLang: translateToLanguage.toLang)
-                    } else {
-                        strongSelf.translationLang = nil
-                    }
                     if strongSelf.appliedScrollToMessageId == nil, let scrollToMessageId = scrollToMessageId {
                         updatedScrollPosition = .index(subject: MessageHistoryScrollToSubject(index: .message(scrollToMessageId), quote: nil), position: .center(.top), directionHint: .Up, animated: true, highlight: false, displayLink: true, setupReply: false)
                         scrollAnimationCurve = .Spring(duration: 0.4)
@@ -2571,6 +2745,14 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                     if strongSelf.appliedScrollToMessageId != scrollToMessageId {
                         strongSelf.appliedScrollToMessageId = scrollToMessageId
                     }
+                    // JG174 main-queue translation generation ownership
+                    if case .default = source {
+                        if let translateToLanguage {
+                            strongSelf.translationLang = (fromLang: translateToLanguage.fromLang, toLang: translateToLanguage.toLang)
+                        } else {
+                            strongSelf.translationLang = nil
+                        }
+                    }
                     strongSelf.enqueueHistoryViewTransition(mappedTransition)
                 }
             }
@@ -2650,12 +2832,16 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
         
         var didSetPresentationData = false
+        var previousAppearanceToken: JerkgramLocalAppearanceRenderToken?
         self.presentationDataDisposable = (combineLatest(queue: .mainQueue(),
             updated |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_beginPresentationDataManagement_updated"),
-            appConfiguration |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_beginPresentationDataManagement_appConfiguration")
+            appConfiguration |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_beginPresentationDataManagement_appConfiguration"),
+            self.context.jerkgramLocalAppearance.updates |> map { $0.renderToken } |> distinctUntilChanged
         )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData, appConfiguration in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData, appConfiguration, appearanceToken in
             if let strongSelf = self {
+                let appearanceChanged = previousAppearanceToken != appearanceToken
+                previousAppearanceToken = appearanceToken
                 let previousTheme = strongSelf.currentPresentationData.theme
                 let previousStrings = strongSelf.currentPresentationData.strings
                 let previousWallpaper = strongSelf.currentPresentationData.theme.wallpaper
@@ -2663,7 +2849,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 
                 let animatedEmojiConfig = ChatHistoryAnimatedEmojiConfiguration.with(appConfiguration: appConfiguration)
                 
-                if !didSetPresentationData || previousTheme !== presentationData.theme || previousStrings !== presentationData.strings || previousWallpaper != presentationData.chatWallpaper || previousAnimatedEmojiScale != animatedEmojiConfig.scale {
+                if appearanceChanged || !didSetPresentationData || previousTheme !== presentationData.theme || previousStrings !== presentationData.strings || previousWallpaper != presentationData.chatWallpaper || previousAnimatedEmojiScale != animatedEmojiConfig.scale {
                     didSetPresentationData = true
                     
                     let themeData = ChatPresentationThemeData(theme: presentationData.theme, wallpaper: presentationData.chatWallpaper)
@@ -3096,12 +3282,19 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     }
     
     private func processDisplayedItemRangeChanged(displayedRange: ListViewDisplayedItemRange, transactionState: ChatHistoryTransactionOpaqueState) {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyVisible)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         let historyView = transactionState.historyView
         var isTopReplyThreadMessageShownValue = false
         var topVisibleMessageRange: ChatTopVisibleMessageRange?
         let isLoading = historyView.originalView.isLoading
         let translateToLanguage = transactionState.historyView.associatedData.translateToLanguage
         
+        if displayedRange.visibleRange == nil {
+            self.cancelJerkgramTranslations()
+            self.jerkgramVisibleTranslationIds.removeAll()
+            self.jerkgramVisibleTranslationSources.removeAll()
+        }
         if let visible = displayedRange.visibleRange {
             let indexRange = (historyView.filteredEntries.count - 1 - visible.lastIndex, historyView.filteredEntries.count - 1 - visible.firstIndex)
             if indexRange.0 > indexRange.1 {
@@ -3110,6 +3303,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
             
             var messageIdsToTranslate: [MessageId] = []
+            var translationSources: [MessageId: Message] = [:]
             var messageIdsToFactCheck: [MessageId] = []
             if let translateToLanguage {
                 let extendedRange: Int = 2
@@ -3130,15 +3324,18 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                             guard message.author?.id != self.context.account.peerId else {
                                 continue
                             }
-                            if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage {
+                            if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage, !translation.jerkgramUnavailable, translation.isValidForMessage(message, accountPeerId: self.context.account.peerId.toInt64()) {
                                 continue
                             }
                             if !message.text.isEmpty || message.richText != nil {
                                 messageIdsToTranslate.append(message.id)
+                                translationSources[message.id] = message
                             } else if let _ = message.media.first(where: { $0 is TelegramMediaPoll }) {
                                 messageIdsToTranslate.append(message.id)
+                                translationSources[message.id] = message
                             } else if let audioTranscription = message.attributes.first(where: { $0 is AudioTranscriptionMessageAttribute }) as? AudioTranscriptionMessageAttribute, !audioTranscription.text.isEmpty && !audioTranscription.isPending {
                                 messageIdsToTranslate.append(message.id)
+                                translationSources[message.id] = message
                             }
                         case let .MessageGroupEntry(_, messages, _):
                             for (message, _, _, _, _) in messages {
@@ -3148,11 +3345,12 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                                 guard message.author?.id != self.context.account.peerId else {
                                     continue
                                 }
-                                if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage {
+                                if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage, !translation.jerkgramUnavailable, translation.isValidForMessage(message, accountPeerId: self.context.account.peerId.toInt64()) {
                                     continue
                                 }
                                 if !message.text.isEmpty || message.richText != nil {
                                     messageIdsToTranslate.append(message.id)
+                                translationSources[message.id] = message
                                 }
                             }
                         default:
@@ -3544,6 +3742,29 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             if !messageIdsWithInactiveExtendedMedia.isEmpty {
                 self.extendedMediaProcessingManager.update(Set(messageIdsWithInactiveExtendedMedia.map { MessageAndThreadId(messageId: $0, threadId: nil) }))
             }
+            var changedTranslationSources = Set<MessageId>()
+            for (id, previous) in self.jerkgramVisibleTranslationSources {
+                if let updated = translationSources[id], !jerkgramTranslationSourceMatches(previous, updated) {
+                    self.jerkgramTranslationRequests.removeValue(forKey: id)?.dispose()
+                    self.jerkgramTranslationCooldown.removeValue(forKey: id)
+                    changedTranslationSources.insert(id)
+                }
+            }
+            if self.jerkgramTranslationNeedsImmediateRefresh {
+                changedTranslationSources.formUnion(messageIdsToTranslate)
+                self.jerkgramTranslationNeedsImmediateRefresh = false
+            }
+            self.jerkgramVisibleTranslationSources = translationSources
+            self.jerkgramVisibleTranslationIds = Set(messageIdsToTranslate)
+            self.jerkgramTranslationCooldown = self.jerkgramTranslationCooldown.filter { self.jerkgramVisibleTranslationIds.contains($0.key) }
+            for id in Array(self.jerkgramTranslationRequests.keys) where !self.jerkgramVisibleTranslationIds.contains(id) {
+                self.jerkgramTranslationRequests.removeValue(forKey: id)?.dispose()
+            }
+            // A same-id edit/new generation must not be lost to the old source's
+            // one-second throttle. Ordinary scroll batching remains throttled.
+            if !changedTranslationSources.isEmpty {
+                self.translationProcessingManager.process?(Set(changedTranslationSources.map { MessageAndThreadId(messageId: $0, threadId: nil) }))
+            }
             if !messageIdsToTranslate.isEmpty {
                 self.translationProcessingManager.add(messageIdsToTranslate.map { MessageAndThreadId(messageId: $0, threadId: nil) })
             }
@@ -3705,7 +3926,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 }
             }
             
-            if mathesFirst && historyView.originalView.laterId != nil {
+            if let localSavedTagsHistory = self.localSavedTagsHistory {
+                if mathesLast {
+                    if !localSavedTagsHistory.loadBoundary(earlier: true), mathesFirst { localSavedTagsHistory.loadBoundary(earlier: false) }
+                } else if mathesFirst { localSavedTagsHistory.loadBoundary(earlier: false) }
+            } else if mathesFirst && historyView.originalView.laterId != nil {
                 let locationInput: ChatHistoryLocation = .Navigation(index: .message(lastEntry.index), anchorIndex: .message(lastEntry.index), count: historyMessageCount, highlight: false)
                 if self.chatHistoryLocationValue?.content != locationInput {
                     self.chatHistoryLocationValue = ChatHistoryLocationInput(content: locationInput, id: self.takeNextHistoryLocationId())
@@ -4192,10 +4417,20 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
     }
     
+    private func jgHistoryTransaction(deleteIndices: [ListViewDeleteItem], insertIndicesAndItems: [ChatHistoryListViewInsertItem], updateIndicesAndItems: [ChatHistoryListViewUpdateItem], options: ListViewDeleteAndInsertOptions, scrollToItem: ListViewScrollToItem? = nil, additionalScrollDistance: CGFloat = 0.0, updateSizeAndInsets: ListViewUpdateSizeAndInsets? = nil, stationaryItemRange: (Int, Int)? = nil, customAnimationTransition: ControlledTransition? = nil, maintainsUnreadItemAlignment: Bool = false, updateOpaqueState: Any?, completion: @escaping (ListViewDisplayedItemRange) -> Void = { _ in }) {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyApply)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
+        self.listView.chatHistoryTransaction(deleteIndices: deleteIndices, insertIndicesAndItems: insertIndicesAndItems, updateIndicesAndItems: updateIndicesAndItems, options: options, scrollToItem: scrollToItem, additionalScrollDistance: additionalScrollDistance, updateSizeAndInsets: updateSizeAndInsets, stationaryItemRange: stationaryItemRange, customAnimationTransition: customAnimationTransition, maintainsUnreadItemAlignment: maintainsUnreadItemAlignment, updateOpaqueState: updateOpaqueState, completion: completion)
+    }
+
     private func dequeueHistoryViewTransitions() {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyUpdate)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         if self.enqueuedHistoryViewTransitions.isEmpty || self.hasActiveTransition {
             return
         }
+        let jgBackend = JerkgramPerformanceDiagnostics.shared.beginOperation(self.usesCoreListBackend ? .historyBackendCore : .historyBackendLegacy)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgBackend) }
         self.hasActiveTransition = true
         let transition = self.enqueuedHistoryViewTransitions.removeFirst()
 
@@ -4208,8 +4443,16 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
            previous.id == transition.historyView.id,
            !previous.originalView.isLoading, previous.originalView.laterId == nil,
            transition.historyView.originalView.laterId == nil {
-            let previousIds = Set(previous.originalView.entries.map { $0.message.id })
-            let previousLastIndex = previous.originalView.entries.map { $0.message.index }.max()
+            // JG155 bounds begin: same ID set/max index, one source traversal, no mapped arrays.
+            var previousIds = Set<MessageId>()
+            previousIds.reserveCapacity(previous.originalView.entries.count)
+            var previousLastIndex: MessageIndex?
+            for previousEntry in previous.originalView.entries {
+                previousIds.insert(previousEntry.message.id)
+                let index = previousEntry.message.index
+                if previousLastIndex.map({ $0 < index }) ?? true { previousLastIndex = index }
+            }
+            // JG155 bounds end
             for entry in transition.historyView.originalView.entries {
                 let message = entry.message
                 guard message.flags.contains(.Incoming), !previousIds.contains(message.id),
@@ -4443,6 +4686,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
 
         let completion: (Bool, ListViewDisplayedItemRange) -> Void = { [weak self] wasTransformed, visibleRange in
+            let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyComplete)
+            defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
             if let strongSelf = self {
                 strongSelf.currentAppliedDeleteAnimationCorrelationIds.removeAll()
                 
@@ -4852,16 +5097,16 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             if foundCorrelationMessage {
                 self.layoutActionOnViewTransition = nil
                 let (mappedTransition, updateSizeAndInsets) = layoutActionOnViewTransition(transition)
-                self.listView.chatHistoryTransaction(deleteIndices: mappedTransition.deleteItems, insertIndicesAndItems: transition.insertItems, updateIndicesAndItems: transition.updateItems, options: mappedTransition.options.union(.Synchronous), scrollToItem: mappedTransition.scrollToItem, updateSizeAndInsets: updateSizeAndInsets, stationaryItemRange: mappedTransition.stationaryItemRange, updateOpaqueState: ChatHistoryTransactionOpaqueState(historyView: transition.historyView), completion: { result in
+                self.jgHistoryTransaction(deleteIndices: mappedTransition.deleteItems, insertIndicesAndItems: transition.insertItems, updateIndicesAndItems: transition.updateItems, options: mappedTransition.options.union(.Synchronous), scrollToItem: mappedTransition.scrollToItem, updateSizeAndInsets: updateSizeAndInsets, stationaryItemRange: mappedTransition.stationaryItemRange, updateOpaqueState: ChatHistoryTransactionOpaqueState(historyView: transition.historyView), completion: { result in
                     completion(true, result)
                 })
             } else {
-                self.listView.chatHistoryTransaction(deleteIndices: transition.deleteItems, insertIndicesAndItems: transition.insertItems, updateIndicesAndItems: transition.updateItems, options: transition.options.union(.Synchronous), scrollToItem: transition.scrollToItem, stationaryItemRange: transition.stationaryItemRange, updateOpaqueState: ChatHistoryTransactionOpaqueState(historyView: transition.historyView), completion: { result in
+                self.jgHistoryTransaction(deleteIndices: transition.deleteItems, insertIndicesAndItems: transition.insertItems, updateIndicesAndItems: transition.updateItems, options: transition.options.union(.Synchronous), scrollToItem: transition.scrollToItem, stationaryItemRange: transition.stationaryItemRange, updateOpaqueState: ChatHistoryTransactionOpaqueState(historyView: transition.historyView), completion: { result in
                     completion(false, result)
                 })
             }
         } else {
-            self.listView.chatHistoryTransaction(deleteIndices: transition.deleteItems, insertIndicesAndItems: transition.insertItems, updateIndicesAndItems: transition.updateItems, options: transition.options.union(.Synchronous), scrollToItem: transition.scrollToItem, stationaryItemRange: transition.stationaryItemRange, updateOpaqueState: ChatHistoryTransactionOpaqueState(historyView: transition.historyView), completion: { result in
+            self.jgHistoryTransaction(deleteIndices: transition.deleteItems, insertIndicesAndItems: transition.insertItems, updateIndicesAndItems: transition.updateItems, options: transition.options.union(.Synchronous), scrollToItem: transition.scrollToItem, stationaryItemRange: transition.stationaryItemRange, updateOpaqueState: ChatHistoryTransactionOpaqueState(historyView: transition.historyView), completion: { result in
                 completion(false, result)
             })
         }
@@ -4998,6 +5243,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     }
         
     public func updateLayout(transition: ContainedViewLayoutTransition, updateSizeAndInsets: ListViewUpdateSizeAndInsets, additionalScrollDistance: CGFloat, scrollToTop: Bool, completion: @escaping () -> Void) {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyLayout)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         /*if updateSizeAndInsets.insets.top == 83.0 {
             if !transition.isAnimated {
                 assert(true)
@@ -5016,7 +5263,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             maintainsUnreadItemAlignment = true
         }
         transition.updateFrame(node: self.listView, frame: CGRect(origin: CGPoint(), size: updateSizeAndInsets.size))
-        self.listView.chatHistoryTransaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: scrollToItem, additionalScrollDistance: scrollToTop ? 0.0 : additionalScrollDistance, updateSizeAndInsets: updateSizeAndInsets, stationaryItemRange: nil, maintainsUnreadItemAlignment: maintainsUnreadItemAlignment, updateOpaqueState: nil, completion: { _ in
+        self.jgHistoryTransaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: scrollToItem, additionalScrollDistance: scrollToTop ? 0.0 : additionalScrollDistance, updateSizeAndInsets: updateSizeAndInsets, stationaryItemRange: nil, maintainsUnreadItemAlignment: maintainsUnreadItemAlignment, updateOpaqueState: nil, completion: { _ in
             completion()
         })
         
@@ -5238,7 +5485,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                                 scrollToItem = ListViewScrollToItem(index: index, position: .center(.top), animated: true, curve: .Spring(duration: 0.4), directionHint: .Down, displayLink: true, hold: .always)
                             }
                             
-                            self.listView.chatHistoryTransaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [updateItem], options: [.AnimateInsertion, .Synchronous], scrollToItem: scrollToItem, additionalScrollDistance: 0.0, updateSizeAndInsets: nil, stationaryItemRange: nil, customAnimationTransition: customTransition, updateOpaqueState: nil, completion: { _ in })
+                            self.jgHistoryTransaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [updateItem], options: [.AnimateInsertion, .Synchronous], scrollToItem: scrollToItem, additionalScrollDistance: 0.0, updateSizeAndInsets: nil, stationaryItemRange: nil, customAnimationTransition: customTransition, updateOpaqueState: nil, completion: { _ in })
                             break loop
                         }
                     case let .MessageGroupEntry(_, messages, presentationData):
@@ -5259,7 +5506,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                                 scrollToItem = ListViewScrollToItem(index: index, position: .center(.top), animated: true, curve: .Spring(duration: 0.4), directionHint: .Down, displayLink: true, hold: .always)
                             }
                             
-                            self.listView.chatHistoryTransaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [updateItem], options: [.AnimateInsertion, .Synchronous], scrollToItem: scrollToItem, additionalScrollDistance: 0.0, updateSizeAndInsets: nil, stationaryItemRange: nil, customAnimationTransition: customTransition, updateOpaqueState: nil, completion: { _ in })
+                            self.jgHistoryTransaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [updateItem], options: [.AnimateInsertion, .Synchronous], scrollToItem: scrollToItem, additionalScrollDistance: 0.0, updateSizeAndInsets: nil, stationaryItemRange: nil, customAnimationTransition: customTransition, updateOpaqueState: nil, completion: { _ in })
                             break loop
                         }
                     default:
@@ -5310,7 +5557,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                                         item = ListMessageItem(presentationData: presentationData, systemStyle: self.systemStyle, context: self.context, chatLocation: self.chatLocation, interaction: ListMessageItemInteraction(controllerInteraction: self.controllerInteraction), message: message, translateToLanguage: associatedData.translateToLanguage, selection: selection, displayHeader: displayHeader, hintIsLink: hintLinks, isGlobalSearchResult: isGlobalSearch)
                                 }
                                 let updateItem = ChatHistoryListViewUpdateItem(index: index, previousIndex: index, stableId: historyView.filteredEntries[i].stableId, item: item, directionHint: nil)
-                                self.listView.chatHistoryTransaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [updateItem], options: [.AnimateInsertion, .Synchronous], scrollToItem: nil, additionalScrollDistance: 0.0, updateSizeAndInsets: nil, stationaryItemRange: nil, updateOpaqueState: nil, completion: { _ in })
+                                self.jgHistoryTransaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [updateItem], options: [.AnimateInsertion, .Synchronous], scrollToItem: nil, additionalScrollDistance: 0.0, updateSizeAndInsets: nil, stationaryItemRange: nil, updateOpaqueState: nil, completion: { _ in })
                                 break loop
                             }
                         default:

@@ -192,6 +192,8 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
     /// An agent bot's chat shows its model under the title, and follows the composer's model chip.
     private var agentSelectionPeerId: EnginePeer.Id?
     private let agentSelectionDisposable = MetaDisposable()
+    private let jerkgramAppearanceDisposable = MetaDisposable()
+    private var jerkgramObservingAppearance = false
     
     private var theme: PresentationTheme
     private var strings: PresentationStrings
@@ -264,6 +266,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
     
     public var titleContent: ChatTitleContent? {
         didSet {
+            self.updateJerkgramAppearanceObservation()
             if let titleContent = self.titleContent {
                 let titleTheme = self.theme
                 
@@ -288,7 +291,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                             }
                             isEnabled = false
                         } else {
-                            if let peer = peerView.peer {
+                            if let peer = self.context.jerkgramLocalAppearance.projectPeer(peerView.peer) {
                                 if let customTitle {
                                     segments = [.text(0, NSAttributedString(string: customTitle, font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
                                 } else if peerView.peerId == self.context.account.peerId {
@@ -510,7 +513,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
         if let titleContent = self.titleContent {
             switch titleContent {
             case let .peer(peerView, _, _, _, isScheduledMessages, _, _, _, _):
-                if let peer = peerView.peer {
+                if let peer = self.context.jerkgramLocalAppearance.projectPeer(peerView.peer) {
                     if peer.id == self.context.account.peerId || isScheduledMessages || peer.id.isRepliesOrVerificationCodes {
                         inputActivitiesAllowed = false
                     }
@@ -617,7 +620,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                             } else if let customMessageCount = customMessageCount, customMessageCount != 0 {
                                 let string = NSAttributedString(string: self.strings.Conversation_Messages(Int32(customMessageCount)), font: subtitleFont, textColor: titleTheme.rootController.navigationBar.secondaryTextColor)
                                 state = .info(string, .generic)
-                            } else if let peer = peerView.peer {
+                            } else if let peer = self.context.jerkgramLocalAppearance.projectPeer(peerView.peer) {
                                 let servicePeer = isServicePeer(peer)
                                 if peer.id == self.context.account.peerId || isScheduledMessages || peer.id.isRepliesOrVerificationCodes {
                                     let string = NSAttributedString(string: "", font: subtitleFont, textColor: titleTheme.rootController.navigationBar.secondaryTextColor)
@@ -648,7 +651,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                                         
                                         let string = NSAttributedString(string: statusText, font: subtitleFont, textColor: titleTheme.rootController.navigationBar.secondaryTextColor)
                                         state = .info(string, .generic)
-                                    } else if let peer = peerView.peer {
+                                    } else if let peer = self.context.jerkgramLocalAppearance.projectPeer(peerView.peer) {
                                         let timestamp = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970
                                         let userPresence: TelegramUserPresence
                                         if let presence = peerView.peerPresences[peer.id] as? TelegramUserPresence {
@@ -770,6 +773,25 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
     
     deinit {
         self.agentSelectionDisposable.dispose()
+        self.jerkgramAppearanceDisposable.dispose()
+    }
+
+    private func updateJerkgramAppearanceObservation() {
+        let needsAppearance: Bool
+        if case let .peer(peer, _, _, _, _, _, _, _, _)? = self.titleContent {
+            needsAppearance = peer.peerId == self.context.account.peerId
+        } else { needsAppearance = false }
+        guard needsAppearance != self.jerkgramObservingAppearance else { return }
+        self.jerkgramObservingAppearance = needsAppearance
+        guard needsAppearance else { self.jerkgramAppearanceDisposable.set(nil); return }
+        var seeded = false
+        self.jerkgramAppearanceDisposable.set((self.context.jerkgramLocalAppearance.updates
+        |> deliverOnMainQueue).start(next: { [weak self] _ in
+            guard seeded else { seeded = true; return }
+            guard let self else { return }
+            let content = self.titleContent
+            self.titleContent = content
+        }))
     }
     
     private func observeAgentSelection(peerId: EnginePeer.Id) {

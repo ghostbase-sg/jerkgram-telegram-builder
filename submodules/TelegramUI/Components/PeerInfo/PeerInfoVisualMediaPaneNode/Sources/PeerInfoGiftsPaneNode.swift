@@ -86,6 +86,8 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, UIScr
         }
     }
     
+    private var ghostBaseGlassEnabled: Bool
+    private var jerkgramVisualRevision: UInt64 = 0
     private let backgroundNode: ASDisplayNode
     private let scrollNode: ASScrollNode
     private var giftsListView: GiftsListView
@@ -132,7 +134,8 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, UIScr
     
     private let collectionsMaxCount: Int
     
-    public init(context: AccountContext, peerId: EnginePeer.Id, chatControllerInteraction: ChatControllerInteraction, profileGiftsCollections: ProfileGiftsCollectionsContext, profileGifts: ProfileGiftsContext, canManage: Bool, canGift: Bool, initialGiftCollectionId: Int64?) {
+    public init(context: AccountContext, peerId: EnginePeer.Id, chatControllerInteraction: ChatControllerInteraction, profileGiftsCollections: ProfileGiftsCollectionsContext, profileGifts: ProfileGiftsContext, canManage: Bool, canGift: Bool, initialGiftCollectionId: Int64?, ghostBaseGlassEnabled: Bool = false) {
+        self.ghostBaseGlassEnabled = ghostBaseGlassEnabled
         self.context = context
         self.peerId = peerId
         self.chatControllerInteraction = chatControllerInteraction
@@ -931,7 +934,22 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, UIScr
             
             let edgeEffectFrame = CGRect(x: 0.0, y: 0.0, width: size.width, height: bottomPanelHeight)
             panelTransition.setFrame(view: panelEdgeEffectView, frame: edgeEffectFrame)
-            panelEdgeEffectView.update(content: presentationData.theme.list.blocksBackgroundColor, blur: false, rect: edgeEffectFrame, edge: .bottom, edgeSize: 40.0, transition: panelTransition)
+            let panelEdgeContent: UIColor =
+                self.ghostBaseGlassEnabled
+                ? .clear
+                : presentationData
+                    .theme
+                    .list
+                    .blocksBackgroundColor
+
+            panelEdgeEffectView.update(
+                content: panelEdgeContent,
+                blur: false,
+                rect: edgeEffectFrame,
+                edge: .bottom,
+                edgeSize: 40.0,
+                transition: panelTransition
+            )
             
             ComponentTransition.spring(duration: 0.4).setSublayerTransform(view: panelContentContainer, transform: CATransform3DMakeTranslation(0.0, bottomPanelHeight * (1.0 - panelVisibility), 0.0))
             
@@ -1456,16 +1474,45 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, UIScr
         self.parentController?.presentInGlobalOverlay(contextController)
     }
     
+    public func updateJerkgramVisualState(glassEnabled: Bool, revision: UInt64) {
+        guard self.ghostBaseGlassEnabled != glassEnabled || self.jerkgramVisualRevision != revision else {
+            return
+        }
+        self.ghostBaseGlassEnabled = glassEnabled
+        self.jerkgramVisualRevision = revision
+    }
+
     public func update(size: CGSize, topInset: CGFloat, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, navigationHeight: CGFloat, presentationData: PresentationData, synchronous: Bool, transition: ContainedViewLayoutTransition) {
         self.currentParams = (size, topInset, sideInset, bottomInset, deviceMetrics, visibleHeight, isScrollingLockedAtTop, expandProgress, navigationHeight, presentationData)
         self.presentationDataPromise.set(.single(presentationData))
         
-        self.backgroundNode.backgroundColor = presentationData.theme.list.blocksBackgroundColor
+        if self.ghostBaseGlassEnabled {
+            self.backgroundColor = .clear
+
+            self.backgroundNode.backgroundColor =
+                .clear
+
+            self.scrollNode.backgroundColor =
+                .clear
+
+            self.scrollNode.view.backgroundColor =
+                .clear
+
+            self.giftsListView.backgroundColor =
+                .clear
+        } else {
+            self.backgroundNode.backgroundColor =
+                presentationData
+                    .theme
+                    .list
+                    .blocksBackgroundColor
+        }
         transition.updateFrame(node: self.backgroundNode, frame: CGRect(origin: CGPoint(x: 0.0, y: topInset), size: CGSize(width: size.width, height: size.height - topInset)))
         transition.updateFrame(node: self.scrollNode, frame: CGRect(origin: CGPoint(), size: size))
         
         let visibleBounds = self.scrollNode.bounds.insetBy(dx: 0.0, dy: -10.0)
         
+        self.giftsListView.jerkgramGlassEnabled = self.ghostBaseGlassEnabled
         let contentHeight = self.giftsListView.update(size: size, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight - self.frame.minY, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expandProgress, presentationData: presentationData, synchronous: synchronous, visibleBounds: visibleBounds, transition: transition)
         transition.updateFrame(view: self.giftsListView, frame: CGRect(origin: CGPoint(), size: CGSize(width: size.width, height: max(size.height, contentHeight))))
         

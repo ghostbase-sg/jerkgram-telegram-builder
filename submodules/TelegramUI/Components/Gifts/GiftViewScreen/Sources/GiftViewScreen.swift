@@ -6397,6 +6397,7 @@ private final class GiftViewSheetContentContainer: Component {
             transition: ComponentTransition
         ) -> CGSize {
             let environmentValue = environment[EnvironmentType.self].value
+            self.backgroundColor = environmentValue.theme.actionSheet.opaqueItemBackgroundColor
 
             self.content.parentState = state
             let contentSize = self.content.update(

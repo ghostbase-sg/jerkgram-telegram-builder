@@ -879,18 +879,19 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
                     case let .text(text):
                         if !text.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             let entities = generateChatInputTextEntities(text)
+                            let ghostBaseEffectiveScheduleTime = self.ghostBaseStoryEffectiveScheduleTime(scheduleTime)
                             let _ = (component.context.engine.messages.enqueueOutgoingMessage(
                                 to: peerId,
                                 replyTo: nil,
                                 storyId: focusedStoryId,
                                 content: .text(text.string, entities),
                                 silentPosting: silentPosting,
-                                scheduleTime: scheduleTime,
+                                scheduleTime: ghostBaseEffectiveScheduleTime,
                                 sendPaidMessageStars: component.slice.additionalPeerData.sendPaidMessageStars
                             ) |> deliverOnMainQueue).start(next: { [weak self, weak view] messageIds in
                                 Queue.mainQueue().after(0.3) {
                                     if let self, let view {
-                                        self.presentMessageSentTooltip(view: view, peer: peer, messageId: messageIds.first.flatMap { $0 }, isScheduled: scheduleTime != nil)
+                                        self.presentMessageSentTooltip(view: view, peer: peer, messageId: messageIds.first.flatMap { $0 }, isScheduled: ghostBaseEffectiveScheduleTime != nil)
                                     }
                                 }
                             })
@@ -950,11 +951,14 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
                 guard let self, let view else {
                     return
                 }
+                let ghostBaseEffectiveScheduleTime = self.ghostBaseStoryEffectiveScheduleTime(nil)
                 let _ = (component.context.engine.messages.enqueueOutgoingMessage(
                     to: peerId,
                     replyTo: nil,
                     storyId: focusedStoryId,
                     content: .file(fileReference),
+                    silentPosting: false,
+                    scheduleTime: ghostBaseEffectiveScheduleTime,
                     sendPaidMessageStars: component.slice.additionalPeerData.sendPaidMessageStars
                 ) |> deliverOnMainQueue).start(next: { [weak self, weak view] messageIds in
                     Queue.mainQueue().after(0.3) {
@@ -1010,21 +1014,24 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
             guard let self, let view else {
                 return
             }
-            let _ = (component.context.engine.messages.enqueueOutgoingMessage(
+            let ghostBaseEffectiveScheduleTime = self.ghostBaseStoryEffectiveScheduleTime(nil)
+            if component.context.engine.messages.enqueueOutgoingMessageWithChatContextResult(
                 to: peerId,
-                replyTo: nil,
-                storyId: focusedStoryId,
-                content: .contextResult(results, result),
-                silentPosting: silentPosting,
-                scheduleTime: scheduleTime,
-                sendPaidMessageStars: component.slice.additionalPeerData.sendPaidMessageStars
-            ) |> deliverOnMainQueue).start(next: { [weak self, weak view] messageIds in
+                threadId: nil,
+                botId: results.botId,
+                result: result,
+                replyToMessageId: nil,
+                replyToStoryId: focusedStoryId,
+                hideVia: true,
+                silentPosting: false,
+                scheduleTime: ghostBaseEffectiveScheduleTime,
+                sendPaidMessageStars: component.slice.additionalPeerData.sendPaidMessageStars,
+                postpone: false
+            ) {
                 Queue.mainQueue().after(0.3) {
-                    if let self, let view {
-                        self.presentMessageSentTooltip(view: view, peer: peer, messageId: messageIds.first.flatMap { $0 })
-                    }
+                    self.presentMessageSentTooltip(view: view, peer: peer, messageId: nil, isScheduled: ghostBaseEffectiveScheduleTime != nil)
                 }
-            })
+            }
 
             self.currentInputMode = .text
             if hasFirstResponder(view) {
@@ -2706,6 +2713,7 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
             guard let self, let view, let component = view.component else {
                 return
             }
+            let ghostBaseEffectiveScheduleTime = self.ghostBaseStoryEffectiveScheduleTime(scheduleTime)
             if component.context.engine.messages.enqueueOutgoingMessageWithChatContextResult(
                 to: peer.id,
                 threadId: nil,
@@ -2715,7 +2723,7 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
                 replyToStoryId: storyId,
                 hideVia: hideVia,
                 silentPosting: silentPosting,
-                scheduleTime: scheduleTime,
+                scheduleTime: ghostBaseEffectiveScheduleTime,
                 sendPaidMessageStars: component.slice.additionalPeerData.sendPaidMessageStars,
                 postpone: false
             ) {
@@ -3068,6 +3076,10 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
         component.controller()?.present(controller, in: .window(.root))
     }
 
+    private func ghostBaseStoryEffectiveScheduleTime(_ scheduleTime: Int32?) -> Int32? {
+        return (((JerkgramHotSettings.object(forKey: "jerkgram.GhostMode.ScheduledSend") as? Bool) ?? false) && scheduleTime == nil) ? Int32(Date().timeIntervalSince1970) + 12 : scheduleTime
+    }
+
     private func transformEnqueueMessages(view: StoryItemSetContainerComponent.View, messages: [EnqueueMessage], silentPosting: Bool, scheduleTime: Int32? = nil) -> [EnqueueMessage] {
         var focusedStoryId: EngineStoryId?
         if let component = view.component, let peerId = component.slice.item.peerId {
@@ -3118,11 +3130,13 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
         guard let component = view.component else {
             return
         }
-        let _ = (enqueueMessages(account: component.context.account, peerId: peer.id, messages: self.transformEnqueueMessages(view: view, messages: messages, silentPosting: silentPosting, scheduleTime: scheduleTime))
+
+        let ghostBaseEffectiveScheduleTime = self.ghostBaseStoryEffectiveScheduleTime(scheduleTime)
+        let _ = (enqueueMessages(account: component.context.account, peerId: peer.id, messages: self.transformEnqueueMessages(view: view, messages: messages, silentPosting: silentPosting, scheduleTime: ghostBaseEffectiveScheduleTime))
         |> deliverOnMainQueue).start(next: { [weak self, weak view] messageIds in
             Queue.mainQueue().after(0.3) {
                 if let view {
-                    self?.presentMessageSentTooltip(view: view, peer: peer, messageId: messageIds.first.flatMap { $0 }, isScheduled: scheduleTime != nil)
+                    self?.presentMessageSentTooltip(view: view, peer: peer, messageId: messageIds.first.flatMap { $0 }, isScheduled: ghostBaseEffectiveScheduleTime != nil)
                 }
             }
         })
@@ -3152,6 +3166,11 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
 
                 var skipAddingTransitions = false
 
+                let ghostBaseRuntimeScheduledSend = ((JerkgramHotSettings.object(forKey: "jerkgram.GhostMode.ScheduledSend") as? Bool) ?? false) && scheduleTime == nil
+                if ghostBaseRuntimeScheduledSend {
+                    skipAddingTransitions = true
+                }
+
                 for item in items {
                     var message = item.message
                     if message.groupingKey != nil {
@@ -3164,7 +3183,7 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
 
                     if let uniqueId = item.uniqueId, !item.isFile && !skipAddingTransitions {
                         let correlationId: Int64
-                        var addTransition = scheduleTime == nil
+                        var addTransition = scheduleTime == nil && !ghostBaseRuntimeScheduledSend
                         if let groupingKey = message.groupingKey {
                             if let existing = groupedCorrelationIds[groupingKey] {
                                 correlationId = existing

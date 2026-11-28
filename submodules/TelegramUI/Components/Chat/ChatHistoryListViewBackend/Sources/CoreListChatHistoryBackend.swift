@@ -1,4 +1,5 @@
 import UIKit
+import TelegramCore
 import AsyncDisplayKit
 import SwiftSignalKit
 import Display
@@ -941,6 +942,8 @@ final class CoreListChatHistoryBackend: ASDisplayNode, ChatHistoryListViewBacken
         updateOpaqueState: Any?,
         completion: @escaping (ListViewDisplayedItemRange) -> Void
     ) {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyCoreTransaction)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         if let updateOpaqueState = updateOpaqueState {
             self.opaqueTransactionState = updateOpaqueState
         }
@@ -2106,6 +2109,8 @@ private final class CoreListNodeHostView: UIView, CoreListItemView {
     }
 
     func update(width: CGFloat, transition: CoreListTransition) -> CGFloat {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyRowLayout)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         self.pendingTransition = transition
         if self.itemNode == nil || self.contentDirty || abs(width - self.lastWidth) > 0.5 {
             self.rebuild(width: width)
@@ -2137,6 +2142,8 @@ private final class CoreListNodeHostView: UIView, CoreListItemView {
     }
 
     private func rebuild(width: CGFloat) {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.historyRowBuild)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         // Full row width plus separate side insets, exactly as ListViewImpl builds these params
         // (Display/Source/ListView.swift:2384). The alternative — folding the inset into `width` — was
         // what this did before, and it cannot animate: shrinking the node re-lays its content out at

@@ -10,9 +10,7 @@ cc_library(
     srcs = [
         "third_party/rnnoise/src/rnn_vad_weights.cc",
     ],
-    cxxopts = [
-        "-std=c++17",
-    ],
+
     deps = [
     ],
     copts = [

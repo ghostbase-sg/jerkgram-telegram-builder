@@ -338,6 +338,7 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.listNodeContainer.addSubnode(self.listNode)
         
         self.listNode.displayedItemRangeChanged = { [weak self] displayedRange, opaqueTransactionState in
+            self?.jerkgramUpdateRowCorners()
             if let strongSelf = self, let visibleEntriesUpdated = strongSelf.visibleEntriesUpdated, let mergedEntries = (opaqueTransactionState as? ItemListNodeOpaqueState)?.mergedEntries {
                 if let visible = displayedRange.visibleRange {
                     let indexRange = (visible.firstIndex, visible.lastIndex)
@@ -443,8 +444,12 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         }
     
         let previousState = Atomic<ItemListNodeState?>(value: nil)
+        let previousPresentation = Atomic<ItemListPresentationData?>(value: nil)
         self.transitionDisposable.set(((state
-        |> map { presentationData, stateAndArguments -> ItemListNodeTransition in
+        |> map { [weak controller = controller] presentationData, stateAndArguments -> ItemListNodeTransition in
+            let theme = presentationData.theme.jerkgramSettingsSurfaceTheme(enabled: controller?.jerkgramSettingsSurfaceActive ?? false)
+            let presentationData = ItemListPresentationData(theme: theme, fontSize: presentationData.fontSize, strings: presentationData.strings, nameDisplayOrder: presentationData.nameDisplayOrder, dateTimeFormat: presentationData.dateTimeFormat)
+            let oldPresentation = previousPresentation.swap(presentationData)
             let (state, arguments) = stateAndArguments
             if state.entries.count > 1 {
                 for i in 1 ..< state.entries.count {
@@ -452,7 +457,7 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 }
             }
             let previous = previousState.swap(state)
-            let transition = preparedItemListNodeEntryTransition(from: previous?.entries ?? [], to: state.entries, presentationData: presentationData, arguments: arguments, presentationDataUpdated: previous?.presentationData != presentationData)
+            let transition = preparedItemListNodeEntryTransition(from: previous?.entries ?? [], to: state.entries, presentationData: presentationData, arguments: arguments, presentationDataUpdated: oldPresentation != presentationData)
             var updatedStyle: ItemListStyle?
             if previous?.style != state.style {
                 updatedStyle = state.style
@@ -653,6 +658,12 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     
     /// The list's side margins: as wide as today's, and on a side with a side strip (iPhone Duo) at least
     /// 16pt clear of the strip.
+    private func jerkgramUpdateRowCorners() {
+        self.listNode.forEachItemNode { node in
+            PresentationResourcesItemList.updateTranslucentRowCorners(node)
+        }
+    }
+
     private func listSideMargins(layout: ContainerViewLayout) -> (left: CGFloat, right: CGFloat) {
         let base: CGFloat = layout.size.width >= 320.0 ? max(16.0, floor((layout.size.width - 674.0) / 2.0)) : 0.0
         return layout.listSideMargins(base: base)
@@ -915,7 +926,7 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         self.listNode.position = CGPoint(x: layout.size.width / 2.0, y: layout.size.height / 2.0)
         
         let (duration, curve) = listViewAnimationDurationAndCurve(transition: transition)
-        self.listNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: nil, updateSizeAndInsets: ListViewUpdateSizeAndInsets(size: layout.size, insets: insets, duration: duration, curve: curve), stationaryItemRange: nil, updateOpaqueState: nil, completion: { _ in })
+        self.listNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: nil, updateSizeAndInsets: ListViewUpdateSizeAndInsets(size: layout.size, insets: insets, duration: duration, curve: curve), stationaryItemRange: nil, updateOpaqueState: nil, completion: { [weak self] _ in self?.jerkgramUpdateRowCorners() })
         
         self.updateMarginOverlays(layout: layout, listInsets: insets)
         
@@ -1158,7 +1169,7 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                             insets.right += margins.right
                               
                             let (duration, curve) = listViewAnimationDurationAndCurve(transition: .immediate)
-                            self.listNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: nil, updateSizeAndInsets: ListViewUpdateSizeAndInsets(size: layout.size, insets: insets, duration: duration, curve: curve), stationaryItemRange: nil, updateOpaqueState: nil, completion: { _ in })
+                            self.listNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: nil, updateSizeAndInsets: ListViewUpdateSizeAndInsets(size: layout.size, insets: insets, duration: duration, curve: curve), stationaryItemRange: nil, updateOpaqueState: nil, completion: { [weak self] _ in self?.jerkgramUpdateRowCorners() })
                         }
                     }
                 } else if let footerItemNode = self.footerItemNode {
@@ -1180,6 +1191,7 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
             
             self.listNode.transaction(deleteIndices: transition.entries.deletions, insertIndicesAndItems: transition.entries.insertions, updateIndicesAndItems: transition.entries.updates, options: options, scrollToItem: scrollToItem, updateOpaqueState: ItemListNodeOpaqueState(mergedEntries: transition.mergedEntries), completion: { [weak self] _ in
                 if let strongSelf = self {
+                    strongSelf.jerkgramUpdateRowCorners()
                     if !strongSelf.didSetReady {
                         strongSelf.didSetReady = true
                         strongSelf._ready.set(true)
@@ -1313,7 +1325,7 @@ open class ItemListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
     
     open func scrollToTop() {
-        self.listNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: ListViewScrollToItem(index: 0, position: .top(0.0), animated: true, curve: .Default(duration: nil), directionHint: .Up), updateSizeAndInsets: nil, stationaryItemRange: nil, updateOpaqueState: nil, completion: { _ in })
+        self.listNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: ListViewScrollToItem(index: 0, position: .top(0.0), animated: true, curve: .Default(duration: nil), directionHint: .Up), updateSizeAndInsets: nil, stationaryItemRange: nil, updateOpaqueState: nil, completion: { [weak self] _ in self?.jerkgramUpdateRowCorners() })
         self.searchNode?.scrollToTop()
     }
     

@@ -29,6 +29,9 @@ import UndoUI
 import EdgeEffect
 import GlassBarButtonComponent
 
+
+
+
 final class GiftOptionsScreenComponent: Component {
     typealias EnvironmentType = ViewControllerComponentContainer.Environment
     
@@ -148,6 +151,8 @@ final class GiftOptionsScreenComponent: Component {
                 self = .transfer
             case -4:
                 self = .resale
+            case -5:
+                self = .all // Retired category links fall back to the normal catalogue.
             default:
                 self = .stars(rawValue)
             }
@@ -678,6 +683,7 @@ final class GiftOptionsScreenComponent: Component {
                         var isLoading = false
                         switch gift {
                         case let .generic(gift):
+
                             if let _ = gift.soldOut {
                                 if let availability = gift.availability, availability.resale > 0 {
                                     ribbon = GiftItemComponent.Ribbon(
@@ -1721,6 +1727,7 @@ final class GiftOptionsScreenComponent: Component {
                     title: strings.Gift_Options_Gift_Filter_AllGifts
                 ))
                 
+                
                 if hasTransferGifts {
                     tabSelectorItems.append(TabSelectorComponent.Item(
                         id: AnyHashable(StarsFilter.transfer.rawValue),
@@ -1888,7 +1895,13 @@ final class GiftOptionsScreenComponent: Component {
                 availableProducts,
                 context.engine.payments.cachedStarGifts(),
                 self.starGiftsContext.state
-            ).start(next: { [weak self] peer, disallowedGifts, availableProducts, starGifts, profileGiftsState in
+            ).start(next: {
+                [weak self]
+                peer,
+                disallowedGifts,
+                availableProducts,
+                starGifts,
+                profileGiftsState in
                 guard let self else {
                     return
                 }
@@ -1965,7 +1978,14 @@ final class GiftOptionsScreenComponent: Component {
                     }
                 }
                 
-                var filteredStarGifts = starGifts
+                var filteredStarGifts: [StarGift]?
+
+                if let starGifts {
+                    filteredStarGifts = starGifts
+                } else {
+                    filteredStarGifts = nil
+                }
+
                 if peerId.namespace == Namespaces.Peer.CloudChannel {
                     filteredStarGifts = filteredStarGifts?.filter { gift in
                         if case let .generic(gift) = gift, let availability = gift.availability, availability.resale == 0 {

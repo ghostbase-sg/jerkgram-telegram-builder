@@ -1,3 +1,4 @@
+import Foundation
 import Postbox
 import SwiftSignalKit
 internal import TelegramApi
@@ -15,6 +16,10 @@ public final class MessageReadStats {
 }
 
 func _internal_messageReadStats(account: Account, id: MessageId) -> Signal<MessageReadStats?, NoError> {
+
+
+
+
     return account.postbox.transaction { transaction -> Peer? in
         return transaction.getPeer(id.peerId)
     }
@@ -43,8 +48,13 @@ func _internal_messageReadStats(account: Account, id: MessageId) -> Signal<Messa
                 }
             }
         } else {
+
+
+
             let readPeers: Signal<[(Int64, Int32)]?, NoError> = account.network.request(Api.functions.messages.getMessageReadParticipants(peer: inputPeer, msgId: id.id))
             |> map { result -> [(Int64, Int32)]? in
+
+
                 var items: [(Int64, Int32)] = []
                 for item in result {
                     switch item {
@@ -53,9 +63,14 @@ func _internal_messageReadStats(account: Account, id: MessageId) -> Signal<Messa
                         items.append((userId, date))
                     }
                 }
+
+                
+                
                 return items
             }
-            |> `catch` { _ -> Signal<[(Int64, Int32)]?, NoError> in
+            |> `catch` { error -> Signal<[(Int64, Int32)]?, NoError> in
+
+
                 return .single(nil)
             }
             

@@ -168,6 +168,16 @@ func chatHistoryEntriesForView(
         }
     }
     
+    // One preference snapshot per mapping, rather than one locked lookup per entry.
+    let ghostBaseShowDeleted = ((JerkgramHotSettings.object(forKey: "jerkgram.Messages.ShowDeleted") as? Bool) ?? true)
+    let ghostBaseProtectedContentEnabled = ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true)
+    let ghostBaseOneTimeSaveEnabled = ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeSave") as? Bool) ?? false)
+
+    let blockedMessageFilter = JerkgramBlockedReactionPolicy.messageFilterSnapshot(
+        accountPeerId: context.account.peerId,
+        chatPeer: chatPeer
+    )
+
     var count = 0
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
@@ -180,6 +190,12 @@ func chatHistoryEntriesForView(
         
         if pendingRemovedMessages.contains(message.id) {
             continue
+        }
+        
+        // Presentation-only filtering: Postbox contents stay untouched, so
+        // switching the option off restores the messages immediately.
+        if blockedMessageFilter?.isHidden(authorId: message.author?.id) ?? false {
+            continue loop
         }
         
         if case let .replyThread(replyThreadMessage) = location, replyThreadMessage.isForumPost {
@@ -226,7 +242,18 @@ func chatHistoryEntriesForView(
         }
         
         if skipViewOnceMedia, let minAutoremoveOrClearTimeout = message.minAutoremoveOrClearTimeout {
+            let ghostBaseOT2KeepViewOnceVisible = (ghostBaseProtectedContentEnabled && ghostBaseOneTimeSaveEnabled && message.id.peerId.namespace != Namespaces.Peer.SecretChat)
             if minAutoremoveOrClearTimeout <= 60 {
+                if !ghostBaseOT2KeepViewOnceVisible {
+                    continue loop
+                }
+            }
+        }
+        
+        if !ghostBaseShowDeleted {
+            let ghostBaseIsDeleted = ((message.attributes.first(where: { $0 is GhostBaseMessageAttribute }) as? GhostBaseMessageAttribute)?.isDeleted) ?? false
+
+            if ghostBaseIsDeleted {
                 continue loop
             }
         }

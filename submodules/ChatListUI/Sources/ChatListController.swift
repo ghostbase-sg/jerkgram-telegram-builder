@@ -1337,6 +1337,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                             return
                         }
                         
+                        self.jerkgramReorderProposal = self.jerkgramFilterSnapshot?.proposal
                         self.chatListDisplayNode.isReorderingFilters = true
                         self.isReorderingTabsValue.set(true)
                         
@@ -2445,8 +2446,14 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     public static var sharedPreviousPowerSavingEnabled: Bool?
     
+    override public func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        JerkgramPerformanceDiagnostics.shared.setVisibleRoute("chatList", owner: self)
+    }
+
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        JerkgramPerformanceDiagnostics.shared.setVisibleRoute("chatList", owner: self)
                 
         if self.powerSavingMonitoringDisposable == nil {
             self.powerSavingMonitoringDisposable = (self.context.sharedContext.automaticMediaDownloadSettings
@@ -2929,6 +2936,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        JerkgramPerformanceDiagnostics.shared.clearVisibleRoute(owner: self)
         
         self.chatListDisplayNode.mainContainerNode.updateEnableAdjacentFilterLoading(false)
         
@@ -3240,6 +3248,13 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     }
     
     override public func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        let jgLayoutStarted = JerkgramPerformanceDiagnostics.shared.isRecording ? ProcessInfo.processInfo.systemUptime : nil
+        defer {
+            if let jgLayoutStarted {
+                JerkgramPerformanceDiagnostics.shared.measure("chatList.layout", milliseconds: (ProcessInfo.processInfo.systemUptime - jgLayoutStarted) * 1000, startedAt: jgLayoutStarted, owner: 0)
+            }
+        }
+
         super.containerLayoutUpdated(layout, transition: transition)
         
         let wasInVoiceOver = self.validLayout?.inVoiceOver ?? false
@@ -3717,6 +3732,8 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         }
     }
     
+    private var jerkgramFilterSnapshot: JerkgramChatListFilterSnapshot?
+    private var jerkgramReorderProposal: JerkgramChatListFilterProposal?
     private var skipTabContainerUpdate = false
     fileprivate func reorderingDonePressed() -> Bool {
         guard let defaultFilters = self.tabContainerData else {
@@ -3746,6 +3763,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             }
         }
         
+        if let snapshot = self.jerkgramFilterSnapshot, self.jerkgramReorderProposal != nil, let ids = reorderedFilterIdsValue {
+            reorderedFilterIdsValue = snapshot.normalizedOrder(ids)
+        }
         if let reorderedFilterIdsValue, let tabContainerData = self.tabContainerData {
             var entries: [ChatListFilterTabEntry] = []
             for id in reorderedFilterIdsValue {
@@ -3766,6 +3786,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             guard let strongSelf = self else {
                 return
             }
+            strongSelf.jerkgramReorderProposal = nil
             strongSelf.skipTabContainerUpdate = false
             strongSelf.chatListDisplayNode.isReorderingFilters = false
             strongSelf.isReorderingTabsValue.set(false)
@@ -3778,7 +3799,12 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                 strongSelf.updateLayout(layout: layout, transition: .animated(duration: 0.2, curve: .easeInOut))
             }
         }
-        if let reorderedFilterIds = reorderedFilterIdsValue {
+        if let reorderedFilterIds = reorderedFilterIdsValue, let proposal = self.jerkgramReorderProposal {
+            let _ = (self.context.engine.peers.updateJerkgramChatListFilterOrder(ids: reorderedFilterIds, proposal: proposal)
+            |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
+                self?.reloadFilters(firstUpdate: completion)
+            })
+        } else if let reorderedFilterIds = reorderedFilterIdsValue {
             let _ = (self.context.engine.peers.updateChatListFiltersInteractively { stateFilters in
                 var updatedFilters: [ChatListFilter] = []
                 for id in reorderedFilterIds {
@@ -4107,19 +4133,17 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     private var initializedFilters = false
     private func reloadFilters(firstUpdate: (() -> Void)? = nil) {
-        let filterItems = chatListFilterItems(context: self.context)
+        let filterItems = jerkgramChatListFilterItems(context: self.context)
         var notifiedFirstUpdate = false
-        self.filterDisposable.set((combineLatest(queue: .mainQueue(),
-            filterItems,
-            self.context.account.postbox.peerView(id: self.context.account.peerId),
-            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
-        )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, peerView, limits in
+        self.filterDisposable.set((filterItems
+        |> deliverOnMainQueue).startStrict(next: { [weak self] snapshot, countAndFilterItems in
             guard let strongSelf = self else {
                 return
             }
             
-            let isPremium = peerView.peers[peerView.peerId]?.isPremium
+            strongSelf.jerkgramFilterSnapshot = snapshot
+            let isPremium = snapshot.isPremium
+            let limits = snapshot.limits
             strongSelf.isPremium = isPremium ?? false
             
             let (_, items) = countAndFilterItems
@@ -4128,7 +4152,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             for (filter, unreadCount, hasUnmutedUnread) in items {
                 switch filter {
                     case .allChats:
-                        if let isPremium = isPremium, !isPremium && filterItems.count > 0 {
+                        if let isPremium = isPremium, !isPremium && !snapshot.localActive && filterItems.count > 0 {
                             filterItems.insert(.all(unreadCount: 0), at: 0)
                         } else {
                             filterItems.append(.all(unreadCount: 0))
@@ -4155,9 +4179,15 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             
             var selectedEntryId = !strongSelf.initializedFilters ? firstItemEntryId : strongSelf.chatListDisplayNode.mainContainerNode.currentItemFilter
             var resetCurrentEntry = false
+            if snapshot.localActive, case let .filter(id) = selectedEntryId, !snapshot.allowedIds.contains(id) {
+                selectedEntryId = .all
+                resetCurrentEntry = true
+            }
             if !resolvedItems.contains(where: { $0.id == selectedEntryId }) {
                 resetCurrentEntry = true
-                if let tabContainerData = strongSelf.tabContainerData {
+                if snapshot.localActive {
+                    selectedEntryId = .all
+                } else if let tabContainerData = strongSelf.tabContainerData {
                     var found = false
                     if let index = tabContainerData.0.firstIndex(where: { $0.id == selectedEntryId }) {
                         for i in (0 ..< index - 1).reversed() {
@@ -4183,7 +4213,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                 switch item.0 {
                     case .allChats:
                         hasAllChats = true
-                        if let isPremium = isPremium, !isPremium && availableFilters.count > 0 {
+                        if let isPremium = isPremium, !isPremium && !snapshot.localActive && availableFilters.count > 0 {
                             availableFilters.insert(.all, at: 0)
                         } else {
                             availableFilters.append(.all)
@@ -4199,7 +4229,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             
             if isPremium == nil && items.isEmpty {
                 strongSelf.mainReady.set(strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.ready)
-            } else if !strongSelf.initializedFilters {
+            } else if !strongSelf.initializedFilters && snapshot.startupReady {
                 if selectedEntryId != strongSelf.chatListDisplayNode.mainContainerNode.currentItemFilter {
                     strongSelf.chatListDisplayNode.mainContainerNode.switchToFilter(id: selectedEntryId, animated: false, completion: { [weak self] in
                         if let strongSelf = self {
@@ -6936,8 +6966,9 @@ private final class ChatListLocationContext {
         let peerStatus: Signal<NetworkStatusTitle.Status?, NoError>
         switch self.location {
         case .chatList(.root):
-            peerStatus = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
-            |> map { peer -> NetworkStatusTitle.Status? in
+            peerStatus = context.jerkgramLocalAppearance.updates
+            |> map { snapshot -> NetworkStatusTitle.Status? in
+                let peer = context.jerkgramLocalAppearance.project(snapshot.ownUser.map(EnginePeer.user), snapshot: snapshot)
                 guard case let .user(user) = peer else {
                     return nil
                 }

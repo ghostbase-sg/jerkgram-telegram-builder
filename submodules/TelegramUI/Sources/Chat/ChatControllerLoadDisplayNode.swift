@@ -130,6 +130,12 @@ import ComponentDisplayAdapters
 import UIKitRuntimeUtils
 import ChatHistoryListViewBackend
 
+
+private func ghostBaseV10NSaveSourcePeerId(_ peerId: EnginePeer.Id, source: String) {
+    // Retired source-peer diagnostics; no persistence on chat entry.
+}
+
+
 extension ChatControllerImpl {
     func reloadChatLocation(chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, historyNode: ChatHistoryListNodeImpl, apply: @escaping ((ContainedViewLayoutTransition?) -> Void) -> Void) {
         self.contentDataReady.set(false)
@@ -867,6 +873,7 @@ extension ChatControllerImpl {
         }
         
         if let peerId = self.chatLocation.peerId {
+            ghostBaseV10NSaveSourcePeerId(peerId, source: "ChatControllerLoadDisplayNode")
             self.chatThemePromise.set(self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.ChatTheme(id: peerId)))
             let chatWallpaper = self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Wallpaper(id: peerId))
             |> take(1)
@@ -1976,7 +1983,10 @@ extension ChatControllerImpl {
                 strongSelf.commitPurposefulAction()
                 if let forwardMessageIdsSet = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds {
                     let forwardMessageIds = Array(forwardMessageIdsSet).sorted()
-                    strongSelf.forwardMessages(messageIds: forwardMessageIds)
+                    strongSelf.forwardMessages(
+                        messageIds: forwardMessageIds,
+                        options: strongSelf.presentationInterfaceState.interfaceState.forwardOptionsState
+                    )
                 }
             }
         }, forwardCurrentForwardMessages: { [weak self] in
@@ -4612,7 +4622,7 @@ extension ChatControllerImpl {
                 break
             }
 
-            if useSystemTranslation {
+            if useSystemTranslation && !(jerkgramEnhancedTranslationEnabled(context: self.context) && (self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat || !self.context.isPremium)) {
                 presentTranslateScreen(
                     context: self.context,
                     text: text.string,
@@ -4650,6 +4660,7 @@ extension ChatControllerImpl {
                             }
                         }),
                         inputText: .plain(text: text.string, entities: entities),
+                                localOnly: self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat,
                         copyResult: nil,
                         translateChat: nil
                     ))
@@ -4689,15 +4700,21 @@ extension ChatControllerImpl {
             }
             
             let updatedFilter = update(self.presentationInterfaceState.historyFilter)
+            guard updatedFilter != self.presentationInterfaceState.historyFilter else { return }
+            self.jerkgramHistoryFilterRequestGeneration &+= 1
+            let filterGeneration = self.jerkgramHistoryFilterRequestGeneration
             
             let apply: () -> Void = { [weak self] in
-                guard let self else {
+                guard let self, self.jerkgramHistoryFilterRequestGeneration == filterGeneration else {
                     return
                 }
                 
                 self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
                     var state = state.updatedHistoryFilter(updatedFilter)
-                    if let updatedFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: updatedFilter.customTag) {
+                    if updatedFilter?.localSavedTagId != nil {
+                        state = state.updatedSearch(nil).updatedDisplayHistoryFilterAsList(false)
+                    }
+                    if let updatedFilter, let cloudTag = updatedFilter.customTag, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: cloudTag) {
                         if let search = state.search, search.domain != .tag(reaction) {
                             state = state.updatedSearch(ChatSearchData())
                         } else if state.search == nil {
@@ -4708,8 +4725,8 @@ extension ChatControllerImpl {
                 })
             }
             
-            if let updatedFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: updatedFilter.customTag) {
-                let tag = updatedFilter.customTag
+            if let updatedFilter, let cloudTag = updatedFilter.customTag, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: cloudTag) {
+                let tag = cloudTag
                 
                 let _ = (self.context.engine.data.get(
                     TelegramEngine.EngineData.Item.Messages.ReactionTagMessageCount(peerId: self.context.account.peerId, threadId: self.chatLocation.threadId, reaction: reaction)
@@ -4955,6 +4972,45 @@ extension ChatControllerImpl {
         self.displayNodeDidLoad()
     }
     
+
+private func jerkgramBuild135VisibleUnreadCount(
+    account: Account,
+    peerId: EnginePeer.Id?,
+    stockCount: Int
+) -> Signal<Int, NoError> {
+    guard stockCount > 0, let peerId else {
+        return .single(stockCount)
+    }
+    return account.postbox.transaction { transaction -> Int in
+        guard let chatPeer = transaction.getPeer(peerId),
+              JerkgramBlockedReactionPolicy.isGroupChat(chatPeer),
+              JerkgramBlockedReactionPolicy.hideBlockedMessages(accountPeerId: account.peerId) else {
+            return stockCount
+        }
+        let requestedCount = min(512, max(64, stockCount + 32))
+        let historyView = transaction.getMessagesHistoryViewState(
+            input: .single(peerId: peerId, threadId: nil),
+            ignoreMessagesInTimestampRange: nil,
+            ignoreMessageIds: Set(),
+            count: requestedCount,
+            clipHoles: true,
+            anchor: .upperBound,
+            namespaces: .just(Set([Namespaces.Message.Cloud]))
+        )
+        var hiddenUnreadCount = 0
+        for entry in historyView.entries where !entry.isRead && entry.message.flags.contains(.Incoming) {
+            if JerkgramBlockedReactionPolicy.isMessageHidden(
+                accountPeerId: account.peerId,
+                chatPeer: chatPeer,
+                message: entry.message
+            ) {
+                hiddenUnreadCount += 1
+            }
+        }
+        return max(0, stockCount - hiddenUnreadCount)
+    }
+}
+
     func setupChatHistoryNode(historyNode: ChatHistoryListNodeImpl) {
         self.historyStateDisposable?.dispose()
         self.historyStateDisposable = historyNode.historyState.get().startStrict(next: { [weak self] state in
@@ -4976,7 +5032,20 @@ extension ChatControllerImpl {
             let peerId = self.chatLocation.peerId
             if let subject = self.subject, case .scheduledMessages = subject {
             } else {
-                let throttledUnreadCountSignal = self.context.chatLocationUnreadCount(for: self.chatLocation, contextHolder: self.chatLocationContextHolder)
+                let throttledUnreadCountSignal = combineLatest(
+                    self.context.chatLocationUnreadCount(for: self.chatLocation, contextHolder: self.chatLocationContextHolder),
+                    JerkgramBlockedReactionPolicy.presentationUpdates
+                )
+                |> mapToSignal { [weak self] count, _ -> Signal<Int, NoError> in
+                    guard let self else {
+                        return .single(count)
+                    }
+                    return jerkgramBuild135VisibleUnreadCount(
+                        account: self.context.account,
+                        peerId: self.chatLocation.peerId,
+                        stockCount: count
+                    )
+                }
                 |> mapToThrottled { value -> Signal<Int, NoError> in
                     return .single(value) |> then(.complete() |> delay(0.2, queue: Queue.mainQueue()))
                 }

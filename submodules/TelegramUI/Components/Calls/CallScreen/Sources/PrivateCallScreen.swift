@@ -264,6 +264,9 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
     public var restoreUIForPictureInPicture: ((@escaping (Bool) -> Void) -> Void)?
     public var conferenceAddParticipant: (() -> Void)?
     
+    public var ghostBaseBackdropEnabled:
+        Bool = false
+    
     private let pipView: PrivateCallPictureInPictureView
     private var pipContentSource: AnyObject?
     private var pipVideoCallViewController: UIViewController?
@@ -811,7 +814,37 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
         }
         self.backgroundLayer.update(stateIndex: backgroundStateIndex, isEnergySavingEnabled: params.state.isEnergySavingEnabled, transition: transition)
         
-        let backgroundAlpha = self.isAnimatedOutToGroupCall ? 0.0 : 1.0
+        let backgroundAlpha =
+            (
+                self.isAnimatedOutToGroupCall
+                || self.ghostBaseBackdropEnabled
+            )
+            ? 0.0
+            : 1.0
+
+        //
+        // blurredLayer is also the material
+        // revealed by Telegram's native
+        // call-button masks.
+        //
+        // Keep that layer alive. Hide only
+        // the fullscreen stock/blob backdrop.
+        genericAlphaTransition.setAlpha(
+            layer:
+                self.backgroundLayer
+                    .blurredLayer,
+            alpha:
+                1.0
+        )
+
+        genericAlphaTransition.setAlpha(
+            layer:
+                self.blobBackgroundLayer,
+            alpha:
+                self.ghostBaseBackdropEnabled
+                ? 0.0
+                : 1.0
+        )
         if CGFloat(self.backgroundLayer.opacity) != backgroundAlpha {
             genericAlphaTransition.setAlpha(layer: self.backgroundLayer, alpha: backgroundAlpha, completion: { [weak self] _ in
                 guard let self else {

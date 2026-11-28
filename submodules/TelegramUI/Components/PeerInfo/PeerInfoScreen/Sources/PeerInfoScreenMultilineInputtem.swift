@@ -3,6 +3,7 @@ import UIKit
 import AsyncDisplayKit
 import Display
 import TelegramPresentationData
+import TelegramUIPreferences
 import ItemListUI
 import AccountContext
 
@@ -67,7 +68,12 @@ final class PeerInfoScreenMultilineInputItemNode: PeerInfoScreenItemNode {
         
         self.bottomSeparatorNode.backgroundColor = presentationData.theme.list.itemBlocksSeparatorColor
         
-        let inputItem = ItemListMultilineInputItem(presentationData: ItemListPresentationData(presentationData), systemStyle: .glass, text: item.text, placeholder: item.placeholder, maxLength: item.maxLength.flatMap { ItemListMultilineInputItemTextLimit(value: $0, display: true) }, sectionId: 0, style: .blocks, returnKeyType: .done, textUpdated: { updatedText in
+        let inputItem = ItemListMultilineInputItem(presentationData: ItemListPresentationData(presentationData), systemStyle: .glass,
+            // `systemStyle` only controls corners/insets. Supply an explicit
+            // tint for this one profile-bio field so the generic `.blocks`
+            // renderer cannot replace it with Telegram's opaque list card.
+            backgroundColor: (GhostBaseGlassStyle.isEnabled && GhostBaseGlassStyle.allowsTransparentSurfaces) ? .clear : nil,
+            text: item.text, placeholder: item.placeholder, maxLength: item.maxLength.flatMap { ItemListMultilineInputItemTextLimit(value: $0, display: true) }, sectionId: 0, style: .blocks, returnKeyType: .done, textUpdated: { updatedText in
             item.textUpdated(updatedText)
         }, action: {
             item.action()
@@ -113,7 +119,15 @@ final class PeerInfoScreenMultilineInputItemNode: PeerInfoScreenItemNode {
         let hasTopCorners = hasCorners && topItem == nil
         let hasBottomCorners = hasCorners && bottomItem == nil
         
-        self.maskNode.image = hasCorners ? PresentationResourcesItemList.cornersImage(presentationData.theme, top: hasTopCorners, bottom: hasBottomCorners, glass: true) : nil
+        // `cornersImage(..., glass: true)` is an opaque corner raster. Over a
+        // translucent bio editor its filler remains visible as lower-corner
+        // triangles. The section container already owns the rounded clipping,
+        // so glass must not draw a second corner layer here.
+        if (GhostBaseGlassStyle.isEnabled && GhostBaseGlassStyle.allowsTransparentSurfaces) {
+            self.maskNode.image = nil
+        } else {
+            self.maskNode.image = hasCorners ? PresentationResourcesItemList.cornersImage(presentationData.theme, top: hasTopCorners, bottom: hasBottomCorners, glass: true) : nil
+        }
         transition.updateFrame(node: self.maskNode, frame: CGRect(origin: CGPoint(x: safeInsets.left, y: 0.0), size: CGSize(width: width - safeInsets.left - safeInsets.right, height: height)))
         self.bottomSeparatorNode.isHidden = hasBottomCorners
         

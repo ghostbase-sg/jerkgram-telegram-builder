@@ -1914,7 +1914,11 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                         customAvatarIconView.removeFromSuperview()
                     }
                     
-                    strongSelf.backgroundNode.isHidden = !item.displayDecorations
+                    // displayBackground is intentionally false for the
+                    // decorations pass re-enable their opaque stock cell.
+                    strongSelf.backgroundNode.isHidden =
+                        !item.displayDecorations || !item.displayBackground
+                    strongSelf.highlightedBackgroundNode.isHidden = !item.displayDecorations || !item.highlightable
                     
                     strongSelf.updateLayout(size: layout.contentSize, leftInset: params.leftInset, rightInset: params.rightInset)
                     

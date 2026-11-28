@@ -425,6 +425,9 @@ struct FetchMessageHistoryHoleResult: Equatable {
 /// `pendingReferences`: where a fill that stores before resolving registers the reply targets and stories it is
 /// fetching, so the views it feeds draw them as skeletons. Fills nobody is looking at pass nil.
 func fetchMessageHistoryHole(accountPeerId: PeerId, source: FetchMessageHistoryHoleSource, postbox: Postbox, peerInput: FetchMessageHistoryHoleThreadInput, namespace: MessageId.Namespace, direction: MessageHistoryViewRelativeHoleDirection, space: MessageHistoryHoleOperationSpace, count rawCount: Int, pendingReferences: PendingMessageReferences? = nil) -> Signal<FetchMessageHistoryHoleResult?, NoError> {
+    // Bot accounts keep locally delivered history; user-only history rejection
+    // must never be interpreted as an empty history or clear cached messages.
+    if ghostBaseIsBotAccount(accountPeerId) { return .single(nil) }
     let count = min(100, rawCount)
     
     return postbox.stateView()

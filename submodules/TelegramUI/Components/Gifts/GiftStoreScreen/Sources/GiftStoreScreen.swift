@@ -1272,7 +1272,7 @@ final class GiftStoreScreenComponent: Component {
             guard let component = self.component, let starsContext = component.context.starsContext, let tonContext = component.context.tonContext, let controller = self.environment?.controller() else {
                 return
             }
-            let tonBalance = tonContext.currentState?.balance.value ?? 0
+            let tonBalance = JerkgramLocalGramBalance.visualBalance(accountPeerId: component.context.account.peerId.toInt64()) ?? tonContext.currentState?.balance.value ?? 0
             if tonBalance == 0 {
                 let starsController = component.context.sharedContext.makeStarsTransactionsScreen(context: component.context, starsContext: starsContext)
                 controller.push(starsController)
@@ -1286,12 +1286,12 @@ final class GiftStoreScreenComponent: Component {
             let items: Signal<[ContextMenuItem], NoError> = combineLatest(
                 queue: Queue.mainQueue(),
                 starsContext.state,
-                tonContext.state
+                JerkgramLocalGramBalance.displayedBalance(accountPeerId: component.context.account.peerId.toInt64(), native: tonContext.state |> map { $0?.balance.value ?? 0 })
             )
             |> take(1)
             |> map { [weak self] starsState, tonState -> [ContextMenuItem] in
                 let starsBalance = starsState?.balance ?? .zero
-                let tonBalance = tonState?.balance.value ?? 0
+                let tonBalance = tonState
                 
                 var items: [ContextMenuItem] = []
                 
@@ -1649,3 +1649,4 @@ private final class GiftStoreReferenceContentSource: ContextReferenceContentSour
         return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds)
     }
 }
+

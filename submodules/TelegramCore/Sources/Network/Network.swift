@@ -916,6 +916,7 @@ public final class Network: NSObject {
     private let rustEngineDisabled: Atomic<Bool>
     private let rustEngineWaitsForWebProxy: Atomic<Bool>
     let mainSession: NetworkEngineSession
+    let botBridgeRegistration = BotBridgeScopeRegistration()
     let requestService: NetworkEngineRequestService
     let basePath: String
     private let mainSessionDelegate: NetworkMainSessionDelegate
@@ -1071,6 +1072,7 @@ public final class Network: NSObject {
             Logger.shared.log("Network", "contextLoggedOut")
             self?.loggedOut?()
         }, contextPermanentKeyUnknown: { [weak self] datacenterId, authKeyId in
+            self?.botBridgeRegistration.lifecycle(.authKeyUnknown)
             self?.permanentKeyUnknown?(datacenterId, authKeyId)
         })
         self.networkHelper = networkHelper
@@ -1372,9 +1374,11 @@ public final class Network: NSObject {
         }
     }
     
-    func requestWithAdditionalInfo<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), info: NetworkRequestAdditionalInfo, tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<NetworkRequestResult<T>, MTRpcError> {
+    func requestWithAdditionalInfo<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), info: NetworkRequestAdditionalInfo, tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil, diagnosticContext: BotBridgeOperationContext? = nil) -> Signal<NetworkRequestResult<T>, MTRpcError> {
         let requestService = self.requestService
-        return Signal { [requestService] subscriber in
+        let botBridgeRegistration = self.botBridgeRegistration
+        return Signal { [requestService, botBridgeRegistration] subscriber in
+            let observation = botBridgeRegistration.begin(method: data.0.name, context: diagnosticContext)
             let request = NetworkEngineRequest(
                 payload: data.1.makeData(),
                 metadata: WrappedRequestMetadata(metadata: WrappedFunctionDescription(data.0), tag: tag),
@@ -1389,6 +1393,7 @@ public final class Network: NSObject {
                 shouldContinueAfterError: networkRequestErrorPolicy(automaticFloodWait: automaticFloodWait, onFloodWaitError: onFloodWaitError, failOnServerErrors: false),
                 dependsOn: networkRequestDependency(tag: tag),
                 acknowledged: {
+                    observation?.acknowledge()
                     if info.contains(.acknowledgement) {
                         subscriber.putNext(.acknowledged)
                     }
@@ -1402,25 +1407,35 @@ public final class Network: NSObject {
                     switch result {
                     case let .success(response):
                         if let result = (response.result as! BoxedMessage).body as? T {
+                            observation?.finish(.result)
                             subscriber.putNext(.result(result))
                             subscriber.putCompletion()
                         }
                         else {
+                            observation?.finish(.parseFailure, errorCode: 500)
                             subscriber.putError(MTRpcError(errorCode: 500, errorDescription: "TL_VERIFICATION_ERROR"))
                         }
                     case let .failure(failure):
+                        observation?.finish(.rpcFailure, errorCode: failure.error.errorCode)
                         subscriber.putError(failure.error)
                     }
                 }
             )
             
-            return requestService.add(request)
+            let disposable = requestService.add(request)
+            guard let observation = observation else { return disposable }
+            return ActionDisposable {
+                observation.cancel()
+                disposable.dispose()
+            }
         }
     }
     
-    func request<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<T, MTRpcError> {
+    func request<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil, diagnosticContext: BotBridgeOperationContext? = nil) -> Signal<T, MTRpcError> {
         let requestService = self.requestService
-        return Signal { [requestService] subscriber in
+        let botBridgeRegistration = self.botBridgeRegistration
+        return Signal { [requestService, botBridgeRegistration] subscriber in
+            let observation = botBridgeRegistration.begin(method: data.0.name, context: diagnosticContext)
             let request = NetworkEngineRequest(
                 payload: data.1.makeData(),
                 metadata: WrappedRequestMetadata(metadata: WrappedFunctionDescription(data.0), tag: tag),
@@ -1440,19 +1455,27 @@ public final class Network: NSObject {
                     switch result {
                     case let .success(response):
                         if let result = (response.result as! BoxedMessage).body as? T {
+                            observation?.finish(.result)
                             subscriber.putNext(result)
                             subscriber.putCompletion()
                         }
                         else {
+                            observation?.finish(.parseFailure, errorCode: 500)
                             subscriber.putError(MTRpcError(errorCode: 500, errorDescription: "TL_VERIFICATION_ERROR"))
                         }
                     case let .failure(failure):
+                        observation?.finish(.rpcFailure, errorCode: failure.error.errorCode)
                         subscriber.putError(failure.error)
                     }
                 }
             )
             
-            return requestService.add(request)
+            let disposable = requestService.add(request)
+            guard let observation = observation else { return disposable }
+            return ActionDisposable {
+                observation.cancel()
+                disposable.dispose()
+            }
         }
     }
     

@@ -18,7 +18,17 @@ import EmojiStatusComponent
 import GalleryUI
 import HierarchyTrackingLayer
 
+// Same paired override as chat capture; native protection remains authoritative when off.
+enum JerkgramProfileCapturePolicy {
+    static func isProtected(nativeProtected: Bool) -> Bool {
+        let allowCapture = ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true)
+            && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true)
+        return nativeProtected && !allowCapture
+    }
+}
+
 final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
+    weak var performanceProbe: JerkgramProfilePerformanceProbe?
     let context: AccountContext
     
     let containerNode: ContextControllerSourceNode
@@ -29,6 +39,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
     var markupNode: AvatarVideoNode?
     var iconView: ComponentView<Empty>?
     private var videoContent: NativeVideoContent?
+    private var videoCaptureProtected = false
     private var videoStartTimestamp: Double?
     
     private let hierarchyTrackingLayer = HierarchyTrackingLayer()
@@ -264,16 +275,38 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
     }
         
     func updateTransitionFraction(_ fraction: CGFloat, transition: ContainedViewLayoutTransition) {
+        let timing = self.performanceProbe?.begin(.transition)
+        defer { if let timing { self.performanceProbe?.end(.transition, timing) } }
         if let videoNode = self.videoNode {
             if case .immediate = transition, fraction == 1.0 {
                 return
             }
-            if fraction > 0.0 {
+
+            //
+            // V11O:
+            // Fullscreen background and circular avatar share the same
+            // is enabled this node must not pause that shared playback.
+            let preferencesTiming = self.performanceProbe?.begin(.preferences)
+            let animatedBackgroundEnabled = GhostBaseGlassStyle.profileAnimatedBackgroundEnabled
+            let keepVideoAlive = animatedBackgroundEnabled
+            if let preferencesTiming { self.performanceProbe?.end(.preferences, preferencesTiming) }
+
+            if keepVideoAlive {
+                let timing = self.performanceProbe?.begin(.play)
+                videoNode.play()
+                if let timing { self.performanceProbe?.end(.play, timing) }
+            } else if fraction > 0.0 {
                 videoNode.pause()
             } else {
                 videoNode.play()
             }
-            transition.updateAlpha(node: videoNode, alpha: 1.0 - fraction)
+
+            let alphaTiming = self.performanceProbe?.begin(.alpha)
+            transition.updateAlpha(
+                node: videoNode,
+                alpha: 1.0 - fraction
+            )
+            if let alphaTiming { self.performanceProbe?.end(.alpha, alphaTiming) }
         }
         if let markupNode = self.markupNode {
             if case .immediate = transition, fraction == 1.0 {
@@ -484,8 +517,9 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                     markupNode.updateVisibility(true)
                 } else if threadInfo == nil, let video = videoRepresentations.last, let peerReference = PeerReference(peer) {
                     let videoFileReference = FileMediaReference.avatarList(peer: peerReference, media: TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: 0), partialReference: nil, resource: video.representation.resource, previewRepresentations: representations.map { $0.representation }, videoThumbnails: [], immediateThumbnailData: immediateThumbnailData, mimeType: "video/mp4", size: nil, attributes: [.Animated, .Video(duration: 0, size: video.representation.dimensions, flags: [], preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: []))
-                    let videoContent = NativeVideoContent(id: .profileVideo(videoId, nil), userLocation: .other, fileReference: videoFileReference, streamVideo: isMediaStreamable(resource: video.representation.resource) ? .conservative : .none, loopVideo: true, enableSound: false, fetchAutomatically: true, onlyFullSizeThumbnail: false, useLargeThumbnail: true, autoFetchFullSizeThumbnail: true, startTimestamp: video.representation.startTimestamp, continuePlayingWithoutSoundOnLostAudioSession: false, placeholderColor: .clear, captureProtected: peer.isCopyProtectionEnabled, storeAfterDownload: nil)
-                    if videoContent.id != self.videoContent?.id {
+                    let captureProtected = JerkgramProfileCapturePolicy.isProtected(nativeProtected: peer.isCopyProtectionEnabled)
+                    let videoContent = NativeVideoContent(id: .profileVideo(videoId, peer.isCopyProtectionEnabled && !captureProtected ? "jerkgram-capture-allowed" : nil), userLocation: .other, fileReference: videoFileReference, streamVideo: isMediaStreamable(resource: video.representation.resource) ? .conservative : .none, loopVideo: true, enableSound: false, fetchAutomatically: true, onlyFullSizeThumbnail: false, useLargeThumbnail: true, autoFetchFullSizeThumbnail: true, startTimestamp: video.representation.startTimestamp, continuePlayingWithoutSoundOnLostAudioSession: false, placeholderColor: .clear, captureProtected: captureProtected, storeAfterDownload: nil)
+                    if videoContent.id != self.videoContent?.id || self.videoCaptureProtected != captureProtected {
                         self.videoNode?.removeFromSupernode()
                         
                         if self.hierarchyTrackingLayer.isInHierarchy {
@@ -522,6 +556,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                             }
                             
                             self.videoContent = videoContent
+                            self.videoCaptureProtected = captureProtected
                             self.videoNode = videoNode
                             
                             let maskPath: UIBezierPath

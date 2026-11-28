@@ -221,6 +221,10 @@ public final class AccountStateManager {
             return self.eventHub.reactionNotifications
         }
         
+        func jerkgramDisplayPortableCopyFailure(text: String) {
+            self.eventHub.jerkgramDisplayPortableCopyFailure(text: text)
+        }
+
         public var displayAlerts: Signal<[(text: String, isDropAuth: Bool)], NoError> {
             return self.eventHub.displayAlerts
         }
@@ -358,6 +362,8 @@ public final class AccountStateManager {
         
         let appliedQtsPromise = Promise<Int32?>(nil)
         private let appliedQtsDisposable = MetaDisposable()
+        private let botBridgeStartDisposable = MetaDisposable()
+        private var botBridgeHistory: BotBridgeHistoryController?
         
         init(
             queue: Queue,
@@ -407,6 +413,8 @@ public final class AccountStateManager {
             self.updateServiceDisposable.dispose()
             self.appliedQtsDisposable.dispose()
             self.accountResetDisposable.dispose()
+            self.botBridgeStartDisposable.dispose()
+            self.botBridgeHistory?.cancel(reason: .cancelled)
         }
         
         public func reset() {
@@ -765,6 +773,27 @@ public final class AccountStateManager {
             }
         }
 
+        func jerkgramStartBotBridgeHistory(recordId: Int64, lifetime: BotBridgeLifetime, admit: @escaping (String) -> Bool, event: @escaping (BotBridgeHistoryEvent) -> Void) {
+            guard self.botBridgeHistory == nil, lifetime.isActive else { return }
+            let accountPeerId = self.accountPeerId
+            self.botBridgeStartDisposable.set((self.postbox.transaction { transaction -> (BotBridgeHistoryProgress, BotBridgeCursor?)? in
+                guard let progress = jerkgramPrepareBotBridgeHistory(transaction: transaction, owner: recordId, accountPeerId: accountPeerId, lifetime: lifetime) else { return nil }
+                let live = botBridgeObservedLive(transaction: transaction)
+                return (progress, live)
+            } |> deliverOn(self.queue)).start(next: { [weak self] prepared in
+                guard let self = self, let (progress, live) = prepared, lifetime.isActive, self.botBridgeHistory == nil else { return }
+                guard admit(progress.generation), lifetime.isActive else { return }
+                let controller = BotBridgeHistoryController(queue: self.queue, postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, initialProgress: progress, removed: self.messagesRemovedContext, lifetime: lifetime, event: event)
+                self.botBridgeHistory = controller
+                controller.observeLive(live)
+                controller.start()
+            }))
+        }
+        func jerkgramCancelBotBridgeHistory(reason: BotBridgeHistoryReason) {
+            self.botBridgeStartDisposable.dispose()
+            self.botBridgeHistory?.cancel(reason: reason)
+        }
+
         public func standalonePollDifference() -> Signal<Bool, NoError> {
             let queue = self.queue
 
@@ -945,6 +974,7 @@ public final class AccountStateManager {
         }
     }
     
+    private let botBridgeLifetime = BotBridgeLifetime()
     private let impl: QueueLocalObject<Impl>
     
     public let accountPeerId: PeerId
@@ -970,6 +1000,12 @@ public final class AccountStateManager {
         }
     }
     
+    func jerkgramDisplayPortableCopyFailure(text: String) {
+        self.impl.with { impl in
+            impl.jerkgramDisplayPortableCopyFailure(text: text)
+        }
+    }
+
     public var displayAlerts: Signal<[(text: String, isDropAuth: Bool)], NoError> {
         return self.impl.signalWith { impl, subscriber in
             return impl.displayAlerts.start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion)
@@ -1391,6 +1427,18 @@ public final class AccountStateManager {
         }
     }
     
+    func jerkgramStartBotBridgeHistory(recordId: Int64, admit: @escaping (String) -> Bool = { _ in true }, event: @escaping (BotBridgeHistoryEvent) -> Void = { _ in }) {
+        let lifetime = self.botBridgeLifetime
+        self.impl.with { impl in
+            impl.jerkgramStartBotBridgeHistory(recordId: recordId, lifetime: lifetime, admit: admit, event: event)
+        }
+    }
+    func jerkgramCancelBotBridgeHistory(reason: BotBridgeHistoryReason) {
+        // Invalidate before hopping to the manager queue or waiting on Postbox.
+        self.botBridgeLifetime.cancel()
+        self.impl.with { impl in impl.jerkgramCancelBotBridgeHistory(reason: reason) }
+    }
+
     public static func extractIncomingCallUpdate(data: Data) -> IncomingCallUpdate? {
         var rawData = data
         let reader = BufferReader(Buffer(data: data))

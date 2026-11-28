@@ -1972,7 +1972,8 @@ public class VideoMessageCameraScreen: ViewController {
                 if skipAction {
                     return
                 }
-                self.isSendingImmediately = true
+                let ghostBaseRuntimeScheduledSend = ((JerkgramHotSettings.object(forKey: "jerkgram.GhostMode.ScheduledSend") as? Bool) ?? false) && scheduleTime == nil
+                self.isSendingImmediately = !ghostBaseRuntimeScheduledSend
                 self.waitingForNextResult = true
                 self.node.stopRecording.invoke(Void())
             } else {

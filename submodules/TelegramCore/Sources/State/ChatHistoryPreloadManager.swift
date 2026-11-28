@@ -96,6 +96,10 @@ private final class HistoryPreloadEntry: Comparable {
     }
     
     func startIfNeeded(postbox: Postbox, accountPeerId: PeerId, download: Signal<Download, NoError>, queue: Queue) {
+        if ghostBaseIsBotAccount(accountPeerId) {
+            self.isStarted = true
+            return
+        }
         if !self.isStarted {
             self.isStarted = true
             

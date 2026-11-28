@@ -3146,9 +3146,7 @@ objc_library(
         ":field_trials_header",
         "//third-party/webrtc/absl",
     ],
-    cxxopts = [
-        "-std=c++17",
-    ],
+
     sdk_frameworks = [
         "AVFoundation",
         "AudioToolbox",
@@ -3198,9 +3196,7 @@ cc_library(
         "-DRTC_DISABLE_TRACE_EVENTS",
         "-DRTC_DISABLE_METRICS",
     ] + arch_specific_cflags + optimization_flags,
-    cxxopts = [
-        "-std=c++17",
-    ],
+
     deps = [
         "//third-party/boringssl:crypto",
         "//third-party/boringssl:ssl",

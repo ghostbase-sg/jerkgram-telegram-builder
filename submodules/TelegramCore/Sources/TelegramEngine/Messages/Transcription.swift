@@ -4,6 +4,73 @@ import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
 
+private func ghostBaseMergeTranscriptionTextV11H(
+    previous: String,
+    incoming: String
+) -> String {
+    let previous = previous.trimmingCharacters(
+        in: .whitespacesAndNewlines
+    )
+    let incoming = incoming.trimmingCharacters(
+        in: .whitespacesAndNewlines
+    )
+
+    if previous.isEmpty {
+        return incoming
+    }
+    if incoming.isEmpty {
+        return previous
+    }
+
+    // Some transcription providers return the whole accumulated text on
+    // every update, while others return only the next/revised fragment.
+    if incoming.hasPrefix(previous) {
+        return incoming
+    }
+    if previous.hasPrefix(incoming) {
+        return previous
+    }
+
+    // Avoid duplicating a fragment when neighbouring chunks overlap.
+    let maximumOverlap = min(previous.count, incoming.count)
+
+    if maximumOverlap > 0 {
+        for length in stride(
+            from: maximumOverlap,
+            through: 1,
+            by: -1
+        ) {
+            let previousStart = previous.index(
+                previous.endIndex,
+                offsetBy: -length
+            )
+            let incomingEnd = incoming.index(
+                incoming.startIndex,
+                offsetBy: length
+            )
+
+            if previous[previousStart...] == incoming[..<incomingEnd] {
+                let remainder = incoming[incomingEnd...]
+
+                if remainder.isEmpty {
+                    return previous
+                }
+
+                let needsSpace =
+                    previous.last?.isWhitespace == false
+                    && remainder.first?.isWhitespace == false
+
+                return previous
+                    + (needsSpace ? " " : "")
+                    + remainder
+            }
+        }
+    }
+
+    return previous + " " + incoming
+}
+
+
 public enum EngineAudioTranscriptionResult {
     case success
     case error
@@ -45,6 +112,13 @@ func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: Me
         }
         |> mapToSignal { result -> Signal<EngineAudioTranscriptionResult, NoError> in
             return postbox.transaction { transaction -> EngineAudioTranscriptionResult in
+                let previousAttribute = transaction
+                    .getMessage(messageId)?
+                    .attributes
+                    .first(where: {
+                        $0 is AudioTranscriptionMessageAttribute
+                    }) as? AudioTranscriptionMessageAttribute
+
                 let updatedAttribute: AudioTranscriptionMessageAttribute
                 switch result {
                 case let .success(transcribedAudio):
@@ -52,7 +126,17 @@ func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: Me
                     case let .transcribedAudio(transcribedAudioData):
                         let (flags, transcriptionId, text, trialRemainingCount, trialUntilDate) = (transcribedAudioData.flags, transcribedAudioData.transcriptionId, transcribedAudioData.text, transcribedAudioData.trialRemainsNum, transcribedAudioData.trialRemainsUntilDate)
                         let isPending = (flags & (1 << 0)) != 0
-                        updatedAttribute = AudioTranscriptionMessageAttribute(id: transcriptionId, text: text, isPending: isPending, didRate: false, error: nil)
+                        let accumulatedText = ghostBaseMergeTranscriptionTextV11H(
+                            previous: previousAttribute?.text ?? "",
+                            incoming: text
+                        )
+                        updatedAttribute = AudioTranscriptionMessageAttribute(
+                            id: transcriptionId,
+                            text: accumulatedText,
+                            isPending: isPending,
+                            didRate: previousAttribute?.didRate ?? false,
+                            error: nil
+                        )
                         
                         _internal_updateAudioTranscriptionTrialState(transaction: transaction) { current in
                             var updated = current
@@ -67,7 +151,24 @@ func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: Me
                         }
                     }
                 case let .error(error):
-                    updatedAttribute = AudioTranscriptionMessageAttribute(id: 0, text: "", isPending: false, didRate: false, error: error)
+                    if let previousAttribute,
+                       !previousAttribute.text.isEmpty {
+                        updatedAttribute = AudioTranscriptionMessageAttribute(
+                            id: previousAttribute.id,
+                            text: previousAttribute.text,
+                            isPending: false,
+                            didRate: previousAttribute.didRate,
+                            error: nil
+                        )
+                    } else {
+                        updatedAttribute = AudioTranscriptionMessageAttribute(
+                            id: 0,
+                            text: "",
+                            isPending: false,
+                            didRate: false,
+                            error: error
+                        )
+                    }
                 case let .limitExceeded(timeout):
                     let cooldownTime = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970) + timeout
                     _internal_updateAudioTranscriptionTrialState(transaction: transaction) { current in

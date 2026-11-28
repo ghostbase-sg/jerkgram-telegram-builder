@@ -545,3 +545,128 @@ API_AVAILABLE(ios(10))
 }
 
 @end
+
+
+static NSString *JerkgramDiagnosticsDirectory(NSString *sharedContainerPath) {
+    return [sharedContainerPath stringByAppendingPathComponent:@"telegram-data/jerkgram-extension-diagnostics"];
+}
+
+static NSString *JerkgramResolvedDiagnosticsGroup(void) {
+    NSMutableArray<NSURL *> *profileURLs = [[NSMutableArray alloc] init];
+    NSURL *bundleURL = NSBundle.mainBundle.bundleURL;
+    [profileURLs addObject:[bundleURL URLByAppendingPathComponent:@"embedded.mobileprovision"]];
+    NSURL *containingApp = bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
+    if ([containingApp.pathExtension isEqualToString:@"app"]) {
+        [profileURLs addObject:[containingApp URLByAppendingPathComponent:@"embedded.mobileprovision"]];
+    }
+    for (NSURL *profileURL in profileURLs) {
+        NSData *data = [NSData dataWithContentsOfURL:profileURL];
+        if (data == nil) {
+            continue;
+        }
+        NSString *text = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
+        NSRange start = [text rangeOfString:@"<plist"];
+        NSRange end = [text rangeOfString:@"</plist>" options:NSBackwardsSearch];
+        if (start.location == NSNotFound || end.location == NSNotFound) {
+            continue;
+        }
+        NSRange range = NSMakeRange(start.location, NSMaxRange(end) - start.location);
+        NSData *plistData = [[text substringWithRange:range] dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *root = [NSPropertyListSerialization propertyListWithData:plistData options:0 format:nil error:nil];
+        NSArray<NSString *> *groups = root[@"Entitlements"][@"com.apple.security.application-groups"];
+        NSString *fallback = [@"group." stringByAppendingString:NSBundle.mainBundle.bundleIdentifier ?: @""];
+        if ([groups containsObject:fallback]) {
+            return fallback;
+        }
+        NSArray<NSString *> *roleOne = [groups filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *value, NSDictionary *_) {
+            return [value hasSuffix:@".1"];
+        }]];
+        if (roleOne.count == 1) {
+            return roleOne.firstObject;
+        }
+        if (groups.count == 1) {
+            return groups.firstObject;
+        }
+    }
+    return [@"group." stringByAppendingString:NSBundle.mainBundle.bundleIdentifier ?: @""];
+}
+
+@implementation BuildConfig (JerkgramExtensionDiagnostics)
+
++ (void)jerkgramRecordExtensionDiagnosticWithProcess:(NSString *)process
+    stage:(NSString *)stage
+    appGroupIdentifier:(NSString *)appGroupIdentifier
+    sharedContainerPath:(NSString *)sharedContainerPath
+    detail:(NSString *)detail {
+    NSString *boundedDetail = detail ?: @"";
+    if (boundedDetail.length > 240) {
+        boundedDetail = [boundedDetail substringToIndex:240];
+    }
+    NSLog(@"[JerkgramExtension] %@ %@ group=%@ path=%@ %@", process, stage, appGroupIdentifier, sharedContainerPath, boundedDetail);
+    if (sharedContainerPath.length == 0) {
+        return;
+    }
+    NSString *directory = JerkgramDiagnosticsDirectory(sharedContainerPath);
+    [NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
+    NSDictionary *record = @{
+        @"schemaVersion": @1,
+        @"process": process ?: @"unknown",
+        @"stage": stage ?: @"unknown",
+        @"appGroupIdentifier": appGroupIdentifier ?: @"",
+        @"sharedContainerPath": sharedContainerPath ?: @"",
+        @"detail": boundedDetail,
+        @"timestampMs": @((long long)(NSDate.date.timeIntervalSince1970 * 1000.0))
+    };
+    NSData *json = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:nil];
+    NSString *safeProcess = [[process ?: @"unknown" componentsSeparatedByCharactersInSet:NSCharacterSet.alphanumericCharacterSet.invertedSet] componentsJoinedByString:@"_"];
+    NSURL *fileURL = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:[safeProcess stringByAppendingPathExtension:@"json"]]];
+    [json writeToURL:fileURL options:NSDataWritingAtomic error:nil];
+}
+
++ (NSString *)jerkgramExtensionDiagnosticsReport {
+    NSString *group = JerkgramResolvedDiagnosticsGroup();
+    NSURL *container = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
+    if (container == nil) {
+        return @"{\"schemaVersion\":1,\"error\":\"shared-container-unavailable\"}";
+    }
+    NSString *directory = JerkgramDiagnosticsDirectory(container.path);
+    NSArray<NSString *> *names = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:directory error:nil] sortedArrayUsingSelector:@selector(compare:)];
+    NSMutableArray *records = [[NSMutableArray alloc] init];
+    for (NSString *name in [names subarrayWithRange:NSMakeRange(0, MIN(names.count, 16))]) {
+        NSData *data = [NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:name]];
+        id record = data == nil ? nil : [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (record != nil) {
+            [records addObject:record];
+        }
+    }
+    NSDictionary *report = @{@"schemaVersion": @1, @"appGroupIdentifier": group, @"records": records};
+    NSData *json = [NSJSONSerialization dataWithJSONObject:report options:(NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys) error:nil];
+    return [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] ?: @"{}";
+}
+
+
++ (NSString *)jerkgramExtensionContainerClassificationForPath:(NSString *)path {
+    if (path.length == 0) {
+        return @"missing";
+    }
+    if ([path containsString:@"/Containers/Shared/AppGroup/"]) {
+        return @"shared";
+    }
+    if ([path hasSuffix:@"/Documents/AppGroup"] || [path containsString:@"/Documents/AppGroup/"]) {
+        return @"processLocal";
+    }
+    return @"other";
+}
+
++ (NSString *)jerkgramExtensionBoundarySummaryWithProcess:(NSString *)process
+    stage:(NSString *)stage
+    path:(NSString *)path {
+    NSString *classification = [self jerkgramExtensionContainerClassificationForPath:path];
+    NSString *safeProcess = process.length == 0 ? @"extension" : process;
+    NSString *safeStage = stage.length == 0 ? @"unknown" : stage;
+    return [NSString stringWithFormat:
+        @"Jerkgram %@: %@ failed (container=%@). Open the main app once, then retry. If this remains processLocal, the signer isolated the App Group.",
+        safeProcess, safeStage, classification];
+}
+
+@end

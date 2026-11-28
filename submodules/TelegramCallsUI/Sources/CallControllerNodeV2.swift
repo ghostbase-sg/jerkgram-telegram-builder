@@ -19,6 +19,235 @@ import MetalEngine
 import DeviceAccess
 import LibYuvBinding
 
+private final class GhostBaseCallBackdropView:
+    UIView {
+
+    private let imageView =
+        UIImageView()
+
+    private let gradientLayer =
+        CAGradientLayer()
+
+    private let blurView =
+        UIVisualEffectView(effect: nil)
+
+    private let tintView =
+        UIView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+
+        self.isUserInteractionEnabled =
+            false
+
+        self.clipsToBounds = true
+
+        self.imageView.contentMode =
+            .scaleAspectFill
+
+        self.imageView.clipsToBounds =
+            true
+
+        self.layer.addSublayer(
+            self.gradientLayer
+        )
+
+        self.addSubview(
+            self.imageView
+        )
+
+        self.addSubview(
+            self.blurView
+        )
+
+        self.addSubview(
+            self.tintView
+        )
+    }
+
+    required init?(coder: NSCoder) {
+        preconditionFailure()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+
+        self.gradientLayer.frame =
+            self.bounds
+
+        self.imageView.frame =
+            self.bounds
+
+        self.blurView.frame =
+            self.bounds
+
+        self.tintView.frame =
+            self.bounds
+    }
+
+    func update(
+        peer: EnginePeer,
+        avatarImage: UIImage?,
+        context: AccountContext,
+        presentationData:
+            PresentationData
+    ) -> Bool {
+        guard let settings =
+            GhostBaseProfileBlurSettings
+                .loadEnabled()
+        else {
+            self.isHidden = true
+            return false
+        }
+
+        let isDark =
+            presentationData
+                .theme
+                .overallDarkAppearance
+
+        let reduced =
+            settings.reducedBlur
+            || UIAccessibility
+                .isReduceTransparencyEnabled
+            || ProcessInfo
+                .processInfo
+                .isLowPowerModeEnabled
+
+        self.blurView.effect =
+            UIBlurEffect(
+                style:
+                    isDark
+                    ? .systemUltraThinMaterialDark
+                    : .systemUltraThinMaterialLight
+            )
+
+        var colors:
+            (UIColor, UIColor)?
+
+        if !settings.avatarBlurInProfile {
+            if let status =
+                peer.emojiStatus,
+               case let .starGift(
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    innerColor,
+                    outerColor,
+                    _,
+                    _
+               ) = status.content {
+
+                colors = (
+                    UIColor(
+                        rgb:
+                            UInt32(
+                                bitPattern:
+                                    innerColor
+                            )
+                    ),
+                    UIColor(
+                        rgb:
+                            UInt32(
+                                bitPattern:
+                                    outerColor
+                            )
+                    )
+                )
+            } else if let profileColor =
+                peer.effectiveProfileColor {
+
+                let profileColors =
+                    context
+                        .peerNameColors
+                        .getProfile(
+                            profileColor,
+                            dark: isDark
+                        )
+
+                colors = (
+                    profileColors.main,
+                    profileColors.secondary
+                        ?? profileColors.main
+                )
+            }
+        }
+
+        if let colors {
+            self.gradientLayer.isHidden =
+                false
+
+            self.gradientLayer.colors = [
+                colors.0.cgColor,
+                colors.1.cgColor
+            ]
+
+            self.gradientLayer.startPoint =
+                CGPoint(
+                    x: 0.15,
+                    y: 0.0
+                )
+
+            self.gradientLayer.endPoint =
+                CGPoint(
+                    x: 0.85,
+                    y: 1.0
+                )
+
+            self.imageView.image = nil
+
+            self.backgroundColor =
+                colors.0
+
+            self.tintView.backgroundColor =
+                settings.tintEnabled
+                ? colors.0
+                    .withAlphaComponent(
+                        reduced
+                        ? 0.03
+                        : 0.05
+                    )
+                : UIColor.black
+                    .withAlphaComponent(
+                        reduced
+                        ? 0.02
+                        : 0.03
+                    )
+        } else if let avatarImage {
+            self.gradientLayer.isHidden =
+                true
+
+            self.imageView.image =
+                avatarImage
+
+            self.backgroundColor =
+                .black
+
+            self.tintView.backgroundColor =
+                settings.tintEnabled
+                ? UIColor.black
+                    .withAlphaComponent(
+                        reduced
+                        ? 0.03
+                        : 0.06
+                    )
+                : UIColor.black
+                    .withAlphaComponent(
+                        reduced
+                        ? 0.02
+                        : 0.04
+                    )
+        } else {
+            self.isHidden = true
+            return false
+        }
+
+        self.isHidden = false
+        return true
+    }
+}
+
 final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeProtocol {
     private struct PanGestureState {
         var offsetFraction: CGFloat
@@ -34,6 +263,8 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
     private let call: PresentationCall
     
     private let containerView: UIView
+    private let ghostBaseBackdropView:
+        GhostBaseCallBackdropView
     private let callScreen: PrivateCallScreen
     private var callScreenState: PrivateCallScreen.State?
     
@@ -109,12 +340,25 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
         
         self.containerView = UIView()
         self.containerView.clipsToBounds = true
+
+        self.ghostBaseBackdropView =
+            GhostBaseCallBackdropView(
+                frame: .zero
+            )
+
         self.callScreen = PrivateCallScreen()
         
         super.init()
         
         self.view.addSubview(self.containerView)
-        self.containerView.addSubview(self.callScreen)
+
+        self.containerView.addSubview(
+            self.ghostBaseBackdropView
+        )
+
+        self.containerView.addSubview(
+            self.callScreen
+        )
         
         // UIKit posts orientation changes only while someone generates them; the camera capturer
         // does so only while the local camera is on, and the remote video must follow the phone
@@ -652,6 +896,27 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
         }
     }
     
+    private func updateGhostBaseBackdrop(
+        peer: EnginePeer,
+        avatarImage: UIImage?
+    ) {
+        let enabled =
+            self.ghostBaseBackdropView
+                .update(
+                    peer: peer,
+                    avatarImage:
+                        avatarImage,
+                    context:
+                        self.call.context,
+                    presentationData:
+                        self.presentationData
+                )
+
+        self.callScreen
+            .ghostBaseBackdropEnabled =
+            enabled
+    }
+
     func updatePeer(accountPeer: EnginePeer, peer: EnginePeer, hasOther: Bool) {
         self.updatePeer(peer: peer)
     }
@@ -675,9 +940,20 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
                     }
                     let image = imageVersions?.0
                     if let image {
-                        callScreenState.avatarImage = image
-                        self.callScreenState = callScreenState
-                        self.update(transition: .immediate)
+                        callScreenState.avatarImage =
+                            image
+
+                        self.callScreenState =
+                            callScreenState
+
+                        self.updateGhostBaseBackdrop(
+                            peer: peer,
+                            avatarImage: image
+                        )
+
+                        self.update(
+                            transition: .immediate
+                        )
                     }
                 })
             } else {
@@ -691,6 +967,12 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
             }
         }
         self.currentPeer = peer
+
+        self.updateGhostBaseBackdrop(
+            peer: peer,
+            avatarImage:
+                callScreenState.avatarImage
+        )
         
         if callScreenState != self.callScreenState {
             self.callScreenState = callScreenState
@@ -822,6 +1104,16 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
                 self.dismissedInteractively?()
             }
         })
+        transition.updateFrame(
+            view:
+                self.ghostBaseBackdropView,
+            frame:
+                CGRect(
+                    origin: CGPoint(),
+                    size: layout.size
+                )
+        )
+
         transition.updateFrame(view: self.callScreen, frame: CGRect(origin: CGPoint(), size: layout.size))
         
         if var callScreenState = self.callScreenState {

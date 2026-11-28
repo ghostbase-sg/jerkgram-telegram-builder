@@ -30,3 +30,20 @@
 + (void)decryptApplicationSecret:(NSData * _Nonnull)secret publicKey:(NSData * _Nonnull)publicKey baseAppBundleId:(NSString * _Nonnull)baseAppBundleId completion:(void (^ _Nonnull)(NSData * _Nullable, bool))completion;
 
 @end
+
+@interface BuildConfig (JerkgramExtensionDiagnostics)
++ (NSString * _Nonnull)jerkgramExtensionContainerClassificationForPath:(NSString * _Nullable)path
+    NS_SWIFT_NAME(jerkgramExtensionContainerClassification(path:));
++ (NSString * _Nonnull)jerkgramExtensionBoundarySummaryWithProcess:(NSString * _Nonnull)process
+    stage:(NSString * _Nonnull)stage
+    path:(NSString * _Nullable)path
+    NS_SWIFT_NAME(jerkgramExtensionBoundarySummary(process:stage:path:));
++ (void)jerkgramRecordExtensionDiagnosticWithProcess:(NSString * _Nonnull)process
+    stage:(NSString * _Nonnull)stage
+    appGroupIdentifier:(NSString * _Nonnull)appGroupIdentifier
+    sharedContainerPath:(NSString * _Nullable)sharedContainerPath
+    detail:(NSString * _Nonnull)detail
+    NS_SWIFT_NAME(jerkgramRecordExtensionDiagnostic(process:stage:appGroupIdentifier:sharedContainerPath:detail:));
++ (NSString * _Nonnull)jerkgramExtensionDiagnosticsReport;
+
+@end

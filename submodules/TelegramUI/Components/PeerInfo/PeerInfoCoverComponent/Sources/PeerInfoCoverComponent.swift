@@ -424,6 +424,31 @@ public final class PeerInfoCoverComponent: Component {
             }
         }
         
+        // Hide only Telegram's stock color fill. Native Premium pattern
+        // layers remain at their original opacity.
+        public func setGhostBaseBackgroundFillAlpha(
+            _ alpha: CGFloat
+        ) {
+            self.backgroundView.alpha = alpha
+            self.backgroundGradientLayer.opacity = Float(alpha)
+        }
+
+        public func setGhostBaseDecorationAlpha(_ alpha: CGFloat) {
+            let alpha = max(0.0, min(1.0, alpha))
+            let patternFraction =
+                self.component?.patternTransitionFraction ?? 1.0
+            let avatarGradientFraction =
+                1.0 -
+                (self.component?.avatarTransitionFraction ?? 0.0)
+
+            // Premium pattern is native profile identity, not a heavy fill.
+            self.avatarBackgroundPatternContentsLayer.opacity = 1.0
+            self.backgroundPatternContainer.alpha = patternFraction
+
+            self.avatarBackgroundGradientLayer.opacity =
+                Float(avatarGradientFraction * alpha)
+        }
+
         func update(component: PeerInfoCoverComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
             let previousComponent = self.component
             self.component = component

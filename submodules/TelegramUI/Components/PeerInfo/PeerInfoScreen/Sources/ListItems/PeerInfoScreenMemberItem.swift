@@ -9,6 +9,10 @@ import AccountContext
 import TelegramCore
 import ItemListUI
 
+private func jerkgramBotAccountBadge(languageCode: String) -> String {
+    return languageCode.lowercased().hasPrefix("ru") ? "БОТ" : "BOT"
+}
+
 enum PeerInfoScreenMemberItemAction {
     case open
     case promote
@@ -58,6 +62,9 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
     private let maskNode: ASImageNode
     private let bottomSeparatorNode: ASDisplayNode
     
+    private let ghostBaseBotBadgeBackgroundNode: ASDisplayNode
+    private let ghostBaseBotBadgeTextNode: ImmediateTextNode
+    
     private var item: PeerInfoScreenMemberItem?
     private var itemNode: ItemListPeerItemNode?
     
@@ -68,9 +75,16 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
         self.bottomSeparatorNode = ASDisplayNode()
         self.bottomSeparatorNode.isLayerBacked = true
         
+        self.ghostBaseBotBadgeBackgroundNode = ASDisplayNode()
+        self.ghostBaseBotBadgeBackgroundNode.isUserInteractionEnabled = false
+        self.ghostBaseBotBadgeTextNode = ImmediateTextNode()
+        self.ghostBaseBotBadgeTextNode.isUserInteractionEnabled = false
+        
         super.init()
         
         self.addSubnode(self.bottomSeparatorNode)
+        self.addSubnode(self.ghostBaseBotBadgeBackgroundNode)
+        self.addSubnode(self.ghostBaseBotBadgeTextNode)
     }
     
     override func didLoad() {
@@ -117,6 +131,15 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
         }
         
         self.item = item
+
+        let ghostBaseIsBotAccountRow: Bool
+        if item.isAccount,
+           case let .user(user) = item.member.peer,
+           (user.botInfo != nil || UserDefaults.standard.bool(forKey: "jerkgram.BotAccount.\(user.id.toInt64())")) {
+            ghostBaseIsBotAccountRow = true
+        } else {
+            ghostBaseIsBotAccountRow = false
+        }
         
         let sideInset: CGFloat = 16.0 + safeInsets.left
         
@@ -259,6 +282,71 @@ private final class PeerInfoScreenMemberItemNode: PeerInfoScreenItemNode {
         }
         
         let height = itemNode.contentSize.height
+        
+        if ghostBaseIsBotAccountRow {
+            let badgeTextColor = UIColor(rgb: 0x8f5bd7)
+            let badgeBackgroundColor = badgeTextColor.withAlphaComponent(0.18)
+            let badgeFont = Font.semibold(10.0)
+
+            self.ghostBaseBotBadgeTextNode.attributedText = NSAttributedString(
+                string: jerkgramBotAccountBadge(languageCode: presentationData.strings.baseLanguageCode),
+                font: badgeFont,
+                textColor: badgeTextColor
+            )
+
+            let textSize = self.ghostBaseBotBadgeTextNode.updateLayout(
+                CGSize(width: 40.0, height: 20.0)
+            )
+            let badgeSize = CGSize(
+                width: ceil(textSize.width) + 10.0,
+                height: 18.0
+            )
+
+            let displayTitle = item.member.peer.displayTitle(
+                strings: presentationData.strings,
+                displayOrder: presentationData.nameDisplayOrder
+            )
+            let titleWidth = ceil((displayTitle as NSString).size(
+                withAttributes: [
+                    .font: Font.regular(17.0)
+                ]
+            ).width)
+
+            let titleOriginX = sideInset + 49.0
+            let reservedRightWidth: CGFloat = item.badge == nil ? 16.0 : 58.0
+            let maximumBadgeX = width
+                - safeInsets.right
+                - reservedRightWidth
+                - badgeSize.width
+            let badgeX = max(
+                titleOriginX,
+                min(titleOriginX + titleWidth + 7.0, maximumBadgeX)
+            )
+            let badgeY = floor((height - badgeSize.height) * 0.5)
+
+            self.ghostBaseBotBadgeBackgroundNode.backgroundColor = badgeBackgroundColor
+            self.ghostBaseBotBadgeBackgroundNode.cornerRadius = badgeSize.height * 0.5
+            self.ghostBaseBotBadgeBackgroundNode.isHidden = false
+            self.ghostBaseBotBadgeTextNode.isHidden = false
+
+            transition.updateFrame(
+                node: self.ghostBaseBotBadgeBackgroundNode,
+                frame: CGRect(origin: CGPoint(x: badgeX, y: badgeY), size: badgeSize)
+            )
+            transition.updateFrame(
+                node: self.ghostBaseBotBadgeTextNode,
+                frame: CGRect(
+                    origin: CGPoint(
+                        x: badgeX + floor((badgeSize.width - textSize.width) * 0.5),
+                        y: badgeY + floor((badgeSize.height - textSize.height) * 0.5)
+                    ),
+                    size: textSize
+                )
+            )
+        } else {
+            self.ghostBaseBotBadgeBackgroundNode.isHidden = true
+            self.ghostBaseBotBadgeTextNode.isHidden = true
+        }
         
         transition.updateFrame(node: itemNode, frame: CGRect(origin: CGPoint(), size: itemNode.bounds.size))
         

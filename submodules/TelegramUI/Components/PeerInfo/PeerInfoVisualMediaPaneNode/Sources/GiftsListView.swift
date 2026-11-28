@@ -29,6 +29,7 @@ import ContextUI
 import DustEffect
 
 final class GiftsListView: UIView {
+    var jerkgramGlassEnabled: Bool?
     private let context: AccountContext
     private let peerId: EnginePeer.Id
     let profileGifts: ProfileGiftsContext
@@ -502,6 +503,10 @@ final class GiftsListView: UIView {
             return 0.0
         }
         
+        let ghostBaseGlassEnabled = self.jerkgramGlassEnabled ?? (
+            GhostBaseGlassStyle.allowsTransparentSurfaces && GhostBaseProfileBlurSettings.loadEnabled() != nil
+        )
+        
         let optionSpacing: CGFloat = 10.0
         let itemsSideInset = params.sideInset + 16.0
         
@@ -607,7 +612,10 @@ final class GiftsListView: UIView {
                     component: AnyComponent(
                         GiftItemComponent(
                             context: self.context,
-                            style: .glass,
+                            style:
+                                ghostBaseGlassEnabled
+                                ? .ghostBase
+                                : .glass,
                             theme: params.presentationData.theme,
                             strings: params.presentationData.strings,
                             peer: peer,

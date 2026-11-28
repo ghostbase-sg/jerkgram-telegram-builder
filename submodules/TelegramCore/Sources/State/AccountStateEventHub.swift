@@ -66,6 +66,10 @@ final class AccountStateEventHub {
     }
 
     private let displayAlertsPipe = ValuePipe<[(text: String, isDropAuth: Bool)]>()
+    func jerkgramDisplayPortableCopyFailure(text: String) {
+        self.displayAlertsPipe.putNext([(text: text, isDropAuth: false)])
+    }
+
     var displayAlerts: Signal<[(text: String, isDropAuth: Bool)], NoError> {
         return self.displayAlertsPipe.signal()
     }

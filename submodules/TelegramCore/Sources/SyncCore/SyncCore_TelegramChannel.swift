@@ -160,6 +160,8 @@ public enum TelegramChannelInfo: Equatable {
 }
 
 public struct TelegramChannelFlags: OptionSet {
+    // Client-only: retained excluded chat, never a server membership/permission.
+    public static let jerkgramRetainedExcluded = TelegramChannelFlags(rawValue: 1 << 30)
     public var rawValue: Int32
     
     public init() {

@@ -187,6 +187,14 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
     
     private let renderSynchronizer: AVSampleBufferRenderSynchronizer
     private var videoRenderer: AVSampleBufferDisplayLayer
+    private var secondaryVideoRenderers: [ObjectIdentifier: AVSampleBufferDisplayLayer] = [:]
+    // P0 diagnostics only; inactive for players that never had profile output.
+    private var ghostBaseHadSecondaryOutput = false
+    private var ghostBasePlayCalls = 0
+    private var ghostBaseTimerTicks = 0
+    private var ghostBaseDetachedPlayingTicks = 0
+    private var ghostBaseDidLogDetached = false
+    private var ghostBaseMaxUpdateMs = 0.0
     private var audioRenderer: AVSampleBufferAudioRenderer?
     
     private var didNotifySentVideoFrames: Bool = false
@@ -303,6 +311,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
             self.source = source
         }
         
+        playerNode.secondaryVideoLayersUseRenderSynchronizer = true
         self.updateTimerState()
 
         self.partsStateDisposable = (self.source.partsState
@@ -320,9 +329,18 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
         } else {
             self.renderSynchronizer.addRenderer(self.videoRenderer)
         }
+
+        playerNode.secondaryVideoLayersUpdated = { [weak self] layers in
+            self?.updateSecondaryVideoRenderers(layers)
+        }
+        self.updateSecondaryVideoRenderers(playerNode.currentSecondaryVideoLayers)
     }
     
     deinit {
+        if self.ghostBaseHadSecondaryOutput {
+            JerkgramPerformanceDiagnostics.shared.record("player deinit primary=\(ObjectIdentifier(self.videoRenderer)) play=\(self.ghostBasePlayCalls) ticks=\(self.ghostBaseTimerTicks) maxUpdateMs=\(Int(self.ghostBaseMaxUpdateMs)) outputs=\(self.secondaryVideoRenderers.count)")
+            Logger.shared.log("JerkgramProfilePerf", "player deinit primary=\(ObjectIdentifier(self.videoRenderer)) play=\(self.ghostBasePlayCalls) ticks=\(self.ghostBaseTimerTicks) maxUpdateMs=\(Int(self.ghostBaseMaxUpdateMs)) outputs=\(self.secondaryVideoRenderers.count)")
+        }
         self.partsStateDisposable?.dispose()
         self.updateTimer?.invalidate()
         self.audioSessionDisposable?.dispose()
@@ -356,12 +374,76 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
                 return
             }
             self.updateInternalState()
+            if self.ghostBaseHadSecondaryOutput {
+                self.ghostBaseTimerTicks += 1
+                if self.secondaryVideoRenderers.isEmpty && self.isPlaying {
+                    self.ghostBaseDetachedPlayingTicks += 1
+                    if self.ghostBaseDetachedPlayingTicks == 60 && !self.ghostBaseDidLogDetached {
+                        self.ghostBaseDidLogDetached = true
+                        JerkgramPerformanceDiagnostics.shared.record("detached-playing primary=\(ObjectIdentifier(self.videoRenderer)) play=\(self.ghostBasePlayCalls); correlate profile visibility")
+                        Logger.shared.log("JerkgramProfilePerf", "detached-playing primary=\(ObjectIdentifier(self.videoRenderer)) ticks=60 play=\(self.ghostBasePlayCalls) maxUpdateMs=\(Int(self.ghostBaseMaxUpdateMs)); correlate profile visibility before diagnosing leak")
+                    }
+                } else {
+                    self.ghostBaseDetachedPlayingTicks = 0
+                }
+            }
         })
     }
 
+    private func updateSecondaryVideoRenderers(_ layers: [AVSampleBufferDisplayLayer]) {
+        assert(Queue.mainQueue().isCurrent())
+        let started = ProcessInfo.processInfo.systemUptime
+        if !layers.isEmpty { self.ghostBaseHadSecondaryOutput = true }
+        self.ghostBaseDetachedPlayingTicks = 0
+        self.ghostBaseDidLogDetached = false
+        defer {
+            if self.ghostBaseHadSecondaryOutput {
+                let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1000.0
+                let identities = layers.map { String(describing: ObjectIdentifier($0)) }.joined(separator: ",")
+                JerkgramPerformanceDiagnostics.shared.record("secondary-mutation primary=\(ObjectIdentifier(self.videoRenderer)) outputs=[\(identities)] ms=\(Int(elapsed)) playing=\(self.isPlaying)")
+                Logger.shared.log("JerkgramProfilePerf", "secondary-mutation primary=\(ObjectIdentifier(self.videoRenderer)) outputs=[\(identities)] ms=\(Int(elapsed)) playing=\(self.isPlaying)")
+            }
+        }
+
+        let updated = Dictionary(uniqueKeysWithValues: layers.map { (ObjectIdentifier($0), $0) })
+        for (key, layer) in self.secondaryVideoRenderers where updated[key] == nil {
+            if #available(iOS 17.0, *) {
+                self.renderSynchronizer.removeRenderer(layer.sampleBufferRenderer, at: .invalid)
+            } else {
+                self.renderSynchronizer.removeRenderer(layer, at: .invalid)
+            }
+            layer.flushAndRemoveImage()
+        }
+        for (key, layer) in updated where self.secondaryVideoRenderers[key] == nil {
+            if #available(iOS 17.0, *) {
+                self.renderSynchronizer.addRenderer(layer.sampleBufferRenderer)
+            } else {
+                self.renderSynchronizer.addRenderer(layer)
+            }
+        }
+        self.secondaryVideoRenderers = updated
+
+        if self.videoIsRequestingMediaData {
+            if #available(iOS 17.0, *) {
+                self.videoRenderer.sampleBufferRenderer.stopRequestingMediaData()
+            } else {
+                self.videoRenderer.stopRequestingMediaData()
+            }
+            self.videoIsRequestingMediaData = false
+        }
+        self.updateInternalState()
+    }
+
+    // and let normal seek/reset paths flush renderers only when required.
     private func updateInternalState() {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.mediaState)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
+        let started = self.ghostBaseHadSecondaryOutput ? ProcessInfo.processInfo.systemUptime : nil
         defer {
             self.updateTimerState()
+            if let started {
+                self.ghostBaseMaxUpdateMs = max(self.ghostBaseMaxUpdateMs, (ProcessInfo.processInfo.systemUptime - started) * 1000.0)
+            }
         }
 
         if self.isSoundEnabled && self.hasSound {
@@ -881,6 +963,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
     }
     
     public func play() {
+        if self.ghostBaseHadSecondaryOutput { self.ghostBasePlayCalls += 1 }
         self.isPlaying = true
         self.resetMediaDataStarvation()
         self.updateInternalState()
@@ -1050,6 +1133,13 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
                     } else {
                         self.videoRenderer.flush()
                     }
+                    for layer in self.secondaryVideoRenderers.values {
+                        if #available(iOS 17.0, *) {
+                            layer.sampleBufferRenderer.flush()
+                        } else {
+                            layer.flush()
+                        }
+                    }
                     if let audioRenderer = self.audioRenderer {
                         audioRenderer.flush()
                     }
@@ -1129,9 +1219,16 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
             let didNotifySentVideoFrames = self.didNotifySentVideoFrames
             let seekId = self.seekId
             videoTarget.stopRequestingMediaData()
+            let secondaryVideoTargets: [AVQueuedSampleBufferRendering] = self.secondaryVideoRenderers.values.map { layer in
+                if #available(iOS 17.0, *) {
+                    return layer.sampleBufferRenderer
+                } else {
+                    return layer
+                }
+            }
             videoTarget.requestMediaDataWhenReady(on: self.dataQueue.queue, using: { [weak self] in
                 if let loadedPartsMediaData = loadedPartsMediaData.unsafeGet() {
-                    let bufferFillResult = ChunkMediaPlayerV2.fillRendererBuffer(bufferTarget: videoTarget, loadedPartsMediaData: loadedPartsMediaData, isVideo: true)
+                    let bufferFillResult = ChunkMediaPlayerV2.fillRendererBuffer(bufferTarget: videoTarget, secondaryVideoTargets: secondaryVideoTargets, loadedPartsMediaData: loadedPartsMediaData, isVideo: true)
                     if let rotationAngle = bufferFillResult.videoRotationAngle {
                         videoTarget.stopRequestingMediaData()
                         Queue.mainQueue().async { [weak self] in
@@ -1187,7 +1284,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
             audioTarget.stopRequestingMediaData()
             audioTarget.requestMediaDataWhenReady(on: self.dataQueue.queue, using: { [weak self] in
                 if let loadedPartsMediaData = loadedPartsMediaData.unsafeGet() {
-                    let bufferFillResult = ChunkMediaPlayerV2.fillRendererBuffer(bufferTarget: audioTarget, loadedPartsMediaData: loadedPartsMediaData, isVideo: false)
+                    let bufferFillResult = ChunkMediaPlayerV2.fillRendererBuffer(bufferTarget: audioTarget, secondaryVideoTargets: [], loadedPartsMediaData: loadedPartsMediaData, isVideo: false)
                     if bufferFillResult.bufferIsReadyForMoreData {
                         audioTarget.stopRequestingMediaData()
                         let didEnqueue = bufferFillResult.didEnqueue
@@ -1204,7 +1301,27 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
         }
     }
     
-    private static func fillRendererBuffer(bufferTarget: AVQueuedSampleBufferRendering, loadedPartsMediaData: LoadedPartsMediaData, isVideo: Bool) -> (bufferIsReadyForMoreData: Bool, didEnqueue: Bool, videoRotationAngle: Double?) {
+    private static func enqueueSampleBuffer(
+        _ sampleBuffer: CMSampleBuffer,
+        primary: AVQueuedSampleBufferRendering,
+        secondaryVideoTargets: [AVQueuedSampleBufferRendering],
+        isVideo: Bool
+    ) {
+        primary.enqueue(sampleBuffer)
+        guard isVideo else {
+            return
+        }
+        for target in secondaryVideoTargets where target.isReadyForMoreMediaData {
+            var copy: CMSampleBuffer?
+            if CMSampleBufferCreateCopy(allocator: kCFAllocatorDefault, sampleBuffer: sampleBuffer, sampleBufferOut: &copy) == noErr, let copy {
+                target.enqueue(copy)
+            }
+        }
+    }
+
+    private static func fillRendererBuffer(bufferTarget: AVQueuedSampleBufferRendering, secondaryVideoTargets: [AVQueuedSampleBufferRendering], loadedPartsMediaData: LoadedPartsMediaData, isVideo: Bool) -> (bufferIsReadyForMoreData: Bool, didEnqueue: Bool, videoRotationAngle: Double?) {
+        let jgOperation = JerkgramPerformanceDiagnostics.shared.beginOperation(.mediaFill)
+        defer { JerkgramPerformanceDiagnostics.shared.endOperation(jgOperation) }
         var bufferIsReadyForMoreData = true
         var didEnqueue = false
         outer: while true {
@@ -1265,7 +1382,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
                     /*if !isVideo {
                         print("Enqueue audio \(CMSampleBufferGetPresentationTimeStamp(sampleBuffer).value) next: \(CMSampleBufferGetPresentationTimeStamp(sampleBuffer).value + 1024)")
                     }*/
-                    bufferTarget.enqueue(sampleBuffer)
+                    ChunkMediaPlayerV2.enqueueSampleBuffer(sampleBuffer, primary: bufferTarget, secondaryVideoTargets: secondaryVideoTargets, isVideo: isVideo)
                     didEnqueue = true
                     hasData = true
                     continue outer
@@ -1323,7 +1440,7 @@ public final class ChunkMediaPlayerV2: ChunkMediaPlayer {
                     /*if !isVideo {
                         print("Enqueue audio \(CMSampleBufferGetPresentationTimeStamp(sampleBuffer).value) next: \(CMSampleBufferGetPresentationTimeStamp(sampleBuffer).value + 1024)")
                     }*/
-                    bufferTarget.enqueue(sampleBuffer)
+                    ChunkMediaPlayerV2.enqueueSampleBuffer(sampleBuffer, primary: bufferTarget, secondaryVideoTargets: secondaryVideoTargets, isVideo: isVideo)
                     didEnqueue = true
                     hasData = true
                     continue outer

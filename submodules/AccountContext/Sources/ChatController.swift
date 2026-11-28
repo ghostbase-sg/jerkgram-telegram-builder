@@ -1377,6 +1377,7 @@ public protocol ChatCustomContentsProtocol: AnyObject {
     var kind: ChatCustomContentsKind { get }
     var historyView: Signal<(EngineRawMessageHistoryView, EngineViewUpdateType), NoError> { get }
     var messageLimit: Int? { get }
+    var ghostBaseSuppressSearchJump: Bool { get }
     
     func enqueueMessages(messages: [EnqueueMessage])
     func deleteMessages(ids: [EngineMessage.Id])
@@ -1389,6 +1390,12 @@ public protocol ChatCustomContentsProtocol: AnyObject {
     
     func hashtagSearchUpdate(query: String)
     var hashtagSearchResultsUpdate: ((SearchMessagesResult, SearchMessagesState)) -> Void { get set }
+}
+
+public extension ChatCustomContentsProtocol {
+    var ghostBaseSuppressSearchJump: Bool {
+        return false
+    }
 }
 
 public enum ChatHistoryListDisplayHeaders {

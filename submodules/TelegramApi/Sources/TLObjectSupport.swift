@@ -100,7 +100,9 @@ func tlDescriptionFields(_ object: TLObject) -> (String, [(String, ConstructorPa
     withUnsafeMutablePointer(to: &fields) { pointer in
         TLObjectDescribe(object, pointer) { context, field, scalar, value in
             let fields = context!.assumingMemoryBound(to: [(String, ConstructorParameterDescription)].self)
-            fields.pointee.append((String(cString: field.pointee.name), ConstructorParameterDescription(tlDescribedValue(field.pointee, scalar, value))))
+            let fieldName = String(cString: field.pointee.name)
+            let description: Any? = fieldName == "botAuthToken" ? "[REDACTED]" : tlDescribedValue(field.pointee, scalar, value)
+            fields.pointee.append((fieldName, ConstructorParameterDescription(description)))
         }
     }
     return (String(cString: object.tl_constructorInfo.pointee.name), fields)

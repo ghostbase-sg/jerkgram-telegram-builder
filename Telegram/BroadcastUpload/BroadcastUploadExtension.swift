@@ -10,6 +10,145 @@ import TelegramCore
 import CoreMedia
 import AVFoundation
 
+
+private func jerkgramResolvedApplicationGroupIdentifier(
+    fallback: String
+) -> String {
+    let bundleURL = Bundle.main.bundleURL
+
+    var profileURLs: [URL] = [
+        bundleURL.appendingPathComponent(
+            "embedded.mobileprovision"
+        )
+    ]
+
+    // For an extension:
+    //
+    // Foo.app/PlugIns/Bar.appex
+    //                 ↓
+    // Foo.app/embedded.mobileprovision
+    //
+    // Some signers embed a profile in every .appex,
+    // others only keep the main-app profile. Support both.
+    let possibleContainingAppURL =
+        bundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+    if possibleContainingAppURL.pathExtension == "app" {
+        profileURLs.append(
+            possibleContainingAppURL
+                .appendingPathComponent(
+                    "embedded.mobileprovision"
+                )
+        )
+    }
+
+    var visited = Set<String>()
+
+    for profileURL in profileURLs {
+        if visited.contains(profileURL.path) {
+            continue
+        }
+
+        visited.insert(profileURL.path)
+
+        guard let profileData =
+            try? Data(contentsOf: profileURL)
+        else {
+            continue
+        }
+
+        // A .mobileprovision is CMS-wrapped, but the plist
+        // payload itself is embedded as XML. We only read
+        // that plist; no private Security API is required.
+        let profileText = String(
+            decoding: profileData,
+            as: UTF8.self
+        )
+
+        guard
+            let plistStart = profileText.range(
+                of: "<plist"
+            ),
+            let plistEnd = profileText.range(
+                of: "</plist>",
+                options: [.backwards]
+            ),
+            plistStart.lowerBound
+                < plistEnd.upperBound
+        else {
+            continue
+        }
+
+        let plistText = String(
+            profileText[
+                plistStart.lowerBound
+                ..< plistEnd.upperBound
+            ]
+        )
+
+        guard
+            let plistData = plistText.data(
+                using: .utf8
+            ),
+            let root = try?
+                PropertyListSerialization
+                    .propertyList(
+                        from: plistData,
+                        options: [],
+                        format: nil
+                    ) as? [String: Any],
+            let entitlements =
+                root["Entitlements"]
+                    as? [String: Any],
+            let groups =
+                entitlements[
+                    "com.apple.security.application-groups"
+                ] as? [String]
+        else {
+            continue
+        }
+
+        //
+        // Never trust entitlement array ordering.
+        //
+        // 1. Prefer the normal Telegram-derived fallback
+        //    when the signer actually grants it.
+        //
+        //    the signer-provided App Group whose role suffix
+        //    is ".1".
+        //
+        // 3. A single granted group is unambiguous.
+        //
+        // 4. For an ambiguous multi-group profile with no
+        //    matching role, do not select an arbitrary first
+        //    entry. Try the containing-app profile and then
+        //    fall back to the normal Telegram derivation.
+        let allowedGroups = groups.filter {
+            !$0.isEmpty
+        }
+
+        if allowedGroups.contains(fallback) {
+            return fallback
+        }
+
+        let roleOneGroups = allowedGroups.filter {
+            $0.hasSuffix(".1")
+        }
+
+        if roleOneGroups.count == 1 {
+            return roleOneGroups[0]
+        }
+
+        if allowedGroups.count == 1 {
+            return allowedGroups[0]
+        }
+    }
+
+    return fallback
+}
+
 private func rootPathForBasePath(_ appGroupPath: String) -> String {
     return appGroupPath + "/telegram-data"
 }
@@ -306,9 +445,11 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
         super.beginRequest(with: context)
     }
     
-    private func finishWithError() {
-        let errorString = "Finished"
-        let error = NSError(domain: "BroadcastUploadExtension", code: 1, userInfo: [
+    private func finishWithError(stage: String, path: String? = nil) {
+        let errorString = BuildConfig.jerkgramExtensionBoundarySummary(
+            process: "Broadcast", stage: stage, path: path
+        )
+        let error = NSError(domain: "BroadcastUploadExtension", code: 117, userInfo: [
             NSLocalizedDescriptionKey: errorString
         ])
         self.finishBroadcastWithError(error)
@@ -316,21 +457,50 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
 
     override public func broadcastStarted(withSetupInfo setupInfo: [String : NSObject]?) {
         guard let appBundleIdentifier = Bundle.main.bundleIdentifier, let lastDotRange = appBundleIdentifier.range(of: ".", options: [.backwards]) else {
-            self.finishWithError()
+            self.finishWithError(stage: "bundle")
             return
         }
+        _ = lastDotRange
 
         let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
 
-        let appGroupName = "group.\(baseAppBundleId)"
+
+        let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "broadcast",
+    stage: "profile",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: nil,
+    detail: "selected app-group identifier"
+)
+
         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "broadcast",
+    stage: "container",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: maybeAppGroupUrl?.path,
+    detail: "containerURL resolved"
+)
 
         guard let appGroupUrl = maybeAppGroupUrl else {
-            self.finishWithError()
+            self.finishWithError(stage: "container")
+            return
+        }
+        let classification = BuildConfig.jerkgramExtensionContainerClassification(path: appGroupUrl.path)
+        if classification != "shared" {
+            self.finishWithError(stage: "coordination", path: appGroupUrl.path)
             return
         }
 
         let rootPath = rootPathForBasePath(appGroupUrl.path)
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "broadcast",
+    stage: "root",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: appGroupUrl.path,
+    detail: "telegram-data root ready"
+)
         
         EngineTempBox.initializeShared(basePath: rootPath, processType: "share", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
 
@@ -338,6 +508,13 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
         let _ = try? FileManager.default.createDirectory(atPath: logsPath, withIntermediateDirectories: true, attributes: nil)
 
         let embeddedBroadcastImplementationTypePath = rootPath + "/broadcast-coordination-type-v2"
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "broadcast",
+    stage: "broadcastCoordination",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: appGroupUrl.path,
+    detail: "coordination selector ready"
+)
         
         var useIPCContext = false
         if let typeData = try? Data(contentsOf: URL(fileURLWithPath: embeddedBroadcastImplementationTypePath)), let type = String(data: typeData, encoding: .utf8) {

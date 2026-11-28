@@ -59,6 +59,144 @@ import MTProtoRustEngine
 import AlertComponent
 #endif
 
+private func jerkgramResolvedApplicationGroupIdentifier(
+    fallback: String
+) -> String {
+    let bundleURL = Bundle.main.bundleURL
+
+    var profileURLs: [URL] = [
+        bundleURL.appendingPathComponent(
+            "embedded.mobileprovision"
+        )
+    ]
+
+    // For an extension:
+    //
+    // Foo.app/PlugIns/Bar.appex
+    //                 ↓
+    // Foo.app/embedded.mobileprovision
+    //
+    // Some signers embed a profile in every .appex,
+    // others only keep the main-app profile. Support both.
+    let possibleContainingAppURL =
+        bundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+    if possibleContainingAppURL.pathExtension == "app" {
+        profileURLs.append(
+            possibleContainingAppURL
+                .appendingPathComponent(
+                    "embedded.mobileprovision"
+                )
+        )
+    }
+
+    var visited = Set<String>()
+
+    for profileURL in profileURLs {
+        if visited.contains(profileURL.path) {
+            continue
+        }
+
+        visited.insert(profileURL.path)
+
+        guard let profileData =
+            try? Data(contentsOf: profileURL)
+        else {
+            continue
+        }
+
+        // A .mobileprovision is CMS-wrapped, but the plist
+        // payload itself is embedded as XML. We only read
+        // that plist; no private Security API is required.
+        let profileText = String(
+            decoding: profileData,
+            as: UTF8.self
+        )
+
+        guard
+            let plistStart = profileText.range(
+                of: "<plist"
+            ),
+            let plistEnd = profileText.range(
+                of: "</plist>",
+                options: [.backwards]
+            ),
+            plistStart.lowerBound
+                < plistEnd.upperBound
+        else {
+            continue
+        }
+
+        let plistText = String(
+            profileText[
+                plistStart.lowerBound
+                ..< plistEnd.upperBound
+            ]
+        )
+
+        guard
+            let plistData = plistText.data(
+                using: .utf8
+            ),
+            let root = try?
+                PropertyListSerialization
+                    .propertyList(
+                        from: plistData,
+                        options: [],
+                        format: nil
+                    ) as? [String: Any],
+            let entitlements =
+                root["Entitlements"]
+                    as? [String: Any],
+            let groups =
+                entitlements[
+                    "com.apple.security.application-groups"
+                ] as? [String]
+        else {
+            continue
+        }
+
+        //
+        // Never trust entitlement array ordering.
+        //
+        // 1. Prefer the normal Telegram-derived fallback
+        //    when the signer actually grants it.
+        //
+        //    the signer-provided App Group whose role suffix
+        //    is ".1".
+        //
+        // 3. A single granted group is unambiguous.
+        //
+        // 4. For an ambiguous multi-group profile with no
+        //    matching role, do not select an arbitrary first
+        //    entry. Try the containing-app profile and then
+        //    fall back to the normal Telegram derivation.
+        let allowedGroups = groups.filter {
+            !$0.isEmpty
+        }
+
+        if allowedGroups.contains(fallback) {
+            return fallback
+        }
+
+        let roleOneGroups = allowedGroups.filter {
+            $0.hasSuffix(".1")
+        }
+
+        if roleOneGroups.count == 1 {
+            return roleOneGroups[0]
+        }
+
+        if allowedGroups.count == 1 {
+            return allowedGroups[0]
+        }
+    }
+
+    return fallback
+}
+
 private let handleVoipNotifications = false
 
 private func isTonTransferUrl(_ url: URL) -> Bool {
@@ -236,6 +374,311 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     )
 }
 
+// JERKGRAM_LEGACY_NAMESPACE_BEGIN
+//
+//
+// UserDefaults.set(...) calls at the very beginning
+// of didFinishLaunching.
+//
+//
+//   1. reads one persistent domain;
+//   2. converts legacy keys in memory;
+//   3. writes the domain once;
+//   4. stores a one-shot migration marker.
+//
+// Canonical namespace remains jerkgram.*.
+// Legacy values are copied, never deleted.
+// Existing jerkgram.* values always win.
+//
+private enum JerkGramLegacyDefaultsMigration {
+    private static let canonicalPrefix = "jerkgram."
+
+    private static let migrationMarker =
+        "jerkgram.runtime.namespaceMigration.v1"
+
+    private static func legacyPrefixLength(
+        _ key: String
+    ) -> Int? {
+        let lower = key.lowercased()
+
+        if lower.hasPrefix("ghostbase.") {
+            return "ghostbase.".count
+        }
+
+        if lower.hasPrefix("gb.") {
+            return "gb.".count
+        }
+
+        return nil
+    }
+
+    private static func migrateDomain(
+        defaults: UserDefaults,
+        domainName: String
+    ) {
+        var domain =
+            defaults.persistentDomain(
+                forName: domainName
+            ) ?? [:]
+
+        if let completed =
+            domain[self.migrationMarker] as? Bool,
+           completed {
+            return
+        }
+
+        let legacyKeys = domain.keys.filter { key in
+            self.legacyPrefixLength(key) != nil
+        }.sorted { lhs, rhs in
+            let lhsLower = lhs.lowercased()
+            let rhsLower = rhs.lowercased()
+
+            let lhsRank =
+                lhsLower.hasPrefix("ghostbase.") ? 0 : 1
+
+            let rhsRank =
+                rhsLower.hasPrefix("ghostbase.") ? 0 : 1
+
+            if lhsRank != rhsRank {
+                return lhsRank < rhsRank
+            }
+
+            return lhs < rhs
+        }
+
+        var migratedCount = 0
+
+        for legacyKey in legacyKeys {
+            guard
+                let prefixLength =
+                    self.legacyPrefixLength(legacyKey),
+                let value = domain[legacyKey]
+            else {
+                continue
+            }
+
+            let suffix = String(
+                legacyKey.dropFirst(prefixLength)
+            )
+
+            let canonicalKey =
+                self.canonicalPrefix + suffix
+
+            if domain[canonicalKey] == nil {
+                domain[canonicalKey] = value
+                migratedCount += 1
+            }
+        }
+
+        domain[self.migrationMarker] = true
+
+        defaults.setPersistentDomain(
+            domain,
+            forName: domainName
+        )
+
+        print(
+            "[Jerkgram] migrated \\(migratedCount) legacy defaults in \\(domainName)"
+        )
+    }
+
+    static func run() {
+        if let bundleId =
+            Bundle.main.bundleIdentifier {
+            self.migrateDomain(
+                defaults: UserDefaults.standard,
+                domainName: bundleId
+            )
+        }
+
+        if let sharedDefaults =
+            UserDefaults(
+                suiteName: "group.com.jerkgram.ios"
+            ) {
+            self.migrateDomain(
+                defaults: sharedDefaults,
+                domainName: "group.com.jerkgram.ios"
+            )
+        }
+    }
+}
+// JERKGRAM_LEGACY_NAMESPACE_END
+
+
+
+private extension Notification.Name {
+    static let jerkgramTelemetryPreferenceChanged = Notification.Name("JerkgramTelemetryPreferenceChanged")
+}
+private enum JerkgramTelemetryPreferences {
+    static let enabledKey = "jerkgram.telemetry.anonymous.enabled"
+    static var isEnabled: Bool {
+        get { let d = UserDefaults.standard; return d.object(forKey: enabledKey) == nil ? true : d.bool(forKey: enabledKey) }
+        set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
+    }
+}
+private final class JerkgramTelemetry {
+    static let shared = JerkgramTelemetry()
+    private let queue = DispatchQueue(label: "org.jerkgram.telemetry", qos: .utility)
+    private var activeTask: URLSessionDataTask?
+    private var observer: NSObjectProtocol?
+    private let endpoint = URL(string: "https://jerkgram-telemetry.cronusk1809.workers.dev/v1/activity")!
+    private let secretKey = "jerkgram.telemetry.secret.v1"
+    private let firstDateKey = "jerkgram.telemetry.firstDate.v1"
+    private let receiptKey = "jerkgram.telemetry.installReceipt.v1"
+    private let installReportedKey = "jerkgram.telemetry.installReported.v1"
+    private let lastSuccessKey = "jerkgram.telemetry.lastSuccess.v1"
+    private let minimumInterval: TimeInterval = 4 * 60 * 60
+    private let lastAttemptAtKey = "jerkgram.telemetry.lastAttempt.v2"
+    private let analyticsDayKey = "jerkgram.telemetry.opens.day"
+    private let openCountTodayKey = "jerkgram.telemetry.opens.count"
+    private let maximumOpenCount = 100000
+    private var hasSeenActive = false
+    private var enteredBackground = false
+    private init() {
+        observer = NotificationCenter.default.addObserver(forName: .jerkgramTelemetryPreferenceChanged, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }; self.queue.async { if !JerkgramTelemetryPreferences.isEnabled { self.activeTask?.cancel(); self.activeTask = nil } }
+        }
+    }
+    func applicationDidBecomeActive() {
+        let shouldCountOpen = !self.hasSeenActive || self.enteredBackground
+        self.hasSeenActive = true
+        self.enteredBackground = false
+        guard JerkgramTelemetryPreferences.isEnabled else { return }
+        guard shouldCountOpen else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard JerkgramTelemetryPreferences.isEnabled else { return }
+            self.recordOpen()
+            self.submitIfNeeded()
+        }
+    }
+    func applicationDidEnterBackground() {
+        self.enteredBackground = true
+    }
+    private func analyticsDayString(_ date: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Moscow") ?? TimeZone(secondsFromGMT: 3 * 60 * 60)!
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(
+            format: "%04d-%02d-%02d",
+            components.year ?? 0,
+            components.month ?? 0,
+            components.day ?? 0
+        )
+    }
+
+    private func recordOpen() {
+        let defaults = UserDefaults.standard
+        let analyticsDay = self.analyticsDayString(Date())
+        let previousDay = defaults.string(forKey: self.analyticsDayKey)
+        let previousCount = previousDay == analyticsDay ? defaults.integer(forKey: self.openCountTodayKey) : 0
+        defaults.set(analyticsDay, forKey: self.analyticsDayKey)
+        defaults.set(min(self.maximumOpenCount, max(0, previousCount) + 1), forKey: self.openCountTodayKey)
+    }
+
+    private func submitIfNeeded() {
+        guard JerkgramTelemetryPreferences.isEnabled else { return }
+        let defaults = UserDefaults.standard; let now = Date()
+        if let last = defaults.object(forKey: lastAttemptAtKey) as? Date, now.timeIntervalSince(last) < minimumInterval { return }
+        guard activeTask == nil else { return }
+        let secret = localSecret(defaults: defaults)
+        let analyticsDay=analyticsDayString(now)
+        let analyticsDayId=hmac(secret,"jerkgram-msk-day-v1:"+analyticsDay)
+        let openCountToday=max(1,defaults.integer(forKey:openCountTodayKey))
+        let firstDate: Date
+        if let stored = defaults.object(forKey: firstDateKey) as? Date { firstDate = stored } else { firstDate = now; defaults.set(now, forKey: firstDateKey) }
+        var c = Calendar(identifier: .iso8601); c.timeZone = TimeZone(secondsFromGMT: 0)!
+        let year=c.component(.year,from:now), month=c.component(.month,from:now), day=c.component(.day,from:now)
+        let weekYear=c.component(.yearForWeekOfYear,from:now), week=c.component(.weekOfYear,from:now)
+        let dayId=hmac(secret,String(format:"%04d-%02d-%02d",year,month,day))
+        let weekId=hmac(secret,String(format:"%04d-W%02d",weekYear,week))
+        let monthId=hmac(secret,String(format:"%04d-%02d",year,month))
+        let receipt: String
+        if let existing=defaults.string(forKey:receiptKey){receipt=existing}else{receipt=randomBytes(16).map{String(format:"%02x",$0)}.joined();defaults.set(receipt,forKey:receiptKey)}
+        let version=JerkgramReleaseIdentity.technicalVersion
+        let build=JerkgramReleaseIdentity.build
+        let os=UIDevice.current.systemVersion; let major=Int(os.split(separator:".").first ?? "0") ?? 0
+        let region=Locale.current.regionCode ?? "ZZ"
+        let age=max(0,c.dateComponents([.day],from:c.startOfDay(for:firstDate),to:c.startOfDay(for:now)).day ?? 0)
+        let model=hardwareModel()
+        var payload:[String:Any]=["schema":1,"appVersion":version,"build":build,"iosVersion":os,"iosMajor":major,"deviceRegion":region,"deviceModel":model,"installAgeDays":age,"dayId":dayId,"weekId":weekId,"monthId":monthId,"event":"app_active","ts":Int(now.timeIntervalSince1970),"analyticsDay":analyticsDay,"analyticsDayId":analyticsDayId,"openCountToday":openCountToday]
+        if !defaults.bool(forKey:installReportedKey){payload["installReceiptId"]=receipt}
+        guard let body=try? JSONSerialization.data(withJSONObject:payload) else{return}
+        var request=URLRequest(url:endpoint);request.httpMethod="POST";request.httpBody=body;request.timeoutInterval=8.0;request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        guard JerkgramTelemetryPreferences.isEnabled else{return}
+        defaults.set(now,forKey:lastAttemptAtKey)
+        let task = URLSession.shared.dataTask(with: request) { [weak self] _, response, error in
+            guard let self else { return }
+            self.queue.async {
+                defer { self.activeTask = nil }
+                guard JerkgramTelemetryPreferences.isEnabled else { return }
+                if let error = error as NSError? {
+                    Logger.shared.log("JerkgramTelemetry", "transport failure code=\(error.code)")
+                }
+                guard let http = response as? HTTPURLResponse else {
+                    Logger.shared.log("JerkgramTelemetry", "missing HTTP response")
+                    return
+                }
+                Logger.shared.log("JerkgramTelemetry", "activity HTTP status=\(http.statusCode)")
+                guard (200..<300).contains(http.statusCode) else { return }
+                defaults.set(Date(), forKey: self.lastSuccessKey)
+                if !defaults.bool(forKey: self.installReportedKey) {
+                    defaults.set(true, forKey: self.installReportedKey)
+                    defaults.removeObject(forKey: self.receiptKey)
+                }
+            }
+        }
+        activeTask=task;task.resume()
+    }
+    private func hardwareModel()->String {
+        var info=utsname()
+        guard uname(&info) == 0 else { return "unknown" }
+        let capacity=MemoryLayout.size(ofValue:info.machine)
+        return withUnsafePointer(to:&info.machine) { pointer in
+            pointer.withMemoryRebound(to:CChar.self,capacity:capacity) { String(cString:$0) }
+        }
+    }
+    private func localSecret(defaults:UserDefaults)->[UInt8]{if let data=defaults.data(forKey:secretKey),data.count==32{return Array(data)};let bytes=randomBytes(32);defaults.set(Data(bytes),forKey:secretKey);return bytes}
+    private func randomBytes(_ count:Int)->[UInt8]{var generator=SystemRandomNumberGenerator();return(0..<count).map{_ in UInt8.random(in:UInt8.min...UInt8.max,using:&generator)}}
+    private func hmac(_ key:[UInt8],_ value:String)->String{let block=64;var k=key;if k.count>block{k=sha256(k)};if k.count<block{k += [UInt8](repeating:0,count:block-k.count)};let inner=sha256(zip(k,[UInt8](repeating:0x36,count:block)).map{$0.0 ^ $0.1}+Array(value.utf8));let out=sha256(zip(k,[UInt8](repeating:0x5c,count:block)).map{$0.0 ^ $0.1}+inner);return out.map{String(format:"%02x",$0)}.joined()}
+    private func sha256(_ input:[UInt8])->[UInt8]{let constants:[UInt32]=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];var m=input;let bits=UInt64(m.count)*8;m.append(0x80);while m.count%64 != 56{m.append(0)};for s in stride(from:56,through:0,by:-8){m.append(UInt8((bits>>UInt64(s))&0xff))};var h:[UInt32]=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];for off in stride(from:0,to:m.count,by:64){var w=[UInt32](repeating:0,count:64);for i in 0..<16{let j=off+i*4;w[i]=UInt32(m[j])<<24|UInt32(m[j+1])<<16|UInt32(m[j+2])<<8|UInt32(m[j+3])};for i in 16..<64{let a=w[i-15],b=w[i-2];let s0=(a>>7|a<<25)^(a>>18|a<<14)^(a>>3);let s1=(b>>17|b<<15)^(b>>19|b<<13)^(b>>10);w[i]=w[i-16]&+s0&+w[i-7]&+s1};var a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],x=h[7];for i in 0..<64{let s1=(e>>6|e<<26)^(e>>11|e<<21)^(e>>25|e<<7);let ch=(e&f)^((~e)&g);let t1=x&+s1&+ch&+constants[i]&+w[i];let s0=(a>>2|a<<30)^(a>>13|a<<19)^(a>>22|a<<10);let maj=(a&b)^(a&c)^(b&c);let t2=s0&+maj;x=g;g=f;f=e;e=d&+t1;d=c;c=b;b=a;a=t1&+t2};for i in 0..<8{h[i]=h[i]&+[a,b,c,d,e,f,g,x][i]}};return h.flatMap{v in[UInt8(v>>24),UInt8((v>>16)&255),UInt8((v>>8)&255),UInt8(v&255)]}}
+}
+
+final class JerkgramMemorySampler {
+    static let shared = JerkgramMemorySampler()
+
+    private let queue = DispatchQueue(label: "jerkgram.memory.sampler", qos: .utility)
+    private let lock = NSLock()
+    private var isSampling = false
+    private var completions: [String: (Int) -> Void] = [:]
+
+    func sample(consumer: String, _ completion: @escaping (Int) -> Void) {
+        self.lock.lock()
+        self.completions[consumer] = completion
+        if self.isSampling {
+            self.lock.unlock()
+            return
+        }
+        self.isSampling = true
+        self.lock.unlock()
+
+        self.queue.async { [weak self] in
+            let value = getMemoryConsumption()
+            guard let self else { return }
+            self.lock.lock()
+            let completions = Array(self.completions.values)
+            self.completions.removeAll(keepingCapacity: true)
+            self.isSampling = false
+            self.lock.unlock()
+            Queue.mainQueue().async {
+                for completion in completions {
+                    completion(value)
+                }
+            }
+        }
+    }
+}
+
 @objc(AppDelegate) class AppDelegate: UIResponder, UIApplicationDelegate, PKPushRegistryDelegate, UNUserNotificationCenterDelegate, URLSessionDelegate, URLSessionTaskDelegate {
     @objc var window: UIWindow?
     var nativeWindow: (UIWindow & WindowHost)?
@@ -311,7 +754,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         let baseAppBundleId = Bundle.main.bundleIdentifier!
-        let appGroupName = "group.\(baseAppBundleId)"
+        
+        let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "app",
+    stage: "profile",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: nil,
+    detail: "selected app-group identifier"
+)
 
         let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
         configuration.sharedContainerIdentifier = appGroupName
@@ -346,6 +797,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        JerkGramLegacyDefaultsMigration.run()
         precondition(!testIsLaunched)
         testIsLaunched = true
         CrashReportCollector.shared.start()
@@ -564,11 +1016,26 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
         
         let baseAppBundleId = Bundle.main.bundleIdentifier!
-        let appGroupName = "group.\(baseAppBundleId)"
+        
+        let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "app",
+    stage: "profile",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: nil,
+    detail: "selected app-group identifier"
+)
         try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
             BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
         })
         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "app",
+    stage: "container",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: maybeAppGroupUrl?.path,
+    detail: "containerURL resolved"
+)
         
         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
         self.buildConfig = buildConfig
@@ -726,6 +1193,20 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "app",
+    stage: "root",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: appGroupUrl.path,
+    detail: "telegram-data root ready"
+)
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "app",
+    stage: "encryption",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: appGroupUrl.path,
+    detail: "encryption parameters ready"
+)
         let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
         
         TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
@@ -958,36 +1439,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
             })
         }, requestSiriAuthorization: { completion in
-            if #available(iOS 10, *) {
-                INPreferences.requestSiriAuthorization { status in
-                    if case .authorized = status {
-                        completion(true)
-                    } else {
-                        completion(false)
-                    }
-                }
-            } else {
-                completion(false)
-            }
+            completion(false)
         }, siriAuthorization: {
-            if buildConfig.isSiriEnabled {
-                if #available(iOS 10, *) {
-                    switch INPreferences.siriAuthorizationStatus() {
-                    case .authorized:
-                        return .allowed
-                    case .denied, .restricted:
-                        return .denied
-                    case .notDetermined:
-                        return .notDetermined
-                    @unknown default:
-                        return .notDetermined
-                    }
-                } else {
-                    return .denied
-                }
-            } else {
-                return .denied
-            }
+            return .denied
         }, getWindowHost: {
             return self.nativeWindow
         }, presentNativeController: { controller in
@@ -997,7 +1451,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }, getAvailableAlternateIcons: {
             if #available(iOS 10.3, *) {
                 var icons = [
-                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon", isDefault: buildConfig.isAppStoreBuild),
+                    PresentationAppIcon(name: "JerkGramSteelReveal", imageName: "JerkGramSteelReveal"),
+                    PresentationAppIcon(name: "JerkGramSteelSolid", imageName: "JerkGramSteelSolid"),
+                    PresentationAppIcon(name: "JerkGramRustReveal", imageName: "JerkGramRustReveal"),
+                    PresentationAppIcon(name: "JerkGramRustSolid", imageName: "JerkGramRustSolid"),
+                    PresentationAppIcon(name: "JerkGramInkReveal", imageName: "JerkGramInkReveal"),
+                    PresentationAppIcon(name: "JerkGramInkSolid", imageName: "JerkGramInkSolid"),
+                    PresentationAppIcon(name: "JerkGramOliveReveal", imageName: "JerkGramOliveReveal"),
+                    PresentationAppIcon(name: "JerkGramOliveSolid", imageName: "JerkGramOliveSolid"),
+                    PresentationAppIcon(name: "JerkgramGlassReveal", imageName: "JerkgramGlassRevealPreview", isDefault: true),
+                    PresentationAppIcon(name: "JerkgramGlassSolid", imageName: "JerkgramGlassSolidPreview"),
+                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon"),
                     PresentationAppIcon(name: "New2", imageName: "New2"),
                     PresentationAppIcon(name: "New1", imageName: "New1"),
                     PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
@@ -1060,6 +1524,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: false, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, resetLocalSecrets: {
             try resetWalletLocalSecrets()
         })
+BuildConfig.jerkgramRecordExtensionDiagnostic(
+    process: "app",
+    stage: "account",
+    appGroupIdentifier: appGroupName,
+    sharedContainerPath: appGroupUrl.path,
+    detail: "account metadata owner initialized"
+)
         self.accountManager = accountManager
 
         telegramUIDeclareEncodables()
@@ -1684,8 +2155,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let _ = self.urlSession(identifier: "\(baseAppBundleId).backroundSession")
         
         var previousReportedMemoryConsumption = 0
-        let _ = Foundation.Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true, block: { _ in
-            let value = getMemoryConsumption()
+        let jerkgramMemoryTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true, block: { _ in
+            JerkgramMemorySampler.shared.sample(consumer: "appDelegate") { value in
             if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
                 previousReportedMemoryConsumption = value
                 Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
@@ -1725,7 +2196,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     }
                 }
             }
+            }
         })
+        jerkgramMemoryTimer.tolerance = 0.25
         
         //self.addBackgroundDownloadTask()
         
@@ -2062,6 +2535,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidEnterBackground() {
+        JerkgramTelemetry.shared.applicationDidEnterBackground()
         let _ = (self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
@@ -2141,6 +2615,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidBecomeActive() {
+        JerkgramTelemetry.shared.applicationDidBecomeActive()
         self.isInForegroundValue = true
         self.isInForegroundPromise.set(true)
         self.isActiveValue = true
@@ -2174,15 +2649,27 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        GhostBaseV10EPushProbe.record("didRegisterDeviceToken")
+        GhostBaseV10EPushProbe.set("LastDeviceTokenLength", "\(deviceToken.count)")
         Logger.shared.log("App \(self.episodeId)", "register for notifications: didRegisterForRemoteNotificationsWithDeviceToken (deviceToken: \(hexString(deviceToken)))")
         self.notificationTokenPromise.set(.single(deviceToken))
     }
     
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        GhostBaseV10EPushProbe.record("didFailRegisterDeviceToken")
+        GhostBaseV10EPushProbe.set("LastRegisterFail", GhostBaseV10EPushProbe.preview(String(describing: error)))
         Logger.shared.log("App \(self.episodeId)", "register for notifications: didFailToRegisterForRemoteNotificationsWithError (error: \(error))")
     }
     
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        GhostBaseV10EPushProbe.record("didReceiveRemoteNotification")
+        GhostBaseV10EPushProbe.set("LastUserInfoKeys", userInfo.keys.map { "\($0)" }.sorted().joined(separator: ","))
+        if userInfo["p"] != nil {
+            GhostBaseV10EPushProbe.record("remoteEncryptedPayload")
+        }
+        if let aps = userInfo["aps"] as? [AnyHashable: Any] {
+            GhostBaseV10EPushProbe.set("LastAPSKeys", aps.keys.map { "\($0)" }.sorted().joined(separator: ","))
+        }
         let _ = (self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
@@ -2279,25 +2766,32 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             decryptedPayloadAndAccountId = (payload.dictionaryPayload, AccountRecordId(rawValue: accountId))
         } else {
             guard var encryptedPayload = payload.dictionaryPayload["p"] as? String else {
+                GhostBaseV10EPushProbe.record("pushRegistryEncryptedPayloadNil")
+                GhostBaseV10EPushProbe.set("LastPushRegistryKeys", payload.dictionaryPayload.keys.map { "\($0)" }.sorted().joined(separator: ","))
                 Logger.shared.log("App \(self.episodeId) PushRegistry", "encryptedPayload is nil")
                 completion()
                 return
             }
+            GhostBaseV10EPushProbe.record("pushRegistryEncryptedPayload")
+            GhostBaseV10EPushProbe.set("LastPushRegistryKeys", payload.dictionaryPayload.keys.map { "\($0)" }.sorted().joined(separator: ","))
             encryptedPayload = encryptedPayload.replacingOccurrences(of: "-", with: "+")
             encryptedPayload = encryptedPayload.replacingOccurrences(of: "_", with: "/")
             while encryptedPayload.count % 4 != 0 {
                 encryptedPayload.append("=")
             }
             guard let payloadData = Data(base64Encoded: encryptedPayload) else {
+                GhostBaseV10EPushProbe.record("pushRegistryBase64Failed")
                 Logger.shared.log("App \(self.episodeId) PushRegistry", "Couldn't decode encryptedPayload")
                 completion()
                 return
             }
             guard let keyId = notificationPayloadKeyId(data: payloadData) else {
+                GhostBaseV10EPushProbe.record("pushRegistryKeyIdFailed")
                 Logger.shared.log("App \(self.episodeId) PushRegistry", "Couldn't parse payload key id")
                 completion()
                 return
             }
+            GhostBaseV10EPushProbe.record("pushRegistryKeyId")
             guard let accountManagerState = self.accountManagerState else {
                 Logger.shared.log("App \(self.episodeId) PushRegistry", "accountManagerState is nil")
                 completion()
@@ -2316,19 +2810,29 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
 
             guard let accountId = maybeAccountId, let notificationKey = maybeNotificationKey else {
+                GhostBaseV10EPushProbe.record("pushRegistryNotificationKeyMissing")
                 Logger.shared.log("App \(self.episodeId) PushRegistry", "accountId or notificationKey is nil")
                 completion()
                 return
             }
+            GhostBaseV10EPushProbe.record("pushRegistryNotificationKeyFound")
             guard let decryptedPayload = decryptedNotificationPayload(key: notificationKey, data: payloadData) else {
+                GhostBaseV10EPushProbe.record("pushRegistryDecryptFailed")
                 Logger.shared.log("App \(self.episodeId) PushRegistry", "Couldn't decrypt payload")
                 completion()
                 return
             }
+            GhostBaseV10EPushProbe.record("pushRegistryDecryptedPayload")
             guard let payloadJson = try? JSONSerialization.jsonObject(with: decryptedPayload, options: []) as? [AnyHashable: Any] else {
+                GhostBaseV10EPushProbe.record("pushRegistryJsonFailed")
                 Logger.shared.log("App \(self.episodeId) PushRegistry", "Couldn't decode payload json")
                 completion()
                 return
+            }
+            GhostBaseV10EPushProbe.record("pushRegistryJson")
+            GhostBaseV10EPushProbe.set("LastPushRegistryPayloadKeys", payloadJson.keys.map { "\($0)" }.sorted().joined(separator: ","))
+            if payloadJson["msg_id"] != nil {
+                GhostBaseV10EPushProbe.record("pushRegistryMsgId")
             }
             
             decryptedPayloadAndAccountId = (payloadJson, accountId)
@@ -3186,8 +3690,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     func requestNotificationTokenInvalidation() {
+        GhostBaseV10EPushProbe.record("requestNotificationTokenInvalidation")
         UIApplication.shared.unregisterForRemoteNotifications()
         DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + 1.0, execute: {
+            GhostBaseV10EPushProbe.record("invalidationRegisterForRemoteNotifications")
             UIApplication.shared.registerForRemoteNotifications()
         })
     }
@@ -3208,6 +3714,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         Logger.shared.log("App \(self.episodeId)", "register for notifications: get settings (authorize: \(authorize))")
         notificationCenter.getNotificationSettings(completionHandler: { settings in
             Logger.shared.log("App \(self.episodeId)", "register for notifications: received settings: \(settings.authorizationStatus)")
+            GhostBaseV10EPushProbe.record("notificationSettingsRead")
+            let ghostBaseRuntimeRegistered = UIApplication.shared.isRegisteredForRemoteNotifications ? "true" : "false"
+            let ghostBaseRuntimeBundleId = Bundle.main.bundleIdentifier ?? "unknown"
+            GhostBaseV10EPushProbe.set("LastAuthorizationStatus", "\(settings.authorizationStatus); registered=\(ghostBaseRuntimeRegistered); bundle=\(ghostBaseRuntimeBundleId)")
             
             switch (settings.authorizationStatus, authorize) {
                 case (.authorized, _), (.notDetermined, true):
@@ -3217,6 +3727,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     }
                     Logger.shared.log("App \(self.episodeId)", "register for notifications: request authorization")
                     notificationCenter.requestAuthorization(options: authorizationOptions, completionHandler: { result, _ in
+                        GhostBaseV10EPushProbe.record(result ? "requestAuthorizationTrue" : "requestAuthorizationFalse")
                         Logger.shared.log("App \(self.episodeId)", "register for notifications: received authorization: \(result)")
                         completion(result)
                         if result {
@@ -3267,6 +3778,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                     callUnlockVideoCategory
                                 ])
                                 
+                                GhostBaseV10EPushProbe.record("authorizedRegisterForRemoteNotifications")
                                 Logger.shared.log("App \(self.episodeId)", "register for notifications: invoke registerForRemoteNotifications")
                                 UIApplication.shared.registerForRemoteNotifications()
                             }

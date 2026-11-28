@@ -1,5 +1,42 @@
 import Foundation
 
+private func ghostBaseEditHistoryKey(_ id: MessageId) -> String {
+    return "jerkgram.EditHistory.\(id.peerId).\(id.namespace).\(id.id)"
+}
+
+private func ghostBaseStoreEditedMessageVersionIfNeeded(messageId: MessageId, previousText: String, updatedText: String, updatedAttributes: [MessageAttribute]) {
+    guard previousText != updatedText else {
+        return
+    }
+    guard !previousText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        return
+    }
+    let hasEditedAttribute = updatedAttributes.contains { attribute in
+        return String(describing: type(of: attribute)).contains("EditedMessageAttribute")
+    }
+    guard hasEditedAttribute else {
+        return
+    }
+
+    let key = ghostBaseEditHistoryKey(messageId)
+    var entries = UserDefaults.standard.array(forKey: key) as? [[String: Any]] ?? []
+
+    if let last = entries.last, let lastText = last["text"] as? String, lastText == previousText {
+        return
+    }
+
+    entries.append([
+        "text": previousText,
+        "timestamp": Date().timeIntervalSince1970
+    ])
+
+    if entries.count > 30 {
+        entries = Array(entries.suffix(30))
+    }
+
+    UserDefaults.standard.set(entries, forKey: key)
+}
+
 struct IntermediateMessageHistoryEntry {
     let message: IntermediateMessage
 }
@@ -1631,6 +1668,8 @@ final class MessageHistoryTable: Table {
             
             var updatedAttributes = message.attributes
             self.seedConfiguration.mergeMessageAttributes(previousAttributes, &updatedAttributes)
+
+            ghostBaseStoreEditedMessageVersionIfNeeded(messageId: message.id, previousText: previousMessage.text, updatedText: message.text, updatedAttributes: updatedAttributes)
             
             self.valueBox.remove(self.table, key: self.key(index), secure: true)
             

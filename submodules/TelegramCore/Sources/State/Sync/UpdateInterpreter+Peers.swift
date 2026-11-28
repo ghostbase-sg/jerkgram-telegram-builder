@@ -153,6 +153,16 @@ extension UpdateInterpreter {
     
     mutating func applyUserName(_ updateUserNameData: Api.Update.Cons_updateUserName) {
         let (userId, usernames) = (updateUserNameData.userId, updateUserNameData.usernames)
+        // Raw updateUserName carries the self-set public profile name,
+        // separate from a local contact alias.
+        ghostBaseStorePublicPeerName(
+            peerId: PeerId(
+                namespace: Namespaces.Peer.CloudUser,
+                id: PeerId.Id._internalFromInt64Value(userId)
+            ),
+            firstName: updateUserNameData.firstName,
+            lastName: updateUserNameData.lastName
+        )
         //TODO add contact checking for apply first and last name
         updatedState.updatePeer(PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(userId)), { peer in
             if let user = peer as? TelegramUser {

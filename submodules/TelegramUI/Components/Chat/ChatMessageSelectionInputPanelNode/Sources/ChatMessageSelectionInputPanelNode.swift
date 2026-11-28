@@ -187,9 +187,20 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
     private let deleteButton: GlassButtonView
     private let reportButton: GlassButtonView
     private let forwardButton: GlassButtonView
+    private let forwardWithoutAuthorButton: GlassButtonView
     private let shareButton: GlassButtonView
     private let tagButton: GlassButtonView
     private let tagEditButton: GlassButtonView
+    private let localTagsButton: GlassButtonView
+    // TelegramUI supplies this typed local-domain action. Existing callers and
+    // native cloud tag/reaction actions keep their original behavior.
+    public var localTagsAction: (([EngineMessage.Id]) -> Void)?
+    public var localTagsTitle: String = "" {
+        didSet { self.localTagsButton.button.accessibilityLabel = self.localTagsTitle }
+    }
+    public var localTagsCaption: String = "" {
+        didSet { self.localTagsButton.button.setTitle(self.localTagsCaption, for: .normal) }
+    }
     
     private let reactionOverlayContainer: ChatMessageSelectionInputPanelNodeViewForOverlayContent
     
@@ -231,6 +242,11 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         self.forwardButton.isAccessibilityElement = true
         self.forwardButton.accessibilityLabel = strings.VoiceOver_MessageContextForward
         
+        self.forwardWithoutAuthorButton = GlassButtonView()
+        self.forwardWithoutAuthorButton.icon = "Chat/Input/Accessory Panels/MessageSelectionForward"
+        self.forwardWithoutAuthorButton.isAccessibilityElement = true
+        self.forwardWithoutAuthorButton.accessibilityLabel = "Переслать без автора"
+        
         self.shareButton = GlassButtonView()
         self.shareButton.icon = "Chat/Input/Accessory Panels/MessageSelectionAction"
         self.shareButton.isAccessibilityElement = true
@@ -246,6 +262,12 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         self.tagEditButton.isAccessibilityElement = true
         self.tagEditButton.accessibilityLabel = strings.VoiceOver_MessageSelectionButtonTag
         
+        self.localTagsButton = GlassButtonView()
+        self.localTagsButton.isHidden = true
+        self.localTagsButton.button.isAccessibilityElement = true
+        self.localTagsButton.button.titleLabel?.font = UIFont.preferredFont(forTextStyle: .caption2)
+        self.localTagsButton.button.titleLabel?.adjustsFontForContentSizeCategory = true
+
         self.reactionOverlayContainer = ChatMessageSelectionInputPanelNodeViewForOverlayContent()
         
         super.init()
@@ -253,19 +275,24 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         self.view.addSubview(self.deleteButton)
         self.view.addSubview(self.reportButton)
         self.view.addSubview(self.forwardButton)
+        self.view.addSubview(self.forwardWithoutAuthorButton)
         self.view.addSubview(self.shareButton)
         self.view.addSubview(self.tagButton)
         self.view.addSubview(self.tagEditButton)
+        self.view.addSubview(self.localTagsButton)
         
         self.viewForOverlayContent = self.reactionOverlayContainer
         
         self.forwardButton.isImplicitlyDisabled = true
+        self.forwardWithoutAuthorButton.isImplicitlyDisabled = true
         self.shareButton.isImplicitlyDisabled = true
         
         self.deleteButton.button.addTarget(self, action: #selector(self.deleteButtonPressed), for: .touchUpInside)
         self.reportButton.button.addTarget(self, action: #selector(self.reportButtonPressed), for: .touchUpInside)
         self.forwardButton.button.addTarget(self, action: #selector(self.forwardButtonPressed), for: .touchUpInside)
+        self.forwardWithoutAuthorButton.button.addTarget(self, action: #selector(self.forwardWithoutAuthorButtonPressed), for: .touchUpInside)
         self.shareButton.button.addTarget(self, action: #selector(self.shareButtonPressed), for: .touchUpInside)
+        self.localTagsButton.button.addTarget(self, action: #selector(self.localTagsButtonPressed), for: .touchUpInside)
         self.tagButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
         self.tagEditButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
     }
@@ -274,8 +301,15 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         self.canDeleteMessagesDisposable.dispose()
     }
     
+    @objc private func localTagsButtonPressed() {
+        // Complete selection, including offscreen messages and all album IDs.
+        // The local service validates the raw quota; never take a prefix.
+        self.localTagsAction?(Array(self.selectedMessages))
+    }
+
     private func updateActions() {
         self.forwardButton.isEnabled = self.selectedMessages.count != 0
+        self.forwardWithoutAuthorButton.isEnabled = self.selectedMessages.count != 0
         
         if self.selectedMessages.isEmpty {
             self.actions = nil
@@ -317,6 +351,34 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
         if let actions = self.actions, actions.isCopyProtected {
             self.interfaceInteraction?.displayCopyProtectionTip(self.forwardButton, false)
         } else if !self.forwardButton.isImplicitlyDisabled {
+            self.interfaceInteraction?.updateForwardOptionsState { _ in
+                ChatInterfaceForwardOptionsState(
+                    hideNames: false,
+                    hideCaptions: false,
+                    unhideNamesOnCaptionChange: false
+                )
+            }
+            self.interfaceInteraction?.forwardSelectedMessages()
+        }
+    }
+    
+    @objc private func forwardWithoutAuthorButtonPressed() {
+        if let _ = self.presentationInterfaceState?.renderedPeer?.peer as? TelegramSecretChat {
+            return
+        }
+        if let actions = self.actions, actions.isCopyProtected {
+            self.interfaceInteraction?.displayCopyProtectionTip(
+                self.forwardWithoutAuthorButton,
+                false
+            )
+        } else if !self.forwardWithoutAuthorButton.isImplicitlyDisabled {
+            self.interfaceInteraction?.updateForwardOptionsState { _ in
+                ChatInterfaceForwardOptionsState(
+                    hideNames: true,
+                    hideCaptions: false,
+                    unhideNamesOnCaptionChange: false
+                )
+            }
             self.interfaceInteraction?.forwardSelectedMessages()
         }
     }
@@ -471,6 +533,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
             self.deleteButton.isEnabled = false
             self.reportButton.isEnabled = false
             self.forwardButton.isImplicitlyDisabled = !actions.options.contains(.forward)
+            self.forwardWithoutAuthorButton.isImplicitlyDisabled = !actions.options.contains(.forward)
             
             if self.peerMedia {
                 self.deleteButton.isEnabled = !actions.options.intersection([.deleteLocally, .deleteGlobally]).isEmpty
@@ -505,6 +568,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
             self.reportButton.isEnabled = false
             self.reportButton.isHidden = true
             self.forwardButton.isImplicitlyDisabled = true
+            self.forwardWithoutAuthorButton.isImplicitlyDisabled = true
             self.shareButton.isImplicitlyDisabled = true
             self.tagButton.isHidden = true
             self.tagEditButton.isHidden = true
@@ -532,19 +596,21 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
             tagButton = self.tagEditButton
         }
         
-        let buttons: [GlassButtonView]
+        var buttons: [GlassButtonView]
         if self.reportButton.isHidden {
             if let tagButton {
                 buttons = [
                     self.deleteButton,
                     tagButton,
                     self.shareButton,
+                    self.forwardWithoutAuthorButton,
                     self.forwardButton
                 ]
             } else {
                 buttons = [
                     self.deleteButton,
                     self.shareButton,
+                    self.forwardWithoutAuthorButton,
                     self.forwardButton
                 ]
             }
@@ -555,6 +621,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
                     self.reportButton,
                     tagButton,
                     self.shareButton,
+                    self.forwardWithoutAuthorButton,
                     self.forwardButton
                 ]
             } else {
@@ -562,6 +629,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
                     self.deleteButton,
                     self.reportButton,
                     self.shareButton,
+                    self.forwardWithoutAuthorButton,
                     self.forwardButton
                 ]
             }
@@ -572,6 +640,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
                     self.reportButton,
                     tagButton,
                     self.shareButton,
+                    self.forwardWithoutAuthorButton,
                     self.forwardButton
                 ]
             } else {
@@ -579,11 +648,19 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
                     self.deleteButton,
                     self.reportButton,
                     self.shareButton,
+                    self.forwardWithoutAuthorButton,
                     self.forwardButton
                 ]
             }
         }
         
+        self.localTagsButton.isHidden = self.localTagsAction == nil
+        self.localTagsButton.isEnabled = !self.selectedMessages.isEmpty
+        self.localTagsButton.button.setTitleColor(interfaceState.theme.chat.inputPanel.panelControlColor, for: .normal)
+        if !self.localTagsButton.isHidden {
+            buttons.insert(self.localTagsButton, at: min(1, buttons.count))
+        }
+
         let buttonSize = CGSize(width: 40.0, height: 40.0)
         
         let availableWidth = width - leftInset - rightInset

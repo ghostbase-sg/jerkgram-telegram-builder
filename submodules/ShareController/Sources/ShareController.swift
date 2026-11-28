@@ -1917,7 +1917,18 @@ public final class ShareController: ViewController {
             }
             
             func transformMessages(_ messages: [EnqueueMessage], showNames: Bool, silently: Bool, sendPaidMessageStars: StarsAmount?) -> [EnqueueMessage] {
+                let ghostBaseScheduledSendEnabled = ((JerkgramHotSettings.object(forKey: "jerkgram.GhostMode.ScheduledSend") as? Bool) ?? false)
+                let ghostBaseShareScheduleTime: Int32? = ghostBaseScheduledSendEnabled ? Int32(Date().timeIntervalSince1970) + 12 : nil
+
                 return messages.map { message in
+                    let ghostBaseCanScheduleShareMessage: Bool
+                    switch message {
+                    case let .message(text: _, attributes: _, inlineStickers: _, mediaReference: mediaReference, threadId: _, replyToMessageId: _, replyToStoryId: _, localGroupingKey: _, correlationId: _, bubbleUpEmojiOrStickersets: _):
+                        ghostBaseCanScheduleShareMessage = mediaReference == nil
+                    case .forward:
+                        ghostBaseCanScheduleShareMessage = false
+                    }
+
                     return message.withUpdatedAttributes({ attributes in
                         var attributes = attributes
                         if !showNames {
@@ -1928,6 +1939,10 @@ public final class ShareController: ViewController {
                         }
                         if let sendPaidMessageStars {
                             attributes.append(PaidStarsMessageAttribute(stars: sendPaidMessageStars, postponeSending: false))
+                        }
+                        if ghostBaseCanScheduleShareMessage, let ghostBaseShareScheduleTime {
+                            attributes.removeAll(where: { $0 is OutgoingScheduleInfoMessageAttribute })
+                            attributes.append(OutgoingScheduleInfoMessageAttribute(scheduleTime: ghostBaseShareScheduleTime, repeatPeriod: nil))
                         }
                         return attributes
                     })
@@ -2297,6 +2312,52 @@ public final class ShareController: ViewController {
                         messagesToEnqueue.append(.forward(source: message.id, threadId: threadId, grouping: .auto, attributes: [], correlationId: correlationId))
                     }
                     messagesToEnqueue = transformMessages(messagesToEnqueue, showNames: showNames, silently: silently, sendPaidMessageStars: requiresStars[peerId])
+
+                    let ghostBasePostShareScheduledEnabled = ((JerkgramHotSettings.object(forKey: "jerkgram.GhostMode.ScheduledSend") as? Bool) ?? false)
+
+                    if ghostBasePostShareScheduledEnabled {
+                        let ghostBasePostShareScheduleTime = Int32(Date().timeIntervalSince1970) + 12
+
+                        messagesToEnqueue = messagesToEnqueue.map { message -> EnqueueMessage in
+                            return message.withUpdatedAttributes { attributes in
+                                var attributes = attributes
+
+                                if !attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute }) {
+                                    attributes.append(
+                                        OutgoingScheduleInfoMessageAttribute(
+                                            scheduleTime: ghostBasePostShareScheduleTime,
+                                            repeatPeriod: nil
+                                        )
+                                    )
+                                }
+
+                                return attributes
+                            }
+                        }
+
+                        UserDefaults.standard.set(
+                            UserDefaults.standard.integer(
+                                forKey: "jerkgram.SH1.ShareScheduledIntercept.Count"
+                            ) + 1,
+                            forKey: "jerkgram.SH1.ShareScheduledIntercept.Count"
+                        )
+
+                        UserDefaults.standard.set(
+                            "\(peerId)",
+                            forKey: "jerkgram.SH1.LastSharePeerId"
+                        )
+
+                        UserDefaults.standard.set(
+                            messagesToEnqueue.count,
+                            forKey: "jerkgram.SH1.LastShareMessageCount"
+                        )
+
+                        UserDefaults.standard.set(
+                            Int(ghostBasePostShareScheduleTime),
+                            forKey: "jerkgram.SH1.LastShareScheduleTime"
+                        )
+                    }
+
                     shareSignals.append(enqueueMessages(account: currentContext.context.account, peerId: peerId, messages: messagesToEnqueue))
                 }
             case let .fromExternal(_, f):

@@ -61,8 +61,12 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     weak var confirmationController: PhoneConfirmationController?
     
     private let termsDisposable = MetaDisposable()
+    private let ghostBaseBotAuthorizationDisposable = MetaDisposable()
     
     private let hapticFeedback = HapticFeedback()
+
+    private var ghostBaseBotLoginOpening = false
+    private var ghostBaseBotLoginActive = false
     
     public init(sharedContext: SharedAccountContext, account: UnauthorizedAccount?, countriesConfiguration: CountriesConfiguration? = nil, apiId: Int32, apiHash: String, isTestingEnvironment: Bool, otherAccountPhoneNumbers: ((String, AccountRecordId, Bool)?, [(String, AccountRecordId, Bool)]), network: Network, presentationData: PresentationData, openUrl: @escaping (String) -> Void, back: @escaping () -> Void) {
         self.sharedContext = sharedContext
@@ -105,6 +109,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     
     deinit {
         self.termsDisposable.dispose()
+        self.ghostBaseBotAuthorizationDisposable.dispose()
     }
     
     @objc private func cancelPressed() {
@@ -163,6 +168,9 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
             }
             self.loadAndPresentPasskey(force: true)
         }
+        self.controllerNode.loginAsBot = { [weak self] in
+            self?.openGhostBaseBotLogin()
+        }
         
         if let (code, name, number) = self.currentData {
             self.controllerNode.codeAndNumber = (code, name, number)
@@ -203,7 +211,142 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
         self.loadAndPresentPasskey(force: false)
     }
     
+    private func openGhostBaseBotLogin() {
+        guard self.account != nil,
+              !self.ghostBaseBotLoginOpening else {
+            return
+        }
+
+        self.ghostBaseBotLoginOpening = true
+        self.ghostBaseBotLoginActive = true
+
+        self.view.endEditing(true)
+        self.controllerNode.view.endEditing(true)
+
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 0.2
+        ) { [weak self] in
+            guard let self, let account = self.account else {
+                self?.ghostBaseBotLoginOpening = false
+                self?.ghostBaseBotLoginActive = false
+                return
+            }
+
+            let controller =
+                AuthorizationSequencePasswordEntryController(
+                    sharedContext: self.sharedContext,
+                    presentationData: self.presentationData,
+                    back: { [weak self] in
+                        self?.ghostBaseBotLoginActive = false
+                        self?.navigationController?
+                            .popViewController(animated: true)
+                    },
+                    mode: .ghostBaseBotToken
+                )
+
+            controller.loginWithPassword = {
+                [weak self, weak controller] rawToken in
+
+                guard let self, let controller else {
+                    return
+                }
+
+                let token = rawToken.trimmingCharacters(
+                    in: .whitespacesAndNewlines
+                )
+
+                guard !token.isEmpty else {
+                    controller.passwordIsInvalid()
+                    return
+                }
+
+                controller.inProgress = true
+
+                self.ghostBaseBotAuthorizationDisposable.set((
+                    ghostBaseAuthorizeBot(
+                        accountManager:
+                            self.sharedContext.accountManager,
+                        account: account,
+                        apiId: self.apiId,
+                        apiHash: self.apiHash,
+                        botAuthToken: token
+                    )
+                    |> deliverOnMainQueue
+                ).start(
+                    error: {
+                        [weak self, weak controller] error in
+
+                        guard let self, let controller else {
+                            return
+                        }
+
+                        controller.inProgress = false
+
+                        let text: String
+
+                        switch error {
+                        case .alreadyAdded:
+                            text = self.presentationData.strings.jerkgram.botAlreadyAdded
+
+                        case .invalidToken:
+                            controller.passwordIsInvalid()
+                            text = self.presentationData.strings.jerkgram.botInvalidToken
+
+                        case .floodWait:
+                            text = self.presentationData.strings.jerkgram.botFloodWait
+
+                        case .apiIdInvalid:
+                            text =
+                                "Telegram отклонил API ID клиента."
+
+                        case .botMethodInvalid:
+                            text =
+                                "Сервер не разрешил авторизацию бота."
+
+                        case .signUpRequired:
+                            text = self.presentationData.strings.jerkgram.botSignUpRequired
+
+                        case let .rpc(code):
+                            text = self.presentationData.strings.jerkgram.botRpcRejected(code)
+
+                        case .generic:
+                            text =
+                                "Не удалось войти в аккаунт бота."
+                        }
+
+                        controller.present(
+                            textAlertController(
+                                sharedContext: self.sharedContext,
+                                title: self.presentationData.strings.jerkgram.botLoginTitle,
+                                text: text,
+                                actions: [
+                                    TextAlertAction(
+                                        type: .defaultAction,
+                                        title: self.presentationData
+                                            .strings.Common_OK,
+                                        action: {}
+                                    )
+                                ]
+                            ),
+                            in: .window(.root)
+                        )
+                    },
+                    completed: { [weak controller] in
+                        controller?.inProgress = false
+                    }
+                ))
+            }
+
+            self.ghostBaseBotLoginOpening = false
+            self.push(controller)
+        }
+    }
+
     private func loadAndPresentPasskey(force: Bool) {
+        if self.ghostBaseBotLoginActive {
+            return
+        }
+
         if #available(iOS 16.0, *) {
             Task { @MainActor [weak self] in
                 guard let self, let account = self.account else {
@@ -242,6 +385,10 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
                 
                 let platformProvider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: relyingPartyIdentifier)
                 let platformKeyRequest = platformProvider.createCredentialAssertionRequest(challenge: challengeData)
+                guard !self.ghostBaseBotLoginActive else {
+                    return
+                }
+
                 let authController = ASAuthorizationController(authorizationRequests: [platformKeyRequest])
                 authController.delegate = self
                 authController.presentationContextProvider = self

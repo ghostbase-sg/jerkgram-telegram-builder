@@ -302,6 +302,23 @@ public enum HistoryViewInputAnchor: Equatable {
     case unread
 }
 
+// Sparse bot replay cannot prove server history coverage. This mode ignores holes
+// in this view only; stored holes, read states and ordinary history remain intact.
+private func locallyAvailableHistoryState(postbox: PostboxImpl, inputAnchor: HistoryViewInputAnchor, tag: HistoryViewInputTag?, appendMessagesFromTheSameGroup: Bool, namespaces: MessageIdNamespaces, statistics: MessageHistoryViewOrderStatistics, ignoreMessagesInTimestampRange: ClosedRange<Int32>?, ignoreMessageIds: Set<MessageId>, halfLimit: Int, locations: MessageHistoryViewInput, includeAnchorWhileLoading: Bool = false, locallyAvailableOnly: Bool) -> HistoryViewState {
+    guard locallyAvailableOnly else {
+        return HistoryViewState(postbox: postbox, inputAnchor: inputAnchor, tag: tag, appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup, namespaces: namespaces, statistics: statistics, ignoreMessagesInTimestampRange: ignoreMessagesInTimestampRange, ignoreMessageIds: ignoreMessageIds, halfLimit: halfLimit, locations: locations, includeAnchorWhileLoading: includeAnchorWhileLoading)
+    }
+    let anchor: HistoryViewAnchor
+    switch inputAnchor {
+    case .lowerBound: anchor = .lowerBound
+    case .upperBound, .unread: anchor = .upperBound
+    case let .index(index): anchor = .index(index)
+    case let .message(id):
+        anchor = postbox.messageHistoryIndexTable.getIndex(id).map { .index($0) } ?? .upperBound
+    }
+    return .loaded(HistoryViewLoadedState(anchor: anchor, tag: tag, appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup, namespaces: namespaces, statistics: statistics, ignoreMessagesInTimestampRange: ignoreMessagesInTimestampRange, ignoreMessageIds: ignoreMessageIds, halfLimit: halfLimit, locations: locations, postbox: postbox, holes: HistoryViewHoles(holesBySpace: [:])))
+}
+
 final class MutableMessageHistoryView: MutablePostboxView {
     private(set) var peerIds: MessageHistoryViewInput
     private let ignoreMessagesInTimestampRange: ClosedRange<Int32>?
@@ -312,6 +329,7 @@ final class MutableMessageHistoryView: MutablePostboxView {
     private let orderStatistics: MessageHistoryViewOrderStatistics
     private let clipHoles: Bool
     private let trackHoles: Bool
+    private let locallyAvailableOnly: Bool
     private let anchor: HistoryViewInputAnchor
     private let includeAnchorWhileLoading: Bool
     fileprivate var mapReadStatesFromThreads: Bool = false
@@ -352,7 +370,8 @@ final class MutableMessageHistoryView: MutablePostboxView {
         count: Int,
         topTaggedMessages: [MessageId.Namespace: MessageHistoryTopTaggedMessage?],
         additionalDatas: [AdditionalMessageHistoryViewDataEntry],
-        includeAnchorWhileLoading: Bool = false
+        includeAnchorWhileLoading: Bool = false,
+        locallyAvailableOnly: Bool = false
     ) {
         self.anchor = inputAnchor
         self.includeAnchorWhileLoading = includeAnchorWhileLoading
@@ -360,6 +379,7 @@ final class MutableMessageHistoryView: MutablePostboxView {
         self.orderStatistics = orderStatistics
         self.clipHoles = clipHoles
         self.trackHoles = trackHoles
+        self.locallyAvailableOnly = locallyAvailableOnly
         self.peerIds = peerIds
         self.ignoreMessagesInTimestampRange = ignoreMessagesInTimestampRange
         self.ignoreMessageIds = ignoreMessageIds
@@ -397,7 +417,7 @@ final class MutableMessageHistoryView: MutablePostboxView {
             }
         }
         
-        self.state = HistoryViewState(postbox: postbox, inputAnchor: inputAnchor, tag: tag, appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup, namespaces: namespaces, statistics: self.orderStatistics, ignoreMessagesInTimestampRange: self.ignoreMessagesInTimestampRange, ignoreMessageIds: self.ignoreMessageIds, halfLimit: count + 1, locations: peerIds, includeAnchorWhileLoading: includeAnchorWhileLoading)
+        self.state = locallyAvailableHistoryState(postbox: postbox, inputAnchor: inputAnchor, tag: tag, appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup, namespaces: namespaces, statistics: self.orderStatistics, ignoreMessagesInTimestampRange: self.ignoreMessagesInTimestampRange, ignoreMessageIds: self.ignoreMessageIds, halfLimit: count + 1, locations: peerIds, includeAnchorWhileLoading: includeAnchorWhileLoading, locallyAvailableOnly: locallyAvailableOnly)
         if case let .loading(loadingState) = self.state {
             let sampledState = loadingState.checkAndSample(postbox: postbox)
             switch sampledState {
@@ -420,7 +440,7 @@ final class MutableMessageHistoryView: MutablePostboxView {
     }
     
     private func reset(postbox: PostboxImpl) {
-        self.state = HistoryViewState(postbox: postbox, inputAnchor: self.anchor, tag: self.tag, appendMessagesFromTheSameGroup: self.appendMessagesFromTheSameGroup, namespaces: self.namespaces, statistics: self.orderStatistics, ignoreMessagesInTimestampRange: self.ignoreMessagesInTimestampRange, ignoreMessageIds: self.ignoreMessageIds, halfLimit: self.fillCount + 1, locations: self.peerIds, includeAnchorWhileLoading: self.includeAnchorWhileLoading)
+        self.state = locallyAvailableHistoryState(postbox: postbox, inputAnchor: self.anchor, tag: self.tag, appendMessagesFromTheSameGroup: self.appendMessagesFromTheSameGroup, namespaces: self.namespaces, statistics: self.orderStatistics, ignoreMessagesInTimestampRange: self.ignoreMessagesInTimestampRange, ignoreMessageIds: self.ignoreMessageIds, halfLimit: self.fillCount + 1, locations: self.peerIds, includeAnchorWhileLoading: self.includeAnchorWhileLoading, locallyAvailableOnly: self.locallyAvailableOnly)
         if case let .loading(loadingState) = self.state {
             let sampledState = loadingState.checkAndSample(postbox: postbox)
             switch sampledState {
@@ -553,6 +573,7 @@ final class MutableMessageHistoryView: MutablePostboxView {
         switch self.state {
         case let .loading(loadingState):
             for (key, holeOperations) in transaction.currentPeerHoleOperations {
+                if self.locallyAvailableOnly { continue }
                 var matchesSpace = false
                 if !isExternal {
                     switch key.space {
@@ -742,6 +763,7 @@ final class MutableMessageHistoryView: MutablePostboxView {
             }
             
             for (key, holeOperations) in transaction.currentPeerHoleOperations {
+                if self.locallyAvailableOnly { continue }
                 if key.threadId != currentThreadId {
                     continue
                 }

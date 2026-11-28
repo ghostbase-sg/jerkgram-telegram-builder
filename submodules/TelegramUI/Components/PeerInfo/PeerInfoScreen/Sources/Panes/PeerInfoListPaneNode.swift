@@ -26,9 +26,14 @@ final class PeerInfoListPaneNode: ASDisplayNode, PeerInfoPaneNode {
     private let chatLocation: ChatLocation
     private let chatLocationContextHolder: Atomic<ChatLocationContextHolder?>
     private let chatControllerInteraction: ChatControllerInteraction
+    private let jerkgramLinksReadabilityEnabled: Bool
     
     weak var parentController: ViewController?
     
+    private var ghostBaseGlassEnabled: Bool
+    private var jerkgramVisualRevision: UInt64 = 0
+    private var ghostBaseGlassMaterialIsDark: Bool?
+    private let glassBackgroundView: UIView
     private let listNode: ChatHistoryListNode
     
     private var currentParams: (size: CGSize, topInset: CGFloat, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, navigationHeight: CGFloat, presentationData: PresentationData)?
@@ -68,13 +73,17 @@ final class PeerInfoListPaneNode: ASDisplayNode, PeerInfoPaneNode {
         return 0.0
     }
     
-    init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, chatControllerInteraction: ChatControllerInteraction, peerId: EnginePeer.Id, chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, tagMask: EngineMessage.Tags) {
+    init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, chatControllerInteraction: ChatControllerInteraction, peerId: EnginePeer.Id, chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, tagMask: EngineMessage.Tags, ghostBaseGlassEnabled: Bool = false) {
         self.context = context
+        self.ghostBaseGlassEnabled = ghostBaseGlassEnabled
+        self.glassBackgroundView = UIView()
+        self.glassBackgroundView.clipsToBounds = true
         self.peerId = peerId
         self.chatLocation = chatLocation
         self.chatLocationContextHolder = chatLocationContextHolder
         
         self.chatControllerInteraction = chatControllerInteraction
+        self.jerkgramLinksReadabilityEnabled = tagMask == .webPage
         
         self.selectedMessages = chatControllerInteraction.selectionState.flatMap { $0.selectedIds }
         self.selectedMessagesPromise.set(.single(self.selectedMessages))
@@ -90,6 +99,7 @@ final class PeerInfoListPaneNode: ASDisplayNode, PeerInfoPaneNode {
         super.init()
         
         self.listNode.preloadPages = true
+        self.view.addSubview(self.glassBackgroundView)
         self.addSubnode(self.listNode)
         self.addSubnode(self.mediaAccessoryPanelContainer)
         
@@ -202,8 +212,91 @@ final class PeerInfoListPaneNode: ASDisplayNode, PeerInfoPaneNode {
         }
     }
     
+    func updateJerkgramVisualState(glassEnabled: Bool, revision: UInt64) {
+        guard self.ghostBaseGlassEnabled != glassEnabled || self.jerkgramVisualRevision != revision else {
+            return
+        }
+        self.ghostBaseGlassEnabled = glassEnabled
+        self.jerkgramVisualRevision = revision
+        self.ghostBaseGlassMaterialIsDark = nil
+    }
+
     func update(size: CGSize, topInset: CGFloat, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, navigationHeight: CGFloat, presentationData: PresentationData, synchronous: Bool, transition: ContainedViewLayoutTransition) {
         self.currentParams = (size, topInset, sideInset, bottomInset, deviceMetrics, visibleHeight, isScrollingLockedAtTop, expandProgress, navigationHeight, presentationData)
+        // Links already owns a luminance-aware row surface. Never place its
+        // variable-height results inside a viewport-height plate.
+        if self.ghostBaseGlassEnabled && !self.jerkgramLinksReadabilityEnabled {
+            let frame = CGRect(x: sideInset + 16.0, y: topInset, width: max(1.0, size.width - (sideInset + 16.0) * 2.0), height: max(1.0, size.height - topInset - bottomInset))
+            transition.updateFrame(view: self.glassBackgroundView, frame: frame)
+            self.glassBackgroundView.backgroundColor = UIColor(
+                white: presentationData.theme.overallDarkAppearance ? 0.0 : 1.0,
+                alpha: presentationData.theme.overallDarkAppearance ? 0.26 : 0.18
+            )
+            self.glassBackgroundView.layer.cornerRadius = 16.0
+            self.glassBackgroundView.layer.borderWidth = 0.5
+            self.glassBackgroundView.layer.borderColor = presentationData.theme.list.itemPlainSeparatorColor
+                .withAlphaComponent(presentationData.theme.overallDarkAppearance ? 0.30 : 0.20).cgColor
+            self.glassBackgroundView.isHidden = false
+            self.listNode.backgroundColor = .clear
+        } else if !self.jerkgramLinksReadabilityEnabled {
+            self.glassBackgroundView.isHidden = true
+            transition.updateFrame(view: self.glassBackgroundView, frame: self.jerkgramLinksReadabilityEnabled ? .zero : self.glassBackgroundView.frame)
+        }
+
+        // The Links pane itself must remain transparent. A pane-sized color
+        // layer darkens the whole profile; the material belongs only behind
+        // the loaded Links list, exactly like Groups in Common.
+        if self.jerkgramLinksReadabilityEnabled {
+            self.backgroundColor = self.ghostBaseGlassEnabled ? .clear : presentationData.theme.list.blocksBackgroundColor
+            self.listNode.backgroundColor = self.ghostBaseGlassEnabled ? .clear : presentationData.theme.list.blocksBackgroundColor
+            if self.ghostBaseGlassEnabled {
+                let effectView: UIVisualEffectView
+                if let current = self.glassBackgroundView.subviews.first as? UIVisualEffectView {
+                    effectView = current
+                } else {
+                    let created = UIVisualEffectView()
+                    created.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                    self.glassBackgroundView.addSubview(created)
+                    effectView = created
+                }
+                if GhostBaseGlassStyle.allowsMaterial {
+                    let isDark = presentationData.theme.overallDarkAppearance
+                    if self.ghostBaseGlassMaterialIsDark != isDark || effectView.effect == nil {
+                        self.ghostBaseGlassMaterialIsDark = isDark
+                        JerkgramWave1Instrumentation.add("materialEffectCreations")
+                        effectView.effect = UIBlurEffect(style: isDark ? .systemMaterialDark : .systemMaterialLight)
+                    }
+                } else {
+                    self.ghostBaseGlassMaterialIsDark = nil
+                    effectView.effect = nil
+                }
+                effectView.frame = self.glassBackgroundView.bounds
+
+                var distanceToTop: CGFloat = -100.0
+                if case let .known(topOffset) = self.listNode.visibleContentOffset() {
+                    distanceToTop = -CGFloat(topOffset) + self.listNode.insets.top
+                }
+                distanceToTop = max(-100.0, distanceToTop)
+                let linksFrame = CGRect(
+                    x: sideInset + 16.0,
+                    y: distanceToTop,
+                    width: max(1.0, self.listNode.bounds.size.width - (sideInset + 16.0) * 2.0),
+                    // This owner sits behind *every* ChatHistory cell; it cannot
+                    // be used as a per-link glass card. Keeping it visible turns
+                    // a variable-length list into one giant dark rectangle.
+                    height: 1.0
+                )
+                transition.updateFrame(view: self.glassBackgroundView, frame: linksFrame)
+                self.glassBackgroundView.layer.cornerRadius = 16.0
+                self.glassBackgroundView.layer.borderWidth = 0.5
+                self.glassBackgroundView.layer.borderColor = presentationData.theme.list.itemPlainSeparatorColor.withAlphaComponent(presentationData.theme.overallDarkAppearance ? 0.30 : 0.20).cgColor
+                self.glassBackgroundView.isHidden = false
+            } else {
+                self.glassBackgroundView.isHidden = true
+                self.ghostBaseGlassMaterialIsDark = nil
+                (self.glassBackgroundView.subviews.first as? UIVisualEffectView)?.effect = nil
+            }
+        }
         
         var topPanelHeight: CGFloat = 0.0
         if let (item, previousItem, nextItem, order, type, _) = self.playlistStateAndType {

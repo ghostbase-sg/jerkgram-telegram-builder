@@ -37,7 +37,7 @@ func _internal_deleteMessagesInteractively(account: Account, messageIds: [Messag
             }
         }
 
-        deleteMessagesInteractively(transaction: transaction, stateManager: account.stateManager, postbox: account.postbox, messageIds: messageIds, type: type, removeIfPossiblyDelivered: true)
+        deleteMessagesInteractively(transaction: transaction, stateManager: account.stateManager, postbox: account.postbox, messageIds: messageIds, type: type, removeIfPossiblyDelivered: true, accountPeerId: account.peerId)
         return ephemeralRequests
     }
     |> mapToSignal { ephemeralRequests -> Signal<Void, NoError> in
@@ -67,7 +67,7 @@ func _internal_deleteMessagesInteractively(account: Account, messageIds: [Messag
     }
 }
     
-func deleteMessagesInteractively(transaction: Transaction, stateManager: AccountStateManager?, postbox: Postbox, messageIds initialMessageIds: [MessageId], type: InteractiveMessagesDeletionType, deleteAllInGroup: Bool = false, removeIfPossiblyDelivered: Bool) {
+func deleteMessagesInteractively(transaction: Transaction, stateManager: AccountStateManager?, postbox: Postbox, messageIds initialMessageIds: [MessageId], type: InteractiveMessagesDeletionType, deleteAllInGroup: Bool = false, removeIfPossiblyDelivered: Bool, accountPeerId: PeerId? = nil) {
     var messageIds: [MessageAndThreadId] = []
     if deleteAllInGroup {
         var tempIds: [MessageId] = initialMessageIds
@@ -162,9 +162,55 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
             }
         }
     }
-    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: messageIds.map(\.messageId))
+    var ghostBasePhysicalDeleteMessageIds: [MessageAndThreadId] = []
+    for messageAndThreadId in messageIds {
+        let messageId = messageAndThreadId.messageId
+        if let accountPeerId = accountPeerId, let message = transaction.getMessage(messageId) {
+            let isGhostBaseDeleted = ((message.attributes.first(where: { $0 is GhostBaseMessageAttribute }) as? GhostBaseMessageAttribute)?.isDeleted) ?? false
+            let isOwnMessage = (message.author?.id == accountPeerId) || !message.flags.contains(.Incoming)
+            if isOwnMessage && !isGhostBaseDeleted {
+                ghostBaseScheduleDeletedMediaPreservation(
+                    mediaBox: postbox.mediaBox,
+                    message: message
+                )
+                transaction.updateMessage(messageId, update: { currentMessage in
+                    var updatedAttributes = currentMessage.attributes
+                    if let existingIndex = updatedAttributes.firstIndex(where: { $0 is GhostBaseMessageAttribute }), let existingAttribute = updatedAttributes[existingIndex] as? GhostBaseMessageAttribute {
+                        updatedAttributes[existingIndex] = existingAttribute.withUpdatedDeleted(isDeleted: true, deletedAt: currentMessage.timestamp)
+                    } else {
+                        updatedAttributes.append(GhostBaseMessageAttribute(
+                            originalText: currentMessage.text,
+                            editHistoryTexts: [],
+                            editHistoryDates: [],
+                            isDeleted: true,
+                            deletedAt: currentMessage.timestamp,
+                            originalEntities: currentMessage.textEntitiesAttribute?.entities ?? []
+                        ))
+                    }
     
-    stateManager?.notifyDeletedMessages(messageIds: messageIds.map(\.messageId))
+                    let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
+                    return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: updatedAttributes, media: currentMessage.media))
+                })
+                continue
+            }
+        }
+        ghostBasePhysicalDeleteMessageIds.append(messageAndThreadId)
+    }
+
+    if !ghostBasePhysicalDeleteMessageIds.isEmpty {
+        let ghostBasePhysicalIds = ghostBasePhysicalDeleteMessageIds.map(\.messageId)
+        ghostBaseRemoveDeletedMediaCacheEntries(
+            mediaBox: postbox.mediaBox,
+            messageIds: ghostBasePhysicalIds
+        )
+        _internal_deleteMessages(
+            transaction: transaction,
+            mediaBox: postbox.mediaBox,
+            ids: ghostBasePhysicalIds
+        )
+    }
+
+    stateManager?.notifyDeletedMessages(messageIds: ghostBasePhysicalDeleteMessageIds.map(\.messageId))
     
     if !uniqueIds.isEmpty && removeIfPossiblyDelivered {
         stateManager?.removePossiblyDeliveredMessages(uniqueIds: uniqueIds)

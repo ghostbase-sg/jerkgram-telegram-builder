@@ -367,9 +367,7 @@ cc_library(
     name = "absl",
     hdrs = absl_headers + absl_inc_files,
     srcs = absl_sources,
-    cxxopts = [
-        "-std=c++17",
-    ],
+
     deps = [
     ],
     copts = [

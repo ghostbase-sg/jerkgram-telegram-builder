@@ -12,6 +12,59 @@ import BundleIconComponent
 import TelegramStringFormatting
 import TelegramCore
 
+private func ghostBaseLocalStarsAmountForDisplay() -> StarsAmount? {
+    guard ((UserDefaults.standard.object(forKey: "jerkgram.Stars.LocalBalance.Enabled") as? Bool) ?? false) else {
+        return nil
+    }
+    guard let rawValue = UserDefaults.standard.object(forKey: "jerkgram.Stars.LocalBalance.Amount") as? String else {
+        return nil
+    }
+
+    var value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    value = value.replacingOccurrences(of: " ", with: "")
+    value = value.replacingOccurrences(of: "\u{00a0}", with: "")
+    value = value.replacingOccurrences(of: ",", with: ".")
+
+    var sign: Int64 = 1
+    if value.hasPrefix("-") {
+        sign = -1
+        value.removeFirst()
+    } else if value.hasPrefix("+") {
+        value.removeFirst()
+    }
+
+    guard !value.isEmpty else {
+        return nil
+    }
+
+    let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count <= 2 else {
+        return nil
+    }
+
+    let wholeString = parts.first.map(String.init) ?? "0"
+    guard let whole = Int64(wholeString.isEmpty ? "0" : wholeString) else {
+        return nil
+    }
+
+    var nanos: Int32 = 0
+    if parts.count == 2 {
+        var fraction = String(parts[1])
+        if fraction.count > 9 {
+            fraction = String(fraction.prefix(9))
+        }
+        while fraction.count < 9 {
+            fraction.append("0")
+        }
+        guard let fractionValue = Int32(fraction.isEmpty ? "0" : fraction) else {
+            return nil
+        }
+        nanos = fractionValue
+    }
+
+    return StarsAmount(value: whole * sign, nanos: nanos * Int32(sign))
+}
+
 final class StarsBalanceComponent: Component {
     let theme: PresentationTheme
     let strings: PresentationStrings
@@ -184,7 +237,8 @@ final class StarsBalanceComponent: Component {
             case .ton:
                 formattedLabel = formatTonAmountText(component.count.value, dateTimeFormat: component.dateTimeFormat, maxDecimalPositions: 3)
             case .stars:
-                formattedLabel = formatStarsAmountText(component.count, dateTimeFormat: component.dateTimeFormat)
+                let ghostBaseStarsCount = ghostBaseLocalStarsAmountForDisplay() ?? component.count
+                formattedLabel = formatStarsAmountText(ghostBaseStarsCount, dateTimeFormat: component.dateTimeFormat)
             }
             let labelFont: UIFont
             if formattedLabel.contains(component.dateTimeFormat.decimalSeparator) {

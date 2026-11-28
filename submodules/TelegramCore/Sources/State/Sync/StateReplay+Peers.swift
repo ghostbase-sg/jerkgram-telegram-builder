@@ -32,7 +32,7 @@ extension ReplayContext {
                 }
             }
 
-            updatePeersCustom(transaction: transaction, peers: [peer], update: { _, updated in
+            updatePeersCustom(transaction: transaction, peers: [peer], accountPeerId: accountPeerId, update: { _, updated in
                 return updated
             })
         }

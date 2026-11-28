@@ -3,6 +3,73 @@ import SwiftSignalKit
 import Postbox
 internal import TelegramApi
 
+private func ghostBaseMergeTranscriptionTextV11H(
+    previous: String,
+    incoming: String
+) -> String {
+    let previous = previous.trimmingCharacters(
+        in: .whitespacesAndNewlines
+    )
+    let incoming = incoming.trimmingCharacters(
+        in: .whitespacesAndNewlines
+    )
+
+    if previous.isEmpty {
+        return incoming
+    }
+    if incoming.isEmpty {
+        return previous
+    }
+
+    // Some transcription providers return the whole accumulated text on
+    // every update, while others return only the next/revised fragment.
+    if incoming.hasPrefix(previous) {
+        return incoming
+    }
+    if previous.hasPrefix(incoming) {
+        return previous
+    }
+
+    // Avoid duplicating a fragment when neighbouring chunks overlap.
+    let maximumOverlap = min(previous.count, incoming.count)
+
+    if maximumOverlap > 0 {
+        for length in stride(
+            from: maximumOverlap,
+            through: 1,
+            by: -1
+        ) {
+            let previousStart = previous.index(
+                previous.endIndex,
+                offsetBy: -length
+            )
+            let incomingEnd = incoming.index(
+                incoming.startIndex,
+                offsetBy: length
+            )
+
+            if previous[previousStart...] == incoming[..<incomingEnd] {
+                let remainder = incoming[incomingEnd...]
+
+                if remainder.isEmpty {
+                    return previous
+                }
+
+                let needsSpace =
+                    previous.last?.isWhitespace == false
+                    && remainder.first?.isWhitespace == false
+
+                return previous
+                    + (needsSpace ? " " : "")
+                    + remainder
+            }
+        }
+    }
+
+    return previous + " " + incoming
+}
+
+
 public enum EngineOutgoingMessageContent {
     case text(String, [MessageTextEntity])
     case file(FileMediaReference)
@@ -867,8 +934,12 @@ public extension TelegramEngine {
             }
         }
         
-        public func translateMessages(messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, enableLocalIfPossible: Bool, tone: TranslationTone = .neutral) -> Signal<Never, TranslationError> {
-            return _internal_translateMessages(account: self.account, messageIds: messageIds, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible, tone: tone)
+        public func enhancedTranslate(text: String, entities: [MessageTextEntity] = [], fromLang: String?, toLang: String, allowLocalDownloads: Bool = false, localOnly: Bool = false) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
+            return _internal_jerkgramEnhancedTranslate(account: self.account, text: text, entities: entities, fromLang: fromLang, toLang: toLang, allowLocalDownloads: allowLocalDownloads, localOnly: localOnly)
+        }
+
+        public func translateMessages(messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, enableLocalIfPossible: Bool, enhanced: Bool = false, tone: TranslationTone = .neutral) -> Signal<Never, TranslationError> {
+            return _internal_translateMessages(account: self.account, messageIds: messageIds, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible, enhanced: enhanced, tone: tone)
         }
         
         public func togglePeerMessagesTranslationHidden(peerId: EnginePeer.Id, hidden: Bool) -> Signal<Never, NoError> {
@@ -887,9 +958,37 @@ public extension TelegramEngine {
             return self.account.postbox.transaction { transaction -> Void in
                 transaction.updateMessage(messageId, update: { currentMessage in
                     let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
-                    var attributes = currentMessage.attributes.filter { !($0 is AudioTranscriptionMessageAttribute) }
+                    let previousAttribute = currentMessage.attributes.first(
+                        where: { $0 is AudioTranscriptionMessageAttribute }
+                    ) as? AudioTranscriptionMessageAttribute
                     
-                    attributes.append(AudioTranscriptionMessageAttribute(id: 0, text: text, isPending: !isFinal, didRate: false, error: error))
+                    let accumulatedText = ghostBaseMergeTranscriptionTextV11H(
+                        previous: previousAttribute?.text ?? "",
+                        incoming: text
+                    )
+
+                    var attributes = currentMessage.attributes.filter {
+                        !($0 is AudioTranscriptionMessageAttribute)
+                    }
+
+                    // A failure in a later chunk must not erase chunks that
+                    // were already recognised.
+                    let effectiveError: AudioTranscriptionMessageAttribute.TranscriptionError?
+                    if accumulatedText.isEmpty {
+                        effectiveError = error
+                    } else {
+                        effectiveError = nil
+                    }
+
+                    attributes.append(
+                        AudioTranscriptionMessageAttribute(
+                            id: previousAttribute?.id ?? 0,
+                            text: accumulatedText,
+                            isPending: !isFinal,
+                            didRate: previousAttribute?.didRate ?? false,
+                            error: effectiveError
+                        )
+                    )
                     
                     return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
                 })

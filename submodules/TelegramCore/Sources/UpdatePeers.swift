@@ -1,6 +1,379 @@
 import Foundation
+import JerkgramCore
 import Postbox
 internal import TelegramApi
+
+
+public struct GhostBasePresenceHistoryEvent: Codable, Equatable {
+    public var eventId: String?
+    public let observedAt: Int64
+    public let status: String
+    public let until: Int32?
+    public let lastActivity: Int32
+    public let isHidden: Bool
+}
+
+public struct GhostBaseKnownUser: Codable, Equatable {
+    public let peerId: Int64
+    public var title: String
+    public var username: String?
+    public var isBot: Bool
+    public var firstSeen: Int64
+    public var lastSeen: Int64
+}
+
+private enum GhostBasePresenceStoreV11G {
+    static let queue = DispatchQueue(
+        label: "jerkgram.PresenceStore.V11G",
+        qos: .utility
+    )
+    static let maximumEvents = 500
+    static let maximumKnownUsers = 5000
+    static let minimumKnownUserWriteInterval: Int64 = 6 * 60 * 60
+
+    // Queue-confined caches prevent repeated JSON decoding on every update.
+    private static var histories: [String: [GhostBasePresenceHistoryEvent]] = [:]
+    private static var loadedHistoryKeys: Set<String> = []
+    private static var knownUsers: [String: GhostBaseKnownUser] = [:]
+    private static var loadedKnownUserKeys: Set<String> = []
+
+    static func historyKey(accountPeerId: PeerId, peerId: PeerId) -> String {
+        return "jerkgram.PresenceHistory1.\(accountPeerId.toInt64()).\(peerId.toInt64())"
+    }
+
+    static func knownUserIdsKey(_ accountPeerId: PeerId) -> String {
+        return "jerkgram.PresenceGlobal1.KnownUserIds.\(accountPeerId.toInt64())"
+    }
+
+    static func knownUserKey(accountPeerId: PeerId, peerId: PeerId) -> String {
+        return "jerkgram.PresenceGlobal1.KnownUser.\(accountPeerId.toInt64()).\(peerId.toInt64())"
+    }
+
+    static func event(_ presence: TelegramUserPresence) -> GhostBasePresenceHistoryEvent? {
+        let status: String
+        let until: Int32?
+        let isHidden: Bool
+        switch presence.status {
+        case .none:
+            return nil
+        case let .present(value):
+            status = "онлайн"
+            until = value
+            isHidden = false
+        case let .recently(hidden):
+            status = "был недавно"
+            until = nil
+            isHidden = hidden
+        case let .lastWeek(hidden):
+            status = "был на этой неделе"
+            until = nil
+            isHidden = hidden
+        case let .lastMonth(hidden):
+            status = "был в этом месяце"
+            until = nil
+            isHidden = hidden
+        }
+        return GhostBasePresenceHistoryEvent(
+            eventId: UUID().uuidString.lowercased(),
+            observedAt: Int64(Date().timeIntervalSince1970),
+            status: status,
+            until: until,
+            lastActivity: presence.lastActivity,
+            isHidden: isHidden
+        )
+    }
+
+    static func structuralKey(_ event: GhostBasePresenceHistoryEvent) -> String {
+        return "\(event.observedAt)|\(event.status)|\(event.until.map(String.init) ?? "-")|\(event.lastActivity)|\(event.isHidden)"
+    }
+
+    static func migratedEventId(_ event: GhostBasePresenceHistoryEvent, index: Int) -> String {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for byte in "\(index)|\(self.structuralKey(event))".utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1_099_511_628_211
+        }
+        return "presence-v1-" + String(hash, radix: 16)
+    }
+
+    static func compact(_ source: [GhostBasePresenceHistoryEvent]) -> [GhostBasePresenceHistoryEvent] {
+        var result: [GhostBasePresenceHistoryEvent] = []
+        result.reserveCapacity(min(source.count, self.maximumEvents))
+        var identities = Set<String>()
+        for (index, sourceEvent) in source.enumerated() {
+            var event = sourceEvent
+            if event.status == "нет данных" {
+                continue
+            }
+            if event.eventId == nil {
+                // Stable migration identity uses structural fields and the
+                // stored ordinal, never localized display text alone.
+                event.eventId = self.migratedEventId(event, index: index)
+            }
+            guard let eventId = event.eventId,
+                  identities.insert(eventId).inserted else {
+                continue
+            }
+            result.append(event)
+        }
+        if result.count > self.maximumEvents {
+            result.removeFirst(result.count - self.maximumEvents)
+        }
+        return result
+    }
+
+    static func recordPresence(
+        accountPeerId: PeerId,
+        peerId: PeerId,
+        presence: TelegramUserPresence
+    ) {
+        guard let event = self.event(presence) else {
+            return
+        }
+        self.queue.async {
+            let key = self.historyKey(
+                accountPeerId: accountPeerId,
+                peerId: peerId
+            )
+            let defaults = UserDefaults.standard
+            var events: [GhostBasePresenceHistoryEvent]
+            if self.loadedHistoryKeys.contains(key) {
+                events = self.histories[key] ?? []
+            } else {
+                self.loadedHistoryKeys.insert(key)
+                if let data = defaults.data(forKey: key),
+                   let decoded = try? JSONDecoder().decode(
+                    [GhostBasePresenceHistoryEvent].self,
+                    from: data
+                   ) {
+                    events = self.compact(decoded)
+                } else {
+                    events = []
+                }
+                self.histories[key] = events
+            }
+            if let previous = events.last,
+               previous.status == event.status,
+               previous.until == event.until,
+               previous.lastActivity == event.lastActivity,
+               previous.isHidden == event.isHidden,
+               event.observedAt - previous.observedAt <= 2 {
+                return
+            }
+            events.append(event)
+            events = self.compact(events)
+            self.histories[key] = events
+            if let data = try? JSONEncoder().encode(events) {
+                defaults.set(data, forKey: key)
+            }
+        }
+    }
+
+    static func registerKnownUser(
+        accountPeerId: PeerId,
+        user: TelegramUser
+    ) {
+        let peerId = user.id
+        let title = user.nameOrPhone
+        let username = user.addressName
+        let isBot = user.botInfo != nil
+
+        self.queue.async {
+            let defaults = UserDefaults.standard
+            let key = self.knownUserKey(
+                accountPeerId: accountPeerId,
+                peerId: peerId
+            )
+            let now = Int64(Date().timeIntervalSince1970)
+            let previous: GhostBaseKnownUser?
+            if self.loadedKnownUserKeys.contains(key) {
+                previous = self.knownUsers[key]
+            } else {
+                self.loadedKnownUserKeys.insert(key)
+                if let data = defaults.data(forKey: key) {
+                    previous = try? JSONDecoder().decode(
+                        GhostBaseKnownUser.self,
+                        from: data
+                    )
+                } else {
+                    previous = nil
+                }
+                if let previous {
+                    self.knownUsers[key] = previous
+                }
+            }
+
+            if let previous,
+               previous.title == title,
+               previous.username == username,
+               previous.isBot == isBot,
+               now - previous.lastSeen < self.minimumKnownUserWriteInterval {
+                return
+            }
+
+            let record = GhostBaseKnownUser(
+                peerId: peerId.toInt64(),
+                title: title,
+                username: username,
+                isBot: isBot,
+                firstSeen: previous?.firstSeen ?? now,
+                lastSeen: now
+            )
+            self.knownUsers[key] = record
+            if let data = try? JSONEncoder().encode(record) {
+                defaults.set(data, forKey: key)
+            }
+
+            if previous == nil {
+                let idsKey = self.knownUserIdsKey(accountPeerId)
+                var ids = (defaults.array(forKey: idsKey) as? [NSNumber])?
+                    .map { $0.int64Value } ?? []
+                if !ids.contains(record.peerId) {
+                    ids.append(record.peerId)
+                }
+                if ids.count > self.maximumKnownUsers {
+                    let removed = ids.prefix(ids.count - self.maximumKnownUsers)
+                    for rawId in removed {
+                        let oldPeerId = PeerId(
+                            namespace: Namespaces.Peer.CloudUser,
+                            id: PeerId.Id._internalFromInt64Value(rawId)
+                        )
+                        defaults.removeObject(
+                            forKey: self.knownUserKey(
+                                accountPeerId: accountPeerId,
+                                peerId: oldPeerId
+                            )
+                        )
+                    }
+                    ids.removeFirst(ids.count - self.maximumKnownUsers)
+                }
+                defaults.set(
+                    ids.map { NSNumber(value: $0) },
+                    forKey: idsKey
+                )
+            }
+        }
+    }
+}
+
+private func ghostBaseRecordPresence(
+    accountPeerId: PeerId,
+    peerId: PeerId,
+    presence: TelegramUserPresence
+) {
+    GhostBasePresenceStoreV11G.recordPresence(
+        accountPeerId: accountPeerId,
+        peerId: peerId,
+        presence: presence
+    )
+}
+
+private func ghostBaseRegisterKnownUser(
+    accountPeerId: PeerId,
+    user: TelegramUser
+) {
+    GhostBasePresenceStoreV11G.registerKnownUser(
+        accountPeerId: accountPeerId,
+        user: user
+    )
+}
+
+public func ghostBasePresenceHistoryEvents(
+    accountPeerId: PeerId,
+    peerId: PeerId
+) -> [GhostBasePresenceHistoryEvent] {
+    let key = GhostBasePresenceStoreV11G.historyKey(
+        accountPeerId: accountPeerId,
+        peerId: peerId
+    )
+    guard let data = UserDefaults.standard.data(forKey: key),
+          let decoded = try? JSONDecoder().decode(
+            [GhostBasePresenceHistoryEvent].self,
+            from: data
+          ) else {
+        return []
+    }
+    return GhostBasePresenceStoreV11G.compact(decoded)
+}
+
+public func ghostBasePresenceHistoryReport(
+    accountPeerId: PeerId,
+    peerId: PeerId
+) -> String? {
+    let events = ghostBasePresenceHistoryEvents(
+        accountPeerId: accountPeerId,
+        peerId: peerId
+    )
+    guard !events.isEmpty else {
+        return nil
+    }
+
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "ru_RU")
+    formatter.dateFormat = "dd.MM.yyyy HH:mm:ss"
+
+    var lines = ["История присутствия: \(events.count) переходов"]
+    for event in events.reversed() {
+        var details: [String] = []
+        if event.status == "онлайн", let until = event.until,
+           Int64(until) >= event.observedAt {
+            details.append(
+                "до \(formatter.string(from: Date(timeIntervalSince1970: TimeInterval(until))))"
+            )
+        }
+        if event.isHidden {
+            details.append("скрытый статус")
+        }
+        let suffix = details.isEmpty
+            ? ""
+            : " · " + details.joined(separator: " · ")
+        lines.append(
+            "\(formatter.string(from: Date(timeIntervalSince1970: TimeInterval(event.observedAt)))) · \(event.status)\(suffix)"
+        )
+    }
+    return lines.joined(separator: "\n")
+}
+
+public func ghostBaseKnownUsers(
+    accountPeerId: PeerId
+) -> [GhostBaseKnownUser] {
+    let defaults = UserDefaults.standard
+    let ids = (defaults.array(
+        forKey: GhostBasePresenceStoreV11G.knownUserIdsKey(accountPeerId)
+    ) as? [NSNumber])?.map { $0.int64Value } ?? []
+
+    var result: [GhostBaseKnownUser] = []
+    result.reserveCapacity(min(ids.count, GhostBasePresenceStoreV11G.maximumKnownUsers))
+    for rawId in ids.suffix(GhostBasePresenceStoreV11G.maximumKnownUsers) {
+        let peerId = PeerId(
+            namespace: Namespaces.Peer.CloudUser,
+            id: PeerId.Id._internalFromInt64Value(rawId)
+        )
+        let key = GhostBasePresenceStoreV11G.knownUserKey(
+            accountPeerId: accountPeerId,
+            peerId: peerId
+        )
+        if let data = defaults.data(forKey: key),
+           let user = try? JSONDecoder().decode(
+            GhostBaseKnownUser.self,
+            from: data
+           ) {
+            result.append(user)
+        }
+    }
+    return result.sorted { $0.lastSeen > $1.lastSeen }
+}
+
+public func ghostBaseKnownUsersReport(accountPeerId: PeerId) -> String {
+    let users = ghostBaseKnownUsers(accountPeerId: accountPeerId)
+    var lines = ["Известные пользователи: \(users.count)"]
+    for user in users.prefix(200) {
+        lines.append(
+            "\(user.title) · id=\(user.peerId) · username=\(user.username ?? "nil") · bot=\(user.isBot)"
+        )
+    }
+    return lines.joined(separator: "\n")
+}
 
 func isPeerHiddenByCollapsedCommunity(transaction: Transaction, peerId: PeerId, peer: Peer? = nil) -> Bool {
     if let channel = (peer ?? transaction.getPeer(peerId)) as? TelegramChannel, let linkedCommunityId = channel.linkedCommunityId {
@@ -29,6 +402,7 @@ func shouldExcludePeerFromChatList(transaction: Transaction, peerId: PeerId, pee
         return false
     }
 
+    if jerkgramIsRetainedExcludedChat(peer) { return false }
     if let group = peer as? TelegramGroup {
         if group.flags.contains(.deactivated) {
             return true
@@ -143,6 +517,10 @@ func updatePeers(transaction: Transaction, accountPeerId: PeerId, peers: Accumul
     var parsedPeers: [Peer] = []
     for (_, user) in peers.users {
         if let telegramUser = TelegramUser.merge(transaction.getPeer(user.peerId) as? TelegramUser, rhs: user) {
+            ghostBaseRegisterKnownUser(
+                accountPeerId: accountPeerId,
+                user: telegramUser
+            )
             parsedPeers.append(telegramUser)
             switch user {
             case let .user(userData):
@@ -216,7 +594,7 @@ func updatePeers(transaction: Transaction, accountPeerId: PeerId, peers: Accumul
             parsedPeers.append(peer)
         }
     }
-    updatePeersCustom(transaction: transaction, peers: parsedPeers, update: { _, updated in updated })
+    updatePeersCustom(transaction: transaction, peers: parsedPeers, accountPeerId: accountPeerId, update: { _, updated in updated })
     
     updatePeerPresences(transaction: transaction, accountPeerId: accountPeerId, peerPresences: peers.users)
 }
@@ -316,7 +694,7 @@ private func _internal_updateChannelMembership(transaction: Transaction, channel
     }
 }
 
-public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (Peer?, Peer) -> Peer?) {
+public func updatePeersCustom(transaction: Transaction, peers: [Peer], accountPeerId: PeerId? = nil, update: (Peer?, Peer) -> Peer?) {
     transaction.updatePeersInternal(peers, update: { previous, updated in
         let peerId = updated.id
         
@@ -351,6 +729,18 @@ public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (
             updated = mergeCommunity(lhs: previous as? TelegramCommunity, rhs: updatedCommunity)
         }
         
+        if jerkgramIsRetainedExcludedChat(previous), let channel = updated as? TelegramChannel, channel.participationStatus == .member {
+            transaction.removeItemCacheEntry(id: jerkgramRetainedMembersKey(peerId: peerId))
+        }
+        let retainEnabled = accountPeerId.map { JerkgramRetentionRuntime.shouldRetainExcludedHistory(accountPeerId: $0.toInt64(), chatPeerId: peerId.toInt64()) } ?? false
+        updated = jerkgramRetainExcludedPeer(previous: previous, updated: updated, enabled: retainEnabled)
+        if jerkgramIsRetainedExcludedChat(updated) {
+            if transaction.getPeerChatListInclusion(peerId) == .notIncluded {
+                transaction.updatePeerChatListInclusion(peerId, inclusion: .ifHasMessagesOrOneOf(groupId: .root, pinningIndex: nil, minTimestamp: Int32(Date().timeIntervalSince1970)))
+            }
+            return update(previous, updated)
+        }
+
         switch peerId.namespace {
             case Namespaces.Peer.CloudUser:
                 if let updated = updated as? TelegramUser, let previous = previous as? TelegramUser {
@@ -459,6 +849,11 @@ func updatePeerPresences(transaction: Transaction, accountPeerId: PeerId, peerPr
         guard let presence = TelegramUserPresence(apiUser: user) else {
             continue
         }
+        ghostBaseRecordPresence(
+            accountPeerId: accountPeerId,
+            peerId: peerId,
+            presence: presence
+        )
         switch presence.status {
         case .present:
             parsedPresences[peerId] = presence
@@ -491,6 +886,11 @@ func updatePeerPresencesClean(transaction: Transaction, accountPeerId: PeerId, p
     var parsedPresences: [PeerId: PeerPresence] = [:]
     for (peerId, status) in peerPresences {
         let presence = TelegramUserPresence(apiStatus: status.status)
+        ghostBaseRecordPresence(
+            accountPeerId: accountPeerId,
+            peerId: peerId,
+            presence: presence
+        )
         switch presence.status {
         case .present:
             parsedPresences[peerId] = presence
@@ -531,7 +931,16 @@ func updatePeerPresenceLastActivities(transaction: Transaction, accountPeerId: P
                     default:
                         break
                 }
-                return TelegramUserPresence(status: updatedStatus, lastActivity: timestamp)
+                let updatedPresence = TelegramUserPresence(
+                    status: updatedStatus,
+                    lastActivity: timestamp
+                )
+                ghostBaseRecordPresence(
+                    accountPeerId: accountPeerId,
+                    peerId: peerId,
+                    presence: updatedPresence
+                )
+                return updatedPresence
             }
             return previous
         })

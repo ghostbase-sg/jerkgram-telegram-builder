@@ -106,7 +106,6 @@ final class PeerInfoHeaderSingleLineTextFieldNode: ASDisplayNode, PeerInfoHeader
         if self.theme !== presentationData.theme {
             self.theme = presentationData.theme
             
-            self.backgroundNode.backgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
             
             self.textNode.textField.textColor = presentationData.theme.list.itemPrimaryTextColor
             self.textNode.textField.keyboardAppearance = presentationData.theme.rootController.keyboardColor.keyboardAppearance
@@ -115,7 +114,17 @@ final class PeerInfoHeaderSingleLineTextFieldNode: ASDisplayNode, PeerInfoHeader
             self.clearIconNode.image = PresentationResourcesItemList.itemListClearInputIcon(presentationData.theme)
         }
         
-        let attributedPlaceholderText = NSAttributedString(string: placeholder, font: titleFont, textColor: presentationData.theme.list.itemPlaceholderTextColor)
+        // Re-evaluate outside the theme identity gate: the glass preference
+        // can change without replacing PresentationTheme.
+        self.backgroundNode.backgroundColor = GhostBaseGlassStyle.isEnabled
+            ? UIColor(white: presentationData.theme.overallDarkAppearance ? 0.0 : 1.0,
+                      alpha: presentationData.theme.overallDarkAppearance ? 0.26 : 0.18)
+            : presentationData.theme.list.itemBlocksBackgroundColor
+
+        let placeholderColor = GhostBaseGlassStyle.isEnabled
+            ? (presentationData.theme.overallDarkAppearance ? UIColor.white.withAlphaComponent(0.60) : UIColor.black.withAlphaComponent(0.55))
+            : presentationData.theme.list.itemPlaceholderTextColor
+        let attributedPlaceholderText = NSAttributedString(string: placeholder, font: titleFont, textColor: placeholderColor)
         if self.textNode.textField.attributedPlaceholder == nil || !self.textNode.textField.attributedPlaceholder!.isEqual(to: attributedPlaceholderText) {
             self.textNode.textField.attributedPlaceholder = attributedPlaceholderText
         }
@@ -158,7 +167,20 @@ final class PeerInfoHeaderSingleLineTextFieldNode: ASDisplayNode, PeerInfoHeader
         let hasTopCorners = hasCorners && !hasPrevious
         let hasBottomCorners = hasCorners && !hasNext
         
-        self.maskNode.image = hasCorners ? PresentationResourcesItemList.cornersImage(presentationData.theme, top: hasTopCorners, bottom: hasBottomCorners, glass: true) : nil
+        // JG169 field corners begin
+        // Clip the card itself: a theme-colored corner image paints black over the profile backdrop.
+        self.maskNode.image = nil
+        self.backgroundNode.cornerRadius = hasCorners ? 26.0 : 0.0
+        self.backgroundNode.clipsToBounds = hasCorners
+        var fieldCorners: CACornerMask = []
+        if hasTopCorners {
+            fieldCorners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner])
+        }
+        if hasBottomCorners {
+            fieldCorners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner])
+        }
+        self.backgroundNode.layer.maskedCorners = fieldCorners
+        // JG169 field corners end
         self.maskNode.frame = CGRect(origin: CGPoint(x: leftInset, y: 0.0), size: CGSize(width: width - leftInset - rightInset, height: height))
         
         self.textNode.isUserInteractionEnabled = isEnabled

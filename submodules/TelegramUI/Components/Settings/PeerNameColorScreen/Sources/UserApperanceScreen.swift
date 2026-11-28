@@ -64,15 +64,20 @@ final class UserAppearanceScreenComponent: Component {
     }
     
     let context: AccountContext
+    let localAppearance: Bool
+    let localAppearanceGeneration: Int64?
 
     init(
-        context: AccountContext
+        context: AccountContext,
+        localAppearance: Bool
     ) {
         self.context = context
+        self.localAppearance = localAppearance
+        self.localAppearanceGeneration = localAppearance ? context.jerkgramLocalAppearance.snapshot.activityGeneration : nil
     }
 
     static func ==(lhs: UserAppearanceScreenComponent, rhs: UserAppearanceScreenComponent) -> Bool {
-        return true
+        return lhs.context === rhs.context && lhs.localAppearance == rhs.localAppearance && lhs.localAppearanceGeneration == rhs.localAppearanceGeneration
     }
     
     private final class ContentsData {
@@ -90,7 +95,14 @@ final class UserAppearanceScreenComponent: Component {
             self.starGifts = starGifts
         }
         
-        static func get(context: AccountContext) -> Signal<ContentsData, NoError> {
+        static func get(context: AccountContext, localAppearance: Bool) -> Signal<ContentsData, NoError> {
+            if localAppearance {
+                return context.jerkgramLocalAppearance.updates
+                |> map { snapshot in
+                    let peer = snapshot.eligible ? context.jerkgramLocalAppearance.project(snapshot.ownUser.map(EnginePeer.user), snapshot: snapshot) : nil
+                    return ContentsData(peer: peer, gifts: [], starGifts: [])
+                }
+            }
             return combineLatest(
                 context.engine.data.subscribe(
                     TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)
@@ -722,6 +734,29 @@ final class UserAppearanceScreenComponent: Component {
             if self.isApplyingSettings {
                 return
             }
+            if component.localAppearance {
+                let store = component.context.jerkgramLocalAppearance
+                guard store.snapshot.colorsUnlocked,
+                    self.selectedProfileGift == nil, self.selectedNameGift == nil else { return }
+                let nameColor: Int32?
+                if case let .preset(color) = resolvedState.nameColor { nameColor = color.rawValue } else { nameColor = nil }
+                let saved = store.update(expectedGeneration: component.localAppearanceGeneration) { settings in
+                    settings.nameColor = nameColor
+                    settings.profileColor = resolvedState.profileColor?.rawValue
+                    settings.replyEmoji = resolvedState.replyFileId
+                    settings.profileEmoji = resolvedState.backgroundFileId
+                    if store.snapshot.emojiUnlocked && resolvedState.changes.contains(.emojiStatus) {
+                        if case let .emoji(fileId)? = resolvedState.emojiStatus?.content {
+                            settings.emojiFileId = fileId
+                            settings.emojiExpiration = resolvedState.emojiStatus?.expirationDate
+                        } else if resolvedState.emojiStatus == nil {
+                            settings.emojiFileId = nil; settings.emojiExpiration = nil
+                        }
+                    }
+                }
+                if saved { self.environment?.controller()?.dismiss() }
+                return
+            }
             if resolvedState.changes.isEmpty {
                 self.environment?.controller()?.dismiss()
                 return
@@ -898,6 +933,7 @@ final class UserAppearanceScreenComponent: Component {
                 selectedItems.insert(EngineMedia.Id(namespace: Namespaces.Media.CloudFile, id: currentFileId))
             }
             
+            if component.localAppearance, case .status = subject, !component.context.jerkgramLocalAppearance.snapshot.emojiUnlocked { return }
             let mappedSubject: EmojiPagerContentComponent.Subject
             switch subject {
             case .reply, .profile:
@@ -979,10 +1015,12 @@ final class UserAppearanceScreenComponent: Component {
                     chatPeerId: component.context.account.peerId,
                     selectedItems: selectedItems,
                     topStatusTitle: nil,
-                    backgroundIconColor: color
+                    backgroundIconColor: color,
+                    forceHasPremium: component.localAppearance
                 ),
                 currentSelection: currentFileId,
                 color: color,
+                localAppearance: component.localAppearance,
                 destinationItemView: { [weak sourceView] in
                     guard let sourceView else {
                         return nil
@@ -1084,7 +1122,7 @@ final class UserAppearanceScreenComponent: Component {
             }
             
             if self.contentsDataDisposable == nil {
-                self.contentsDataDisposable = (ContentsData.get(context: component.context)
+                self.contentsDataDisposable = (ContentsData.get(context: component.context, localAppearance: component.localAppearance)
                 |> deliverOnMainQueue).start(next: { [weak self] contentsData in
                     guard let self else {
                         return
@@ -1097,6 +1135,7 @@ final class UserAppearanceScreenComponent: Component {
                     self.isReady.set(true)
                 })
                 
+                if !component.localAppearance {
                 let starGiftsContext = ProfileGiftsContext(account: component.context.account, peerId: component.context.account.peerId, collectionId: nil, filter: .peerColor, limit: 30)
                 self.starGiftsContext = starGiftsContext
                 self.starGiftsDisposable = (starGiftsContext.state
@@ -1116,6 +1155,7 @@ final class UserAppearanceScreenComponent: Component {
                         self.state?.updated()
                     }
                 })
+                }
             }
             
             guard let contentsData = self.contentsData, var peer = contentsData.peer, let resolvedState = self.resolveState() else {
@@ -1452,6 +1492,7 @@ final class UserAppearanceScreenComponent: Component {
                 }
                 
                 let listTransition = transition.withUserData(ListSectionComponent.TransitionHint(forceUpdate: forceGiftsUpdate))
+                if !component.localAppearance {
                 let giftsSectionSize = self.profileGiftsSection.update(
                     transition: listTransition,
                     component: AnyComponent(ListSectionComponent(
@@ -1547,6 +1588,7 @@ final class UserAppearanceScreenComponent: Component {
                 }
                 contentHeight += giftsSectionSize.height
                 contentHeight += sectionSpacing
+                }
             case .name:
                 var transition = transition
                 if self.namePreview.view == nil {
@@ -1730,6 +1772,7 @@ final class UserAppearanceScreenComponent: Component {
                 }
                 
                 let listTransition = transition.withUserData(ListSectionComponent.TransitionHint(forceUpdate: forceGiftsUpdate))
+                if !component.localAppearance {
                 let giftsSectionSize = self.nameGiftsSection.update(
                     transition: listTransition,
                     component: AnyComponent(ListSectionComponent(
@@ -1799,6 +1842,7 @@ final class UserAppearanceScreenComponent: Component {
                 }
                 contentHeight += giftsSectionSize.height
                 contentHeight += sectionSpacing
+                }
             }
                     
             contentHeight += bottomContentInset
@@ -2006,8 +2050,10 @@ public class UserAppearanceScreen: ViewControllerComponentContainer {
     public init(
         context: AccountContext,
         updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil,
-        focusOnItemTag: UserAppearanceEntryTag? = nil
+        focusOnItemTag: UserAppearanceEntryTag? = nil,
+        localAppearance: Bool = false
     ) {
+        let localAppearance = localAppearance || context.jerkgramLocalAppearance.snapshot.colorsUnlocked
         self.context = context
         self.focusOnItemTag = focusOnItemTag
 
@@ -2024,7 +2070,8 @@ public class UserAppearanceScreen: ViewControllerComponentContainer {
         )
 
         super.init(context: context, component: UserAppearanceScreenComponent(
-            context: context
+            context: context,
+            localAppearance: localAppearance
         ), navigationBarAppearance: .default, theme: .default, updatedPresentationData: updatedPresentationData)
 
         self.automaticallyControlPresentationContextLayout = false

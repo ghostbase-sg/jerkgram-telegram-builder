@@ -25,37 +25,39 @@ private struct GroupsInCommonListTransaction {
 private struct GroupsInCommonListEntry: Comparable, Identifiable {
     var index: Int
     var peer: EnginePeer
+    var visualRevision: UInt64
+    var glassEnabled: Bool
 
     var stableId: EnginePeer.Id {
         return self.peer.id
     }
 
     static func ==(lhs: GroupsInCommonListEntry, rhs: GroupsInCommonListEntry) -> Bool {
-        return lhs.peer == rhs.peer
+        return lhs.peer == rhs.peer && lhs.visualRevision == rhs.visualRevision && lhs.glassEnabled == rhs.glassEnabled
     }
     
     static func <(lhs: GroupsInCommonListEntry, rhs: GroupsInCommonListEntry) -> Bool {
         return lhs.index < rhs.index
     }
     
-    func item(context: AccountContext, presentationData: PresentationData, openPeer: @escaping (EnginePeer) -> Void, openPeerContextAction: @escaping (EnginePeer, ASDisplayNode, ContextGesture?) -> Void) -> ListViewItem {
+    func item(context: AccountContext, presentationData: PresentationData, ghostBaseGlassEnabled: Bool, openPeer: @escaping (EnginePeer) -> Void, openPeerContextAction: @escaping (EnginePeer, ASDisplayNode, ContextGesture?) -> Void) -> ListViewItem {
         let peer = self.peer
-        return ItemListPeerItem(presentationData: ItemListPresentationData(presentationData), dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, context: context, peer: self.peer, presence: nil, text: .none, label: .none, editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: false), switchValue: nil, enabled: true, selectable: true, sectionId: 0, action: {
+        return ItemListPeerItem(presentationData: ItemListPresentationData(presentationData), systemStyle: .legacy, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, context: context, peer: self.peer, presence: nil, text: .none, label: .none, editing: ItemListPeerItemEditing(editable: false, editing: false, revealed: false), switchValue: nil, enabled: true, selectable: true, sectionId: 0, action: {
             openPeer(peer)
         }, setPeerIdWithRevealedOptions: { _, _ in
         }, removePeer: { _ in
         }, contextAction: { node, gesture in
             openPeerContextAction(peer, node, gesture)
-        }, hasTopStripe: false, noInsets: true, noCorners: true, style: .plain)
+        }, hasTopStripe: false, noInsets: true, noCorners: true, style: .plain, displayBackground: !ghostBaseGlassEnabled)
     }
 }
 
-private func preparedTransition(from fromEntries: [GroupsInCommonListEntry], to toEntries: [GroupsInCommonListEntry], context: AccountContext, presentationData: PresentationData, openPeer: @escaping (EnginePeer) -> Void, openPeerContextAction: @escaping (EnginePeer, ASDisplayNode, ContextGesture?) -> Void) -> GroupsInCommonListTransaction {
+private func preparedTransition(from fromEntries: [GroupsInCommonListEntry], to toEntries: [GroupsInCommonListEntry], context: AccountContext, presentationData: PresentationData, ghostBaseGlassEnabled: Bool, openPeer: @escaping (EnginePeer) -> Void, openPeerContextAction: @escaping (EnginePeer, ASDisplayNode, ContextGesture?) -> Void) -> GroupsInCommonListTransaction {
     let (deleteIndices, indicesAndItems, updateIndices) = mergeListsStableWithUpdates(leftList: fromEntries, rightList: toEntries)
     
     let deletions = deleteIndices.map { ListViewDeleteItem(index: $0, directionHint: nil) }
-    let insertions = indicesAndItems.map { ListViewInsertItem(index: $0.0, previousIndex: $0.2, item: $0.1.item(context: context, presentationData: presentationData, openPeer: openPeer, openPeerContextAction: openPeerContextAction), directionHint: nil) }
-    let updates = updateIndices.map { ListViewUpdateItem(index: $0.0, previousIndex: $0.2, item: $0.1.item(context: context, presentationData: presentationData, openPeer: openPeer, openPeerContextAction: openPeerContextAction), directionHint: nil) }
+    let insertions = indicesAndItems.map { ListViewInsertItem(index: $0.0, previousIndex: $0.2, item: $0.1.item(context: context, presentationData: presentationData, ghostBaseGlassEnabled: ghostBaseGlassEnabled, openPeer: openPeer, openPeerContextAction: openPeerContextAction), directionHint: nil) }
+    let updates = updateIndices.map { ListViewUpdateItem(index: $0.0, previousIndex: $0.2, item: $0.1.item(context: context, presentationData: presentationData, ghostBaseGlassEnabled: ghostBaseGlassEnabled, openPeer: openPeer, openPeerContextAction: openPeerContextAction), directionHint: nil) }
     
     return GroupsInCommonListTransaction(deletions: deletions, insertions: insertions, updates: updates)
 }
@@ -69,8 +71,16 @@ final class PeerInfoGroupsInCommonPaneNode: ASDisplayNode, PeerInfoPaneNode {
     
     weak var parentController: ViewController?
 
+    private var ghostBaseGlassEnabled: Bool
+    private var jerkgramVisualRevision: UInt64 = 0
+    private var jerkgramVisualStateDirty = true
     private let listBackgroundView: UIImageView
     private let listMaskView: UIImageView
+
+    private let ghostBaseGlassEffectView: UIVisualEffectView
+    private let ghostBaseGlassTintView: UIView
+    private var ghostBaseGlassIsDark: Bool?
+
     private let listNode: ListView
     private var state: GroupsInCommonState?
     private var currentEntries: [GroupsInCommonListEntry] = []
@@ -105,7 +115,8 @@ final class PeerInfoGroupsInCommonPaneNode: ASDisplayNode, PeerInfoPaneNode {
         
     private var disposable: Disposable?
     
-    init(context: AccountContext, peerId: EnginePeer.Id, chatControllerInteraction: ChatControllerInteraction, openPeerContextAction: @escaping (Bool, EnginePeer, ASDisplayNode, ContextGesture?) -> Void, groupsInCommonContext: GroupsInCommonContext) {
+    init(context: AccountContext, peerId: EnginePeer.Id, chatControllerInteraction: ChatControllerInteraction, openPeerContextAction: @escaping (Bool, EnginePeer, ASDisplayNode, ContextGesture?) -> Void, groupsInCommonContext: GroupsInCommonContext, ghostBaseGlassEnabled: Bool = false) {
+        self.ghostBaseGlassEnabled = ghostBaseGlassEnabled
         self.context = context
         self.peerId = peerId
         self.chatControllerInteraction = chatControllerInteraction
@@ -120,6 +131,14 @@ final class PeerInfoGroupsInCommonPaneNode: ASDisplayNode, PeerInfoPaneNode {
 
         self.listBackgroundView = UIImageView()
         self.listBackgroundView.image = generateStretchableFilledCircleImage(diameter: 26.0 * 2.0, color: .white)?.withRenderingMode(.alwaysTemplate)
+
+        self.ghostBaseGlassEffectView = UIVisualEffectView(effect: nil)
+        self.ghostBaseGlassEffectView.isUserInteractionEnabled = false
+        self.ghostBaseGlassEffectView.isHidden = !ghostBaseGlassEnabled
+        self.ghostBaseGlassTintView = UIView()
+        self.ghostBaseGlassTintView.isUserInteractionEnabled = false
+        self.ghostBaseGlassIsDark = nil
+
         self.listMaskView = UIImageView()
         // The rounded list background and its mask are decoration.
         self.listBackgroundView.accessibilityElementsHidden = true
@@ -137,6 +156,8 @@ final class PeerInfoGroupsInCommonPaneNode: ASDisplayNode, PeerInfoPaneNode {
 
         self.listNode.preloadPages = true
         self.view.addSubview(self.listBackgroundView)
+        self.view.addSubview(self.ghostBaseGlassEffectView)
+        self.ghostBaseGlassEffectView.contentView.addSubview(self.ghostBaseGlassTintView)
         self.addSubnode(self.listNode)
         self.view.addSubview(self.listMaskView)
         
@@ -194,6 +215,15 @@ final class PeerInfoGroupsInCommonPaneNode: ASDisplayNode, PeerInfoPaneNode {
         }
     }
     
+    func updateJerkgramVisualState(glassEnabled: Bool, revision: UInt64) {
+        guard self.ghostBaseGlassEnabled != glassEnabled || self.jerkgramVisualRevision != revision else {
+            return
+        }
+        self.ghostBaseGlassEnabled = glassEnabled
+        self.jerkgramVisualRevision = revision
+        self.jerkgramVisualStateDirty = true
+    }
+
     func update(size: CGSize, topInset: CGFloat, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, navigationHeight: CGFloat, presentationData: PresentationData, synchronous: Bool, transition: ContainedViewLayoutTransition) {
         let isFirstLayout = self.currentParams == nil
         self.currentParams = (size, isScrollingLockedAtTop, presentationData)
@@ -219,10 +249,53 @@ final class PeerInfoGroupsInCommonPaneNode: ASDisplayNode, PeerInfoPaneNode {
         self.ignoreListBackgroundUpdates = false
         self.updateListBackground(transition: transition)
 
-        self.listBackgroundView.tintColor = presentationData.theme.list.itemBlocksBackgroundColor
-        self.listMaskView.tintColor = presentationData.theme.list.blocksBackgroundColor
+        if self.ghostBaseGlassEnabled {
+            let isDark = presentationData.theme.overallDarkAppearance
 
-        if isFirstLayout, let state = self.state {
+            self.backgroundColor = .clear
+            self.view.backgroundColor = .clear
+            self.listNode.backgroundColor = .clear
+            self.listNode.view.backgroundColor = .clear
+
+            // Do not stack another dark system material over the already
+            // blurred profile scene. Keep one light rounded translucent owner.
+            self.ghostBaseGlassIsDark = isDark
+            self.ghostBaseGlassEffectView.effect = nil
+            self.ghostBaseGlassEffectView.backgroundColor = .clear
+            self.ghostBaseGlassEffectView.contentView.backgroundColor = .clear
+            self.ghostBaseGlassEffectView.isHidden = false
+            // One neutral readability surface, matching neighboring cards;
+            // the fullscreen profile remains the only blur owner.
+            self.ghostBaseGlassEffectView.effect = nil
+            self.ghostBaseGlassEffectView.backgroundColor = .clear
+            self.ghostBaseGlassEffectView.contentView.backgroundColor = .clear
+            self.ghostBaseGlassEffectView.isHidden = false
+            self.ghostBaseGlassTintView.backgroundColor = UIColor(
+                white: isDark ? 0.0 : 1.0,
+                alpha: isDark ? 0.26 : 0.18
+            )
+            self.listBackgroundView.isHidden = true
+            self.listBackgroundView.alpha = 0.0
+            self.listMaskView.isHidden = true
+            self.listMaskView.alpha = 0.0
+        } else {
+            self.ghostBaseGlassEffectView.isHidden = true
+            self.ghostBaseGlassEffectView.effect = nil
+            self.ghostBaseGlassTintView.backgroundColor = .clear
+            self.listBackgroundView.isHidden = false
+            self.listBackgroundView.alpha = 1.0
+            self.listMaskView.isHidden = false
+            self.listMaskView.alpha = 1.0
+
+            self.listBackgroundView.tintColor =
+                presentationData.theme.list.itemBlocksBackgroundColor
+            self.listMaskView.tintColor =
+                presentationData.theme.list.blocksBackgroundColor
+        }
+
+
+        if isFirstLayout || self.jerkgramVisualStateDirty, let state = self.state {
+            self.jerkgramVisualStateDirty = false
             self.updatePeers(state: state, presentationData: presentationData)
         }
     }
@@ -231,10 +304,10 @@ final class PeerInfoGroupsInCommonPaneNode: ASDisplayNode, PeerInfoPaneNode {
         var entries: [GroupsInCommonListEntry] = []
         for peer in state.peers {
             if let peer = peer.peer {
-                entries.append(GroupsInCommonListEntry(index: entries.count, peer: EnginePeer(peer)))
+                entries.append(GroupsInCommonListEntry(index: entries.count, peer: EnginePeer(peer), visualRevision: self.jerkgramVisualRevision, glassEnabled: self.ghostBaseGlassEnabled))
             }
         }
-        let transaction = preparedTransition(from: self.currentEntries, to: entries, context: self.context, presentationData: presentationData, openPeer: { [weak self] peer in
+        let transaction = preparedTransition(from: self.currentEntries, to: entries, context: self.context, presentationData: presentationData, ghostBaseGlassEnabled: self.ghostBaseGlassEnabled, openPeer: { [weak self] peer in
             self?.chatControllerInteraction.openPeer(peer, .default, nil, .default)
         }, openPeerContextAction: { [weak self] peer, node, gesture in
             self?.openPeerContextAction(false, peer, node, gesture)
@@ -292,6 +365,10 @@ final class PeerInfoGroupsInCommonPaneNode: ASDisplayNode, PeerInfoPaneNode {
         let listMaskFrame = CGRect(origin: CGPoint(x: 0.0, y: listBackgroundFrame.minY - 2.0), size: CGSize(width: listBackgroundFrame.width + 16.0 * 2.0, height: listBackgroundFrame.height + 2.0 * 2.0))
         transition.updateFrame(view: self.listBackgroundView, frame: listBackgroundFrame)
         transition.updateFrame(view: self.listMaskView, frame: listMaskFrame)
+        transition.updateFrame(view: self.ghostBaseGlassEffectView, frame: listBackgroundFrame)
+        self.ghostBaseGlassEffectView.layer.cornerRadius = 26.0
+        self.ghostBaseGlassEffectView.layer.masksToBounds = true
+        self.ghostBaseGlassTintView.frame = CGRect(origin: .zero, size: listBackgroundFrame.size)
     }
 
     func findLoadedMessage(id: EngineMessage.Id) -> EngineMessage? {

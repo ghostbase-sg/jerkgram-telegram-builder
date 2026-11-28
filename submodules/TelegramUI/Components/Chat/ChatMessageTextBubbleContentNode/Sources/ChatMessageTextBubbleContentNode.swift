@@ -416,7 +416,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                                 messageEntities = summary.entities
                                 isTranslating = false
                                 isSummaryApplied = true
-                            } else if let attribute = item.message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, !attribute.text.isEmpty, attribute.toLang == translateToLanguage {
+                            } else if let attribute = item.message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, !attribute.text.isEmpty, attribute.toLang == translateToLanguage, attribute.isValidForMessage(item.message, accountPeerId: item.context.account.peerId.toInt64()) {
                                 rawText = attribute.text
                                 messageEntities = attribute.entities
                                 if !isSummarized {
@@ -1275,6 +1275,8 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
         guard let item = self.item else {
             return
         }
+        let preservesOtherLoading = showTextAsPlaceholder || item.controllerInteraction.summarizedMessageIds.contains(item.message.id)
+        let isTranslating = isTranslating && (preservesOtherLoading || !jerkgramLocalTranslationUnavailable(item.message, toLang: item.associatedData.translateToLanguage, accountPeerId: item.context.account.peerId.toInt64()))
         var rects = self.textNode.textNode.rangeRects(in: NSRange(location: 0, length: self.textNode.textNode.cachedLayout?.attributedString?.length ?? 0))?.rects ?? []
         if isTranslating, !rects.isEmpty {
             if showTextAsPlaceholder {

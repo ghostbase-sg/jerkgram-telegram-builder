@@ -2790,7 +2790,7 @@ public class ChatMessagePollBubbleContentNode: ChatMessageBubbleContentNode {
                 if let poll, let translateToLanguage = item.associatedData.translateToLanguage, !poll.text.isEmpty && incoming {
                     isTranslating = true
                     for attribute in item.message.attributes {
-                        if let attribute = attribute as? TranslationMessageAttribute, !attribute.text.isEmpty, attribute.toLang == translateToLanguage {
+                        if let attribute = attribute as? TranslationMessageAttribute, !attribute.text.isEmpty, attribute.toLang == translateToLanguage, attribute.isValidForMessage(item.message, accountPeerId: item.context.account.peerId.toInt64()) {
                             pollTitleText = attribute.text
                             pollTitleEntities = attribute.entities
                             pollOptions = attribute.additional
@@ -3500,6 +3500,7 @@ public class ChatMessagePollBubbleContentNode: ChatMessageBubbleContentNode {
         guard let item = self.item else {
             return
         }
+        let isTranslating = isTranslating && !jerkgramLocalTranslationUnavailable(item.message, toLang: item.associatedData.translateToLanguage, accountPeerId: item.context.account.peerId.toInt64())
         var rects: [[CGRect]] = []
         let titleRects = (self.textNode.textNode.rangeRects(in: NSRange(location: 0, length: self.textNode.textNode.cachedLayout?.attributedString?.length ?? 0))?.rects ?? []).map { self.textNode.textNode.view.convert($0, to: self.view) }
         rects.append(titleRects)

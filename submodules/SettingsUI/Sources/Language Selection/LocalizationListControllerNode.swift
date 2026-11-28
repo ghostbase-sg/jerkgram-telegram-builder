@@ -436,8 +436,8 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
         }
         
         let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
-        var translateButtonAvailable = false
-        var chatTranslationAvailable = false
+        var translateButtonAvailable = jerkgramEnhancedTranslationEnabled(context: self.context)
+        var chatTranslationAvailable = jerkgramEnhancedTranslationEnabled(context: self.context)
         
         switch translationConfiguration.manual {
         case .enabled, .alternative:
@@ -478,6 +478,7 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
             }
             
             let isPremium = peer?.isPremium ?? false
+            let canTranslateEntireChat = isPremium || jerkgramEnhancedTranslationEnabled(context: strongSelf.context)
                         
             var entries: [LanguageListEntry] = []
             var activeLanguageCode: String?
@@ -491,7 +492,7 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
             var ignoredLanguages: [String] = []
             if let translationSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.translationSettings]?.get(TranslationSettings.self) {
                 showTranslate = translationSettings.showTranslate
-                translateChats = isPremium ? translationSettings.translateChats : false
+                translateChats = canTranslateEntireChat ? translationSettings.translateChats : false
                 if let languages = translationSettings.ignoredLanguages {
                     ignoredLanguages = languages
                 } else {
@@ -512,7 +513,7 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
                     }
                 }
             } else {
-                translateChats = isPremium
+                translateChats = canTranslateEntireChat
                 if let activeLanguage = activeLanguageCode, supportedTranslationLanguages.contains(activeLanguage) {
                     ignoredLanguages = [activeLanguage]
                 }
@@ -533,7 +534,7 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
                         entries.append(.translate(text: presentationData.strings.Localization_ShowTranslate, value: showTranslate))
                     }
                     if chatTranslationAvailable {
-                        entries.append(.translateEntire(text: presentationData.strings.Localization_TranslateEntireChat, value: translateChats, locked: !isPremium))
+                        entries.append(.translateEntire(text: presentationData.strings.Localization_TranslateEntireChat, value: translateChats, locked: !canTranslateEntireChat))
                     }
                     
                     var value = ""

@@ -698,8 +698,11 @@ private final class PeerInfoScreenLabeledValueItemNode: PeerInfoScreenItemNode {
 
         let labelSize = self.labelNode.updateLayout(CGSize(width: width - sideInset - sideInsetRight, height: .greatestFiniteMagnitude))
         let rightLabelSize = self.rightLabelNode.updateLayout(CGSize(width: width - sideInset - sideInsetRight, height: .greatestFiniteMagnitude))
-        let textLayout = self.textNode.updateLayoutInfo(CGSize(width: width - sideInset - sideInsetRight - additionalSideInset, height: .greatestFiniteMagnitude))
-        let textSize = textLayout.size
+        // Measure once without a stale cutout, then reserve real layout space
+        // for Telegram's "more" control instead of painting over live glyphs.
+        self.textNode.cutout = nil
+        var textLayout = self.textNode.updateLayoutInfo(CGSize(width: width - sideInset - sideInsetRight - additionalSideInset, height: .greatestFiniteMagnitude))
+        var textSize = textLayout.size
         
         let additionalTextSize = self.additionalTextNode.updateLayout(CGSize(width: width - sideInset - sideInsetRight, height: .greatestFiniteMagnitude))
         
@@ -711,10 +714,17 @@ private final class PeerInfoScreenLabeledValueItemNode: PeerInfoScreenItemNode {
         }
         
         if case .multiLine = item.textBehavior, displayMore {
+            self.textNode.cutout = TextNodeCutout(bottomRight: CGSize(
+                width: expandSize.width + 22.0,
+                height: expandSize.height + 4.0
+            ))
+            textLayout = self.textNode.updateLayoutInfo(CGSize(width: width - sideInset * 2.0 - additionalSideInset, height: .greatestFiniteMagnitude))
+            textSize = textLayout.size
             self.expandBackgroundNode.isHidden = false
             self.expandNode.isHidden = false
             self.expandButonNode.isHidden = false
         } else {
+            self.textNode.cutout = nil
             self.expandBackgroundNode.isHidden = true
             self.expandNode.isHidden = true
             self.expandButonNode.isHidden = true
@@ -769,11 +779,10 @@ private final class PeerInfoScreenLabeledValueItemNode: PeerInfoScreenItemNode {
         self.expandNode.frame = expandFrame
         self.expandButonNode.frame = expandFrame.insetBy(dx: -8.0, dy: -8.0)
         
-        var expandBackgroundFrame = expandFrame
-        expandBackgroundFrame.origin.x -= 50.0
-        expandBackgroundFrame.size.width += 50.0
-        self.expandBackgroundNode.frame = expandBackgroundFrame
-        self.expandBackgroundNode.image = generateExpandBackground(size: expandBackgroundFrame.size, color: presentationData.theme.list.itemBlocksBackgroundColor)
+        // The text cutout above reserves the exact "more" footprint. Do not
+        // paint Telegram's historical 50 pt cover over adjacent glyphs.
+        self.expandBackgroundNode.isHidden = true
+        self.expandBackgroundNode.image = nil
         
         transition.updateFrame(node: self.labelNode, frame: labelFrame)
         transition.updateFrame(node: self.rightLabelNode, frame: rightLabelFrame)

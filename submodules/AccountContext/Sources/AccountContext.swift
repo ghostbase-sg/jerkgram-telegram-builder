@@ -1791,7 +1791,8 @@ public protocol SharedAccountContext: AnyObject {
         mode: TextProcessingScreenMode,
         inputText: ComposedRichMessage,
         copyResult: ((ComposedRichMessage) -> Void)?,
-        translateChat: ((String) -> Void)?
+        translateChat: ((String) -> Void)?,
+        localOnly: Bool
     ) async -> ViewController
     func makeCreateBotScreen(
         context: AccountContext,
@@ -1904,6 +1905,7 @@ public protocol AccountContext: AnyObject {
     var sharedContext: SharedAccountContext { get }
     var account: Account { get }
     var engine: TelegramEngine { get }
+    var jerkgramLocalAppearance: JerkgramLocalAppearanceStore { get }
     var twoStepAuthData: Promise<TwoStepAuthData?> { get }
     
     var liveLocationManager: LiveLocationManager? { get }
@@ -2326,5 +2328,11 @@ public extension SharedAccountContext {
 public extension SharedAccountContext {
     func makeWalletScreen(context: AccountContext) -> ViewController {
         return self.makeWalletScreen(context: context, opensCollectibles: false)
+    }
+}
+
+public extension SharedAccountContext {
+    func makeTextProcessingScreen(context: AccountContext, theme: PresentationTheme?, mode: TextProcessingScreenMode, inputText: ComposedRichMessage, copyResult: ((ComposedRichMessage) -> Void)?, translateChat: ((String) -> Void)?) async -> ViewController {
+        return await self.makeTextProcessingScreen(context: context, theme: theme, mode: mode, inputText: inputText, copyResult: copyResult, translateChat: translateChat, localOnly: false)
     }
 }

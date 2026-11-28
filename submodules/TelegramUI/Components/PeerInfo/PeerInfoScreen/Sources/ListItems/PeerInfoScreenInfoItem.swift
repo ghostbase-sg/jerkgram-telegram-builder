@@ -15,6 +15,8 @@ final class PeerInfoScreenInfoItem: PeerInfoScreenItem {
     let text: InfoListItemText
     let isWarning: Bool
     let style: InfoListItem.InfoStyle
+    let usesContainerBackground: Bool
+    var ghostBaseContainerBackgroundEnabled = false
     let linkAction: ((InfoListItemLinkAction) -> Void)?
  
     init(
@@ -23,6 +25,7 @@ final class PeerInfoScreenInfoItem: PeerInfoScreenItem {
         text: InfoListItemText,
         isWarning: Bool = false,
         style: InfoListItem.InfoStyle = .default,
+        usesContainerBackground: Bool = false,
         linkAction: ((InfoListItemLinkAction) -> Void)?
     ) {
         self.id = id
@@ -30,6 +33,7 @@ final class PeerInfoScreenInfoItem: PeerInfoScreenItem {
         self.text = text
         self.isWarning = isWarning
         self.style = style
+        self.usesContainerBackground = usesContainerBackground
         self.linkAction = linkAction
     }
     
@@ -99,6 +103,9 @@ private final class PeerInfoScreenInfoItemNode: PeerInfoScreenItemNode {
             self.addSubnode(itemNode)
         }
         
+        itemNode.setBackgroundOwnedByContainer(
+            item.usesContainerBackground && item.ghostBaseContainerBackgroundEnabled
+        )
         let height = itemNode.contentSize.height
         
         transition.updateFrame(node: itemNode, frame: CGRect(origin: CGPoint(), size: itemNode.bounds.size))

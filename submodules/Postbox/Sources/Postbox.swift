@@ -43,6 +43,74 @@ public final class Transaction {
         self.postbox?.addAfterCommitAction(f)
     }
     
+    // BEGIN LOCAL SAVED TAGS TRANSACTION API
+    private func localSavedTagsRead<T>(_ body: (LocalSavedTagsTable) throws -> T) -> Result<T, LocalSavedTagsError> {
+        assert(self.queue.isCurrent()); assert(!self.disposed)
+        guard let postbox = self.postbox else { return .failure(.unavailable) }
+        do { return .success(try body(postbox.localSavedTagsTable)) }
+        catch let error as LocalSavedTagsError { return .failure(error) }
+        catch { return .failure(.corruptStore) }
+    }
+    private func localSavedTagsWrite<T>(selfPeerId: PeerId, _ body: (LocalSavedTagsTable) throws -> T) -> Result<T, LocalSavedTagsError> {
+        return localSavedTagsRead { table in
+            let before = try table.revision(selfPeerId: selfPeerId)
+            let value = try body(table)
+            let after = try table.revision(selfPeerId: selfPeerId)
+            if after != before {
+                // Same enclosing ValueBox transaction. Existing preferences
+                // operations make PostboxTransaction nonempty and update views.
+                guard let entry = PreferencesEntry(LocalSavedTagsRevision(revision: after)) else {
+                    preconditionFailure("supported keyed Int64 revision encoding failed")
+                }
+                self.postbox?.setPreferencesEntry(key: localSavedTagsRevisionKey(), value: entry)
+            }
+            return value
+        }
+    }
+    public func localSavedTagsCatalogue(selfPeerId: PeerId) -> Result<LocalSavedTagsCatalogue, LocalSavedTagsError> {
+        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
+        return localSavedTagsRead { try $0.catalogue(selfPeerId: selfPeerId) }
+    }
+    public func localSavedTagsForMessage(selfPeerId: PeerId, messageId: MessageId) -> Result<[String], LocalSavedTagsError> {
+        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
+        return localSavedTagsRead { try $0.tags(selfPeerId: selfPeerId, messageId: messageId) }
+    }
+    public func localSavedTagsPage(selfPeerId: PeerId, tagId: String, cursor: LocalSavedTagsCursor?, direction: LocalSavedTagsDirection, limit: Int = 45) -> Result<LocalSavedTagsPage, LocalSavedTagsError> {
+        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
+        return localSavedTagsRead { try $0.page(selfPeerId: selfPeerId, tagId: tagId, cursor: cursor, direction: direction, limit: limit) }
+    }
+    public func createLocalSavedTag(selfPeerId: PeerId, name: String) -> Result<LocalSavedTag, LocalSavedTagsError> {
+        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
+        return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.create(selfPeerId: selfPeerId, name: name) }
+    }
+    public func renameLocalSavedTag(selfPeerId: PeerId, tagId: String, name: String) -> Result<Int64, LocalSavedTagsError> {
+        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
+        return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.rename(selfPeerId: selfPeerId, tagId: tagId, name: name) }
+    }
+    public func deleteLocalSavedTag(selfPeerId: PeerId, tagId: String) -> Result<Int64, LocalSavedTagsError> {
+        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
+        return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.delete(selfPeerId: selfPeerId, tagId: tagId) }
+    }
+    public func setLocalSavedTag(selfPeerId: PeerId, tagId: String, messages: [LocalSavedTagMessage], assigned: Bool) -> Result<Int64, LocalSavedTagsError> {
+        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
+        return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.set(selfPeerId: selfPeerId, tagId: tagId, messages: messages, assigned: assigned) }
+    }
+    public func updateLocalSavedTagsMetadata(selfPeerId: PeerId, messages: [LocalSavedTagMessage]) -> Result<Int64, LocalSavedTagsError> {
+        localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.updateMetadata(selfPeerId: selfPeerId, messages: messages) }
+    }
+    // Semantic deletion owners only; never call these on cache eviction or a
+    // missing/failed message read. All supplied IDs must be stable self/cloud0.
+    public func removeLocalSavedTagsMessages(selfPeerId: PeerId, ids: [MessageId]) -> Result<Int64, LocalSavedTagsError> {
+        localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.removeMessages(selfPeerId: selfPeerId, ids: ids) }
+    }
+    public func removeLocalSavedTagsGlobalIds(selfPeerId: PeerId, ids: [Int32]) -> Result<Int64, LocalSavedTagsError> {
+        localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.removeGlobalIds(selfPeerId: selfPeerId, ids: ids) }
+    }
+    public func removeLocalSavedTagsRange(selfPeerId: PeerId, scope: LocalSavedTagsDeletionScope) -> Result<Int64, LocalSavedTagsError> {
+        localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.removeRange(selfPeerId: selfPeerId, scope: scope) }
+    }
+    // END LOCAL SAVED TAGS TRANSACTION API
+
     public func keychainEntryForKey(_ key: String) -> Data? {
         assert(self.queue.isCurrent())
 
@@ -64,6 +132,16 @@ public final class Transaction {
         }
     }
     
+    /// Sparse historical insertion; bypasses only installed interactive insertion hooks.
+    public func addHistoricalMessagesWithoutInteractiveActions(_ messages: [StoreMessage]) -> [Int64: MessageId] {
+        assert(!self.disposed)
+        if let postbox = self.postbox {
+            return postbox.addMessages(transaction: self, messages: messages, location: .Random, runInstalledActions: false)
+        } else {
+            return [:]
+        }
+    }
+
     public func messageExists(id: MessageId) -> Bool {
         if let postbox = self.postbox {
             return postbox.messageHistoryIndexTable.exists(id)
@@ -1973,6 +2051,7 @@ final class PostboxImpl {
     let peerOperationLogTable: PeerOperationLogTable
     let timestampBasedMessageAttributesTable: TimestampBasedMessageAttributesTable
     let timestampBasedMessageAttributesIndexTable: TimestampBasedMessageAttributesIndexTable
+    let localSavedTagsTable: LocalSavedTagsTable
     let preferencesTable: PreferencesTable
     let orderedItemListTable: OrderedItemListTable
     let orderedItemListIndexTable: OrderedItemListIndexTable
@@ -2090,6 +2169,9 @@ final class PostboxImpl {
         self.peerOperationLogMetadataTable = PeerOperationLogMetadataTable(valueBox: self.valueBox, table: PeerOperationLogMetadataTable.tableSpec(29), useCaches: useCaches)
         self.peerMergedOperationLogIndexTable = PeerMergedOperationLogIndexTable(valueBox: self.valueBox, table: PeerMergedOperationLogIndexTable.tableSpec(30), useCaches: useCaches, metadataTable: self.peerOperationLogMetadataTable)
         self.peerOperationLogTable = PeerOperationLogTable(valueBox: self.valueBox, table: PeerOperationLogTable.tableSpec(31), useCaches: useCaches, metadataTable: self.peerOperationLogMetadataTable, mergedIndexTable: self.peerMergedOperationLogIndexTable)
+        // Dedicated Jerkgram allocation, disjoint from pinned Telegram IDs0...85.
+        // Construction is lazy: no catalogue, membership or preferences reads.
+        self.localSavedTagsTable = LocalSavedTagsTable(valueBox: self.valueBox, table: LocalSavedTagsTable.tableSpec(0x4A470001), useCaches: useCaches)
         self.preferencesTable = PreferencesTable(valueBox: self.valueBox, table: PreferencesTable.tableSpec(35), useCaches: useCaches)
         self.orderedItemListIndexTable = OrderedItemListIndexTable(valueBox: self.valueBox, table: OrderedItemListIndexTable.tableSpec(37), useCaches: useCaches)
         self.orderedItemListTable = OrderedItemListTable(valueBox: self.valueBox, table: OrderedItemListTable.tableSpec(38), useCaches: useCaches, indexTable: self.orderedItemListIndexTable)
@@ -2159,6 +2241,7 @@ final class PostboxImpl {
         tables.append(self.peerOperationLogTable)
         tables.append(self.timestampBasedMessageAttributesTable)
         tables.append(self.timestampBasedMessageAttributesIndexTable)
+        tables.append(self.localSavedTagsTable)
         tables.append(self.preferencesTable)
         tables.append(self.orderedItemListTable)
         tables.append(self.orderedItemListIndexTable)
@@ -2315,7 +2398,7 @@ final class PostboxImpl {
         metaDisposable.set(disposable)
     }
     
-    fileprivate func addMessages(transaction: Transaction, messages: [StoreMessage], location: AddMessagesLocation) -> [Int64: MessageId] {
+    fileprivate func addMessages(transaction: Transaction, messages: [StoreMessage], location: AddMessagesLocation, runInstalledActions: Bool = true) -> [Int64: MessageId] {
         var addedMessagesByPeerId: [PeerId: [StoreMessage]] = [:]
         let addResult = self.messageHistoryTable.addMessages(messages: messages, operationsByPeerId: &self.currentOperationsByPeerId, updatedMedia: &self.currentUpdatedMedia, unsentMessageOperations: &currentUnsentOperations, updatedPeerReadStateOperations: &self.currentUpdatedSynchronizeReadStateOperations, globalTagsOperations: &self.currentGlobalTagsOperations, pendingActionsOperations: &self.currentPendingMessageActionsOperations, updatedMessageActionsSummaries: &self.currentUpdatedMessageActionsSummaries, updatedMessageTagSummaries: &self.currentUpdatedMessageTagSummaries, invalidateMessageTagSummaries: &self.currentInvalidateMessageTagSummaries, localTagsOperations: &self.currentLocalTagsOperations, timestampBasedMessageAttributesOperations: &self.currentTimestampBasedMessageAttributesOperations, processMessages: { messagesByPeerId in
             addedMessagesByPeerId = messagesByPeerId
@@ -2343,13 +2426,13 @@ final class PostboxImpl {
                     }
             }
             
-            if let bag = self.installedMessageActionsByPeerId[peerId] {
+            if runInstalledActions, let bag = self.installedMessageActionsByPeerId[peerId] {
                 for f in bag.copyItems() {
                     f(peerMessages, transaction)
                 }
             }
             
-            if let bag = self.installedStoreOrUpdateMessageActionsByPeerId[peerId] {
+            if runInstalledActions, let bag = self.installedStoreOrUpdateMessageActionsByPeerId[peerId] {
                 for f in bag.copyItems() {
                     f.addOrUpdate(messages: peerMessages, transaction: transaction)
                 }
@@ -3646,14 +3729,14 @@ final class PostboxImpl {
         }
     }
     
-    public func aroundMessageHistoryViewForLocation(_ chatLocation: ChatLocationInput, ignoreMessagesInTimestampRange: ClosedRange<Int32>?, ignoreMessageIds: Set<MessageId>, anchor: HistoryViewInputAnchor, count: Int, trackHoles: Bool = true, clipHoles: Bool = true, ignoreRelatedChats: Bool = false, fixedCombinedReadStates: MessageHistoryViewReadState?, topTaggedMessageIdNamespaces: Set<MessageId.Namespace>, tag: HistoryViewInputTag?, appendMessagesFromTheSameGroup: Bool, namespaces: MessageIdNamespaces, orderStatistics: MessageHistoryViewOrderStatistics, additionalData: [AdditionalMessageHistoryViewData] = [], useRootInterfaceStateForThread: Bool = false) -> Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError> {
+    public func aroundMessageHistoryViewForLocation(_ chatLocation: ChatLocationInput, ignoreMessagesInTimestampRange: ClosedRange<Int32>?, ignoreMessageIds: Set<MessageId>, anchor: HistoryViewInputAnchor, count: Int, trackHoles: Bool = true, clipHoles: Bool = true, ignoreRelatedChats: Bool = false, fixedCombinedReadStates: MessageHistoryViewReadState?, topTaggedMessageIdNamespaces: Set<MessageId.Namespace>, tag: HistoryViewInputTag?, appendMessagesFromTheSameGroup: Bool, namespaces: MessageIdNamespaces, orderStatistics: MessageHistoryViewOrderStatistics, additionalData: [AdditionalMessageHistoryViewData] = [], useRootInterfaceStateForThread: Bool = false, locallyAvailableOnly: Bool = false) -> Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError> {
         return self.resolvedChatLocationInput(chatLocation: chatLocation)
         |> mapToSignal { chatLocationData -> Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError> in
             let (chatLocation, isHoleFill) = chatLocationData
             let signal: Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError> = self.transactionSignal { subscriber, transaction in
                 let peerIds = self.peerIdsForLocation(chatLocation, ignoreRelatedChats: ignoreRelatedChats)
                 
-                return self.syncAroundMessageHistoryViewForPeerId(subscriber: subscriber, peerIds: peerIds, ignoreMessagesInTimestampRange: ignoreMessagesInTimestampRange, ignoreMessageIds: ignoreMessageIds, count: count, trackHoles: trackHoles, clipHoles: clipHoles, anchor: anchor, fixedCombinedReadStates: fixedCombinedReadStates, topTaggedMessageIdNamespaces: topTaggedMessageIdNamespaces, tag: tag, appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup, namespaces: namespaces, orderStatistics: orderStatistics, additionalData: additionalData, useRootInterfaceStateForThread: useRootInterfaceStateForThread)
+                return self.syncAroundMessageHistoryViewForPeerId(subscriber: subscriber, peerIds: peerIds, ignoreMessagesInTimestampRange: ignoreMessagesInTimestampRange, ignoreMessageIds: ignoreMessageIds, count: count, trackHoles: trackHoles, clipHoles: clipHoles, anchor: anchor, fixedCombinedReadStates: fixedCombinedReadStates, topTaggedMessageIdNamespaces: topTaggedMessageIdNamespaces, tag: tag, appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup, namespaces: namespaces, orderStatistics: orderStatistics, additionalData: additionalData, useRootInterfaceStateForThread: useRootInterfaceStateForThread, locallyAvailableOnly: locallyAvailableOnly)
             }
                 
             return signal
@@ -3703,7 +3786,8 @@ final class PostboxImpl {
         orderStatistics: MessageHistoryViewOrderStatistics,
         additionalData: [AdditionalMessageHistoryViewData],
         useRootInterfaceStateForThread: Bool,
-        includeAnchorWhileLoading: Bool = false
+        includeAnchorWhileLoading: Bool = false,
+        locallyAvailableOnly: Bool = false
     ) -> Disposable {
         var topTaggedMessages: [MessageId.Namespace: MessageHistoryTopTaggedMessage?] = [:]
         var mainPeerIdForTopTaggedMessages: (peerId: PeerId, threadId: Int64?)?
@@ -3816,7 +3900,7 @@ final class PostboxImpl {
             readStates = transientReadStates
         }
         
-        let mutableView = MutableMessageHistoryView(postbox: self, orderStatistics: orderStatistics, clipHoles: clipHoles, trackHoles: trackHoles, peerIds: peerIds, ignoreMessagesInTimestampRange: ignoreMessagesInTimestampRange, ignoreMessageIds: ignoreMessageIds, anchor: anchor, combinedReadStates: readStates, transientReadStates: transientReadStates, tag: tag, appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup, namespaces: namespaces, count: count, topTaggedMessages: topTaggedMessages, additionalDatas: additionalDataEntries, includeAnchorWhileLoading: includeAnchorWhileLoading)
+        let mutableView = MutableMessageHistoryView(postbox: self, orderStatistics: orderStatistics, clipHoles: clipHoles, trackHoles: trackHoles, peerIds: peerIds, ignoreMessagesInTimestampRange: ignoreMessagesInTimestampRange, ignoreMessageIds: ignoreMessageIds, anchor: anchor, combinedReadStates: readStates, transientReadStates: transientReadStates, tag: tag, appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup, namespaces: namespaces, count: count, topTaggedMessages: topTaggedMessages, additionalDatas: additionalDataEntries, includeAnchorWhileLoading: includeAnchorWhileLoading, locallyAvailableOnly: locallyAvailableOnly)
         
         let initialUpdateType: ViewUpdateType = .Initial
         
@@ -5013,7 +5097,8 @@ public class Postbox {
         namespaces: MessageIdNamespaces,
         orderStatistics: MessageHistoryViewOrderStatistics,
         additionalData: [AdditionalMessageHistoryViewData] = [],
-        useRootInterfaceStateForThread: Bool = false
+        useRootInterfaceStateForThread: Bool = false,
+        locallyAvailableOnly: Bool = false
     ) -> Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError> {
         return Signal { subscriber in
             let disposable = MetaDisposable()
@@ -5035,7 +5120,8 @@ public class Postbox {
                     namespaces: namespaces,
                     orderStatistics: orderStatistics,
                     additionalData: additionalData,
-                    useRootInterfaceStateForThread: useRootInterfaceStateForThread
+                    useRootInterfaceStateForThread: useRootInterfaceStateForThread,
+                    locallyAvailableOnly: locallyAvailableOnly
                 ).start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion))
             }
 

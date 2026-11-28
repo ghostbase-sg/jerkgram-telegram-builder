@@ -49,6 +49,7 @@ final class TextProcessingContentComponent: Component {
     let mode: TextProcessingScreen.Mode
     let previewIconFile: TelegramMediaFile?
     let styles: [TextProcessingScreen.Style]
+    let localOnly: Bool
     let inputText: ComposedRichMessage
     let initialEditState: TextProcessingScreen.EditState?
     let ignoredTranslationLanguages: [String]
@@ -70,6 +71,7 @@ final class TextProcessingContentComponent: Component {
         previewIconFile: TelegramMediaFile?,
         styles: [TextProcessingScreen.Style],
         inputText: ComposedRichMessage,
+        localOnly: Bool = false,
         initialEditState: TextProcessingScreen.EditState?,
         ignoredTranslationLanguages: [String],
         shouldDisplayStyleNotice: Bool,
@@ -88,6 +90,7 @@ final class TextProcessingContentComponent: Component {
         self.context = context
         self.mode = mode
         self.previewIconFile = previewIconFile
+        self.localOnly = localOnly
         self.inputText = inputText
         self.initialEditState = initialEditState
         self.ignoredTranslationLanguages = ignoredTranslationLanguages
@@ -828,6 +831,7 @@ final class TextProcessingContentComponent: Component {
             switch self.currentMode {
             case .translate:
                 contentExternalState = self.translateState
+                self.translateState.localOnly = component.localOnly
                 contentComponent = AnyComponent(TextProcessingTranslateContentComponent(
                     context: component.context,
                     theme: theme,
@@ -1311,6 +1315,7 @@ private final class TextProcessingSheetComponent: Component {
     let mode: TextProcessingScreen.Mode
     let ignoredTranslationLanguages: [String]
     let initialStyles: [TextProcessingScreen.Style]
+    let localOnly: Bool
     let inputText: ComposedRichMessage
     let initialEditState: TextProcessingScreen.EditState?
     let shouldDisplayStyleNotice: Bool
@@ -1324,6 +1329,7 @@ private final class TextProcessingSheetComponent: Component {
         ignoredTranslationLanguages: [String],
         initialStyles: [TextProcessingScreen.Style],
         inputText: ComposedRichMessage,
+        localOnly: Bool = false,
         initialEditState: TextProcessingScreen.EditState?,
         shouldDisplayStyleNotice: Bool,
         previewIconFile: TelegramMediaFile?,
@@ -1334,6 +1340,7 @@ private final class TextProcessingSheetComponent: Component {
         self.mode = mode
         self.ignoredTranslationLanguages = ignoredTranslationLanguages
         self.initialStyles = initialStyles
+        self.localOnly = localOnly
         self.inputText = inputText
         self.initialEditState = initialEditState
         self.shouldDisplayStyleNotice = shouldDisplayStyleNotice
@@ -1752,6 +1759,7 @@ private final class TextProcessingSheetComponent: Component {
                         previewIconFile: component.previewIconFile,
                         styles: self.styles,
                         inputText: component.inputText,
+                        localOnly: component.localOnly,
                         initialEditState: component.initialEditState,
                         ignoredTranslationLanguages: component.ignoredTranslationLanguages,
                         shouldDisplayStyleNotice: component.shouldDisplayStyleNotice,
@@ -2297,12 +2305,15 @@ public class TextProcessingScreen: ViewControllerComponentContainer {
         theme: PresentationTheme? = nil,
         mode: Mode,
         inputText: ComposedRichMessage,
+        localOnly: Bool = false,
         copyResult: ((ComposedRichMessage) -> Void)?,
         translateChat: ((String) -> Void)?
     ) async {
         self.context = context
         
-        let rawStyles = await context.engine.messages.composeAIMessageStyles().get()
+        let localTranslation: Bool
+        if case .translate = mode { localTranslation = jerkgramEnhancedTranslationEnabled(context: context) && (localOnly || !context.isPremium) } else { localTranslation = false }
+        let rawStyles = await (localTranslation ? .single([]) : context.engine.messages.composeAIMessageStyles()).get()
         var styles: [Style] = []
         let resolvedEmojiFiles: [Int64: TelegramMediaFile] = await context.engine.stickers.resolveInlineStickersLocal(fileIds: Array(Set(rawStyles.compactMap({ style in
             switch style.content {
@@ -2347,7 +2358,9 @@ public class TextProcessingScreen: ViewControllerComponentContainer {
         
         var shouldDisplayStyleNotice = false
         var previewIconFile: TelegramMediaFile?
-        if case let .preview(style, _, _, _, _) = mode {
+        if localTranslation {
+            shouldDisplayStyleNotice = false
+        } else if case let .preview(style, _, _, _, _) = mode {
             if let emojiFileId = style.emojiFileId {
                 previewIconFile = await context.engine.stickers.resolveInlineStickersLocal(fileIds: [emojiFileId]).get().first?.value
             }
@@ -2378,6 +2391,7 @@ public class TextProcessingScreen: ViewControllerComponentContainer {
                 ignoredTranslationLanguages: translationSettings.ignoredLanguages ?? [],
                 initialStyles: styles,
                 inputText: inputText,
+                localOnly: localOnly,
                 initialEditState: initialEditState,
                 shouldDisplayStyleNotice: shouldDisplayStyleNotice,
                 previewIconFile: previewIconFile,

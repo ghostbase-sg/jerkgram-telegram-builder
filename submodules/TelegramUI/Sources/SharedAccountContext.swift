@@ -164,6 +164,11 @@ private enum AddedAccountsResult {
 
 private var testHasInstance = false
 
+
+private func jerkgramBuild135ProjectAccountSettings(accountPeerId: Int64) {
+    jerkgramActivateAccountSettings(accountPeerId: accountPeerId)
+}
+
 public final class SharedAccountContextImpl: SharedAccountContext {
     public let mainWindow: Window1?
     public let applicationBindings: TelegramApplicationBindings
@@ -826,6 +831,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                     self.activeAccountsValue!.primary?.account.postbox.clearCaches()
                     self.activeAccountsValue!.primary?.account.resetCachedData()
                     self.activeAccountsValue!.primary = primary
+                    if let primary {
+                        jerkgramBuild135ProjectAccountSettings(accountPeerId: primary.account.peerId.toInt64())
+                    }
                 }
                 if self.activeAccountsValue!.currentAuth?.id != authRecord?.0 {
                     hadUpdates = true
@@ -1974,6 +1982,9 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             }
         }
         self.switchingData = (settingsController as? (ViewController & SettingsController), chatListController as? ChatListController, chatsBadge, chatsBadgeAccessibilityValue)
+        if let target = self.activeAccountsValue?.accounts.first(where: { $0.0 == id })?.1 {
+            jerkgramBuild135ProjectAccountSettings(accountPeerId: target.account.peerId.toInt64())
+        }
         
         let _ = self.accountManager.transaction({ transaction -> Bool in
             if transaction.getCurrent()?.0 != id {
@@ -5238,13 +5249,15 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         mode: TextProcessingScreenMode,
         inputText: ComposedRichMessage,
         copyResult: ((ComposedRichMessage) -> Void)?,
-        translateChat: ((String) -> Void)?
+        translateChat: ((String) -> Void)?,
+        localOnly: Bool
     ) async -> ViewController {
         return await TextProcessingScreen(
             context: context,
             theme: theme,
             mode: mode,
             inputText: inputText,
+            localOnly: localOnly,
             copyResult: copyResult,
             translateChat: translateChat
         )

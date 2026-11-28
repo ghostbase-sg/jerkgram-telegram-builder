@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import UIKit
 import AsyncDisplayKit
 import Display
@@ -286,7 +287,7 @@ public extension ChunkMediaPlayerV2.MediaDataReaderParams {
     }
 }
 
-private final class NativeVideoContentNode: ASDisplayNode, UniversalVideoContentNode {
+private final class NativeVideoContentNode: ASDisplayNode, UniversalVideoContentNode, UniversalVideoSecondaryOutputContentNode {
     private let postbox: Postbox
     private let userLocation: MediaResourceUserLocation
     private let fileReference: FileMediaReference
@@ -692,6 +693,14 @@ private final class NativeVideoContentNode: ASDisplayNode, UniversalVideoContent
         }
     }
     
+    func addSecondaryVideoLayer(_ layer: AVSampleBufferDisplayLayer) {
+        self.playerNode.addSecondaryVideoLayer(layer)
+    }
+
+    func removeSecondaryVideoLayer(_ layer: AVSampleBufferDisplayLayer) {
+        self.playerNode.removeSecondaryVideoLayer(layer)
+    }
+
     func updateLayout(size: CGSize, actualSize: CGSize, transition: ContainedViewLayoutTransition) {
         self.validLayout = (size, actualSize)
         

@@ -15,6 +15,93 @@ public enum UniversalVideoContentVideoQuality: Equatable {
     case quality(Int)
 }
 
+public protocol UniversalVideoSecondaryOutputContentNode: AnyObject {
+    func addSecondaryVideoLayer(_ layer: AVSampleBufferDisplayLayer)
+    func removeSecondaryVideoLayer(_ layer: AVSampleBufferDisplayLayer)
+}
+
+public enum GhostBaseUniversalVideoSecondaryOutputRegistry {
+    private final class WeakLayer {
+        weak var value: AVSampleBufferDisplayLayer?
+
+        init(_ value: AVSampleBufferDisplayLayer) {
+            self.value = value
+        }
+    }
+
+    private struct Key: Hashable {
+        let manager: ObjectIdentifier
+        let contentId: AnyHashable
+    }
+
+    private static var layers: [Key: [ObjectIdentifier: WeakLayer]] = [:]
+
+    public static func register(
+        manager: AnyObject,
+        contentId: AnyHashable,
+        layer: AVSampleBufferDisplayLayer
+    ) {
+        assert(Queue.mainQueue().isCurrent())
+        let key = Key(manager: ObjectIdentifier(manager), contentId: contentId)
+        var current = self.layers[key] ?? [:]
+        current[ObjectIdentifier(layer)] = WeakLayer(layer)
+        self.layers[key] = current
+        self.compact(key: key)
+    }
+
+    public static func unregister(
+        manager: AnyObject,
+        contentId: AnyHashable,
+        layer: AVSampleBufferDisplayLayer
+    ) {
+        assert(Queue.mainQueue().isCurrent())
+        let key = Key(manager: ObjectIdentifier(manager), contentId: contentId)
+        guard var current = self.layers[key] else {
+            return
+        }
+        current.removeValue(forKey: ObjectIdentifier(layer))
+        if current.isEmpty {
+            self.layers.removeValue(forKey: key)
+        } else {
+            self.layers[key] = current
+            self.compact(key: key)
+        }
+    }
+
+    public static func attachRegisteredLayers(
+        manager: AnyObject,
+        contentId: AnyHashable,
+        contentNode: AnyObject
+    ) {
+        assert(Queue.mainQueue().isCurrent())
+        guard let outputNode = contentNode as? UniversalVideoSecondaryOutputContentNode else {
+            return
+        }
+        let key = Key(manager: ObjectIdentifier(manager), contentId: contentId)
+        guard let current = self.layers[key] else {
+            return
+        }
+        for weakLayer in current.values {
+            if let layer = weakLayer.value {
+                outputNode.addSecondaryVideoLayer(layer)
+            }
+        }
+        self.compact(key: key)
+    }
+
+    private static func compact(key: Key) {
+        guard var current = self.layers[key] else {
+            return
+        }
+        current = current.filter { $0.value.value != nil }
+        if current.isEmpty {
+            self.layers.removeValue(forKey: key)
+        } else {
+            self.layers[key] = current
+        }
+    }
+}
+
 public protocol UniversalVideoContentNode: AnyObject {
     var ready: Signal<Void, NoError> { get }
     var status: Signal<MediaPlayerStatus, NoError> { get }
@@ -262,6 +349,49 @@ public final class UniversalVideoNode: ASDisplayNode {
         self.decoration.updateLayout(size: size, actualSize: actualSize ?? size, transition: transition)
     }
     
+    public func registerSecondaryVideoLayer(_ layer: AVSampleBufferDisplayLayer) -> Disposable? {
+        assert(Queue.mainQueue().isCurrent())
+
+        let manager = self.manager
+        let contentId = self.content.id
+
+        GhostBaseUniversalVideoSecondaryOutputRegistry.register(
+            manager: manager as AnyObject,
+            contentId: contentId,
+            layer: layer
+        )
+
+        manager.withUniversalVideoContent(id: contentId, { contentNode in
+            if let contentNode {
+                GhostBaseUniversalVideoSecondaryOutputRegistry.attachRegisteredLayers(
+                    manager: manager as AnyObject,
+                    contentId: contentId,
+                    contentNode: contentNode
+                )
+            }
+        })
+
+        return ActionDisposable {
+            let removeOutput = {
+                GhostBaseUniversalVideoSecondaryOutputRegistry.unregister(
+                    manager: manager as AnyObject,
+                    contentId: contentId,
+                    layer: layer
+                )
+
+                manager.withUniversalVideoContent(id: contentId, { contentNode in
+                    (contentNode as? UniversalVideoSecondaryOutputContentNode)?.removeSecondaryVideoLayer(layer)
+                })
+
+                layer.flushAndRemoveImage()
+            }
+            // Main-thread rebinding must not leave a queued old unregister
+            // that removes the same layer after its new registration.
+            if Queue.mainQueue().isCurrent() { removeOutput() }
+            else { Queue.mainQueue().async { removeOutput() } }
+        }
+    }
+
     public func play() {
         self.manager.withUniversalVideoContent(id: self.content.id, { contentNode in
             if let contentNode = contentNode {

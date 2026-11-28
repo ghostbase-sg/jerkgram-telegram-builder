@@ -295,7 +295,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         }, automaticMediaDownloadSettings: MediaAutoDownloadSettings.defaultSettings, pollActionState: ChatInterfacePollActionState(), stickerSettings: ChatInterfaceStickerSettings(), presentationContext: ChatPresentationContext(context: context, backgroundNode: nil))
         
         self.dimNode = ASDisplayNode()
-        self.dimNode.backgroundColor = UIColor(white: 0.0, alpha: 0.5)
+        self.dimNode.backgroundColor = UIColor(white: 0.0, alpha: 0.18)
         
         self.containerContainingNode = ASDisplayNode()
         self.containerContainingNode.clipsToBounds = true
@@ -310,16 +310,16 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         
         self.historyBackgroundContentNode = ASDisplayNode()
         self.historyBackgroundContentNode.isLayerBacked = true
-        self.historyBackgroundContentNode.backgroundColor = self.presentationData.theme.list.itemModalBlocksBackgroundColor
+        self.historyBackgroundContentNode.backgroundColor = self.presentationData.theme.list.itemModalBlocksBackgroundColor.withAlphaComponent(0.94)
         
         self.historyBackgroundNode.addSubnode(self.historyBackgroundContentNode)
         
         self.historyFrameNode = SparseNode()
         self.historyFrameLeftOverlayNode = ASDisplayNode()
-        self.historyFrameLeftOverlayNode.backgroundColor = self.presentationData.theme.list.modalBlocksBackgroundColor
+        self.historyFrameLeftOverlayNode.backgroundColor = self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(0.94)
         
         self.historyFrameRightOverlayNode = ASDisplayNode()
-        self.historyFrameRightOverlayNode.backgroundColor = self.presentationData.theme.list.modalBlocksBackgroundColor
+        self.historyFrameRightOverlayNode.backgroundColor = self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(0.94)
         
         self.historyFrameTopOverlayClipNode = ASDisplayNode()
         self.historyFrameTopOverlayClipNode.clipsToBounds = true
@@ -327,7 +327,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         self.historyFrameTopOverlayNode = ASDisplayNode()
         self.historyFrameTopOverlayNode.cornerRadius = 38.0
         self.historyFrameTopOverlayNode.clipsToBounds = true
-        self.historyFrameTopOverlayNode.backgroundColor = self.presentationData.theme.list.modalBlocksBackgroundColor
+        self.historyFrameTopOverlayNode.backgroundColor = self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(0.94)
         self.historyFrameTopOverlayNode.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         
         self.historyFrameTopMaskNode = ASImageNode()
@@ -730,10 +730,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
         
-        self.historyBackgroundContentNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.itemModalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
-        self.historyFrameLeftOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
-        self.historyFrameRightOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
-        self.historyFrameTopOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
+        self.historyBackgroundContentNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.itemModalBlocksBackgroundColor.withAlphaComponent(0.94) : self.presentationData.theme.list.modalPlainBackgroundColor.withAlphaComponent(0.94)
+        self.historyFrameLeftOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(0.94) : self.presentationData.theme.list.modalPlainBackgroundColor.withAlphaComponent(0.94)
+        self.historyFrameRightOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(0.94) : self.presentationData.theme.list.modalPlainBackgroundColor.withAlphaComponent(0.94)
+        self.historyFrameTopOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor.withAlphaComponent(0.94) : self.presentationData.theme.list.modalPlainBackgroundColor.withAlphaComponent(0.94)
         self.historyFrameTopMaskNode.image = generateCornersImage(theme: self.presentationData.theme)
         
         self.collapseNode.setImage(generateCollapseIcon(theme: self.presentationData.theme), for: [])
@@ -1747,7 +1747,7 @@ private func generateCollapseIcon(theme: PresentationTheme) -> UIImage? {
 private func generateCornersImage(theme: PresentationTheme) -> UIImage? {
     return generateImage(CGSize(width: 56.0, height: 56.0), rotatedContext: { (size, context) in
         let bounds = CGRect(origin: CGPoint(), size: size)
-        context.setFillColor(theme.list.modalBlocksBackgroundColor.cgColor)
+        context.setFillColor(theme.list.modalBlocksBackgroundColor.withAlphaComponent(0.94).cgColor)
         context.fill(bounds)
         
         context.setBlendMode(.clear)

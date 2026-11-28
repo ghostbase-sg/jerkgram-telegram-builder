@@ -147,6 +147,18 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
     
     private let backgroundNode: ASImageNode
     
+    private let ghostBaseGlassEffectView: UIVisualEffectView
+    private let ghostBaseGlassTintView: UIView
+    private var ghostBaseGlassIsDark: Bool?
+
+    var ghostBaseGlassBackgroundEnabled: Bool = false {
+        didSet {
+            if self.ghostBaseGlassBackgroundEnabled != oldValue {
+                self.updateGhostBaseGlassBackground()
+            }
+        }
+    }
+    
     let albumArtNode: TransformImageNode
     private let titleNode: TextNode
     private let title: ComponentView<Empty>
@@ -241,6 +253,13 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         
         self.backgroundNode = ASImageNode()
         self.backgroundNode.isLayerBacked = true
+
+        self.ghostBaseGlassEffectView = UIVisualEffectView(effect: nil)
+        self.ghostBaseGlassEffectView.isUserInteractionEnabled = false
+        self.ghostBaseGlassEffectView.isHidden = true
+        self.ghostBaseGlassTintView = UIView()
+        self.ghostBaseGlassTintView.isUserInteractionEnabled = false
+        self.ghostBaseGlassIsDark = nil
         self.backgroundNode.displayWithoutProcessing = true
         self.backgroundNode.displaysAsynchronously = false
         self.backgroundNode.image = generateBackground(theme: presentationData.theme)
@@ -307,6 +326,8 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         
         super.init()
         
+        self.view.insertSubview(self.ghostBaseGlassEffectView, at: 0)
+        self.ghostBaseGlassEffectView.contentView.addSubview(self.ghostBaseGlassTintView)
         self.addSubnode(self.backgroundNode)
                 
         self.addSubnode(self.albumArtNode)
@@ -660,11 +681,86 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         }
     }
     
+    private func updateGhostBaseGlassBackground() {
+        let isDark =
+            self.presentationData
+                .theme
+                .overallDarkAppearance
+
+        self.backgroundNode.isHidden =
+            self.ghostBaseGlassBackgroundEnabled
+
+        if self.ghostBaseGlassBackgroundEnabled {
+            self.ghostBaseGlassIsDark = isDark
+
+            self.ghostBaseGlassEffectView.effect =
+                UIBlurEffect(
+                    style:
+                        isDark
+                        ? .systemUltraThinMaterialDark
+                        : .systemUltraThinMaterialLight
+                )
+
+            self.ghostBaseGlassEffectView.alpha = 1.0
+            self.ghostBaseGlassEffectView.isHidden = false
+
+            self.ghostBaseGlassEffectView
+                .backgroundColor = .clear
+
+            self.ghostBaseGlassEffectView
+                .contentView
+                .backgroundColor = .clear
+
+            self.ghostBaseGlassEffectView
+                .layer
+                .borderWidth = UIScreenPixel
+
+            self.ghostBaseGlassEffectView
+                .layer
+                .borderColor =
+                    UIColor.white
+                        .withAlphaComponent(
+                            isDark
+                            ? 0.10
+                            : 0.16
+                        )
+                        .cgColor
+
+            self.ghostBaseGlassTintView
+                .backgroundColor =
+                    self.presentationData
+                        .theme
+                        .list
+                        .itemBlocksBackgroundColor
+                        .withAlphaComponent(
+                            isDark
+                            ? 0.20
+                            : 0.26
+                        )
+        } else {
+            self.ghostBaseGlassEffectView.isHidden = true
+            self.ghostBaseGlassEffectView.effect = nil
+            self.ghostBaseGlassEffectView.alpha = 1.0
+
+            self.ghostBaseGlassEffectView
+                .layer
+                .borderWidth = 0.0
+
+            self.ghostBaseGlassEffectView
+                .layer
+                .borderColor = nil
+
+            self.ghostBaseGlassTintView
+                .backgroundColor = .clear
+        }
+    }
+
     func updatePresentationData(_ presentationData: PresentationData) {
         guard self.presentationData.theme !== presentationData.theme else {
             return
         }
         self.presentationData = presentationData
+        self.updateGhostBaseGlassBackground()
         
         self.playPauseButton.circleColor = presentationData.theme.list.controlSecondaryColor.withAlphaComponent(0.35)
         self.backwardButton.circleColor = presentationData.theme.list.controlSecondaryColor.withAlphaComponent(0.35)
@@ -881,7 +977,22 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         let rateRightOffset = timestampLabelWidthForDuration(self.currentDuration)
         transition.updateFrame(node: self.rateButton, frame: CGRect(origin: CGPoint(x: width - sideInset - rightInset - rateRightOffset - 38.0, y: scrubberVerticalOrigin + 10.0 + rightLabelVerticalOffset - 6.0 + UIScreenPixel), size: CGSize(width: 24.0, height: 44.0)))
         
-        transition.updateFrame(node: self.backgroundNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -8.0), size: CGSize(width: width, height: finalPanelHeight + 8.0)))
+        let ghostBaseBackgroundFrame = CGRect(
+            origin: CGPoint(x: 0.0, y: -8.0),
+            size: CGSize(width: width, height: finalPanelHeight + 8.0)
+        )
+        transition.updateFrame(node: self.backgroundNode, frame: ghostBaseBackgroundFrame)
+        transition.updateFrame(view: self.ghostBaseGlassEffectView, frame: ghostBaseBackgroundFrame)
+        self.ghostBaseGlassEffectView.layer.cornerRadius = 28.0
+        self.ghostBaseGlassEffectView.layer.maskedCorners = [
+            .layerMinXMinYCorner,
+            .layerMaxXMinYCorner
+        ]
+        self.ghostBaseGlassEffectView.layer.masksToBounds = true
+        self.ghostBaseGlassTintView.frame = CGRect(
+            origin: .zero,
+            size: ghostBaseBackgroundFrame.size
+        )
         
         let buttonSize = CGSize(width: 64.0, height: 64.0)
         let buttonsWidth = min(width - leftInset - rightInset - sideButtonsInset * 2.0, 320.0)

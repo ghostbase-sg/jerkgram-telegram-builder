@@ -583,7 +583,8 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
                                 let undoController = UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_TextCopied), elevatedLayout: true, animateInAsReplacement: false, appearance: UndoOverlayController.Appearance(isBlurred: true), action: { _ in true })
                                 self.controllerInteraction?.presentController(undoController, nil)
                             },
-                            translateChat: nil
+                            translateChat: nil,
+                            localOnly: self.currentMessage?.id.peerId.namespace == Namespaces.Peer.SecretChat
                         )
 
                         //self.actionSheet = translateController
@@ -962,8 +963,16 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
             canEdit = false
         }
         
-        if message.isCopyProtected() || peerIsCopyProtected || message.paidContent != nil {
+        let ghostBaseProtectedEnabled = ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true)
+        let ghostBaseProtectedGalleryShare = ghostBaseProtectedEnabled && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.GalleryShare") as? Bool) ?? true)
+
+        if message.paidContent != nil {
             canShare = false
+            canEdit = false
+        } else if message.isCopyProtected() || peerIsCopyProtected {
+            if !ghostBaseProtectedGalleryShare {
+                canShare = false
+            }
             canEdit = false
         }
         
@@ -1013,7 +1022,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
             }
             if let translateToLanguage, mediaSubject == nil && !text.isEmpty {
                 for attribute in message.attributes {
-                    if let attribute = attribute as? TranslationMessageAttribute, !attribute.text.isEmpty, attribute.toLang == translateToLanguage {
+                    if let attribute = attribute as? TranslationMessageAttribute, !attribute.text.isEmpty, attribute.toLang == translateToLanguage, attribute.isValidForMessage(message, accountPeerId: self.context.account.peerId.toInt64()) {
                         text = attribute.text
                         entities = attribute.entities
                         break

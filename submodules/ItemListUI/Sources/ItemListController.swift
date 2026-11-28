@@ -345,7 +345,8 @@ open class ItemListController: ViewController, KeyShortcutResponder, Presentable
     
     override open func loadDisplayNode() {
         let previousControllerState = Atomic<ItemListControllerState?>(value: nil)
-        let nodeState = self.state
+        let nodeState = combineLatest(self.state, self.jerkgramSettingsStyleRevision.get())
+        |> map { state, _ in state }
         |> deliverOnMainQueue
         |> afterNext { [weak self] controllerState, state in
             Queue.mainQueue().async {

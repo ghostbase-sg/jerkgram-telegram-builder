@@ -27,6 +27,59 @@ import PremiumDiamondComponent
 import StatisticsUI
 import EdgeEffect
 
+private func ghostBaseLocalStarsAmountForDisplay() -> StarsAmount? {
+    guard ((UserDefaults.standard.object(forKey: "jerkgram.Stars.LocalBalance.Enabled") as? Bool) ?? false) else {
+        return nil
+    }
+    guard let rawValue = UserDefaults.standard.object(forKey: "jerkgram.Stars.LocalBalance.Amount") as? String else {
+        return nil
+    }
+
+    var value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    value = value.replacingOccurrences(of: " ", with: "")
+    value = value.replacingOccurrences(of: "\u{00a0}", with: "")
+    value = value.replacingOccurrences(of: ",", with: ".")
+
+    var sign: Int64 = 1
+    if value.hasPrefix("-") {
+        sign = -1
+        value.removeFirst()
+    } else if value.hasPrefix("+") {
+        value.removeFirst()
+    }
+
+    guard !value.isEmpty else {
+        return nil
+    }
+
+    let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count <= 2 else {
+        return nil
+    }
+
+    let wholeString = parts.first.map(String.init) ?? "0"
+    guard let whole = Int64(wholeString.isEmpty ? "0" : wholeString) else {
+        return nil
+    }
+
+    var nanos: Int32 = 0
+    if parts.count == 2 {
+        var fraction = String(parts[1])
+        if fraction.count > 9 {
+            fraction = String(fraction.prefix(9))
+        }
+        while fraction.count < 9 {
+            fraction.append("0")
+        }
+        guard let fractionValue = Int32(fraction.isEmpty ? "0" : fraction) else {
+            return nil
+        }
+        nanos = fractionValue
+    }
+
+    return StarsAmount(value: whole * sign, nanos: nanos * Int32(sign))
+}
+
 private let initialSubscriptionsDisplayedLimit: Int32 = 3
 
 final class StarsTransactionsScreenComponent: Component {
@@ -158,6 +211,32 @@ final class StarsTransactionsScreenComponent: Component {
         private var revenueStateDisposable: Disposable?
         private var revenueState: StarsRevenueStats?
         
+        private var localGramVisualBalance: Int64?
+        private var localGramObservers: [NSObjectProtocol] = []
+
+        // Both the page header and native balance card share this presentation.
+        // Never pass local values to withdrawal, purchase or transaction owners.
+        private var displayBalance: StarsAmount {
+            guard let component = self.component else { return self.starsState?.balance ?? .zero }
+            if component.starsContext.ton {
+                return self.localGramVisualBalance.map { StarsAmount(value: $0, nanos: 0) } ?? self.starsState?.balance ?? .zero
+            }
+            return ghostBaseLocalStarsAmountForDisplay() ?? self.starsState?.balance ?? .zero
+        }
+
+        private func refreshLocalGramBalance(notification: Notification? = nil) {
+            guard let component = self.component else { self.localGramVisualBalance = nil; return }
+            let accountPeerId = component.context.account.peerId.toInt64()
+            if let notification, (notification.userInfo?["accountPeerId"] as? NSNumber)?.int64Value != accountPeerId { return }
+            let value: Int64?
+            if component.starsContext.ton, component.starsContext === component.context.tonContext {
+                value = JerkgramLocalGramBalance.visualBalance(accountPeerId: accountPeerId)
+            } else { value = nil }
+            guard value != self.localGramVisualBalance else { return }
+            self.localGramVisualBalance = value
+            if !self.isUpdating { self.state?.updated() }
+        }
+
         private var previousBalance: StarsAmount?
         
         private var subscriptionsStateDisposable: Disposable?
@@ -177,6 +256,12 @@ final class StarsTransactionsScreenComponent: Component {
             self.topEdgeEffectView = EdgeEffectView()
                                     
             super.init(frame: frame)
+            for name in [JerkgramLocalGramBalance.changed, Notification.Name("JerkgramSettingsDidImport")] {
+                self.localGramObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                    self?.refreshLocalGramBalance(notification: notification)
+                })
+            }
+
             
             self.scrollView.delaysContentTouches = true
             self.scrollView.canCancelContentTouches = true
@@ -221,6 +306,7 @@ final class StarsTransactionsScreenComponent: Component {
         }
         
         deinit {
+            for observer in self.localGramObservers { NotificationCenter.default.removeObserver(observer) }
             self.stateDisposable?.dispose()
             self.revenueStateDisposable?.dispose()
             self.subscriptionsStateDisposable?.dispose()
@@ -378,8 +464,10 @@ final class StarsTransactionsScreenComponent: Component {
                 self.isUpdating = false
             }
             
+            let localGramIdentityChanged = self.component?.context !== component.context || self.component?.starsContext !== component.starsContext
             self.component = component
             self.state = state
+            if localGramIdentityChanged { self.refreshLocalGramBalance() }
             
             var balanceUpdated = false
             if let starsState = self.starsState {
@@ -608,9 +696,9 @@ final class StarsTransactionsScreenComponent: Component {
             
             let formattedBalance: String
             if component.starsContext.ton {
-                formattedBalance = formatTonAmountText(self.starsState?.balance.value ?? 0, dateTimeFormat: environment.dateTimeFormat)
+                formattedBalance = formatTonAmountText(self.displayBalance.value, dateTimeFormat: environment.dateTimeFormat)
             } else {
-                formattedBalance = formatStarsAmountText(self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
+                formattedBalance = formatStarsAmountText(self.displayBalance, dateTimeFormat: environment.dateTimeFormat)
             }
             let smallLabelFont = Font.regular(11.0)
             let labelFont = Font.semibold(14.0)
@@ -809,7 +897,7 @@ final class StarsTransactionsScreenComponent: Component {
                             theme: environment.theme,
                             strings: environment.strings,
                             dateTimeFormat: environment.dateTimeFormat,
-                            count: self.starsState?.balance ?? StarsAmount.zero,
+                            count: self.displayBalance,
                             currency: component.starsContext.ton ? .ton : .stars,
                             rate: nil,
                             actionTitle: component.starsContext.ton ? environment.strings.Ton_WithdrawViaFragment : (withdrawAvailable ? environment.strings.Stars_Intro_BuyShort : environment.strings.Stars_Intro_Buy),
@@ -886,11 +974,13 @@ final class StarsTransactionsScreenComponent: Component {
                     component: AnyComponent(ListSectionComponent(
                         theme: environment.theme,
                         style: .glass,
+                        // The native ItemList row owns the section fill.
+                        backgroundColor: .clear,
                         header: nil,
                         footer: nil,
                         items: [
                             AnyComponentWithIdentity(id: 0, component: AnyComponent(ListItemComponentAdaptor(
-                                itemGenerator: ItemListDisclosureItem(presentationData: ItemListPresentationData(presentationData), icon: PresentationResourcesSettings.earnStars, title: environment.strings.Monetization_EarnStarsInfo_Title, titleBadge: nil, label: environment.strings.Monetization_EarnStarsInfo_Text, labelStyle: .multilineDetailText, sectionId: 0, style: .blocks, action: {
+                                itemGenerator: ItemListDisclosureItem(presentationData: ItemListPresentationData(presentationData.withUpdated(theme: environment.theme)), icon: PresentationResourcesSettings.earnStars, title: environment.strings.Monetization_EarnStarsInfo_Title, titleBadge: nil, label: environment.strings.Monetization_EarnStarsInfo_Text, labelStyle: .multilineDetailText, sectionId: 0, style: .blocks, action: {
                                 }),
                                 params: ListViewItemLayoutParams(width: availableSize.width - sideInsets, leftInset: 0.0, rightInset: 0.0, availableHeight: 10000.0, isStandalone: true),
                                 action: { [weak self] in

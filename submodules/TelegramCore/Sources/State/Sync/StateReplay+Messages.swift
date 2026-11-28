@@ -1,9 +1,96 @@
 import Foundation
+import JerkgramCore
 import Postbox
 import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
 import EncryptionProvider
+
+private func ghostBaseMergeTranscriptionTextV11H(
+    previous: String,
+    incoming: String
+) -> String {
+    let previous = previous.trimmingCharacters(
+        in: .whitespacesAndNewlines
+    )
+    let incoming = incoming.trimmingCharacters(
+        in: .whitespacesAndNewlines
+    )
+
+    if previous.isEmpty {
+        return incoming
+    }
+    if incoming.isEmpty {
+        return previous
+    }
+
+    // Some transcription providers return the whole accumulated text on
+    // every update, while others return only the next/revised fragment.
+    if incoming.hasPrefix(previous) {
+        return incoming
+    }
+    if previous.hasPrefix(incoming) {
+        return previous
+    }
+
+    // Avoid duplicating a fragment when neighbouring chunks overlap.
+    let maximumOverlap = min(previous.count, incoming.count)
+
+    if maximumOverlap > 0 {
+        for length in stride(
+            from: maximumOverlap,
+            through: 1,
+            by: -1
+        ) {
+            let previousStart = previous.index(
+                previous.endIndex,
+                offsetBy: -length
+            )
+            let incomingEnd = incoming.index(
+                incoming.startIndex,
+                offsetBy: length
+            )
+
+            if previous[previousStart...] == incoming[..<incomingEnd] {
+                let remainder = incoming[incomingEnd...]
+
+                if remainder.isEmpty {
+                    return previous
+                }
+
+                let needsSpace =
+                    previous.last?.isWhitespace == false
+                    && remainder.first?.isWhitespace == false
+
+                return previous
+                    + (needsSpace ? " " : "")
+                    + remainder
+            }
+        }
+    }
+
+    return previous + " " + incoming
+}
+
+
+private enum GhostBaseRuntimeDiagnosticsV11G {
+    private static let queue = DispatchQueue(
+        label: "jerkgram.RuntimeDiagnostics.V11G",
+        qos: .utility
+    )
+    private static let key = "jerkgram.Runtime.Diagnostics.V11G"
+    private static let limit = 200
+    private static var lines: [String] = []
+    private static var didLoad = false
+    private static var eventsSinceFlush = 0
+    private static var lastFlush: Int64 = 0
+
+    static func record(_ event: String) {
+        // Release builds keep no persistent probe log on the update path.
+        _ = event
+    }
+}
+
 
 /// Messages: added (to a history, scheduled, quick replies), edited and deleted, and ephemeral replacements; what hangs
 /// off a message: polls, media and web pages, pins, views, reactions, transcriptions, extended media; drafts and
@@ -78,6 +165,9 @@ extension ReplayContext {
         }
 
         let _ = transaction.addMessages(messages, location: location)
+        if case .UpperHistoryBlock = location {
+            jerkgramIncludeBotMessagePeers(transaction: transaction, accountPeerId: accountPeerId, messages: messages)
+        }
         if case .UpperHistoryBlock = location {
             for message in messages {
                 let chatPeerId = message.id.peerId
@@ -274,24 +364,246 @@ extension ReplayContext {
     }
     
     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
-        var resourceIds: [MediaResourceId] = []
-        transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
-            addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
-        })
-        if !resourceIds.isEmpty {
-            let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
+        _internal_removeLocalSavedTagsGlobalIds(transaction: transaction, ids: ids)
+        let ghostBaseMessageIds = transaction.messageIdsForGlobalIds(ids)
+        let ghostBaseSaveDeleted = ghostBaseMessageIds.allSatisfy { id in
+            JerkgramRetentionRuntime.shouldCapture(
+                accountPeerId: accountPeerId.toInt64(),
+                chatPeerId: id.peerId.toInt64(),
+                isSecretChat: id.peerId.namespace == Namespaces.Peer.SecretChat,
+                legacyToggleKey: "jerkgram.Messages.SaveDeleted"
+            )
+        }
+
+        if ghostBaseSaveDeleted {
+            for id in ghostBaseMessageIds {
+                transaction.updateMessage(id, update: { currentMessage in
+                    ghostBaseScheduleDeletedMediaPreservation(
+                        mediaBox: mediaBox,
+                        message: currentMessage
+                    )
+                    JerkgramCaptureRecorder.record(
+                        accountPeerId: accountPeerId.toInt64(),
+                        chatPeerId: currentMessage.id.peerId.toInt64(),
+                        kind: .deletedMessage,
+                        senderPeerId: currentMessage.author?.id.toInt64(),
+                        messageNamespace: currentMessage.id.namespace,
+                        messageId: currentMessage.id.id,
+                        observedAtMs: Int64(Date().timeIntervalSince1970 * 1000.0),
+                        payload: JerkgramEventPayload(text: currentMessage.text)
+                    )
+                    if !currentMessage.media.isEmpty {
+                        JerkgramCaptureRecorder.record(
+                            accountPeerId: accountPeerId.toInt64(),
+                            chatPeerId: currentMessage.id.peerId.toInt64(),
+                            kind: .recoveredMedia,
+                            senderPeerId: currentMessage.author?.id.toInt64(),
+                            messageNamespace: currentMessage.id.namespace,
+                            messageId: currentMessage.id.id,
+                            observedAtMs: Int64(Date().timeIntervalSince1970 * 1000.0),
+                            payload: JerkgramEventPayload(
+                                mediaKind: "message-media",
+                                metadata: ["itemCount": String(currentMessage.media.count)]
+                            )
+                        )
+                    }
+                    var updatedAttributes = currentMessage.attributes
+                    let originalText: String? = currentMessage.text.isEmpty
+                        ? nil
+                        : currentMessage.text
+                    let attribute = (
+                        updatedAttributes.first(
+                            where: { $0 is GhostBaseMessageAttribute }
+                        ) as? GhostBaseMessageAttribute
+                    ) ?? GhostBaseMessageAttribute(
+                        originalText: originalText,
+                        editHistoryTexts: [],
+                        editHistoryDates: [],
+                        isDeleted: false,
+                        deletedAt: 0,
+                        originalEntities: currentMessage.textEntitiesAttribute?.entities ?? []
+                    )
+                    updatedAttributes.removeAll(
+                        where: { $0 is GhostBaseMessageAttribute }
+                    )
+                    updatedAttributes.append(
+                        attribute.withUpdatedDeleted(
+                            isDeleted: true,
+                            deletedAt: currentMessage.timestamp
+                        )
+                    )
+
+                    return .update(StoreMessage(
+                        id: currentMessage.id,
+                        customStableId: nil,
+                        globallyUniqueId: currentMessage.globallyUniqueId,
+                        groupingKey: currentMessage.groupingKey,
+                        threadId: currentMessage.threadId,
+                        timestamp: currentMessage.timestamp,
+                        flags: StoreMessageFlags(currentMessage.flags),
+                        tags: currentMessage.tags,
+                        globalTags: currentMessage.globalTags,
+                        localTags: currentMessage.localTags,
+                        forwardInfo: currentMessage.forwardInfo.flatMap(
+                            StoreMessageForwardInfo.init
+                        ),
+                        authorId: currentMessage.author?.id,
+                        text: currentMessage.text,
+                        attributes: updatedAttributes,
+                        media: currentMessage.media
+                    ))
+                })
+            }
+            GhostBaseRuntimeDiagnosticsV11G.record(
+                "global-delete preserved=\(ghostBaseMessageIds.count)"
+            )
+        } else {
+            var resourceIds: [MediaResourceId] = []
+            transaction.deleteMessagesWithGlobalIds(
+                ids,
+                forEachMedia: { media in
+                    addMessageMediaResourceIdsToRemove(
+                        media: media,
+                        resourceIds: &resourceIds
+                    )
+                }
+            )
+            if !resourceIds.isEmpty {
+                let _ = mediaBox.removeCachedResources(
+                    Array(Set(resourceIds)),
+                    force: true
+                ).start()
+            }
+            GhostBaseRuntimeDiagnosticsV11G.record(
+                "global-delete removed=\(ids.count)"
+            )
         }
         deletedMessageIds.append(contentsOf: ids.map { .global($0) })
     }
     
     func applyDeleteMessages(_ ids: [MessageId]) {
-        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
-            self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
-        })
-        deletedMessageIds.append(contentsOf: ids.map { .messageId($0) })
+        _internal_removeLocalSavedTagsMessages(transaction: transaction, ids: ids)
+        let ghostBaseSaveDeleted = ids.allSatisfy { id in
+            JerkgramRetentionRuntime.shouldCapture(
+                accountPeerId: accountPeerId.toInt64(),
+                chatPeerId: id.peerId.toInt64(),
+                isSecretChat: id.peerId.namespace == Namespaces.Peer.SecretChat,
+                legacyToggleKey: "jerkgram.Messages.SaveDeleted"
+            )
+        }
+
+        if ghostBaseSaveDeleted {
+            for id in ids {
+                guard let currentMessage = transaction.getMessage(id) else {
+                    continue
+                }
+                ghostBaseScheduleDeletedMediaPreservation(
+                    mediaBox: mediaBox,
+                    message: currentMessage
+                )
+                JerkgramCaptureRecorder.record(
+                        accountPeerId: accountPeerId.toInt64(),
+                        chatPeerId: currentMessage.id.peerId.toInt64(),
+                        kind: .deletedMessage,
+                        senderPeerId: currentMessage.author?.id.toInt64(),
+                        messageNamespace: currentMessage.id.namespace,
+                        messageId: currentMessage.id.id,
+                        observedAtMs: Int64(Date().timeIntervalSince1970 * 1000.0),
+                        payload: JerkgramEventPayload(text: currentMessage.text)
+                )
+                    if !currentMessage.media.isEmpty {
+                        JerkgramCaptureRecorder.record(
+                            accountPeerId: accountPeerId.toInt64(),
+                            chatPeerId: currentMessage.id.peerId.toInt64(),
+                            kind: .recoveredMedia,
+                            senderPeerId: currentMessage.author?.id.toInt64(),
+                            messageNamespace: currentMessage.id.namespace,
+                            messageId: currentMessage.id.id,
+                            observedAtMs: Int64(Date().timeIntervalSince1970 * 1000.0),
+                            payload: JerkgramEventPayload(
+                                mediaKind: "message-media",
+                                metadata: ["itemCount": String(currentMessage.media.count)]
+                            )
+                        )
+                    }
+                var updatedAttributes = currentMessage.attributes
+                let originalText: String? = currentMessage.text.isEmpty
+                    ? nil
+                    : currentMessage.text
+                let attribute = (
+                    updatedAttributes.first(
+                        where: { $0 is GhostBaseMessageAttribute }
+                    ) as? GhostBaseMessageAttribute
+                ) ?? GhostBaseMessageAttribute(
+                    originalText: originalText,
+                    editHistoryTexts: [],
+                    editHistoryDates: [],
+                    isDeleted: false,
+                    deletedAt: 0
+                )
+                updatedAttributes.removeAll(
+                    where: { $0 is GhostBaseMessageAttribute }
+                )
+                updatedAttributes.append(
+                    attribute.withUpdatedDeleted(
+                        isDeleted: true,
+                        deletedAt: currentMessage.timestamp
+                    )
+                )
+
+                transaction.updateMessage(id, update: { currentMessage in
+                    return .update(StoreMessage(
+                        id: currentMessage.id,
+                        customStableId: nil,
+                        globallyUniqueId: currentMessage.globallyUniqueId,
+                        groupingKey: currentMessage.groupingKey,
+                        threadId: currentMessage.threadId,
+                        timestamp: currentMessage.timestamp,
+                        flags: StoreMessageFlags(currentMessage.flags),
+                        tags: currentMessage.tags,
+                        globalTags: currentMessage.globalTags,
+                        localTags: currentMessage.localTags,
+                        forwardInfo: currentMessage.forwardInfo.flatMap(
+                            StoreMessageForwardInfo.init
+                        ),
+                        authorId: currentMessage.author?.id,
+                        text: currentMessage.text,
+                        attributes: updatedAttributes,
+                        media: currentMessage.media
+                    ))
+                })
+            }
+            GhostBaseRuntimeDiagnosticsV11G.record(
+                "local-delete preserved=\(ids.count)"
+            )
+        } else {
+            _internal_deleteMessages(
+                transaction: transaction,
+                mediaBox: mediaBox,
+                ids: ids,
+                localSavedTagsAlreadyRemoved: true,
+                manualAddMessageThreadStatsDifference: {
+                    id, add, remove in
+                    self.addMessageThreadStatsDifference(
+                        threadKey: id,
+                        remove: remove,
+                        addedMessagePeer: nil,
+                        addedMessageId: nil,
+                        isOutgoing: false
+                    )
+                }
+            )
+            GhostBaseRuntimeDiagnosticsV11G.record(
+                "local-delete removed=\(ids.count)"
+            )
+        }
+        deletedMessageIds.append(
+            contentsOf: ids.map { .messageId($0) }
+        )
     }
     
     func applyUpdateMinAvailableMessage(_ id: MessageId) {
+        _internal_removeLocalSavedTagsRange(transaction: transaction, peerId: id.peerId, namespaces: .just(Set([id.namespace])), scope: LocalSavedTagsDeletionScope(maxId: id.id))
         if let message = transaction.getMessage(id) {
             updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)
         }
@@ -305,6 +617,7 @@ extension ReplayContext {
     }
     
     func applyEditMessage(_ id: MessageId, _ message: StoreMessage) {
+        let localSavedTagsPrevious = id.peerId == accountPeerId && id.namespace == Namespaces.Message.Cloud ? transaction.getMessage(id) : nil
         var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
         transaction.updateMessage(id, update: { previousMessage in
             let peers: [PeerId:Peer] = previousMessage.peers.reduce([:], { current, value in
@@ -313,15 +626,93 @@ extension ReplayContext {
                 return current
             })
 
+            let mergedMessage = mergedServerMessageUpdate(previous: previousMessage, updated: message)
+            var updatedAttributes = mergedMessage.attributes
+            let ghostBaseSaveEditHistory = JerkgramRetentionRuntime.shouldCapture(
+                accountPeerId: accountPeerId.toInt64(),
+                chatPeerId: id.peerId.toInt64(),
+                isSecretChat: id.peerId.namespace == Namespaces.Peer.SecretChat,
+                legacyToggleKey: "jerkgram.Messages.SaveEditHistory"
+            )
+
+            if let previousAttribute = previousMessage.attributes.first(
+                where: { $0 is GhostBaseMessageAttribute }
+            ) as? GhostBaseMessageAttribute {
+                updatedAttributes.removeAll(
+                    where: { $0 is GhostBaseMessageAttribute }
+                )
+                updatedAttributes.append(previousAttribute)
+            }
+
+            // Telegram captions and ordinary message bodies both live in message.text.
+            // Keep empty -> caption and caption -> empty transitions as real versions.
+            let previousEntities = previousMessage.textEntitiesAttribute?.entities ?? []
+            let updatedEntities = (message.attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute)?.entities ?? []
+            let previousInlineStickerFiles = (previousMessage.attributes.first(where: { $0 is EmbeddedMediaStickersMessageAttribute }) as? EmbeddedMediaStickersMessageAttribute)?.files ?? []
+            // Capture text transitions and entity-only edits.
+            if ghostBaseSaveEditHistory,
+               previousMessage.text != message.text || previousEntities != updatedEntities {
+                JerkgramCaptureRecorder.record(
+                    accountPeerId: accountPeerId.toInt64(),
+                    chatPeerId: id.peerId.toInt64(),
+                    kind: .editedMessage,
+                    senderPeerId: previousMessage.author?.id.toInt64(),
+                    messageNamespace: id.namespace,
+                    messageId: id.id,
+                    observedAtMs: Int64(Date().timeIntervalSince1970 * 1000.0),
+                    payload: JerkgramEventPayload(
+                        text: message.text,
+                        previousText: previousMessage.text
+                    )
+                )
+                // A history entry describes an edit event: `previousMessage`
+                // is what existed before the edit, while the date shown above
+                // that saved version must be the date on which it was changed.
+                let editEventDate = (
+                    message.attributes.first(
+                        where: { $0 is EditedMessageAttribute }
+                    ) as? EditedMessageAttribute
+                )?.date ?? message.timestamp
+                var attribute = previousMessage.attributes.first(
+                    where: { $0 is GhostBaseMessageAttribute }
+                ) as? GhostBaseMessageAttribute
+
+                if attribute == nil {
+                    attribute = GhostBaseMessageAttribute(
+                        originalText: previousMessage.text,
+                        editHistoryTexts: [],
+                        editHistoryDates: [],
+                        isDeleted: false,
+                        deletedAt: 0,
+                        originalEntities: previousEntities
+                    )
+                }
+
+                if let updatedAttribute = attribute?.withAddedEditVersion(
+                    text: previousMessage.text,
+                    date: editEventDate,
+                    entities: previousEntities,
+                    inlineStickerFiles: previousInlineStickerFiles
+                ) {
+                    updatedAttributes.removeAll(
+                        where: { $0 is GhostBaseMessageAttribute }
+                    )
+                    updatedAttributes.append(updatedAttribute)
+                    GhostBaseRuntimeDiagnosticsV11G.record(
+                        "edit-history peer=\(id.peerId.toInt64())"
+                    )
+                }
+            }
+
             if let message = locallyRenderedMessage(message: message, peers: peers) {
                 generatedEvent = reactionGeneratedEvent(previousMessage.reactionsAttribute, message.reactionsAttribute, message: message, transaction: transaction)
             }
 
-            return .update(mergedServerMessageUpdate(previous: previousMessage, updated: message))
+            return .update(mergedMessage.withUpdatedAttributes(updatedAttributes))
         })
-        // A fetch in flight may be bringing the message with its old content, over the edited one or, with none stored
-        // here, instead of it; it stores this edit in its place (Postbox's record of recent edits,
-        // `fetchedMessagesWithRecentEdits`; owner decision 2026-10-25).
+        if let previous = localSavedTagsPrevious, let current = transaction.getMessage(id), previous.timestamp != current.timestamp || previous.threadId != current.threadId {
+            _ = transaction.updateLocalSavedTagsMetadata(selfPeerId: accountPeerId, messages: [LocalSavedTagMessage(id: current.id, timestamp: current.timestamp, threadId: current.threadId)])
+        }
         transaction.recordMessageEdit(message)
         if let generatedEvent = generatedEvent {
             addedReactionEvents.append(generatedEvent)
@@ -458,7 +849,8 @@ extension ReplayContext {
             var found = false
             loop: for j in 0 ..< attributes.count {
                 if let attribute = attributes[j] as? AudioTranscriptionMessageAttribute {
-                    attributes[j] = AudioTranscriptionMessageAttribute(id: id, text: text, isPending: isPending, didRate: attribute.didRate, error: nil)
+                    let accumulatedText = ghostBaseMergeTranscriptionTextV11H(previous: attribute.text, incoming: text)
+                    attributes[j] = AudioTranscriptionMessageAttribute(id: id, text: accumulatedText, isPending: isPending, didRate: attribute.didRate, error: nil)
                     found = true
                     break loop
                 }

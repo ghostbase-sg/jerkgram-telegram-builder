@@ -342,7 +342,8 @@ private class ReplyThreadHistoryContextImpl {
                 }
             }
 
-            let inputPeer = transaction.getPeer(messageIndex.id.peerId).flatMap(apiInputPeer)
+            // Retained topic history advances locally, without a server read receipt.
+            let inputPeer = jerkgramIsRetainedExcludedChat(peer) ? nil : apiInputPeer(peer)
             let readCount = transaction.getThreadMessageCount(peerId: peerId, threadId: threadId, namespace: Namespaces.Message.Cloud, fromIdExclusive: fromIdExclusive, toIndex: toIndex)
             let topMessageId = transaction.getMessagesWithThreadId(peerId: peerId, namespace: Namespaces.Message.Cloud, threadId: threadId, from: MessageIndex.upperBound(peerId: peerId, namespace: Namespaces.Message.Cloud), includeFrom: false, to: MessageIndex.lowerBound(peerId: peerId, namespace: Namespaces.Message.Cloud), limit: 1).first?.id
             
@@ -352,10 +353,6 @@ private class ReplyThreadHistoryContextImpl {
             guard let strongSelf = self else {
                 return
             }
-            guard let inputPeer else {
-                return
-            }
-
             var revalidate = false
 
             var unreadCountValue = strongSelf.unreadCountValue
@@ -386,6 +383,10 @@ private class ReplyThreadHistoryContextImpl {
                         revalidate = true
                     }
                 }
+            }
+
+            guard let inputPeer else {
+                return
             }
 
             if let subPeerId {

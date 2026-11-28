@@ -104,7 +104,9 @@ private final class PeerInfoScreenCommentItemNode: PeerInfoScreenItemNode {
         )
         
         let textFont = Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize)
-        let textColor = presentationData.theme.list.freeTextColor
+        let textColor = GhostBaseGlassStyle.isEnabled
+            ? (presentationData.theme.overallDarkAppearance ? UIColor.white.withAlphaComponent(0.82) : UIColor.black.withAlphaComponent(0.72))
+            : presentationData.theme.list.freeTextColor
         
         var text = item.text
         text = text.replacingOccurrences(of: " >]", with: "\u{00A0}>]")

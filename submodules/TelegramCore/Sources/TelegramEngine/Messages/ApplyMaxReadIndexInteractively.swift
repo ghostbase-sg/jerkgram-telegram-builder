@@ -35,7 +35,7 @@ func _internal_applyMaxReadMessageIdInteractively(postbox: Postbox, stateManager
             return false
         }
         // A channel the account is not a member of has no read state to apply to.
-        guard peerKeepsReadState(transaction.getPeer(messageId.peerId)) else {
+        guard jerkgramIsRetainedExcludedChat(transaction.getPeer(messageId.peerId)) || peerKeepsReadState(transaction.getPeer(messageId.peerId)) else {
             return false
         }
         let index = transaction.getMessage(messageId)?.index ?? MessageIndex(id: messageId, timestamp: 0)
@@ -45,6 +45,15 @@ func _internal_applyMaxReadMessageIdInteractively(postbox: Postbox, stateManager
 }
 
 func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateManager: AccountStateManager, index: MessageIndex) {
+    // Retained history has a local read position, while membership stays kicked/removed.
+    // Use the noninteractive update, then discard any validation it may request for holes.
+    // Do not queue a receipt, notify the state manager, or touch secret-chat countdowns.
+    if jerkgramIsRetainedExcludedChat(transaction.getPeer(index.id.peerId)) {
+        transaction.applyIncomingReadMaxId(index.id)
+        transaction.applyMarkUnread(peerId: index.id.peerId, namespace: index.id.namespace, value: false, interactive: false)
+        transaction.confirmSynchronizedIncomingReadState(index.id.peerId)
+        return
+    }
     // A channel the account is not a member of has no read state on the server
     // (NonMemberChannelReadState.swift): nothing moves locally and no push is queued.
     guard peerKeepsReadState(transaction.getPeer(index.id.peerId)) else {
@@ -103,7 +112,10 @@ func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateMan
             }
         }
     } else if index.id.peerId.namespace == Namespaces.Peer.CloudUser || index.id.peerId.namespace == Namespaces.Peer.CloudGroup || index.id.peerId.namespace == Namespaces.Peer.CloudChannel {
-        stateManager.notifyAppliedIncomingReadMessages([index.id])
+        let ghostBaseReadGhost = (UserDefaults.standard.object(forKey: "jerkgram.GhostMode.ReadMessages") as? Bool) ?? false
+        if !ghostBaseReadGhost {
+            stateManager.notifyAppliedIncomingReadMessages([index.id])
+        }
     }
 }
 

@@ -327,6 +327,14 @@ filegroup(
 )
 
 alternate_icon_folders = [
+    "JerkGramSteelReveal",
+    "JerkGramSteelSolid",
+    "JerkGramRustReveal",
+    "JerkGramRustSolid",
+    "JerkGramInkReveal",
+    "JerkGramInkSolid",
+    "JerkGramOliveReveal",
+    "JerkGramOliveSolid",
     "BlackIcon",
     "BlackClassicIcon",
     "BlackFilledIcon",
@@ -341,7 +349,11 @@ alternate_icon_folders = [
     "PremiumTurbo",
 ]
 
-composer_icon_folders = ["Telegram"]
+composer_icon_folders = [
+    "Telegram",
+    "JerkgramGlassReveal",
+    "JerkgramGlassSolid",
+]
 
 [
     filegroup(
@@ -360,6 +372,13 @@ composer_icon_folders = ["Telegram"]
         ]),
     ) for name in composer_icon_folders
 ]
+
+filegroup(
+    name = "JerkgramGlassUIPreviews",
+    srcs = glob([
+        "Telegram-iOS/JerkgramGlassUIPreviews/*.png",
+    ]),
+)
 
 filegroup(
     name = "LaunchScreen",
@@ -476,7 +495,7 @@ official_apple_pay_merchants = [
 
 official_bundle_ids = [
     "ph.telegra.Telegraph",
-    "org.telegram.Telegram-iOS",
+    "ph.telegra.Telegraph",
 ]
 
 store_bundle_ids = [
@@ -501,8 +520,6 @@ official_unrestricted_voip_fragment = """
 unrestricted_voip_fragment = official_unrestricted_voip_fragment if telegram_bundle_id in official_bundle_ids else ""
 
 official_carplay_fragment = """
-<key>com.apple.developer.carplay-messaging</key>
-<true/>
 """
 carplay_fragment = official_carplay_fragment if telegram_bundle_id in official_bundle_ids else ""
 
@@ -616,7 +633,7 @@ genrule(
 <plist version="1.0">
 <dict>
     <key>CFBundleShortVersionString</key>
-    <string>$$version</string>
+    <string>13.2</string>
 </dict>
 </plist>
 PLIST
@@ -1859,7 +1876,7 @@ plist_fragment(
                 <string>BlueIcon@3x.png</string>
             </array>
             <key>UTTypeIdentifier</key>
-            <string>org.telegram.Telegram-iOS.theme</string>
+            <string>ph.telegra.Telegraph.theme</string>
             <key>UTTypeTagSpecification</key>
             <dict>
                 <key>public.filename-extension</key>
@@ -1923,11 +1940,13 @@ ios_application(
         ":UrlTypesInfoPlist",
     ],
     app_icons = [ ":{}_icon".format(name) for name in composer_icon_folders ],
+    primary_app_icon = "JerkgramGlassReveal",
     alternate_icons = [
         ":{}".format(name) for name in alternate_icon_folders
     ],
     resources = [
         ":LaunchScreen",
+        ":JerkgramGlassUIPreviews",
         #":DefaultAppIcon",
     ],
     frameworks = [
@@ -2007,7 +2026,7 @@ swift_library(
 
 ios_ui_test_suite(
     name = "iOSAppUITestSuite",
-    bundle_id = "org.telegram.Telegram-iOS-uitests",
+    bundle_id = "ph.telegra.Telegraph-uitests",
     minimum_os_version = minimum_os_version,
     runners = [
         ":iPhone-17__26.2",

@@ -803,11 +803,14 @@ private final class WalletScreenComponent: Component {
         private lazy var giftStickers = WalletGiftStickerCoordinator(host: self, scrollView: self.scrollView, grid: self.collectiblesSection)
         private let emptyTransactionsInfo = ComponentView<Empty>()
         private let emptyTransactionsFooter = ComponentView<Empty>()
+        private let emptyTransactionsSurfaceView = UIView()
         private let accountProtectionIcon = renderSettingsIcon(
             name: "Item List/Icons/Warning",
             backgroundColors: [UIColor(rgb: 0xff453a)]
         )
 
+        private var localGramObservers: [NSObjectProtocol] = []
+        private var localGramVisualBalance: Int64?
         private var component: WalletScreenComponent?
         private var environment: EnvironmentType?
         private var componentState: EmptyComponentState?
@@ -940,6 +943,11 @@ private final class WalletScreenComponent: Component {
             self.transferMotionObserver = NotificationCenter.default.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.updatePendingTransferAnimations()
             }
+            for name in [JerkgramLocalGramBalance.changed, Notification.Name("JerkgramSettingsDidImport")] {
+                self.localGramObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                    self?.refreshLocalGramBalance(notification: notification)
+                })
+            }
             self.collectiblesSection.layer.anchorPoint = CGPoint(x: 0.5, y: 0.0)
         }
 
@@ -978,6 +986,7 @@ private final class WalletScreenComponent: Component {
         }
 
         deinit {
+            for observer in self.localGramObservers { NotificationCenter.default.removeObserver(observer) }
             self.transferDisplayLink?.invalidate()
             self.transferForegroundDisposable.dispose()
             if let observer = self.transferMotionObserver { NotificationCenter.default.removeObserver(observer) }
@@ -1603,7 +1612,27 @@ private final class WalletScreenComponent: Component {
             })
         }
 
+        private func refreshLocalGramBalance(notification: Notification? = nil) {
+            guard let component = self.component else {
+                self.localGramVisualBalance = nil
+                return
+            }
+            let accountPeerId = component.context.account.peerId.toInt64()
+            if let notification {
+                guard let changedAccountPeerId = notification.userInfo?["accountPeerId"] as? NSNumber,
+                    changedAccountPeerId.int64Value == accountPeerId else { return }
+            }
+            self.localGramVisualBalance = JerkgramLocalGramBalance.visualBalance(accountPeerId: accountPeerId)
+            if notification != nil {
+                self.componentState?.updated(transition: .immediate)
+            }
+        }
+
         private var displayBalance: Int64? {
+            // Layout only reads this View's account-scoped presentation snapshot.
+            if let local = self.localGramVisualBalance {
+                return local
+            }
             guard let balance = self.walletState?.balance.currentValue else {
                 return nil
             }
@@ -3162,7 +3191,11 @@ private final class WalletScreenComponent: Component {
             if self.component == nil && component.opensCollectibles {
                 self.pendingCollectiblesSection = true
             }
+            let localGramIdentityChanged = self.component?.context !== component.context || self.component?.walletContext !== component.walletContext
             self.component = component
+            if localGramIdentityChanged {
+                self.refreshLocalGramBalance()
+            }
             self.environment = environment
             self.componentState = state
             let previousContentOffset = self.scrollView.contentOffset
@@ -3321,6 +3354,10 @@ private final class WalletScreenComponent: Component {
                 self.selectedSection = .transactions
             }
             let hasEmptyTransactions = self.selectedSection == .transactions && transactions.isEmpty
+            let hasEmptyTransactionsSurface = hasEmptyTransactions && (environment.controller()?.jerkgramSettingsSurfaceActive ?? false)
+            if !hasEmptyTransactionsSurface {
+                self.emptyTransactionsSurfaceView.removeFromSuperview()
+            }
 
             let headerLayout = self.updateHeader(
                 component: component,
@@ -3757,9 +3794,11 @@ private final class WalletScreenComponent: Component {
                 }
                 self.hideSection(self.transactionsSection, transition: transition)
 
-                let titleColor = environment.theme.actionSheet.primaryTextColor
-                let textColor = environment.theme.actionSheet.secondaryTextColor
-                let accentColor = environment.theme.list.itemAccentColor
+                // The inherited Settings theme clears the page background. Give
+                // only the benefits and terms an opaque surface over that image.
+                let titleColor = hasEmptyTransactionsSurface ? UIColor(rgb: 0xffffff) : environment.theme.actionSheet.primaryTextColor
+                let textColor = hasEmptyTransactionsSurface ? UIColor(rgb: 0xd1d1d6) : environment.theme.actionSheet.secondaryTextColor
+                let accentColor = hasEmptyTransactionsSurface ? UIColor(rgb: 0x64b5ff) : environment.theme.list.itemAccentColor
                 let emptyItems: [AnyComponentWithIdentity<Empty>] = [
                     AnyComponentWithIdentity(
                         id: "instantTransfers",
@@ -3861,7 +3900,7 @@ private final class WalletScreenComponent: Component {
                         }
                     )),
                     environment: {},
-                    containerSize: CGSize(width: cardWidth, height: 10000.0)
+                    containerSize: CGSize(width: max(0.0, cardWidth - (hasEmptyTransactionsSurface ? 32.0 : 0.0)), height: 10000.0)
                 )
                 let emptyTransactionsFooterOriginY = max(
                     contentHeight + 24.0,
@@ -3892,6 +3931,27 @@ private final class WalletScreenComponent: Component {
                     )
                 }
                 contentHeight = emptyTransactionsFooterOriginY + emptyTransactionsFooterSize.height
+
+                if hasEmptyTransactionsSurface {
+                    self.emptyTransactionsSurfaceView.isUserInteractionEnabled = false
+                    self.emptyTransactionsSurfaceView.layer.cornerRadius = 24.0
+                    let surfaceTransition: ComponentTransition = self.emptyTransactionsSurfaceView.superview == nil ? .immediate : contentLayoutTransition
+                    if self.emptyTransactionsSurfaceView.superview == nil {
+                        self.scrollView.insertSubview(self.emptyTransactionsSurfaceView, at: 0)
+                    }
+                    surfaceTransition.setBackgroundColor(view: self.emptyTransactionsSurfaceView, color: UIColor(rgb: 0x1c1c1e).withAlphaComponent(0.45))
+                    // Wallet empty surface frame
+                    surfaceTransition.setFrame(
+                        view: self.emptyTransactionsSurfaceView,
+                        frame: CGRect(
+                            x: environment.safeInsets.left + sideInset,
+                            y: emptyTransactionsOriginY - 20.0,
+                            width: cardWidth,
+                            height: contentHeight - emptyTransactionsOriginY + 36.0
+                        )
+                    )
+                    contentHeight += 16.0
+                }
                 
                 transition.setBackgroundColor(view: self, color: environment.theme.list.plainBackgroundColor)
             }

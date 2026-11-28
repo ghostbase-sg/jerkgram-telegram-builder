@@ -412,6 +412,38 @@ private func peerInfoStatusWithHiddenCommunityPrefix(_ status: PeerInfoStatusDat
     return status
 }
 
+
+private func ghostBaseAppendingProfilePanes(
+    _ availablePanes: [PeerInfoPaneKey],
+    peer: EnginePeer?,
+    personalChannel: PeerInfoPersonalChannelData?,
+    isSettings: Bool
+) -> [PeerInfoPaneKey] {
+    if isSettings {
+        return availablePanes
+    }
+
+    guard let peer, case .user = peer else {
+        return availablePanes
+    }
+
+    var result = availablePanes
+    for key in [
+        PeerInfoPaneKey.ghostBaseProfileHistory,
+        PeerInfoPaneKey.ghostBasePresence,
+        PeerInfoPaneKey.ghostBaseGiftHistory
+    ] where !result.contains(key) {
+        result.append(key)
+    }
+
+    if personalChannel != nil,
+       !result.contains(.ghostBasePersonalChannel) {
+        result.append(.ghostBasePersonalChannel)
+    }
+
+    return result
+}
+
 final class PeerInfoScreenData {
     let peer: EnginePeer?
     let chatPeer: EnginePeer?
@@ -477,6 +509,64 @@ final class PeerInfoScreenData {
         }
     }
     
+    func withPresentationPeer(_ peer: EnginePeer?, chatPeer: EnginePeer?, savedMessagesPeer: EnginePeer?, isSettings: Bool) -> PeerInfoScreenData {
+        let result = PeerInfoScreenData(
+            peer: peer,
+            chatPeer: chatPeer,
+            savedMessagesPeer: savedMessagesPeer,
+            cachedData: self.cachedData,
+            firstWelcomeMessageText: self.firstWelcomeMessageText,
+            status: self.status,
+            peerNotificationSettings: self.peerNotificationSettings,
+            threadNotificationSettings: self.threadNotificationSettings,
+            globalNotificationSettings: self.globalNotificationSettings,
+            isContact: self._isContact,
+            availablePanes: self.availablePanes,
+            groupsInCommon: self.groupsInCommon,
+            linkedDiscussionPeer: self.linkedDiscussionPeer,
+            linkedMonoforumPeer: self.linkedMonoforumPeer,
+            linkedCommunityData: self.linkedCommunityData,
+            members: self.members,
+            storyListContext: self.storyListContext,
+            storyArchiveListContext: self.storyArchiveListContext,
+            botPreviewStoryListContext: self.botPreviewStoryListContext,
+            encryptionKeyFingerprint: self.encryptionKeyFingerprint,
+            globalSettings: self.globalSettings,
+            invitations: self.invitations,
+            requests: self.requests,
+            requestsContext: self.requestsContext,
+            threadData: self.threadData,
+            appConfiguration: self.appConfiguration,
+            isPowerSavingEnabled: self.isPowerSavingEnabled,
+            accountIsPremium: self.accountIsPremium,
+            hasSavedMessageTags: self.hasSavedMessageTags,
+            hasBotPreviewItems: self.hasBotPreviewItems,
+            isPremiumRequiredForStoryPosting: self.isPremiumRequiredForStoryPosting,
+            personalChannel: self.personalChannel,
+            starsState: self.starsState,
+            tonState: self.tonState,
+            starsRevenueStatsState: self.starsRevenueStatsState,
+            starsRevenueStatsContext: self.starsRevenueStatsContext,
+            revenueStatsState: self.revenueStatsState,
+            revenueStatsContext: self.revenueStatsContext,
+            profileGiftsContext: self.profileGiftsContext,
+            profileGiftsCollectionsContext: self.profileGiftsCollectionsContext,
+            premiumGiftOptions: self.premiumGiftOptions,
+            webAppPermissions: self.webAppPermissions,
+            savedMusicContext: self.savedMusicContext,
+            savedMusicState: self.savedMusicState,
+            managedByBot: self.managedByBot,
+            businessConnectedBot: self.businessConnectedBot,
+            sharedMediaPeer: self.sharedMediaPeer,
+            walletBalance: self.walletBalance,
+            agentSettingsContext: self.agentSettingsContext,
+            agentState: self.agentState,
+            isSettings: isSettings
+        )
+        result.forceIsContact = self.forceIsContact
+        return result
+    }
+
     init(
         peer: EnginePeer?,
         chatPeer: EnginePeer?,
@@ -527,7 +617,8 @@ final class PeerInfoScreenData {
         sharedMediaPeer: EnginePeer? = nil,
         walletBalance: Int64? = nil,
         agentSettingsContext: AgentSettingsContext? = nil,
-        agentState: AgentSettingsContext.State? = nil
+        agentState: AgentSettingsContext.State? = nil,
+        isSettings: Bool = false
     ) {
         self.peer = peer
         self.chatPeer = chatPeer
@@ -539,7 +630,12 @@ final class PeerInfoScreenData {
         self.threadNotificationSettings = threadNotificationSettings
         self.globalNotificationSettings = globalNotificationSettings
         self._isContact = isContact
-        self.availablePanes = availablePanes
+        self.availablePanes = ghostBaseAppendingProfilePanes(
+            availablePanes,
+            peer: peer,
+            personalChannel: personalChannel,
+            isSettings: isSettings
+        )
         self.groupsInCommon = groupsInCommon
         self.linkedDiscussionPeer = linkedDiscussionPeer
         self.linkedMonoforumPeer = linkedMonoforumPeer
@@ -1144,7 +1240,8 @@ func peerInfoScreenSettingsData(context: AccountContext, peerId: EnginePeer.Id, 
             savedMusicContext: nil,
             savedMusicState: nil,
             managedByBot: nil,
-            businessConnectedBot: businessConnectedBot
+            businessConnectedBot: businessConnectedBot,
+            isSettings: true
         )
     }
 }

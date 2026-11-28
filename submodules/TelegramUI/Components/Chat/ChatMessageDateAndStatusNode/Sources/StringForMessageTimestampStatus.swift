@@ -163,7 +163,17 @@ public func stringForMessageTimestampStatus(
         timestamp = orignalDate
     }
     
-    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)
+    let ghostBaseMessageSeconds = (
+        JerkgramHotSettings.object(
+            forKey: "jerkgram.Appearance.MessageSeconds"
+        ) as? Bool
+    ) ?? false
+
+    var dateText = stringForMessageTimestamp(
+        timestamp: timestamp,
+        dateTimeFormat: dateTimeFormat,
+        withSeconds: ghostBaseMessageSeconds
+    )
     if timestamp == scheduleWhenOnlineTimestamp {
         dateText = "         "
     }

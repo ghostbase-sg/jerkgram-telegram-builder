@@ -127,7 +127,37 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
         }))
     }
     
+    // Reuse Official Telegram's t.me/@idN parser for textual numeric
+    // mentions instead of introducing a second peer lookup implementation.
+    let jerkgramNumericMentionPeerId: (String) -> Int64? = { mention in
+        var value = mention.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if value.hasPrefix("@") {
+            value.removeFirst()
+        }
+
+        if value.lowercased().hasPrefix("id") {
+            value.removeFirst(2)
+        }
+
+        guard !value.isEmpty,
+              value.unicodeScalars.allSatisfy({ scalar in
+                  scalar.value >= 48 && scalar.value <= 57
+              }),
+              let idValue = Int64(value),
+              idValue > 0 else {
+            return nil
+        }
+
+        return idValue
+    }
+
     let openPeerMentionImpl: (String) -> Void = { mention in
+        if let idValue = jerkgramNumericMentionPeerId(mention) {
+            openLinkImpl("https://t.me/@id\(idValue)")
+            return
+        }
+
         navigateDisposable.set((context.engine.peers.resolvePeerByName(name: mention, referrer: nil, ageLimit: 10)
         |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
             guard case let .result(result) = result else {

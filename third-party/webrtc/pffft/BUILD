@@ -11,9 +11,7 @@ cc_library(
         "third_party/pffft/src/fftpack.c",
         "third_party/pffft/src/pffft.c",
     ],
-    cxxopts = [
-        "-std=c++17",
-    ],
+
     deps = [
     ],
     copts = [

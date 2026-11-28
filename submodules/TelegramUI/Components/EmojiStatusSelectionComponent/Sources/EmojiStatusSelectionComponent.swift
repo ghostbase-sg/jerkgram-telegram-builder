@@ -291,6 +291,9 @@ public final class EmojiStatusSelectionComponent: Component {
 }
 
 public final class EmojiStatusSelectionController: ViewController {
+    // This anchored popup keeps the presenting settings screen visible.
+    override public var jerkgramAcceptsSettingsSurface: Bool { return false }
+
     private final class Node: ViewControllerTracingNode {
         private struct EmojiSearchResult {
             var groups: [EmojiPagerContentComponent.ItemGroup]
@@ -548,14 +551,17 @@ public final class EmojiStatusSelectionController: ViewController {
                                     }
                                 }
 
-                                let hasPremium = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
-                                |> map { peer -> Bool in
-                                    guard case let .user(user) = peer else {
-                                        return false
+                                let hasPremium: Signal<Bool, NoError>
+                                if self.controller?.localAppearance == true {
+                                    hasPremium = .single(true)
+                                } else {
+                                    hasPremium = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+                                    |> map { peer -> Bool in
+                                        guard case let .user(user) = peer else { return false }
+                                        return user.isPremium
                                     }
-                                    return user.isPremium
+                                    |> distinctUntilChanged
                                 }
-                                |> distinctUntilChanged
 
                                 let resultSignal = combineLatest(
                                     signal,
@@ -1293,6 +1299,12 @@ public final class EmojiStatusSelectionController: ViewController {
                             
                             if let result, let previewItem = strongSelf.previewItem {
                                 let expirationDate: Int32? = result.timestamp
+                                if strongSelf.controller?.completeLocalSelection(file: previewItem.item.itemFile?._parse(), expirationDate: expirationDate) == true {
+                                    if let destinationView = strongSelf.controller?.destinationItemView() {
+                                        strongSelf.animateOutToStatus(item: previewItem.item, sourceLayer: result.sourceView.layer, customEffectFile: nil, destinationView: destinationView, fromBackground: true)
+                                    } else { strongSelf.controller?.dismiss() }
+                                    return
+                                }
                                 if let itemGift = previewItem.item.itemGift {
                                     let _ = (strongSelf.context.engine.accountData.setStarGiftStatus(starGift: itemGift, expirationDate: expirationDate)
                                     |> deliverOnMainQueue).start()
@@ -1400,6 +1412,7 @@ public final class EmojiStatusSelectionController: ViewController {
                 return
             }
             
+            if controller.localAppearance, item?.itemGift != nil { return }
             if isPreview {
                 guard let item = item else {
                     return
@@ -1409,8 +1422,9 @@ public final class EmojiStatusSelectionController: ViewController {
                 self.refreshLayout(transition: .immediate)
             } else {
                 self.freezeUpdates = true
+                let completedLocally = controller.completeLocalSelection(file: item?.itemFile?._parse(), expirationDate: nil)
                 
-                if case .statusSelection = controller.mode, let item = item, let currentSelection = self.currentSelection, item.itemFile?.fileId.id == currentSelection {
+                if !completedLocally, case .statusSelection = controller.mode, let item = item, let currentSelection = self.currentSelection, item.itemFile?.fileId.id == currentSelection {
                     let _ = (self.context.engine.accountData.setEmojiStatus(file: nil, expirationDate: nil)
                     |> deliverOnMainQueue).start()
                     controller.dismiss()
@@ -1427,6 +1441,7 @@ public final class EmojiStatusSelectionController: ViewController {
                     animateOutToView = true
                 }
                                 
+                if !completedLocally {
                 switch controller.mode {
                 case .statusSelection:
                     if let gift = item?.itemGift {
@@ -1478,6 +1493,7 @@ public final class EmojiStatusSelectionController: ViewController {
                     completion()
                 }
                 
+                }
                 if animateOutToView, item != nil, let destinationView = controller.destinationItemView() {
                     if let snapshotView = destinationView.snapshotView(afterScreenUpdates: false) {
                         snapshotView.frame = destinationView.frame
@@ -1549,6 +1565,8 @@ public final class EmojiStatusSelectionController: ViewController {
     private let currentSelection: Int64?
     private let color: UIColor?
     private let mode: Mode
+    private let localAppearance: Bool
+    private let localAppearanceGeneration: Int64?
     private let destinationItemView: () -> UIView?
         
     fileprivate let _ready = Promise<Bool>()
@@ -1562,8 +1580,13 @@ public final class EmojiStatusSelectionController: ViewController {
     
     public var pushController: ((ViewController) -> Void)?
     
-    public init(context: AccountContext, mode: Mode, sourceView: UIView, emojiContent: Signal<EmojiPagerContentComponent, NoError>, currentSelection: Int64?, color: UIColor? = nil, destinationItemView: @escaping () -> UIView?) {
+    public init(context: AccountContext, mode: Mode, sourceView: UIView, emojiContent: Signal<EmojiPagerContentComponent, NoError>, currentSelection: Int64?, color: UIColor? = nil, localAppearance: Bool = false, destinationItemView: @escaping () -> UIView?) {
         self.context = context
+        switch mode {
+        case .statusSelection, .customStatusSelection, .backgroundSelection: self.localAppearance = localAppearance
+        default: self.localAppearance = false
+        }
+        self.localAppearanceGeneration = localAppearance ? context.jerkgramLocalAppearance.snapshot.activityGeneration : nil
         self.mode = mode
         self.sourceView = sourceView
         self.emojiContent = emojiContent
@@ -1578,6 +1601,27 @@ public final class EmojiStatusSelectionController: ViewController {
         self.statusBar.statusBarStyle = .Ignore
     }
     
+    // Local-only callback routing; all ordinary callers retain native behavior.
+    private func completeLocalSelection(file: TelegramMediaFile?, expirationDate: Int32?) -> Bool {
+        guard self.localAppearance else { return false }
+        switch self.mode {
+        case .statusSelection:
+            let store = self.context.jerkgramLocalAppearance
+            // Always consume a local session, including revoked/stale sessions.
+            // A rejected local save must never fall through to native API setters.
+            guard store.snapshot.emojiUnlocked else { return true }
+            store.update(expectedGeneration: self.localAppearanceGeneration) { settings in
+                let id = file?.fileId.id
+                settings.emojiFileId = id == self.currentSelection && expirationDate == nil ? nil : id
+                settings.emojiExpiration = settings.emojiFileId == nil ? nil : expirationDate
+            }
+        case let .customStatusSelection(completion): completion(file, expirationDate)
+        case let .backgroundSelection(completion): completion(file)
+        default: return false
+        }
+        return true
+    }
+
     required public init(coder: NSCoder) {
         preconditionFailure()
     }

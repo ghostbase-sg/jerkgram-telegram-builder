@@ -1242,7 +1242,9 @@ public final class PeerInfoVisualMediaPaneNode: ASDisplayNode, PeerInfoPaneNode,
     private let contextGestureContainerNode: ContextControllerSourceNode
     private let itemGrid: SparseItemGrid
     private let itemGridBinding: SparseItemGridBindingImpl
-    private let listBackgroundView: UIImageView
+    private var ghostBaseGlassEnabled: Bool
+    private var jerkgramVisualRevision: UInt64 = 0
+    private let listBackgroundView: UIView
     private let listMaskView: UIImageView
     private let directMediaImageCache: DirectMediaImageCache
     private var items: SparseItemGrid.Items?
@@ -1301,8 +1303,9 @@ public final class PeerInfoVisualMediaPaneNode: ASDisplayNode, PeerInfoPaneNode,
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
         
-    public init(context: AccountContext, chatControllerInteraction: ChatControllerInteraction, peerId: EnginePeer.Id, chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, contentType: ContentType, captureProtected: Bool, initialFocusMessageIndex: EngineMessage.Index?) {
+    public init(context: AccountContext, chatControllerInteraction: ChatControllerInteraction, peerId: EnginePeer.Id, chatLocation: ChatLocation, chatLocationContextHolder: Atomic<ChatLocationContextHolder?>, contentType: ContentType, captureProtected: Bool, initialFocusMessageIndex: EngineMessage.Index?, ghostBaseGlassEnabled: Bool = false) {
         self.context = context
+        self.ghostBaseGlassEnabled = ghostBaseGlassEnabled
         self.peerId = peerId
         self.chatLocation = chatLocation
         self.chatLocationContextHolder = chatLocationContextHolder
@@ -1385,8 +1388,8 @@ public final class PeerInfoVisualMediaPaneNode: ASDisplayNode, PeerInfoPaneNode,
             self.calendarSource = nil
         }
         
-        self.listBackgroundView = UIImageView()
-        self.listBackgroundView.image = generateStretchableFilledCircleImage(diameter: 26.0 * 2.0, color: .white)?.withRenderingMode(.alwaysTemplate)
+        self.listBackgroundView = UIView()
+        self.listBackgroundView.clipsToBounds = true
         self.listMaskView = UIImageView()
         // The rounded list background and its mask are decoration.
         self.listBackgroundView.accessibilityElementsHidden = true
@@ -2343,6 +2346,14 @@ public final class PeerInfoVisualMediaPaneNode: ASDisplayNode, PeerInfoPaneNode,
         }
     }
     
+    public func updateJerkgramVisualState(glassEnabled: Bool, revision: UInt64) {
+        guard self.ghostBaseGlassEnabled != glassEnabled || self.jerkgramVisualRevision != revision else {
+            return
+        }
+        self.ghostBaseGlassEnabled = glassEnabled
+        self.jerkgramVisualRevision = revision
+    }
+
     public func update(size: CGSize, topInset: CGFloat, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, navigationHeight: CGFloat, presentationData: PresentationData, synchronous: Bool, transition: ContainedViewLayoutTransition) {
         self.currentParams = (size, topInset, sideInset, bottomInset, deviceMetrics, visibleHeight, isScrollingLockedAtTop, expandProgress, navigationHeight, presentationData)
 
@@ -2440,10 +2451,23 @@ public final class PeerInfoVisualMediaPaneNode: ASDisplayNode, PeerInfoPaneNode,
             }
 
             self.listBackgroundView.isHidden = !isList
-            self.listMaskView.isHidden = !isList
+            self.listMaskView.isHidden = true
             if isList {
-                self.listBackgroundView.tintColor = presentationData.theme.list.itemBlocksBackgroundColor
-                self.listMaskView.tintColor = presentationData.theme.list.blocksBackgroundColor
+                if self.ghostBaseGlassEnabled {
+                    self.listBackgroundView.backgroundColor = UIColor(
+                        white: presentationData.theme.overallDarkAppearance ? 0.0 : 1.0,
+                        alpha: presentationData.theme.overallDarkAppearance ? 0.26 : 0.18
+                    )
+                    self.listBackgroundView.layer.cornerRadius = 16.0
+                    self.listBackgroundView.layer.borderWidth = 0.5
+                    self.listBackgroundView.layer.borderColor = presentationData.theme.list.itemPlainSeparatorColor
+                        .withAlphaComponent(presentationData.theme.overallDarkAppearance ? 0.30 : 0.20).cgColor
+                } else {
+                    self.listBackgroundView.backgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
+                    self.listBackgroundView.layer.cornerRadius = 26.0
+                    self.listBackgroundView.layer.borderWidth = 0.0
+                    self.listBackgroundView.layer.borderColor = nil
+                }
                 self.updateListBackground(transition: transition)
             }
         }

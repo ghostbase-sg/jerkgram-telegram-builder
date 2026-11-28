@@ -357,9 +357,13 @@ public struct WidgetPresentationData: Codable, Equatable {
         guard let lastDotRange = appBundleIdentifier.range(of: ".", options: [.backwards]) else {
             return WidgetPresentationData.default
         }
-        let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
+        _ = lastDotRange
+        let baseAppBundleId = "ph.telegra.Telegraph"
+        _ = baseAppBundleId
         
-        let appGroupName = "group.\(baseAppBundleId)"
+        let appGroupName = "group.ph.telegra.Telegraph"
+        
+        _ = appGroupName
         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
         
         guard let appGroupUrl = maybeAppGroupUrl else {
