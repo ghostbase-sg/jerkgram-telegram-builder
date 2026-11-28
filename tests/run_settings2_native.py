@@ -65,7 +65,7 @@ def run(source):
         boundary = enqueue.split('    // JG settings2 native cleanup boundary begin\n', 1)[1].split('    // JG settings2 native cleanup boundary end', 1)[0]
         retention = (source / 'submodules/JerkgramCore/Sources/JerkgramRetention.swift').read_text()
         policy = retention.split('public enum JerkgramHistoryDuration', 1)[1].split('public final class JerkgramRetentionStore', 1)[0]
-        planner = retention.split('/// Actual retained-file limits.', 1)[1]
+        planner = '/// Actual retained-file limits.' + retention.split('/// Actual retained-file limits.', 1)[1]
         prune = 'private func ghostBasePruneEmptyDeletedMediaDirectories' + enqueue.split('private func ghostBasePruneEmptyDeletedMediaDirectories', 1)[1].split('private enum GhostBaseDeletedMediaCache', 1)[0]
         code = (ROOT / 'tests/settings2_native_cleanup/main.swift').read_text().replace('// PRODUCTION_BOUNDARY', boundary).replace('// PRODUCTION_PRUNE', prune.replace('Darwin.rmdir', 'rmdir'))
         folder = directory / 'native-media'; folder.mkdir()
