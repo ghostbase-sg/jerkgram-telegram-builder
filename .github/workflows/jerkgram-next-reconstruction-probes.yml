@@ -112,4 +112,12 @@ jobs:
             --check_direct_dependencies=off --define=buildNumber=10000 \
             --remote_cache= --disk_cache= --nocache_test_results --test_output=all \
             --test_filter=JerkgramSponsoredContentTests \
-            //submodules/TelegramCore:TelegramCoreTests
+            //submodules/TelegramCore:TelegramCoreTests 2>&1 | tee "$RUNNER_TEMP/jerkgram-next-xctest.log"
+          for method in testMissingPreferenceUsesOfficialDefaults \
+            testPaidContentAndRecommendationsAreDifferent \
+            testReopeningTypedPreferenceDoesNotChangeAnUnconfiguredAccount; do
+            if ! grep -Ei "test case .*JerkgramSponsoredContentTests.*${method}.* passed" "$RUNNER_TEMP/jerkgram-next-xctest.log"; then
+              echo "::error::XCTest passed without a passing case record for $method"
+              exit 1
+            fi
+          done
