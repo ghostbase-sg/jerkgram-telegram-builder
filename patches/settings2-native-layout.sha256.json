@@ -1,6 +1,6 @@
 {
   "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
-  "patch_sha256": "92d660341e7b7d6839d5694a043ab666ffeec9c0fbc1122f9636b3445481a8ba",
+  "patch_sha256": "9bf5167764f768e68a584fbb60f841d537550ca4b66f1f8b7b65edc9d2e38204",
   "owners": {
     "submodules/ItemListUI/Sources/Items/ItemListDisclosureItem.swift": {
       "before_sha256": "3de107b080b5592b618c4786aff0820a0518b8242d721ea1c6d761f572b186e5",
@@ -24,7 +24,7 @@
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift": {
       "before_sha256": "852a35db8f0d0c85443f60d2465d066073b3767c7e476aa24d287f2f6cc8d633",
-      "after_sha256": "c1140e04d03a072c46a4a52bd3269b3ad8239abd3e137881df469000d15c8baf"
+      "after_sha256": "9fe8d465eca3653e11c9ac69ae0495deeb13a6179f9c94d0ebf22b4f206691a1"
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift": {
       "before_sha256": null,
@@ -40,11 +40,11 @@
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift": {
       "before_sha256": null,
-      "after_sha256": "8060843661a6e6ea67191e9bbaca5e38cf50ee95d2c960a25d27506bf30f42a7"
+      "after_sha256": "16a6263dee1f0782c44abe10bb84f76075545d443e7148d14d2b870d1448673c"
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramPremiumSettingsHeaderItem.swift": {
       "before_sha256": null,
-      "after_sha256": "ccc357f59f2f58234e35a8e0de2d07fc41f848d2955d41a8588525c8b7c10758"
+      "after_sha256": "92245206a4fd9e901e6f5a6029499d42191736dc7a725a07699df7d47b6b67de"
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsVisibility.swift": {
       "before_sha256": null,

@@ -1067,7 +1067,7 @@
 +}
 --- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
-@@ -1,19 +1,32 @@
+@@ -1,19 +1,33 @@
  import Foundation
 +import UIKit
 +import StorageUsageScreen
@@ -1075,6 +1075,7 @@
  import Display
  import SwiftSignalKit
  import TelegramPresentationData
++import PresentationDataUtils
  import ItemListUI
  import AccountContext
 +import TelegramCore
@@ -1100,7 +1101,7 @@
  }
  
  private final class JerkgramDataUIArguments {
-@@ -112,38 +125,43 @@
+@@ -112,38 +126,43 @@
  
  private func jerkgramDataEntries(state: JerkgramDataUIState, strings: JerkgramStrings) -> [JerkgramDataUIEntry] {
      let policy = state.configuration.accountPolicy
@@ -1164,7 +1165,7 @@
      return entries
  }
  
-@@ -156,32 +174,76 @@
+@@ -156,32 +175,76 @@
      let statePromise = ValuePromise(initial, ignoreRepeated: true)
      weak var actionTarget: ItemListController?
  
@@ -1260,7 +1261,7 @@
          case "export":
              if let controller = actionTarget { jerkgramPresentArchiveExport(context: context, controller: controller) }
          case "import":
-@@ -204,22 +266,42 @@
+@@ -204,22 +267,42 @@
              }
              actionTarget?.push(picker)
          case "cleanup":
@@ -1317,7 +1318,7 @@
                  }
              }
          default:
-@@ -239,20 +321,27 @@
+@@ -239,20 +322,27 @@
          return (
              ItemListControllerState(
                  presentationData: ItemListPresentationData(presentationData),
@@ -2194,7 +2195,7 @@
 +                })
 +                return
 +            }
-+            items[index].nodeConfiguredForParams(async: { $0() }, params: params, synchronousLoads: true, neighbors: ListViewItemNeighbors(previous: nil, next: nil), completion: { node, apply in
++            items[index].nodeConfiguredForParams(async: { $0() }, params: params, synchronousLoads: true, neighbors: ListViewItemNeighbors(previous: nil, next: nil), completion: { [item] node, apply in
 +                apply().1(ListViewItemApply())
 +                node.isUserInteractionEnabled = false
 +                if messages[index].id.id == 2 && item.showEditHistory {
@@ -2257,7 +2258,7 @@
 +    private var item: JerkgramPremiumSettingsHeaderItem
 +    private var layout: ContainerViewLayout?
 +    private var contentOffset: CGFloat = 0.0
-+    private var inHierarchy = false
++    private var isHeaderInHierarchy = false
 +    private var navigationInset: CGFloat = 0.0
 +
 +    init(item: JerkgramPremiumSettingsHeaderItem) {
@@ -2273,13 +2274,13 @@
 +
 +    override func didEnterHierarchy() {
 +        super.didEnterHierarchy()
-+        self.inHierarchy = true
++        self.isHeaderInHierarchy = true
 +        self.updateStar()
 +    }
 +
 +    override func didExitHierarchy() {
 +        super.didExitHierarchy()
-+        self.inHierarchy = false
++        self.isHeaderInHierarchy = false
 +        self.updateStar()
 +    }
 +
@@ -2287,7 +2288,7 @@
 +        guard let layout = self.layout else { return }
 +        // This version of PremiumStarComponent does not consume isVisible.
 +        // Release its native scene/timer when the header leaves the screen.
-+        guard self.item.visible && self.inHierarchy && self.contentOffset < 180.0 else {
++        guard self.item.visible && self.isHeaderInHierarchy && self.contentOffset < 180.0 else {
 +            self.star?.view?.removeFromSuperview()
 +            self.star = nil
 +            return
@@ -2300,7 +2301,7 @@
 +            component: AnyComponent(PremiumStarComponent(
 +                theme: self.item.theme,
 +                isIntro: true,
-+                isVisible: self.item.visible && self.inHierarchy && self.contentOffset < 180.0,
++                isVisible: self.item.visible && self.isHeaderInHierarchy && self.contentOffset < 180.0,
 +                hasIdleAnimations: false,
 +                backgroundColor: self.item.theme.list.blocksBackgroundColor
 +            )),
