@@ -1,5 +1,54 @@
 # AGENTS.md
 
+## Jerkgram Next — Phase 1A
+
+This checkout is the Jerkgram Next source repository. [DEVELOPMENT_RULES.md](DEVELOPMENT_RULES.md) and the direct-source commands below govern Jerkgram work. Use [CLAUDE.md](CLAUDE.md) and subsystem guides for upstream code and simulator conventions.
+
+- Edit the owning Swift, Objective-C, C++, resource, or Bazel source directly. Git is the source of truth. Preserve upstream ancestry and keep changes reviewable by subsystem. Use build scripts for pinned dependencies, generated inputs, verification, and IPA packaging.
+- Keep Build 183 behavior during Phase 1A. Later, review each subsystem against its contracts, lifecycle, performance, energy use, and data migrations. Prefer direct calls with one owner. Ghostgram is an engineering reference only.
+- Work on `next/foundation` here. Settings 2 / Build 185 has separate checkouts, branches, builds, and uncommitted work. Incorporate its accepted release delta only in the phase that explicitly calls for it.
+- Get separate authorization before pushing, starting GitHub Actions, publishing releases, modifying production branches, deleting existing worktrees, or overwriting others' uncommitted changes. Phase 1A ends with verification of the direct-source Build 183 candidate. Runtime rewrites, new diagnostics, and performance audits are outside this phase.
+
+From this checkout, `../..` is iOS DEV.
+
+| Location | Role |
+| --- | --- |
+| `.` | Official Telegram-iOS 13.2 ancestry plus the Jerkgram direct-source history |
+| `../../release-1.2.0/source` | Materialized Build 183 snapshot for the public Jerkgram-iOS release |
+| `../../release-1.2.0` | Published source manifest, reference IPA, and publication provenance |
+| `../../jerkgram-telegram-builder` and `../../../../jerkgram-telegram-builder` | Historical builder checkouts. Use the pinned Build 183 SHA in the checkpoint when attributing release behavior |
+| `../../phase-0-architectural-reset` | `PHASE_0_RESEARCH.md`, `ARCHITECTURE_OPTIONS.md`, and the Phase 0 handoff |
+| `CHECKPOINT.md`, `SUBSYSTEM_INDEX.md` | Current verification evidence and Build 183 path map |
+
+### Verify and build
+
+From a checkout with the pinned dependencies prepared, run the read-only checks on Linux or macOS.
+
+```bash
+GIT_OPTIONAL_LOCKS=0 python3 -B tools/jerkgram-next/scripts/prepare.py --source-sha "$(git rev-parse HEAD)"
+python3 -B tools/jerkgram-next/scripts/verify_ipa.py ../../release-1.2.0/Jerkgram-1.2.0.ipa
+```
+
+For a fresh build checkout, follow [the manual workflow](.github/workflows/jerkgram-next-foundation.yml) on ARM64 macOS with Xcode 27.1 and Bazel 9.2.0. It pins the Bazel download hash and action revisions. The configuration step expects `JERKGRAM_TELEGRAM_API_ID` and `JERKGRAM_TELEGRAM_API_HASH` in the environment. Use an isolated runner with project-specific secrets.
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
+git submodule update --init --recursive
+python3 -B tools/jerkgram-next/scripts/prepare.py --source-sha "$(git rev-parse HEAD)" --prepare-dependencies
+python3 -B tools/jerkgram-next/scripts/prepare.py --configure
+build-input/bazel-9.2.0-darwin-arm64 build -c opt --ios_multi_cpus=arm64 \
+  --check_direct_dependencies=off --//Telegram:disableExtensions=false \
+  --//Telegram:disableProvisioningProfiles=true --features=disable_legacy_signing \
+  --define=buildNumber=183 //Telegram:Telegram
+python3 -B tools/jerkgram-next/scripts/package_jg13.py bazel-bin/Telegram/Telegram.ipa
+python3 -B tools/jerkgram-next/scripts/verify_ipa.py \
+  tools/jerkgram-next/artifacts/Jerkgram-1.2.0-Build183-NEXT-FOUNDATION.ipa
+```
+
+In a reused local build checkout, move the generated configuration directory aside before running `--configure` again. Treat it as a secret-bearing build input. Record the candidate source SHA and verification results in [CHECKPOINT.md](CHECKPOINT.md).
+
+## Upstream guidance
+
 Guidance for coding agents working in this repository. The project guide is [`CLAUDE.md`](CLAUDE.md): how to build,
 which simulators to use, how to drive them (XcodeBuildMCP) and the invariants of each subsystem. Read it first.
 
