@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
 export USE_BAZEL_VERSION=9.2.0
-test "$(xcodebuild -version | head -1)" = "Xcode 27.1"
+test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
 product_build=$(python3 -c 'import sys; sys.path.insert(0,"scripts"); from settings2_release import configuration; print(configuration()["build_number"])')
 python3 scripts/materialize_jg132_product.py
 python3 scripts/apply_jerkgram_analytics_v3.py

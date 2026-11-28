@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
-          test "$(xcodebuild -version | head -1)" = "Xcode 27.1"
+          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
           if ! command -v bazelisk >/dev/null 2>&1; then brew install bazelisk; fi
       - name: Prepare official pinned source once
         run: bash scripts/prepare_source_official.sh

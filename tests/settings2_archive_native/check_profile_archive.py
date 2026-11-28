@@ -21,7 +21,7 @@ cipher = source / 'submodules/sqlcipher'
 with tempfile.TemporaryDirectory(prefix='archive-real-cipher-') as temporary:
     build = Path(temporary)
     crypto = ['-DSQLCIPHER_CRYPTO_CC=1'] if platform.system() == 'Darwin' else ['-DSQLCIPHER_CRYPTO_OPENSSL=1']
-    libraries = ['-framework', 'Security'] if platform.system() == 'Darwin' else ['-lcrypto', '-ldl', '-lpthread', '-lm']
+    libraries = ['-framework', 'Security', '-framework', 'CoreFoundation'] if platform.system() == 'Darwin' else ['-lcrypto', '-ldl', '-lpthread', '-lm']
     common = ['-DSQLITE_HAS_CODEC=1', '-DSQLITE_EXTRA_INIT=sqlcipher_extra_init', '-DSQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown', '-DSQLITE_TEMP_STORE=2', '-DSQLITE_THREADSAFE=1', '-DSQLITE_OMIT_LOAD_EXTENSION=1', *crypto, '-I', str(cipher / 'PublicHeaders')]
     obj = build / 'sqlcipher.o'
     subprocess.run(['cc', '-c', '-fPIC', '-O2', *common, str(cipher / 'Sources/sqlite3.c'), '-o', str(obj)], check=True)
