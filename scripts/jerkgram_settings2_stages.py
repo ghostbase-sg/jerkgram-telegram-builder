@@ -30,6 +30,7 @@ STAGES = (
     'settings2-archive-expanded-flow',
     'settings2-build185-identity',
     'settings2-build186-native-rework',
+    'settings2-build187-native-fixes',
 )
 
 

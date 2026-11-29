@@ -1,3 +1,7 @@
+# Current candidate: Build187
+
+See [Build187 evidence](build187/BUILD187.md). Current About logo retained by owner decision. Physical acceptance and general channel P0 remain open; Candidate/TEST, never Stable by CI alone.
+
 # Settings2 / Build185 — current checkpoint, 2026-11-28
 
 Builder branch: `dev/settings-2-13.2`; frozen predecessor `aaf28bd970718cbbff5dac997b2fb234b61aa4da` has the same tree as remote product `d5c7f6f3a67b7337a4e92ab7b0843e92afa90c2c`. Telegram13.2 pin remains `24638bc69bd083981b178dd1e7f921eebbf7fc46`. The actual materialized predecessor is read only.
