@@ -275,7 +275,7 @@ extension ReplayContext {
     
     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
         if self.jerkgramCapture?.savesDeletions == true {
-            self.captureJerkgramDeletions(transaction.messageIdsForGlobalIds(ids))
+            self.jerkgramCapture?.captureDeletions(transaction.messageIdsForGlobalIds(ids), transaction: transaction, mediaBox: mediaBox)
         }
         var resourceIds: [MediaResourceId] = []
         transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
@@ -288,24 +288,13 @@ extension ReplayContext {
     }
     
     func applyDeleteMessages(_ ids: [MessageId]) {
-        if self.jerkgramCapture?.savesDeletions == true {
-            self.captureJerkgramDeletions(ids)
-        }
+        self.jerkgramCapture?.captureDeletions(ids, transaction: transaction, mediaBox: mediaBox)
         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
         })
         deletedMessageIds.append(contentsOf: ids.map { .messageId($0) })
     }
     
-    private func captureJerkgramDeletions(_ ids: [MessageId]) {
-        guard let capture = self.jerkgramCapture else { return }
-        for id in ids where id.namespace == Namespaces.Message.Cloud && id.peerId.namespace != Namespaces.Peer.SecretChat {
-            if let message = transaction.getMessage(id) {
-                capture.capture(message, kind: .deletion, transaction: transaction, mediaBox: mediaBox)
-            }
-        }
-    }
-
     func applyUpdateMinAvailableMessage(_ id: MessageId) {
         if let message = transaction.getMessage(id) {
             updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)

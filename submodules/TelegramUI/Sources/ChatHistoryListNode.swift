@@ -1964,7 +1964,19 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         } else {
             blockedPresentation = .single(nil)
         }
-        let historyAndBlockView = combineLatest(queue: messageViewQueue, historyViewUpdate, blockedPresentation)
+        let archivePresentation: Signal<[JerkgramArchivedMessage], NoError>
+        if mode == .bubbles, subject == nil, tag == nil, let peer = chatLocation.peerId {
+            let thread: Int64?
+            if case let .replyThread(message) = chatLocation {
+                thread = message.threadId
+            } else {
+                thread = nil
+            }
+            archivePresentation = context.account.jerkgramDeletedMessageProjection(peerId: peer, threadId: thread)
+        } else {
+            archivePresentation = .single([])
+        }
+        let historyAndBlockView = combineLatest(queue: messageViewQueue, historyViewUpdate, blockedPresentation, archivePresentation)
         let historyViewTransitionDisposable = (combineLatest(queue: messageViewQueue,
             historyAndBlockView |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_historyViewUpdate"),
             self.chatPresentationDataPromise.get() |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_chatPresentationData"),
@@ -1993,7 +2005,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             deviceContactsNumbers |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_deviceContactsNumbers"),
             contentSettings |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_contentSettings")
         ) |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_firstChatHistoryTransition")).startStrict(next: { [weak self] update, chatPresentationData, selectedMessages, updatingMedia, networkType, preferredStoryHighQuality, animatedEmojiAndGiftStickers, additionalAnimatedEmojiStickers, customChannelDiscussionReadState, customThreadOutgoingReadState, availableReactions, availableMessageEffects, savedMessageTags, defaultReaction, accountPeer, accountCountry, suggestAudioTranscription, promises, topicAuthorId, translationState, maxReadStoryId, recommendedChannels, audioTranscriptionTrial, chatThemes, deviceContactsNumbers, contentSettings in
-            let (update, blockedProjection) = update
+            let (update, blockedProjection, archivedDeletedMessages) = update
             let (animatedEmojiStickers, premiumGiftStickers, tonGiftStickers) = animatedEmojiAndGiftStickers
             let (historyAppearsCleared, pendingUnpinnedAllMessages, pendingRemovedMessages, currentlyPlayingMessageIdAndType, scrollToMessageId, chatHasBots, allAdMessages) = promises
             
@@ -2298,7 +2310,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                     dynamicAdMessages: allAdMessages.opportunistic,
                     isMusicPlaylist: isMusicPlaylist,
                     pinToTopStableId: pinToTopStableId,
-                    blockedProjection: blockedProjection
+                    blockedProjection: blockedProjection,
+                    archivedDeletedMessages: archivedDeletedMessages
                 )
                 let lastHeaderId = filteredEntries.last.flatMap { listMessageDateHeaderId(timestamp: $0.index.timestamp) } ?? 0
                 let processedView = ChatHistoryView(originalView: view, filteredEntries: filteredEntries, associatedData: associatedData, lastHeaderId: lastHeaderId, id: id, locationInput: update.2, ignoreMessagesInTimestampRange: update.3, ignoreMessageIds: update.4)

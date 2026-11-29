@@ -37,7 +37,7 @@ func _internal_deleteMessagesInteractively(account: Account, messageIds: [Messag
             }
         }
 
-        deleteMessagesInteractively(transaction: transaction, stateManager: account.stateManager, postbox: account.postbox, messageIds: messageIds, type: type, removeIfPossiblyDelivered: true)
+        deleteMessagesInteractively(transaction: transaction, stateManager: account.stateManager, postbox: account.postbox, messageIds: messageIds, type: type, deleteAllInGroup: deleteAllInGroup, removeIfPossiblyDelivered: true)
         return ephemeralRequests
     }
     |> mapToSignal { ephemeralRequests -> Signal<Void, NoError> in
@@ -162,9 +162,11 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
             }
         }
     }
-    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: messageIds.map(\.messageId))
+    let finalMessageIds = messageIds.map(\.messageId)
+    stateManager?.captureJerkgramDeletions(finalMessageIds, transaction: transaction, ownMessagesOnly: true)
+    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: finalMessageIds)
     
-    stateManager?.notifyDeletedMessages(messageIds: messageIds.map(\.messageId))
+    stateManager?.notifyDeletedMessages(messageIds: finalMessageIds)
     
     if !uniqueIds.isEmpty && removeIfPossiblyDelivered {
         stateManager?.removePossiblyDeliveredMessages(uniqueIds: uniqueIds)

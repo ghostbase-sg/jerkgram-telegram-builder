@@ -2536,23 +2536,49 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             let title = isRussian ? "История редактирования" : "Edit history"
             actions.append(.action(ContextMenuActionItem(text: title, icon: { _ in nil }, action: { c, dismiss in
                 let show = {
-                    let _ = (context.account.jerkgramArchivedMessages(peerId: message.id.peerId, threadId: message.threadId, messageId: message.id)
-                    |> deliverOnMainQueue).startStandalone(next: { records in
-                        let entries = records.filter { $0.kind == .edit }.prefix(12).map { record in
-                            let date = stringForDate(timestamp: Int32(clamping: record.timestamp), strings: presentationData.strings)
-                            return date + "\n" + String(record.text.prefix(220))
-                        }
-                        let empty = isRussian ? "Сохранённых версий нет." : "No saved versions."
-                        controllerInteraction.presentController(textAlertController(context: context, title: title,
-                            text: entries.isEmpty ? empty : entries.joined(separator: "\n\n"),
-                            actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), nil)
-                    })
+                    presentJerkgramEditHistoryPage(context: context, message: message, title: title,
+                        presentationData: presentationData, present: { controllerInteraction.presentController($0, nil) })
                 }
                 if let c { c.dismiss(completion: show) } else { dismiss(.dismissWithoutContent); show() }
             })))
         }
         return ContextController.Items(content: .list(actions), tip: nil)
     }
+}
+
+private func presentJerkgramEditHistoryPage(context: AccountContext, message: EngineRawMessage, title: String,
+                                           presentationData: PresentationData, before: Data? = nil, present: @escaping (ViewController) -> Void) {
+    let _ = (context.account.jerkgramArchivedPage(peerId: message.id.peerId, threadId: message.threadId,
+        kind: .edit, messageId: message.id, before: before)
+    |> deliverOnMainQueue).startStandalone(next: { page in
+        let russian = presentationData.strings.baseLanguageCode == "ru"
+        let sheet = ActionSheetController(presentationData: presentationData)
+        var items: [ActionSheetItem] = page.records.sorted { $0.timestamp > $1.timestamp }.map { record in
+            let date = stringForDate(timestamp: Int32(clamping: record.timestamp), strings: presentationData.strings)
+            return ActionSheetButtonItem(title: date + " — " + String(record.text.prefix(48)).replacingOccurrences(of: "\n", with: " "),
+                color: .accent, action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                    present(textAlertController(context: context, title: date, text: record.text,
+                        actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]))
+                })
+        }
+        if page.unreadableEntries > 0 {
+            items.append(ActionSheetTextItem(title: russian ? "Не все версии читаются. Данные сохранены." : "Some versions could not be read. Their data was kept."))
+        }
+        if let next = page.next {
+            items.append(ActionSheetButtonItem(title: russian ? "Следующая страница" : "Next page", color: .accent, action: { [weak sheet] in
+                sheet?.dismissAnimated()
+                presentJerkgramEditHistoryPage(context: context, message: message, title: title,
+                    presentationData: presentationData, before: next, present: present)
+            }))
+        } else if items.isEmpty {
+            items.append(ActionSheetTextItem(title: russian ? "Сохранённых версий нет." : "No saved versions."))
+        }
+        sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
+            ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak sheet] in sheet?.dismissAnimated() })
+        ])])
+        present(sheet)
+    })
 }
 
 private func canPerformDeleteActions(limits: LimitsConfiguration, accountPeerId: EnginePeer.Id, message: EngineRawMessage) -> Bool {

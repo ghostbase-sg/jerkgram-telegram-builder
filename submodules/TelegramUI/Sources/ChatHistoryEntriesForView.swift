@@ -183,7 +183,8 @@ func chatHistoryEntriesForView(
     dynamicAdMessages: [Message],
     isMusicPlaylist: Bool,
     pinToTopStableId: EngineMessage.StableId?,
-    blockedProjection: JerkgramBlockedHistoryProjection? = nil
+    blockedProjection: JerkgramBlockedHistoryProjection? = nil,
+    archivedDeletedMessages: [JerkgramArchivedMessage] = []
 ) -> ([ChatHistoryEntry], ChatHistoryEntriesForViewState) {
     var currentState = currentState
     
@@ -982,6 +983,40 @@ func chatHistoryEntriesForView(
         }
     }
     
+    // Archive rows are display-only. Their private namespace prevents using
+    // a deleted cloud ID as a tappable history item, and the original view
+    // remains the source of unread progress and server pagination.
+    if !archivedDeletedMessages.isEmpty, let peerId = location.peerId,
+       let chatPeer, !EnginePeer(chatPeer).isCopyProtectionEnabled,
+       let first = view.entries.first?.index, let last = view.entries.last?.index {
+        let currentIds = Set(view.entries.map { $0.message.id })
+        let currentStableIds = Set(view.entries.map { $0.message.stableId })
+        let isRussian = presentationData.strings.baseLanguageCode == "ru"
+        for record in archivedDeletedMessages {
+            guard let timestamp = record.originalTimestamp, let stableId = record.originalStableId,
+                  !currentStableIds.contains(stableId) else { continue }
+            let originalId = MessageId(peerId: peerId, namespace: record.namespace, id: record.id)
+            let originalIndex = MessageIndex(id: originalId, timestamp: timestamp)
+            guard first <= originalIndex, originalIndex <= last,
+                  !currentIds.contains(originalId), !pendingRemovedMessages.contains(originalId) else { continue }
+            if let blockedProjection, blockedProjection.settings.hidesBlockedMessage(author: record.sender,
+                account: context.account.peerId.toInt64(), blockedAuthors: blockedProjection.blockedAuthors) { continue }
+            let marker = isRussian ? "Удалённое сообщение" : "Deleted message"
+            let text = record.text.isEmpty ? marker : marker + "\n" + record.text
+            let message = Message(stableId: stableId, stableVersion: 0,
+                id: MessageId(peerId: peerId, namespace: -0x4a4a, id: record.id),
+                globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: record.thread,
+                timestamp: timestamp, flags: [], tags: [], globalTags: [], localTags: [], customTags: [],
+                forwardInfo: nil, author: nil, text: "", attributes: [],
+                media: [TelegramMediaAction(action: .customText(text: text, entities: [], additionalAttributes: nil))],
+                peers: SimpleDictionary<PeerId, Peer>(), associatedMessages: SimpleDictionary<MessageId, Message>(),
+                associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+            let entry = ChatHistoryEntry.MessageEntry(message, presentationData, true, nil, .none, ChatMessageEntryAttributes())
+            let insertAt = entries.firstIndex { $0.index > entry.index } ?? entries.endIndex
+            entries.insert(entry, at: insertAt)
+        }
+    }
+
     if isMusicPlaylist && entries.count == 1 {
         return ([], currentState)
     }

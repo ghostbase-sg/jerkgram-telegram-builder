@@ -17,10 +17,12 @@ import SwiftSignalKit
 final class StoredMessageConfirmationDeletionReporters {
     private final class Entry {
         weak var mediaBox: MediaBox?
+        let capture: ([MessageId], Transaction) -> Void
         let report: ([MessageId], Transaction) -> Void
 
-        init(mediaBox: MediaBox, report: @escaping ([MessageId], Transaction) -> Void) {
+        init(mediaBox: MediaBox, capture: @escaping ([MessageId], Transaction) -> Void, report: @escaping ([MessageId], Transaction) -> Void) {
             self.mediaBox = mediaBox
+            self.capture = capture
             self.report = report
         }
     }
@@ -34,8 +36,8 @@ final class StoredMessageConfirmationDeletionReporters {
     /// deletes them, until the returned disposable is disposed. `report` runs inside that transaction, on the
     /// Postbox queue, so it must not wait for that Postbox; what must not be seen before the deletion is committed
     /// it defers with `transaction.afterCommit`.
-    func register(mediaBox: MediaBox, report: @escaping ([MessageId], Transaction) -> Void) -> Disposable {
-        let entry = Entry(mediaBox: mediaBox, report: report)
+    func register(mediaBox: MediaBox, capture: @escaping ([MessageId], Transaction) -> Void, report: @escaping ([MessageId], Transaction) -> Void) -> Disposable {
+        let entry = Entry(mediaBox: mediaBox, capture: capture, report: report)
         self.lock.lock()
         // An entry whose media box is gone is never reported to again.
         self.entries.removeAll(where: { $0.mediaBox == nil })
@@ -48,6 +50,16 @@ final class StoredMessageConfirmationDeletionReporters {
             strongSelf.lock.lock()
             strongSelf.entries.removeAll(where: { $0 === entry })
             strongSelf.lock.unlock()
+        }
+    }
+
+    func captureBeforeDeletion(_ ids: [MessageId], mediaBox: MediaBox, transaction: Transaction) {
+        guard !ids.isEmpty else { return }
+        self.lock.lock()
+        let callbacks = self.entries.filter { $0.mediaBox === mediaBox }.map { $0.capture }
+        self.lock.unlock()
+        for capture in callbacks {
+            capture(ids, transaction)
         }
     }
 

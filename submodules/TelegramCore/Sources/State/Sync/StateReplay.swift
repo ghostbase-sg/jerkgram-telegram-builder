@@ -157,7 +157,6 @@ func replayFinalState(
     let operations = batchContentAndDeferStateOperations(finalState.state.operations)
     context.jerkgramCapture = JerkgramReplayCapture(archiveSettings)
     context.applyContentOperations(operations.content)
-    context.jerkgramCapture?.finish(transaction)
     context.applyStateAdvance(operations.stateAdvance)
     context.finalize()
     return context.buildResult()

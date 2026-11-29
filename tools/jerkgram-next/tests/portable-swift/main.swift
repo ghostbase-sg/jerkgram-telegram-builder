@@ -91,3 +91,7 @@ precondition(testLogin[.readMessages] && testLogin[.blockedMessages])
 print("Safe Login import precedence: 3 checks passed")
 
 runArchiveChecks()
+
+runArchiveRetentionChecks()
+
+runArchiveMediaChecks()

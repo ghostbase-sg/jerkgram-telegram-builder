@@ -912,6 +912,11 @@ public final class Transaction {
         return self.postbox?.retrieveItemCacheEntry(id: id)
     }
     
+    public func retrieveItemCacheEntries(collectionId: ItemCacheCollectionId, prefix: ValueBoxKey, before: ValueBoxKey?, limit: Int) -> [(ValueBoxKey, CodableEntry)] {
+        assert(!self.disposed)
+        return self.postbox?.retrieveItemCacheEntries(collectionId: collectionId, prefix: prefix, before: before, limit: limit) ?? []
+    }
+
     public func clearItemCacheCollection(collectionId: ItemCacheCollectionId) {
         assert(!self.disposed)
         self.postbox?.clearItemCacheCollection(collectionId: collectionId)
@@ -3306,6 +3311,10 @@ final class PostboxImpl {
         self.currentUpdatedCacheEntryKeys.insert(id)
     }
     
+    fileprivate func retrieveItemCacheEntries(collectionId: ItemCacheCollectionId, prefix: ValueBoxKey, before: ValueBoxKey?, limit: Int) -> [(ValueBoxKey, CodableEntry)] {
+        return self.itemCacheTable.retrieveEntries(collectionId: collectionId, prefix: prefix, before: before, limit: limit)
+    }
+
     func retrieveItemCacheEntry(id: ItemCacheEntryId) -> CodableEntry? {
         return self.itemCacheTable.retrieve(id: id, metaTable: self.itemCacheMetaTable)
     }

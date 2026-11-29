@@ -896,7 +896,7 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
 func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
     var messages = messages
     if account.jerkgramQuotesDeletedMessages, peerId.namespace != Namespaces.Peer.SecretChat {
-        var archive: JerkgramMessageArchive?
+        var prepared = false
         var allowsQuote: Bool?
         let now = JerkgramArchivePostbox.now()
         messages = messages.map { transformed, message in
@@ -907,9 +907,11 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                 allowsQuote = transaction.getPeer(peerId).map { !EnginePeer($0).isCopyProtectionEnabled } ?? false
             }
             guard allowsQuote == true else { return (transformed, message) }
-            let history = archive ?? JerkgramArchivePostbox.read(transaction, peer: peerId.toInt64())
-            archive = history
-            guard let record = history.deleted(namespace: reply.messageId.namespace, id: reply.messageId.id, thread: thread, now: now),
+            if !prepared {
+                JerkgramArchivePostbox.migrate(transaction, peer: peerId.toInt64())
+                prepared = true
+            }
+            guard let record = JerkgramArchivePostbox.deleted(transaction, id: reply.messageId, thread: thread, now: now),
                   let portable = JerkgramMessageArchive.portableReply(text: text, quoted: record.text) else { return (transformed, message) }
             return (transformed, .message(text: portable, attributes: attributes, inlineStickers: inlineStickers, mediaReference: nil,
                 threadId: thread, replyToMessageId: nil, replyToStoryId: story, localGroupingKey: group, correlationId: correlation,

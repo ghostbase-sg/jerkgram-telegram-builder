@@ -59,11 +59,33 @@ final class FinalStateReplayerTests: StateSyncTestCase {
             return replayer.applyReplay(finalState, policy: .unverifiedChannelReset, removePossiblyDeliveredMessagesUniqueIds: [:], transaction: transaction) != nil
         }
         let records = self.fixture.transaction { transaction in
-            return JerkgramArchivePostbox.read(transaction, peer: deletedId.peerId.toInt64()).records
+            return JerkgramArchivePostbox.page(transaction, peer: deletedId.peerId.toInt64(), kind: .deletion, thread: nil, retention: .forever, before: nil).records
         }
         XCTAssertEqual(records?.count, 1)
         XCTAssertEqual(records?.first?.id, deletedId.id)
         XCTAssertNil(records?.first?.media)
+    }
+
+    func testArchivePagesRetainMoreThanOnePageAndStayInPeerScope() {
+        self.fixture.seedAccount(state: self.state(pts: 100))
+        let peer = self.seedChannel(300, pts: 50, storedMessageId: nil)
+        let other = self.seedChannel(301, pts: 50, storedMessageId: nil)
+        let records = self.fixture.transaction { transaction -> ([Int32], [Int32], [Int32]) in
+            for index in 1 ... 130 {
+                let record = JerkgramArchivedMessage(namespace: Namespaces.Message.Cloud, id: Int32(index), thread: nil, sender: nil, kind: .deletion,
+                    timestamp: 1, revision: nil, text: "cached", media: nil)
+                _ = JerkgramArchivePostbox.insert(transaction, peer: peer.toInt64(), record: record)
+                if index == 1 { _ = JerkgramArchivePostbox.insert(transaction, peer: other.toInt64(), record: record) }
+            }
+            let first = JerkgramArchivePostbox.page(transaction, peer: peer.toInt64(), kind: .deletion, thread: nil, retention: .forever, before: nil)
+            let second = JerkgramArchivePostbox.page(transaction, peer: peer.toInt64(), kind: .deletion, thread: nil, retention: .forever, before: first.next)
+            let third = JerkgramArchivePostbox.page(transaction, peer: peer.toInt64(), kind: .deletion, thread: nil, retention: .forever, before: second.next)
+            let otherPage = JerkgramArchivePostbox.page(transaction, peer: other.toInt64(), kind: .deletion, thread: nil, retention: .forever, before: nil)
+            return (first.records.map(\.id), (second.records + third.records).map(\.id), otherPage.records.map(\.id))
+        }
+        XCTAssertEqual(records?.0, Array((67 ... 130).reversed()).map(Int32.init))
+        XCTAssertEqual(records?.1, Array((1 ... 66).reversed()).map(Int32.init))
+        XCTAssertEqual(records?.2, [1])
     }
 
     func testAVerifiedReplayOfAStaleStateIsRefusedAndTheChannelResetPolicyReplaysIt() {

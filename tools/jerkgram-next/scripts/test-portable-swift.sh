@@ -9,6 +9,8 @@ swiftc_bin=${SWIFTC:-swiftc}
   "$repo/submodules/TelegramCore/Sources/Settings/JerkgramSponsoredContentPolicy.swift" \
   "$repo/submodules/TelegramCore/Sources/Settings/JerkgramPrivacyPolicy.swift" \
   "$repo/submodules/TelegramCore/Sources/JerkgramArchive/JerkgramMessageArchive.swift" \
+  "$repo/submodules/TelegramCore/Sources/JerkgramArchive/JerkgramArchiveRetention.swift" \
+  "$repo/submodules/TelegramCore/Sources/JerkgramArchive/JerkgramArchiveMediaFiles.swift" \
   "$repo/tools/jerkgram-next/tests/portable-swift/ArchiveChecks.swift" \
   "$repo/tools/jerkgram-next/tests/portable-swift/main.swift" -o "$temp/probes"
 "$temp/probes"

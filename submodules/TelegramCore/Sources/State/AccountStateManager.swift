@@ -83,6 +83,7 @@ final class MessagesRemovedContext {
 
 public final class AccountStateManager {
     let jerkgramPrivacy: JerkgramAccountPrivacy?
+    private let jerkgramCapturesArchive: Bool
     /// How long a pushed batch with a common pts/qts/seq hole waits before the getDifference that fills it (the
     /// `gapWait` operation queued by `processBatch`) when `init` is not given another `gapWaitTimeout`;
     /// `Tests/StateSync` passes a shorter one. Production: 2 s.
@@ -1168,6 +1169,7 @@ public final class AccountStateManager {
         let queue = Queue(name: "AccountStateManager")
         
         self.jerkgramPrivacy = jerkgramPrivacy
+        self.jerkgramCapturesArchive = !ignoresShortSentMessages
         self.accountPeerId = accountPeerId
         self.postbox = postbox
         self.network = network
@@ -1217,7 +1219,9 @@ public final class AccountStateManager {
 
         // Owner decision D1: the messages a stored-message confirmation of this account deletes fire this manager's
         // deletion events. Every confirmation is applied with the account Postbox's media box.
-        self.storedMessageConfirmationDeletionsRegistration = StoredMessageConfirmationDeletionReporters.shared.register(mediaBox: postbox.mediaBox, report: { [weak self] ids, transaction in
+        self.storedMessageConfirmationDeletionsRegistration = StoredMessageConfirmationDeletionReporters.shared.register(mediaBox: postbox.mediaBox, capture: { [weak self] ids, transaction in
+            self?.captureJerkgramDeletions(ids, transaction: transaction)
+        }, report: { [weak self] ids, transaction in
             self?.noteStoredMessageConfirmationDeletions(ids, transaction: transaction)
         })
     }
@@ -1280,6 +1284,21 @@ public final class AccountStateManager {
         }
     }
     
+    func captureJerkgramDeletions(_ ids: [MessageId], transaction: Transaction, ownMessagesOnly: Bool = false) {
+        guard self.jerkgramCapturesArchive, self.jerkgramPrivacy?.snapshot?[.archiveDeleted] == true,
+              let capture = JerkgramReplayCapture(self.jerkgramPrivacy?.snapshot) else { return }
+        let mediaBox = self.postbox.mediaBox
+        if ownMessagesOnly {
+            for id in ids where id.namespace == Namespaces.Message.Cloud {
+                if let message = transaction.getMessage(id), message.author?.id == self.accountPeerId || !message.flags.contains(.Incoming) {
+                    capture.capture(message, kind: .deletion, transaction: transaction, mediaBox: mediaBox)
+                }
+            }
+        } else {
+            capture.captureDeletions(ids, transaction: transaction, mediaBox: mediaBox)
+        }
+    }
+
     func notifyDeletedMessages(messageIds: [MessageId]) {
         self.impl.with { impl in
             impl.notifyDeletedMessages(messageIds: messageIds)

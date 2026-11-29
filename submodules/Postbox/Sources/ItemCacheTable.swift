@@ -76,6 +76,28 @@ final class ItemCacheTable: Table {
         return nil
     }
     
+    func retrieveEntries(collectionId: ItemCacheCollectionId, prefix: ValueBoxKey, before: ValueBoxKey?, limit: Int) -> [(ValueBoxKey, CodableEntry)] {
+        guard limit > 0 else { return [] }
+        let lower = self.itemKey(id: ItemCacheEntryId(collectionId: collectionId, key: prefix))
+        let upper = lower.successor
+        let start: ValueBoxKey
+        if let before {
+            let cursor = self.itemKey(id: ItemCacheEntryId(collectionId: collectionId, key: before))
+            guard cursor > lower && cursor < upper else { return [] }
+            start = cursor
+        } else {
+            start = upper
+        }
+        var result: [(ValueBoxKey, CodableEntry)] = []
+        self.valueBox.range(self.table, start: start, end: lower, values: { key, value in
+            let entryKey = ValueBoxKey(length: key.length - 2)
+            memcpy(entryKey.memory, key.memory.advanced(by: 2), entryKey.length)
+            result.append((entryKey, CodableEntry(data: value.makeData())))
+            return true
+        }, limit: limit)
+        return result
+    }
+
     func remove(id: ItemCacheEntryId, metaTable: ItemCacheMetaTable) {
         self.valueBox.remove(self.table, key: self.itemKey(id: id), secure: false)
     }

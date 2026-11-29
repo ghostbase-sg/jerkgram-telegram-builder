@@ -14,8 +14,18 @@ public struct JerkgramArchivedMessage: Codable, Equatable {
     public var timestamp: Int64
     let revision: Int32?
     public let text: String
-    public let media: String?
+    public var media: String?
+    public var textEntities: Data? = nil
     var contentSignature: Data? = nil
+    var retainedFile: String? = nil
+    var retainedBytes: Int64? = nil
+    public var originalTimestamp: Int32? = nil
+    public var originalStableId: UInt32? = nil
+    public var mediaOmission: MediaOmission? = nil
+
+    public enum MediaOmission: String, Codable {
+        case notCached, budget, cannotRetain
+    }
 
     func matches(_ other: Self) -> Bool {
         guard self.namespace == other.namespace, self.id == other.id, self.kind == other.kind else { return false }
@@ -25,10 +35,6 @@ public struct JerkgramArchivedMessage: Codable, Equatable {
 
 struct JerkgramMessageArchive: Codable, Equatable {
     static let retention: Int64 = 30 * 24 * 60 * 60
-    static let maximumRecords = 64
-    static let maximumMedia = 4
-    static let maximumMediaBytes = 1024 * 1024
-
     private(set) var records: [JerkgramArchivedMessage] = []
 
     @discardableResult
@@ -36,9 +42,6 @@ struct JerkgramMessageArchive: Codable, Equatable {
         guard !self.records.contains(where: { $0.matches(record) }) else { return false }
         self.records.append(record)
         self.records.sort { $0.timestamp < $1.timestamp }
-        if self.records.count > Self.maximumRecords {
-            self.records.removeFirst(self.records.count - Self.maximumRecords)
-        }
         return true
     }
 
@@ -51,10 +54,6 @@ struct JerkgramMessageArchive: Codable, Equatable {
             record.kind == .deletion && record.id == id && record.namespace == namespace
                 && record.thread == thread && record.timestamp > now - Self.retention
         }
-    }
-
-    static func boundedText(_ text: String) -> String {
-        return String(decoding: text.utf8.prefix(8192), as: UTF8.self)
     }
 
     static func portableReply(text: String, quoted: String) -> String? {
@@ -73,21 +72,39 @@ enum JerkgramLegacyArchive {
         case schema
     }
 
-    private struct Event: Decodable {
-        struct Payload: Decodable {
+    private struct Event: Codable {
+        struct Payload: Codable {
             let text: String?
             let previousText: String?
+            var metadata: [String: String]? = nil
         }
 
         let schemaVersion: Int
         let accountPeerId: Int64
         let chatPeerId: Int64
+        var eventId: String?
+        var sequence: Int64?
         let kind: String
         let messageNamespace: Int32?
         let messageId: Int32?
         let senderPeerId: Int64?
         let observedAtMs: Int64
         let payload: Payload
+    }
+
+    static func encode(_ record: JerkgramArchivedMessage, account: Int64, peer: Int64, id: String) throws -> Data {
+        let encoder = JSONEncoder()
+        let payload = Event.Payload(text: record.kind == .deletion ? record.text : nil,
+                                    previousText: record.kind == .edit ? record.text : nil,
+                                    metadata: record.thread.map { ["threadId": String($0)] } ?? [:])
+        let (timestamp, overflow) = record.timestamp.multipliedReportingOverflow(by: 1000)
+        guard !overflow else { throw Failure.size }
+        var data = try encoder.encode(Event(schemaVersion: 1, accountPeerId: account, chatPeerId: peer,
+            eventId: id, sequence: record.timestamp, kind: record.kind == .deletion ? "deletedMessage" : "editedMessage",
+            messageNamespace: record.namespace, messageId: record.id, senderPeerId: record.sender,
+            observedAtMs: timestamp, payload: payload))
+        data.append(10)
+        return data
     }
 
     static func decode(_ data: Data, account: Int64) throws -> [(peer: Int64, record: JerkgramArchivedMessage)] {
@@ -119,8 +136,55 @@ enum JerkgramLegacyArchive {
             }
             let time = event.observedAtMs / 1000
             let revision = kind == .edit ? Int32(clamping: time) : nil
-            return (event.chatPeerId, JerkgramArchivedMessage(namespace: namespace, id: id, thread: nil, sender: event.senderPeerId,
-                kind: kind, timestamp: time, revision: revision, text: JerkgramMessageArchive.boundedText(text), media: nil))
+            return (event.chatPeerId, JerkgramArchivedMessage(namespace: namespace, id: id, thread: event.payload.metadata?["threadId"].flatMap(Int64.init), sender: event.senderPeerId,
+                kind: kind, timestamp: time, revision: revision, text: text, media: nil))
+        }
+    }
+}
+
+/// Frames JSONL in bounded batches. The caller validates the entire immutable
+/// copy first, then imports a second pass without loading the full file.
+final class JerkgramArchiveJSONLinesReader {
+    private let handle: FileHandle
+    private var pending = Data()
+    private var eof = false
+    private static let chunk = 64 * 1024
+    private static let frameLimit = 256 * 1024
+
+    init(url: URL) throws {
+        self.handle = try FileHandle(forReadingFrom: url)
+    }
+
+    deinit {
+        try? self.handle.close()
+    }
+
+    func rewind() throws {
+        try self.handle.seek(toOffset: 0)
+        self.pending.removeAll(keepingCapacity: true)
+        self.eof = false
+    }
+
+    func nextBatch() throws -> Data? {
+        while true {
+            if let lastNewline = self.pending.lastIndex(of: 10) {
+                let end = self.pending.index(after: lastNewline)
+                let bytes = Data(self.pending[..<end])
+                self.pending.removeSubrange(..<end)
+                return bytes
+            }
+            if self.eof {
+                guard !self.pending.isEmpty else { return nil }
+                let bytes = self.pending
+                self.pending.removeAll()
+                return bytes
+            }
+            guard self.pending.count < Self.frameLimit else { throw JerkgramLegacyArchive.Failure.size }
+            if let bytes = try self.handle.read(upToCount: Self.chunk), !bytes.isEmpty {
+                self.pending.append(bytes)
+            } else {
+                self.eof = true
+            }
         }
     }
 }
