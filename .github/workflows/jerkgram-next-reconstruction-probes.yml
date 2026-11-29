@@ -9,10 +9,11 @@ jobs:
   focused-probes:
     if: ${{ contains(github.event.head_commit.message, '[run-next-probes]') }}
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       PYTHONDONTWRITEBYTECODE: "1"
+      JERKGRAM_PROBE_TEST_FILTER: JerkgramSponsoredContentTests,JerkgramAccountPrivacyTests
     steps:
       - name: Preflight runner, Xcode SDK and XCTest simulator
         timeout-minutes: 6
@@ -49,7 +50,10 @@ jobs:
             xcrun simctl list devicetypes
             exit 1
           fi
-          printf 'JERKGRAM_PROBE_SIMULATOR=%s\n' "$device" >> "$GITHUB_ENV"
+          {
+            printf 'JERKGRAM_PROBE_SIMULATOR=%s\n' "$device"
+            printf 'JERKGRAM_PROBE_XCTEST_DESTINATION=--destination=platform=ios_simulator,id=%s\n' "$device"
+          } >> "$GITHUB_ENV"
           echo "Selected $runtime ($device)"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl shutdown "$device"
@@ -151,7 +155,14 @@ jobs:
             shasum -a 256 versions.json MODULE.bazel.lock .bazelrc "$config"/* .github/workflows/jerkgram-next-reconstruction-probes.yml \
               tools/jerkgram-next/scripts/reconstruction-probe-env.sh tools/jerkgram-next/scripts/audit_probe_actions.py
           } | shasum -a 256 | cut -d' ' -f1)
-          echo "scope=jerkgram-reconstruction-synthetic-v1-$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "scope=jerkgram-reconstruction-synthetic-v2-$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Verify pinned XCTest launcher accepts the selected simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/jerkgram-next/scripts/verify-probe-xctest-runner.py \
+            build-system/bazel-rules/rules_apple/apple/testing/default_runner/ios_test_runner.template.sh \
+            "$JERKGRAM_PROBE_XCTEST_DESTINATION" "$JERKGRAM_PROBE_TEST_FILTER"
       - name: Inspect compile actions and exclude signing inputs
         shell: bash
         run: |
@@ -217,8 +228,8 @@ jobs:
           xcrun simctl bootstatus "$JERKGRAM_PROBE_SIMULATOR" -b
           "${bazel[@]}" test "${compile_flags[@]}" \
             --remote_cache= --disk_cache= --nocache_test_results --test_output=all \
-            --test_arg="--destination=platform=ios_simulator,id=$JERKGRAM_PROBE_SIMULATOR" \
-            --test_filter=JerkgramSponsoredContentTests,JerkgramAccountPrivacyTests \
+            --test_strategy=local --test_arg="$JERKGRAM_PROBE_XCTEST_DESTINATION" \
+            --test_filter="$JERKGRAM_PROBE_TEST_FILTER" \
             //submodules/TelegramCore:TelegramCoreTests 2>&1 | tee "$RUNNER_TEMP/jerkgram-next-xctest.log"
           for test_case in \
             JerkgramSponsoredContentTests/testMissingPreferenceUsesOfficialDefaults \
