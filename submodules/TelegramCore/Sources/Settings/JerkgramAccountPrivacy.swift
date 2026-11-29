@@ -8,6 +8,7 @@ private struct StoredJerkgramPrivacy: Codable {
     let testing: Bool
     let settings: JerkgramPrivacySettings
     let archivePreferencesMigrated: Bool?
+    let productPreferencesMigrated: Bool?
 }
 
 private struct JerkgramPreAuthorizationPrivacy: Codable {
@@ -33,6 +34,10 @@ final class JerkgramAccountPrivacy {
     // Main-queue weak reference. Screen subscriptions and native block settings
     // keep the context alive only while in use.
     weak var blockedPeersContext: BlockedPeersContext?
+
+    var versionedSnapshot: (JerkgramPrivacySettings?, UInt64) {
+        return self.state.with { ($0.snapshot, $0.revision) }
+    }
 
     var snapshot: JerkgramPrivacySettings? {
         return self.state.with { $0.snapshot }
@@ -76,16 +81,20 @@ final class JerkgramAccountPrivacy {
     }
 
     static func write(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool, settings: JerkgramPrivacySettings) {
-        let entry = StoredJerkgramPrivacy(recordId: recordId.int64, peerId: peerId.toInt64(), testing: testing, settings: settings, archivePreferencesMigrated: true)
+        let entry = StoredJerkgramPrivacy(recordId: recordId.int64, peerId: peerId.toInt64(), testing: testing, settings: settings, archivePreferencesMigrated: true, productPreferencesMigrated: true)
         transaction.updatePreferencesEntry(key: self.key, { _ in PreferencesEntry(entry) })
     }
 
     static func bootstrap(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool, supplementary: Bool) -> JerkgramPrivacySettings {
         if let entry = self.stored(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing) {
             var settings = entry.settings
-            if !supplementary, entry.archivePreferencesMigrated != true {
-                settings.importLegacyArchive(peerId: peerId.toInt64(), isTesting: testing) { key in
-                    return UserDefaults.standard.object(forKey: key) as? Bool
+            if !supplementary, entry.archivePreferencesMigrated != true || entry.productPreferencesMigrated != true {
+                let readLegacy: (String) -> Bool? = { UserDefaults.standard.object(forKey: $0) as? Bool }
+                if entry.archivePreferencesMigrated != true {
+                    settings.importLegacyArchive(peerId: peerId.toInt64(), isTesting: testing, readLegacy: readLegacy)
+                }
+                if entry.productPreferencesMigrated != true {
+                    settings.importLegacyProductSettings(peerId: peerId.toInt64(), isTesting: testing, readLegacy: readLegacy)
                 }
                 self.write(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing, settings: settings)
             }
@@ -107,6 +116,15 @@ final class JerkgramAccountPrivacy {
 }
 
 public extension Account {
+    var jerkgramLocalSavedTagsEnabled: Bool {
+        guard !self.supplementary, let settings = self.jerkgramPrivacy.snapshot else { return false }
+        return settings[.localPremium] && settings[.savedTags]
+    }
+
+    var jerkgramLocalPolicyRevision: UInt64 {
+        return self.jerkgramPrivacy.versionedSnapshot.1
+    }
+
     var jerkgramPrivacySettings: Signal<JerkgramPrivacySettings?, NoError> {
         return self.jerkgramPrivacy.signal
     }

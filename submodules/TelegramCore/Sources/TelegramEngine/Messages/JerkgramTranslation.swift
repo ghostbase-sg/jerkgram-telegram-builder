@@ -1,0 +1,179 @@
+import Foundation
+import Postbox
+import SwiftSignalKit
+
+public extension Account {
+    var jerkgramEnhancedTranslationEnabled: Bool {
+        guard let settings = self.jerkgramPrivacy.snapshot else { return false }
+        return settings[.localPremium] && settings[.enhancedTranslation]
+    }
+
+    var jerkgramOnDeviceTranslationEnabled: Bool {
+        guard let settings = self.jerkgramPrivacy.snapshot else { return false }
+        return settings[.localPremium] && settings[.enhancedTranslation] && settings[.onDeviceTranslation]
+    }
+
+    func jerkgramTranslateChatMessages(_ messageIds: [MessageId], fromLang: String?, toLang: String) -> Signal<Never, TranslationError> {
+        return _internal_translateJerkgramMessages(account: self, messageIds: messageIds, fromLang: fromLang, toLang: toLang)
+        |> ignoreValues
+    }
+
+    func jerkgramTranslateText(_ text: String, entities: [MessageTextEntity] = [], fromLang: String?, toLang: String, localOnly: Bool) -> Signal<(String, [MessageTextEntity]), TranslationError> {
+        let (settings, revision) = self.jerkgramPrivacy.versionedSnapshot
+        guard let settings, !text.isEmpty else { return .fail(.generic) }
+        guard text.utf8.count <= 128 * 1024 else { return .fail(.textTooLong) }
+        if fromLang == toLang { return .single((text, entities)) }
+        let host = engineExperimentalInternalTranslationService
+        let route = JerkgramTranslationRoute.choose(master: settings[.localPremium], enhanced: settings[.enhancedTranslation], onDevice: localOnly || settings[.onDeviceTranslation], localHost: host != nil, source: fromLang)
+        let result: Signal<(String, [MessageTextEntity]), TranslationError>
+        switch route {
+        case .local:
+            guard let host, let fromLang else { return .fail(.generic) }
+            result = host.translateOnDevice(texts: [AnyHashable(0): text], fromLang: fromLang, toLang: toLang, allowDownloads: true)
+            |> castError(TranslationError.self)
+            |> mapToSignal { values in
+                guard let text = values?[AnyHashable(0)] else { return .fail(.generic) }
+                return .single((text, []))
+            }
+        case .enhancedCloud:
+            guard !localOnly else { return .fail(.generic) }
+            result = _internal_translateTexts(network: self.network, texts: [(text, entities)], toLang: toLang)
+            |> mapToSignal { values in
+                guard let first = values.first else { return .fail(.generic) }
+                return .single(first)
+            }
+        case .native, .unavailable:
+            return .fail(.generic)
+        }
+        return Signal { subscriber in
+            guard self.jerkgramPrivacy.versionedSnapshot.1 == revision else {
+                subscriber.putError(.generic)
+                return EmptyDisposable
+            }
+            return result.start(next: { value in
+                if self.jerkgramPrivacy.versionedSnapshot.1 == revision {
+                    subscriber.putNext(value)
+                } else {
+                    subscriber.putError(.generic)
+                }
+            }, error: subscriber.putError, completed: subscriber.putCompletion)
+        }
+    }
+}
+
+private struct JerkgramLocalTranslationMessage {
+    let source: Message
+    let parts: [(String, [MessageTextEntity])]
+    let optionCount: Int
+    let hasSolution: Bool
+
+    init?(_ source: Message) {
+        self.source = source
+        if let poll = source.media.first as? TelegramMediaPoll {
+            self.parts = [(poll.text, poll.textEntities)] + poll.options.map { ($0.text, $0.entities) } + (poll.results.solution.map { [($0.text, $0.entities)] } ?? [])
+            self.optionCount = poll.options.count
+            self.hasSolution = poll.results.solution != nil
+        } else {
+            // A rich message requires its own structured representation.
+            guard !source.attributes.contains(where: { $0 is RichTextMessageAttribute }) else { return nil }
+            let transcription = source.attributes.compactMap { $0 as? AudioTranscriptionMessageAttribute }.first
+            let text = transcription.flatMap { !$0.isPending && !$0.text.isEmpty ? $0.text : nil } ?? source.text
+            guard !text.isEmpty else { return nil }
+            let entities = text == source.text ? source.attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.first?.entities ?? [] : []
+            self.parts = [(text, entities)]
+            self.optionCount = 0
+            self.hasSolution = false
+        }
+    }
+}
+
+func _internal_translateJerkgramMessages(account: Account, messageIds: [MessageId], fromLang: String?, toLang: String) -> Signal<Void, TranslationError> {
+    let (settings, revision) = account.jerkgramPrivacy.versionedSnapshot
+    let host = engineExperimentalInternalTranslationService
+    guard let settings else { return .fail(.generic) }
+    let route = JerkgramTranslationRoute.choose(master: settings[.localPremium], enhanced: settings[.enhancedTranslation], onDevice: settings[.onDeviceTranslation], localHost: host != nil, source: fromLang)
+    guard route == .local || route == .enhancedCloud else { return .fail(.generic) }
+    guard fromLang != toLang, !messageIds.isEmpty else { return .single(()) }
+    return account.postbox.transaction { transaction -> [JerkgramLocalTranslationMessage] in
+        var included = Set<MessageId>()
+        return messageIds.prefix(64).compactMap { id in
+            guard included.insert(id).inserted, let message = transaction.getMessage(id) else { return nil }
+            if route == .enhancedCloud {
+                guard id.peerId.namespace != Namespaces.Peer.SecretChat, !message.flags.contains(.CopyProtected),
+                      let peer = transaction.getPeer(id.peerId), !EnginePeer(peer).isCopyProtectionEnabled else { return nil }
+                if let cached = transaction.getPeerCachedData(peerId: id.peerId) as? CachedUserData,
+                   cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled) { return nil }
+            }
+            return JerkgramLocalTranslationMessage(message)
+        }
+    }
+    |> castError(TranslationError.self)
+    |> mapToSignal { messages -> Signal<Void, TranslationError> in
+        guard account.jerkgramPrivacy.versionedSnapshot.1 == revision else { return .fail(.generic) }
+        var request: [(String, [MessageTextEntity])] = []
+        var indices: [[Int?]] = []
+        var remainingBytes = 128 * 1024
+        let encoder = JSONEncoder()
+        for message in messages {
+            let length = message.parts.reduce(0) { $0 + $1.0.utf8.count + ((try? encoder.encode($1.1).count) ?? remainingBytes + 1) }
+            guard length <= remainingBytes else {
+                indices.append([])
+                continue
+            }
+            remainingBytes -= length
+            // Empty poll parts keep their position without entering the model.
+            indices.append(message.parts.map { part in
+                guard !part.0.isEmpty else { return nil }
+                request.append(part)
+                return request.count - 1
+            })
+        }
+        guard !request.isEmpty else { return .single(()) }
+        let translated: Signal<[(String, [MessageTextEntity])?], TranslationError>
+        if route == .local, let host, let fromLang {
+            let texts = Dictionary(uniqueKeysWithValues: request.enumerated().map { (AnyHashable($0.offset), $0.element.0) })
+            let count = request.count
+            translated = host.translateOnDevice(texts: texts, fromLang: fromLang, toLang: toLang, allowDownloads: false)
+            |> castError(TranslationError.self)
+            |> mapToSignal { values in
+                guard let values else { return .fail(.generic) }
+                return .single((0..<count).map { index in values[AnyHashable(index)].map { ($0, []) } })
+            }
+        } else if route == .enhancedCloud {
+            let count = request.count
+            translated = _internal_translateTexts(network: account.network, texts: request, toLang: toLang)
+            |> mapToSignal { values in
+                guard values.count == count else { return .fail(.generic) }
+                return .single(values.map { Optional($0) })
+            }
+        } else {
+            return .fail(.generic)
+        }
+        return translated
+        |> mapToSignal { result -> Signal<Void, TranslationError> in
+            return account.postbox.transaction { transaction -> Void in
+                guard account.jerkgramPrivacy.versionedSnapshot.1 == revision else { return }
+                for (message, keys) in zip(messages, indices) where !keys.isEmpty {
+                    guard let current = transaction.getMessage(message.source.id),
+                          current.stableVersion == message.source.stableVersion,
+                          current.text == message.source.text else { continue }
+                    let values = keys.enumerated().compactMap { index, key -> (String, [MessageTextEntity])? in
+                        if let key { return result[key] }
+                        return message.parts[index]
+                    }
+                    guard values.count == keys.count, let first = values.first else { continue }
+                    let options = values.dropFirst().prefix(message.optionCount).map {
+                        TranslationMessageAttribute.Additional(text: $0.0, entities: $0.1)
+                    }
+                    let solution = message.hasSolution ? values.last.map { TranslationMessageAttribute.Additional(text: $0.0, entities: $0.1) } : nil
+                    let attribute = TranslationMessageAttribute(text: first.0, entities: first.1, additional: options, pollSolution: solution, toLang: toLang)
+                    transaction.updateMessage(current.id, update: { current in
+                        let attributes = current.attributes.filter { !($0 is TranslationMessageAttribute) } + [attribute]
+                        return .update(StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: current.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: current.author?.id, text: current.text, attributes: attributes, media: current.media))
+                    })
+                }
+            }
+            |> castError(TranslationError.self)
+        }
+    }
+}

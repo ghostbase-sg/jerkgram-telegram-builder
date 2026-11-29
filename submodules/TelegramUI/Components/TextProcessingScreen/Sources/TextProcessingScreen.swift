@@ -828,6 +828,15 @@ final class TextProcessingContentComponent: Component {
             switch self.currentMode {
             case .translate:
                 contentExternalState = self.translateState
+                let localOnly: Bool
+                let mayUseEnhancedCloud: Bool
+                if case let .translate(_, applyResult, flag) = component.mode {
+                    localOnly = flag
+                    mayUseEnhancedCloud = !flag && (applyResult != nil || component.copyCurrentResult != nil)
+                } else {
+                    localOnly = false
+                    mayUseEnhancedCloud = false
+                }
                 contentComponent = AnyComponent(TextProcessingTranslateContentComponent(
                     context: component.context,
                     theme: theme,
@@ -835,7 +844,7 @@ final class TextProcessingContentComponent: Component {
                     styles: component.styles,
                     externalState: self.translateState,
                     inputText: component.inputText,
-                    mode: .translate(ignoredLanguages: component.ignoredTranslationLanguages),
+                    mode: .translate(ignoredLanguages: component.ignoredTranslationLanguages, localOnly: localOnly, mayUseEnhancedCloud: mayUseEnhancedCloud),
                     appliedPrompt: nil,
                     copyAction: component.copyCurrentResult,
                     displayLanguageSelectionMenu: component.displayLanguageSelectionMenu,
@@ -1602,7 +1611,7 @@ private final class TextProcessingSheetComponent: Component {
                             dismiss(true)
                         }
                     }
-                case let .translate(_, applyResult):
+                case let .translate(_, applyResult, _):
                     if let applyResult {
                         actionButtonTitle = environmentValue.strings.TextProcessing_ActionApply
                         isMainActionEnabled = !self.contentExternalState.isProcessing && self.contentExternalState.result != nil

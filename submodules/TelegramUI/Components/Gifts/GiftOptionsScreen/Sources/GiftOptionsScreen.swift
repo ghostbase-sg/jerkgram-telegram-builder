@@ -278,6 +278,7 @@ final class GiftOptionsScreenComponent: Component {
         private var isUpdating: Bool = false
         
         private var starsStateDisposable: Disposable?
+        private var visualStars: StarsAmount?
         private var starsState: StarsContext.State?
         
         private let optionsPromise = Promise<[StarsTopUpOption]?>(nil)
@@ -1089,12 +1090,12 @@ final class GiftOptionsScreenComponent: Component {
             self.appliedStarsFilter = self.starsFilter
             
             if self.component == nil {
-                self.starsStateDisposable = (component.starsContext.state
-                |> deliverOnMainQueue).start(next: { [weak self] state in
+                self.starsStateDisposable = combineLatest(queue: .mainQueue(), component.starsContext.state, component.context.account.jerkgramVisualBalances).start(next: { [weak self] state, visual in
                     guard let self else {
                         return
                     }
                     self.starsState = state
+                    self.visualStars = visual.displayedStars
                     if !self.isUpdating {
                         self.state?.updated()
                     }
@@ -1315,7 +1316,7 @@ final class GiftOptionsScreenComponent: Component {
                 containerSize: availableSize
             )
             
-            let formattedBalance = formatStarsAmountText(self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
+            let formattedBalance = formatStarsAmountText(self.visualStars ?? self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
             let smallLabelFont = Font.regular(11.0)
             let labelFont = Font.semibold(14.0)
             let balanceText = tonAmountAttributedString(formattedBalance, integralFont: labelFont, fractionalFont: smallLabelFont, color: theme.actionSheet.primaryTextColor, decimalSeparator: environment.dateTimeFormat.decimalSeparator)

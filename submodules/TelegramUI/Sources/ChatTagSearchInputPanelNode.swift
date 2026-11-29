@@ -172,8 +172,8 @@ final class ChatTagSearchInputPanelNode: ChatInputPanelNode {
             })
         }
         
-        if let historyFilter = params.interfaceState.historyFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: historyFilter.customTag) {
-            let tag = historyFilter.customTag
+        if let historyFilter = params.interfaceState.historyFilter, let cloudTag = historyFilter.customTag, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: cloudTag) {
+            let tag = cloudTag
             
             if let current = self.tagMessageCount, current.tag == tag {
             } else {

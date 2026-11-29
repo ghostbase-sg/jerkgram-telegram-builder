@@ -95,3 +95,5 @@ runArchiveChecks()
 runArchiveRetentionChecks()
 
 runArchiveMediaChecks()
+
+runProductPolicyChecks()

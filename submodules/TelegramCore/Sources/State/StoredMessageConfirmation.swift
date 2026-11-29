@@ -223,6 +223,7 @@ func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: 
     }
 
     if !regularIds.isEmpty {
+        _internal_removeLocalSavedTagsMessages(transaction: transaction, ids: regularIds)
         var resourceIds: [MediaResourceId] = []
         transaction.deleteMessages(regularIds, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)

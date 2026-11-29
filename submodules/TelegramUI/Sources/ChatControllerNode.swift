@@ -3274,6 +3274,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
         }
         
+        if self.chatPresentationInterfaceState.historyFilter?.localSavedTagId != nil { displayInlineSearch = false }
         var showNavigateButtons = true
         if let _ = self.chatPresentationInterfaceState.inputTextPanelState.mediaRecordingState {
             showNavigateButtons = false
@@ -3312,7 +3313,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             if let _ = self.chatPresentationInterfaceState.search?.resultsState {
                 mappedContents = .search(query: self.chatPresentationInterfaceState.search?.query ?? "", includeSavedPeers: self.alwaysShowSearchResultsAsList && self.includeSavedPeersInSearchResults)
             } else if let historyFilter = self.chatPresentationInterfaceState.historyFilter {
-                mappedContents = .tag(historyFilter.customTag)
+                mappedContents = historyFilter.customTag.map { .tag($0) } ?? .empty
             } else if let search = self.chatPresentationInterfaceState.search, self.alwaysShowSearchResultsAsList {
                 if !search.query.isEmpty {
                     mappedContents = .search(query: search.query, includeSavedPeers: self.alwaysShowSearchResultsAsList && self.includeSavedPeersInSearchResults)
@@ -3368,7 +3369,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 forceNew: true,
                                 animated: true
                             )
-                        } else if let historyFilter = self.chatPresentationInterfaceState.historyFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: historyFilter.customTag), let peerId = self.chatLocation.peerId, historyFilter.isActive {
+                        } else if let historyFilter = self.chatPresentationInterfaceState.historyFilter, let cloudTag = historyFilter.customTag, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: cloudTag), let peerId = self.chatLocation.peerId, historyFilter.isActive {
                             let _ = (self.context.engine.messages.searchMessages(
                                 location: .peer(peerId: peerId, fromId: nil, tags: nil, reactions: [reaction], threadId: self.chatLocation.threadId, minDate: nil, maxDate: nil),
                                 query: "",
@@ -3973,7 +3974,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             if let _ = self.chatPresentationInterfaceState.search, let interfaceInteraction = self.interfaceInteraction {
                 var activate = false
                 if self.searchNavigationNode == nil {
-                    if !self.chatPresentationInterfaceState.hasSearchTags {
+                    if !self.chatPresentationInterfaceState.hasSearchTags && !(self.chatPresentationInterfaceState.hasLocalSavedTags && self.context.account.jerkgramLocalSavedTagsEnabled) {
                         activate = true
                     }
                     self.searchNavigationNode = ChatSearchNavigationContentNode(context: self.context, theme: self.chatPresentationInterfaceState.theme, strings: self.chatPresentationInterfaceState.strings, chatLocation: self.chatPresentationInterfaceState.chatLocation, interaction: interfaceInteraction, presentationInterfaceState: self.chatPresentationInterfaceState)

@@ -278,6 +278,7 @@ extension ReplayContext {
             self.jerkgramCapture?.captureDeletions(transaction.messageIdsForGlobalIds(ids), transaction: transaction, mediaBox: mediaBox)
         }
         var resourceIds: [MediaResourceId] = []
+        _internal_removeLocalSavedTagsGlobalIds(transaction: transaction, ids: ids)
         transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
         })
@@ -300,6 +301,8 @@ extension ReplayContext {
             updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)
         }
         var resourceIds: [MediaResourceId] = []
+        _internal_removeLocalSavedTagsRange(transaction: transaction, peerId: id.peerId, namespaces: .just(Set([id.namespace])),
+            scope: LocalSavedTagsDeletionScope(maxId: id.id))
         transaction.deleteMessagesInRange(peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
         })

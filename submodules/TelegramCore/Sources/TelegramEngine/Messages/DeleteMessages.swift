@@ -40,6 +40,7 @@ func _internal_deleteEphemeralReplacements(transaction: Transaction, anchorIds: 
 }
 
 public func _internal_deleteMessages(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId], deleteMedia: Bool = true, manualAddMessageThreadStatsDifference: ((MessageThreadKey, Int, Int) -> Void)? = nil) {
+    _internal_removeLocalSavedTagsMessages(transaction: transaction, ids: ids)
     var resourceIds: [MediaResourceId] = []
     if deleteMedia {
         for id in ids {
@@ -302,6 +303,8 @@ func _internal_clearHistory(transaction: Transaction, mediaBox: MediaBox, peerId
             let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
         }
     }
+    _internal_removeLocalSavedTagsRange(transaction: transaction, peerId: peerId, namespaces: namespaces,
+        scope: LocalSavedTagsDeletionScope(threadId: threadId))
     transaction.clearHistory(peerId, threadId: threadId, minTimestamp: nil, maxTimestamp: nil, namespaces: namespaces, forEachMedia: { _ in
     })
 }
@@ -319,6 +322,8 @@ func _internal_clearHistoryInRange(transaction: Transaction, mediaBox: MediaBox,
             let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
         }
     }
+    _internal_removeLocalSavedTagsRange(transaction: transaction, peerId: peerId, namespaces: namespaces,
+        scope: LocalSavedTagsDeletionScope(threadId: threadId, minTimestamp: minTimestamp, maxTimestamp: maxTimestamp))
     transaction.clearHistory(peerId, threadId: threadId, minTimestamp: minTimestamp, maxTimestamp: maxTimestamp, namespaces: namespaces, forEachMedia: { _ in
     })
 }

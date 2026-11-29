@@ -485,6 +485,9 @@ func updateChatPresentationInterfaceStateImpl(
         selfController.updateNextChannelToReadVisibility()
     }
     
+    if updatedChatPresentationInterfaceState.historyFilter?.localSavedTagId != nil {
+        updatedChatPresentationInterfaceState = updatedChatPresentationInterfaceState.updatedDisplayHistoryFilterAsList(false)
+    }
     if updatedChatPresentationInterfaceState.displayHistoryFilterAsList {
         var canDisplayAsList = false
         if updatedChatPresentationInterfaceState.search != nil {
@@ -662,13 +665,25 @@ func updateChatPresentationInterfaceStateImpl(
     
     if case .tag = selfController.chatDisplayNode.historyNode.tag {
     } else {
-        if let historyFilter = selfController.presentationInterfaceState.historyFilter, historyFilter.isActive {
-            selfController.chatDisplayNode.historyNode.updateTag(tag: .customTag(historyFilter.customTag, nil))
+        if let historyFilter = selfController.presentationInterfaceState.historyFilter, historyFilter.isActive, let cloudTag = historyFilter.customTag {
+            selfController.chatDisplayNode.historyNode.updateTag(tag: .customTag(cloudTag, nil))
         } else {
             selfController.chatDisplayNode.historyNode.updateTag(tag: nil)
         }
     }
     
+    let localFilter = selfController.presentationInterfaceState.historyFilter
+    let expectedLocalFilterId = localFilter?.localSavedTagId
+    let expectedLocalFilterGeneration = selfController.jerkgramHistoryFilterRequestGeneration
+    selfController.chatDisplayNode.historyNode.updateLocalSavedTag(
+        localFilter?.isActive == true ? localFilter?.localSavedTagId : nil,
+        cleared: { [weak selfController] in
+            guard let selfController else { return }
+            selfController.interfaceInteraction?.updateHistoryFilter { filter in
+                return jerkgramClearingLocalSavedTagsFilter(filter, expectedId: expectedLocalFilterId,
+                    generation: selfController.jerkgramHistoryFilterRequestGeneration, expectedGeneration: expectedLocalFilterGeneration)
+            }
+        })
     selfController.updateDownButtonVisibility()
     
     if selfController.presentationInterfaceState.hasBirthdayToday {

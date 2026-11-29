@@ -498,6 +498,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private let systemStyle: ItemListSystemStyle
     private(set) var chatLocation: ChatLocation
     private let chatLocationContextHolder: Atomic<ChatLocationContextHolder?>
+    private var localSavedTagsHistory: JerkgramLocalSavedTagsHistory?
+    private var localSavedTagsStatusPresented = false
+    private var localSavedTagsClear: (() -> Void)?
+    private var savedUnfilteredLocation: ChatHistoryLocationInput?
+    private var savedUnfilteredAnchor: (MessageIndex, CGFloat)?
     private let source: ChatHistoryListSource
     private let subject: ChatControllerSubject?
     // The subject this node was created with. It can differ from the owning controller's `subject`: an in-place
@@ -569,7 +574,29 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private var chatHistoryLocationValue: ChatHistoryLocationInput? {
         didSet {
             if let chatHistoryLocationValue = self.chatHistoryLocationValue, chatHistoryLocationValue != oldValue {
-                self.chatHistoryLocationPromise.set(chatHistoryLocationValue)
+                let requiresNormalHistory: Bool
+                if let local = self.localSavedTagsHistory {
+                    switch chatHistoryLocationValue.content {
+                    case let .Scroll(subject, _, _, _, _, _, _):
+                        if case let .message(index) = subject.index { requiresNormalHistory = !local.contains(index) }
+                        else { requiresNormalHistory = false }
+                    case .InitialSearch: requiresNormalHistory = true
+                    default: requiresNormalHistory = false
+                    }
+                } else { requiresNormalHistory = false }
+                if requiresNormalHistory, let local = self.localSavedTagsHistory {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.localSavedTagsHistory === local else { return }
+                        let cleared = self.localSavedTagsClear ?? {}
+                        jerkgramResolveLocalSavedTagsNavigation(clearHistory: {
+                            self.updateLocalSavedTag(nil, cleared: cleared)
+                        }, replayLocation: {
+                            self.chatHistoryLocationValue = chatHistoryLocationValue
+                        }, notifyFilterCleared: cleared)
+                    }
+                } else {
+                    self.chatHistoryLocationPromise.set(chatHistoryLocationValue)
+                }
             }
         }
     }
@@ -1328,6 +1355,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     }
     
     deinit {
+        self.localSavedTagsHistory?.dispose()
         self.historyDisposable.dispose()
         self.readHistoryDisposable.dispose()
         self.interactiveReadActionDisposable?.dispose()
@@ -1352,6 +1380,48 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
     }
     
+    public func updateLocalSavedTag(_ tagId: String?, cleared: @escaping () -> Void) {
+        guard self.chatLocation.peerId == self.context.account.peerId, self.chatLocation.threadId == nil else { return }
+        guard self.localSavedTagsHistory?.tagId != tagId else { return }
+        if self.localSavedTagsHistory == nil, tagId != nil {
+            self.savedUnfilteredLocation = self.chatHistoryLocationValue
+            self.forEachVisibleMessageItemNode { node in
+                if self.savedUnfilteredAnchor == nil, let item = node.item, let frame = self.listView.itemNodeFrame(node) {
+                    self.savedUnfilteredAnchor = (item.message.index, frame.minY - self.insets.top)
+                }
+            }
+        }
+        self.localSavedTagsHistory?.dispose()
+        self.localSavedTagsClear = cleared
+        self.localSavedTagsStatusPresented = false
+        self.localSavedTagsHistory = tagId.map { JerkgramLocalSavedTagsHistory(context: self.context, tagId: $0, cleared: cleared) }
+        self.localSavedTagsHistory?.status = { [weak self] text in
+            guard let self, let local = self.localSavedTagsHistory, !self.localSavedTagsStatusPresented else { return }
+            self.localSavedTagsStatusPresented = true
+            let presentation = self.context.sharedContext.currentPresentationData.with { $0 }
+            let strings = JerkgramSavedTagsStrings(presentation.strings)
+            let sheet = ActionSheetController(presentationData: presentation)
+            sheet.setItemGroups([ActionSheetItemGroup(items: [
+                ActionSheetTextItem(title: text),
+                ActionSheetButtonItem(title: strings.text("Older tagged messages", "Сообщения с тегом старее"), color: .accent, action: { [weak self, weak sheet] in sheet?.dismissAnimated(); guard let self, self.localSavedTagsHistory === local else { return }; self.localSavedTagsStatusPresented = false; local.loadBoundary(earlier: true) }),
+                ActionSheetButtonItem(title: strings.text("Newer tagged messages", "Сообщения с тегом новее"), color: .accent, action: { [weak self, weak sheet] in sheet?.dismissAnimated(); guard let self, self.localSavedTagsHistory === local else { return }; self.localSavedTagsStatusPresented = false; local.loadBoundary(earlier: false) }),
+                ActionSheetButtonItem(title: strings.text("Retry", "Повторить"), color: .accent, action: { [weak self, weak sheet] in sheet?.dismissAnimated(); guard let self, self.localSavedTagsHistory === local else { return }; self.localSavedTagsStatusPresented = false; local.retry() }),
+                ActionSheetButtonItem(title: strings.text("Clear local filter", "Сбросить локальный фильтр"), color: .accent, action: { [weak sheet] in sheet?.dismissAnimated(); cleared() })
+            ])])
+            self.controllerInteraction.presentController(sheet, nil)
+        }
+        if tagId != nil {
+            self.chatHistoryLocationValue = ChatHistoryLocationInput(content: .Initial(count: historyMessageCount), id: self.takeNextHistoryLocationId())
+        }
+        if tagId == nil {
+            if let (index, offset) = self.savedUnfilteredAnchor {
+                self.chatHistoryLocationValue = ChatHistoryLocationInput(content: .Scroll(subject: MessageHistoryScrollToSubject(index: .message(index), quote: nil), anchorIndex: .message(index), sourceIndex: .message(index), scrollPosition: .top(offset), animated: false, highlight: false, setupReply: false), id: self.takeNextHistoryLocationId())
+            } else { self.chatHistoryLocationValue = self.savedUnfilteredLocation }
+            self.savedUnfilteredAnchor = nil; self.savedUnfilteredLocation = nil
+        }
+        self.beginChatHistoryTransitions(resetScrolling: false, switchedToAnotherSource: true)
+    }
+
     public func updateTag(tag: HistoryViewInputTag?) {
         if self.tag == tag {
             return
@@ -1364,6 +1434,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     public func updateChatLocation(chatLocation: ChatLocation) {
         if self.chatLocation == chatLocation {
             return
+        }
+        if self.localSavedTagsHistory != nil {
+            self.localSavedTagsHistory?.dispose(); self.localSavedTagsHistory = nil
+            self.savedUnfilteredLocation = nil; self.savedUnfilteredAnchor = nil
+            self.localSavedTagsClear?()
         }
         self.chatLocation = chatLocation
         
@@ -1433,7 +1508,13 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         let context = self.context
         let chatLocation = self.chatLocation
         let subject = self.subject
-        let source = self.source
+        let source: ChatHistoryListSource = self.localSavedTagsHistory.map { .customView(historyView: $0.signal) } ?? self.source
+        let selectedHistoryView: Signal<(MessageHistoryView, ViewUpdateType), NoError>?
+        if let localSavedTagsHistory = self.localSavedTagsHistory {
+            selectedHistoryView = localSavedTagsHistory.signal
+        } else if case let .customView(historyView) = source {
+            selectedHistoryView = historyView
+        } else { selectedHistoryView = nil }
         let tag = self.tag
         let chatLocationContextHolder = self.chatLocationContextHolder
         let controllerInteraction = self.controllerInteraction
@@ -3728,7 +3809,11 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 }
             }
             
-            if mathesFirst && historyView.originalView.laterId != nil {
+            if let localSavedTagsHistory = self.localSavedTagsHistory {
+                if mathesLast {
+                    if !localSavedTagsHistory.loadBoundary(earlier: true), mathesFirst { localSavedTagsHistory.loadBoundary(earlier: false) }
+                } else if mathesFirst { localSavedTagsHistory.loadBoundary(earlier: false) }
+            } else if mathesFirst && historyView.originalView.laterId != nil {
                 let locationInput: ChatHistoryLocation = .Navigation(index: .message(lastEntry.index), anchorIndex: .message(lastEntry.index), count: historyMessageCount, highlight: false)
                 if self.chatHistoryLocationValue?.content != locationInput {
                     self.chatHistoryLocationValue = ChatHistoryLocationInput(content: locationInput, id: self.takeNextHistoryLocationId())

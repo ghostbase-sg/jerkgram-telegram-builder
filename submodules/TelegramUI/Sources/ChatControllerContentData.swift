@@ -2228,13 +2228,16 @@ extension ChatControllerImpl {
                         isPremium,
                         isHidden,
                         hasAutoTranslate,
-                        ApplicationSpecificNotice.translationSuggestion(accountManager: context.sharedContext.accountManager)
-                    ) |> mapToSignal { isPremium, isHidden, hasAutoTranslate, counterAndTimestamp -> Signal<ChatPresentationTranslationState?, NoError> in
+                        ApplicationSpecificNotice.translationSuggestion(accountManager: context.sharedContext.accountManager),
+                        context.account.jerkgramPrivacySettings
+                        |> map { $0?[.localPremium] == true && $0?[.enhancedTranslation] == true }
+                        |> distinctUntilChanged
+                    ) |> mapToSignal { isPremium, isHidden, hasAutoTranslate, counterAndTimestamp, enhancedTranslation -> Signal<ChatPresentationTranslationState?, NoError> in
                         var maybeSuggestPremium = false
                         if counterAndTimestamp.0 >= 3 {
                             maybeSuggestPremium = true
                         }
-                        if (isPremium || maybeSuggestPremium || hasAutoTranslate) && !isHidden {
+                        if (isPremium || maybeSuggestPremium || hasAutoTranslate || enhancedTranslation) && !isHidden {
                             return chatTranslationState(context: context, peerId: peerId, threadId: chatLocation.threadId)
                             |> map { translationState -> ChatPresentationTranslationState? in
                                 if let translationState, !translationState.fromLang.isEmpty && (translationState.fromLang != baseLanguageCode || translationState.isEnabled) {

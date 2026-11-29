@@ -218,6 +218,10 @@ func _internal_translateTexts(network: Network, texts: [(String, [MessageTextEnt
 }
 
 func _internal_translateMessages(account: Account, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, enableLocalIfPossible: Bool, tone: TranslationTone = .neutral) -> Signal<Never, TranslationError> {
+    if account.jerkgramOnDeviceTranslationEnabled {
+        return _internal_translateJerkgramMessages(account: account, messageIds: messageIds, fromLang: fromLang, toLang: toLang)
+        |> ignoreValues
+    }
     var signals: [Signal<Void, TranslationError>] = []
     for (peerId, messageIds) in messagesIdsGroupedByPeerId(messageIds) {
         signals.append(_internal_translateMessagesByPeerId(account: account, peerId: peerId, messageIds: messageIds, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible, tone: tone))
@@ -228,6 +232,13 @@ func _internal_translateMessages(account: Account, messageIds: [EngineMessage.Id
 
 public protocol ExperimentalInternalTranslationService: AnyObject {
     func translate(texts: [AnyHashable: String], fromLang: String, toLang: String) -> Signal<[AnyHashable: String]?, NoError>
+    func translateOnDevice(texts: [AnyHashable: String], fromLang: String, toLang: String, allowDownloads: Bool) -> Signal<[AnyHashable: String]?, NoError>
+}
+
+public extension ExperimentalInternalTranslationService {
+    func translateOnDevice(texts: [AnyHashable: String], fromLang: String, toLang: String, allowDownloads: Bool) -> Signal<[AnyHashable: String]?, NoError> {
+        return .single(nil)
+    }
 }
 
 public var engineExperimentalInternalTranslationService: ExperimentalInternalTranslationService?
@@ -287,6 +298,9 @@ private func _internal_translateMessagesByPeerId(account: Account, peerId: Engin
     }
     |> castError(TranslationError.self)
     |> mapToSignal { (inputPeer, messages) -> Signal<Void, TranslationError> in
+        if account.jerkgramOnDeviceTranslationEnabled {
+            return _internal_translateJerkgramMessages(account: account, messageIds: messageIds, fromLang: fromLang, toLang: toLang)
+        }
         guard let inputPeer = inputPeer else {
             return .never()
         }

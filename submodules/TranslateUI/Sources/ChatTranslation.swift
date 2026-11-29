@@ -299,7 +299,10 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
         default:
             break
         }
-        return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible)
+        let signal = (context.account.jerkgramEnhancedTranslationEnabled && !context.isPremium)
+            ? context.account.jerkgramTranslateChatMessages(messageIdsToTranslate, fromLang: fromLang, toLang: toLang)
+            : context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible)
+        return signal
         |> `catch` { _ -> Signal<Never, NoError> in
             return .complete()
         }

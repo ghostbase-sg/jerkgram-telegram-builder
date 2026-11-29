@@ -4612,7 +4612,7 @@ extension ChatControllerImpl {
                 break
             }
 
-            if useSystemTranslation {
+            if useSystemTranslation && !context.account.jerkgramOnDeviceTranslationEnabled && (!context.account.jerkgramEnhancedTranslationEnabled || context.isPremium) {
                 presentTranslateScreen(
                     context: self.context,
                     text: text.string,
@@ -4648,7 +4648,7 @@ extension ChatControllerImpl {
                                 // only returns a rich result for rich input, so there is nothing to apply here.
                                 break
                             }
-                        }),
+                        }, localOnly: context.account.jerkgramEnhancedTranslationEnabled && self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat),
                         inputText: .plain(text: text.string, entities: entities),
                         copyResult: nil,
                         translateChat: nil

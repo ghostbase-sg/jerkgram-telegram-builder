@@ -815,6 +815,8 @@ private final class WalletScreenComponent: Component {
         private var walletContext: WalletContext?
         private var walletState: WalletContext.State?
         private var walletStateDisposable: Disposable?
+        private var visualBalanceDisposable: Disposable?
+        private var visualBalance: Int64?
         private var suppressedCollectibleAddresses = Set<String>()
         private var suppressedCollectiblesWalletAddress: String?
         private let loadMoreDisposable = MetaDisposable()
@@ -984,6 +986,7 @@ private final class WalletScreenComponent: Component {
             self.restorationSession?.invalidate()
             (self.card.view as? WalletCardComponent.View)?.setBalanceTransitionContainer(nil)
             self.walletStateDisposable?.dispose()
+            self.visualBalanceDisposable?.dispose()
             self.accountPeerDisposable?.dispose()
             self.existingWaltBalanceDisposable.dispose()
             self.previousWalletsDisposable.dispose()
@@ -1607,7 +1610,7 @@ private final class WalletScreenComponent: Component {
             guard let balance = self.walletState?.balance.currentValue else {
                 return nil
             }
-            return balance.magnitude < 1_000_000 ? 0 : balance
+            return self.visualBalance ?? (balance.magnitude < 1_000_000 ? 0 : balance)
         }
 
         private var walletAddress: String? {
@@ -3152,6 +3155,7 @@ private final class WalletScreenComponent: Component {
             }
 
             let environment = environment[EnvironmentType.self].value
+            let accountChanged = self.component?.context.account !== component.context.account
             if self.component?.context !== component.context || self.walletContext !== component.walletContext {
                 self.dismissGramTooltip(animated: false)
                 self.gramTooltipWalletAddress = nil
@@ -3165,6 +3169,18 @@ private final class WalletScreenComponent: Component {
             self.component = component
             self.environment = environment
             self.componentState = state
+            if accountChanged {
+                self.visualBalanceDisposable?.dispose()
+                self.visualBalance = nil
+                let account = component.context.account
+                self.visualBalanceDisposable = (account.jerkgramVisualBalances |> map { $0.displayedGram } |> distinctUntilChanged |> deliverOnMainQueue).start(next: { [weak self, weak account] amount in
+                    guard let self, let account, self.component?.context.account === account, self.visualBalance != amount else { return }
+                    self.visualBalance = amount
+                    if !self.isUpdating {
+                        self.componentState?.updated(transition: .immediate)
+                    }
+                })
+            }
             let previousContentOffset = self.scrollView.contentOffset
             let clippingFrame = CGRect(origin: .zero, size: availableSize)
             ComponentTransition.immediate.setFrame(view: self.cardBalanceClippingView, frame: clippingFrame)

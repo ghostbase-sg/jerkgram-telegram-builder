@@ -790,6 +790,14 @@ public extension TelegramEngine {
             let _ = _internal_updateChatListFiltersDisplayTagsInteractively(postbox: self.account.postbox, displayTags: isEnabled).startStandalone()
         }
 
+        public func updatedJerkgramChatListFilters() -> Signal<JerkgramChatListFilterSnapshot, NoError> {
+            return _internal_updatedJerkgramChatListFilters(account: self.account)
+        }
+
+        public func updateJerkgramChatListFilterOrder(ids: [Int32], proposal: JerkgramChatListFilterProposal) -> Signal<[ChatListFilter], NoError> {
+            return _internal_updateJerkgramChatListFilterOrder(account: self.account, ids: ids, proposal: proposal)
+        }
+
         public func updatedChatListFilters() -> Signal<[ChatListFilter], NoError> {
             return _internal_updatedChatListFilters(postbox: self.account.postbox, hiddenIds: self.account.viewTracker.hiddenChatListFilterIds)
         }

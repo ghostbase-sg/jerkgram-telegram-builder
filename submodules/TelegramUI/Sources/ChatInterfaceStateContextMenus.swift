@@ -2528,6 +2528,14 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
+        if context.account.jerkgramLocalSavedTagsEnabled,
+           messages.allSatisfy({ $0.id.peerId == context.account.peerId && $0.id.namespace == Namespaces.Message.Cloud }) {
+            let russian = chatPresentationInterfaceState.strings.baseLanguageCode == "ru"
+            actions.append(.action(ContextMenuActionItem(text: russian ? "Локальные теги" : "Local tags", icon: { _ in nil }, action: { _, dismiss in
+                dismiss(.dismissWithoutContent)
+                jerkgramPresentSavedTagsController(context: context, selectedMessageIds: messages.map(\.id))
+            })))
+        }
         if messages.count == 1, context.account.jerkgramShowsEditHistory,
            message.editedTime != nil, !message.isCopyProtected(),
            message.id.peerId.namespace != Namespaces.Peer.SecretChat {

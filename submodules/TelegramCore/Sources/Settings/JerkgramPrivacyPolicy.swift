@@ -17,9 +17,17 @@ public enum JerkgramPrivacySetting: String, CaseIterable {
     case showArchivedEdits = "Messages.ShowEditHistory"
     case portableReply = "Messages.DeletedPortableReplies"
 
+    case localPremium = "LocalPremium.Enabled"
+    case savedTags = "LocalPremium.SavedTags"
+    case enhancedTranslation = "EnhancedTranslation"
+    case onDeviceTranslation = "Translation.OnDeviceOnly"
+    case movableAllChats = "UnlockDefaultChatFolder"
+
+    static let productSettings: [Self] = [.localPremium, .savedTags, .enhancedTranslation, .onDeviceTranslation, .movableAllChats]
+
     var defaultValue: Bool {
         switch self {
-        case .blockedMessages, .blockedReactions, .archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply:
+        case .savedTags, .enhancedTranslation, .blockedMessages, .blockedReactions, .archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply:
             return true
         default:
             return false
@@ -67,6 +75,10 @@ public struct JerkgramPrivacySettings: Codable, Equatable {
             settings: [.archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply], readLegacy: readLegacy)
     }
 
+    mutating func importLegacyProductSettings(peerId: Int64, isTesting: Bool, readLegacy: (String) -> Bool?) {
+        self.importLegacy(peerId: peerId, isTesting: isTesting, settings: JerkgramPrivacySetting.productSettings, readLegacy: readLegacy)
+    }
+
     private mutating func importLegacy(peerId: Int64, isTesting: Bool, settings: [JerkgramPrivacySetting], readLegacy: (String) -> Bool?) {
         guard !isTesting else { return }
         for setting in settings {
@@ -80,6 +92,7 @@ public struct JerkgramPrivacySettings: Codable, Equatable {
 
 struct JerkgramPrivacyLifetime {
     private(set) var snapshot: JerkgramPrivacySettings?
+    private(set) var revision: UInt64 = 0
 
     init(settings: JerkgramPrivacySettings) {
         self.snapshot = settings
@@ -88,11 +101,13 @@ struct JerkgramPrivacyLifetime {
     mutating func update(_ settings: JerkgramPrivacySettings) -> Bool {
         guard let snapshot = self.snapshot, snapshot != settings else { return false }
         self.snapshot = settings
+        self.revision &+= 1
         return true
     }
 
     mutating func close() {
         self.snapshot = nil
+        self.revision &+= 1
     }
 }
 

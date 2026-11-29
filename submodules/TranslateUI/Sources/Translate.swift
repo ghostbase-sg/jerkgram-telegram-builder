@@ -173,6 +173,7 @@ public func normalizeTranslationLanguage(_ code: String) -> String {
 }
 
 public func canTranslateChats(context: AccountContext) -> Bool {
+    if context.account.jerkgramEnhancedTranslationEnabled { return true }
     let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
     var chatTranslationAvailable = true
     switch translationConfiguration.auto {
@@ -207,7 +208,7 @@ public func canTranslateText(context: AccountContext, text: String, showTranslat
         break
     }
     
-    let showTranslate = showTranslate && translateButtonAvailable
+    let showTranslate = showTranslate && (translateButtonAvailable || context.account.jerkgramEnhancedTranslationEnabled)
         
     if #available(iOS 12.0, *) {
         if context.sharedContext.immediateExperimentalUISettings.disableLanguageRecognition {
@@ -266,42 +267,38 @@ private struct TranslationViewImpl: View {
         self.taskContainer = taskContainer
     }
     
-    var body: some View {
-        Text("ABC")
-        .onChange(of: self.externalCondition.shouldInvalidate) { _ in
-            let firstTaskLanguagePair = self.taskContainer.with { taskContainer -> (String, String)? in
-                if let firstTask = taskContainer.tasks.first {
-                    return (firstTask.fromLang, firstTask.toLang)
-                } else {
-                    return nil
-                }
-            }
-            
-            if let firstTaskLanguagePair {
-                if let configuration = self.configuration, configuration.source?.languageCode?.identifier == firstTaskLanguagePair.0, configuration.target?.languageCode?.identifier == firstTaskLanguagePair.1 {
-                    self.configuration?.invalidate()
-                } else {
-                    self.configuration = .init(
-                        source: Locale.Language(identifier: firstTaskLanguagePair.0),
-                        target: Locale.Language(identifier: firstTaskLanguagePair.1)
-                    )
-                }
-            }
+    private func scheduleNext() {
+        let pending = self.taskContainer.with { container in
+            return container.activeId == nil ? container.tasks.first : nil
         }
+        guard let pending else { return }
+        let source = Locale.Language(identifier: pending.fromLang)
+        let target = Locale.Language(identifier: pending.toLang)
+        if self.configuration?.source == source, self.configuration?.target == target {
+            self.configuration?.invalidate()
+        } else {
+            self.configuration = .init(source: source, target: target)
+        }
+    }
+
+    var body: some View {
+        let configuredSource = self.configuration?.source
+        let configuredTarget = self.configuration?.target
+        return Text("ABC")
+        .onChange(of: self.externalCondition.shouldInvalidate) { _ in self.scheduleNext() }
         .translationTask(self.configuration, action: { session in
-            var task: ExperimentalInternalTranslationServiceImpl.TranslationTask?
-            task = self.taskContainer.with { taskContainer -> ExperimentalInternalTranslationServiceImpl.TranslationTask? in
-                if !taskContainer.tasks.isEmpty {
-                    return taskContainer.tasks.removeFirst()
-                } else {
-                    return nil
-                }
+            let task = self.taskContainer.with { container -> ExperimentalInternalTranslationServiceImpl.TranslationTask? in
+                guard container.activeId == nil, let first = container.tasks.first,
+                      configuredSource == Locale.Language(identifier: first.fromLang),
+                      configuredTarget == Locale.Language(identifier: first.toLang) else { return nil }
+                container.activeId = first.id
+                return container.tasks.removeFirst()
             }
-            
-            guard let task else {
-                return
+            guard let task else { return }
+            defer {
+                self.taskContainer.with { $0.activeId = nil }
+                self.scheduleNext()
             }
-            
             do {
                 var nextClientIdentifier: Int = 0
                 var clientIdentifierMap: [String: AnyHashable] = [:]
@@ -312,7 +309,22 @@ private struct TranslationViewImpl: View {
                     return TranslationSession.Request(sourceText: value, clientIdentifier: "\(id)")
                 }
                 
-                let responses = try await session.translations(from: translationRequests)
+                let selectedSession: TranslationSession
+                if task.installedOnly {
+                    let source = Locale.Language(identifier: task.fromLang)
+                    let target = Locale.Language(identifier: task.toLang)
+                    guard await LanguageAvailability().status(from: source, to: target) == .installed else {
+                        throw CancellationError()
+                    }
+                    if #available(iOS 26.0, *) {
+                        selectedSession = TranslationSession(installedSource: source, target: target)
+                    } else {
+                        selectedSession = session
+                    }
+                } else {
+                    selectedSession = session
+                }
+                let responses = try await selectedSession.translations(from: translationRequests)
                 var resultMap: [AnyHashable: String] = [:]
                 for response in responses {
                     if let clientIdentifier = response.clientIdentifier, let originalKey = clientIdentifierMap[clientIdentifier] {
@@ -321,28 +333,8 @@ private struct TranslationViewImpl: View {
                 }
                 
                 task.completion(resultMap)
-            } catch let e {
-                print("Translation error: \(e)")
+            } catch {
                 task.completion(nil)
-            }
-            
-            let firstTaskLanguagePair = self.taskContainer.with { taskContainer -> (String, String)? in
-                if let firstTask = taskContainer.tasks.first {
-                    return (firstTask.fromLang, firstTask.toLang)
-                } else {
-                    return nil
-                }
-            }
-            
-            if let firstTaskLanguagePair {
-                if let configuration = self.configuration, configuration.source?.languageCode?.identifier == firstTaskLanguagePair.0, configuration.target?.languageCode?.identifier == firstTaskLanguagePair.1 {
-                    self.configuration?.invalidate()
-                } else {
-                    self.configuration = .init(
-                        source: Locale.Language(identifier: firstTaskLanguagePair.0),
-                        target: Locale.Language(identifier: firstTaskLanguagePair.1)
-                    )
-                }
             }
         })
     }
@@ -355,19 +347,22 @@ public final class ExperimentalInternalTranslationServiceImpl: ExperimentalInter
         let texts: [AnyHashable: String]
         let fromLang: String
         let toLang: String
+        let installedOnly: Bool
         let completion: ([AnyHashable: String]?) -> Void
         
-        init(id: Int, texts: [AnyHashable: String], fromLang: String, toLang: String, completion: @escaping ([AnyHashable: String]?) -> Void) {
+        init(id: Int, texts: [AnyHashable: String], fromLang: String, toLang: String, installedOnly: Bool, completion: @escaping ([AnyHashable: String]?) -> Void) {
             self.id = id
             self.texts = texts
             self.fromLang = fromLang
             self.toLang = toLang
+            self.installedOnly = installedOnly
             self.completion = completion
         }
     }
     
     fileprivate final class TranslationTaskContainer {
         var tasks: [TranslationTask] = []
+        var activeId: Int?
         
         init() {
         }
@@ -390,19 +385,26 @@ public final class ExperimentalInternalTranslationServiceImpl: ExperimentalInter
             view.addSubview(self.hostingController.view)
         }
         
-        func translate(texts: [AnyHashable: String], fromLang: String, toLang: String, onResult: @escaping ([AnyHashable: String]?) -> Void) -> Disposable {
+        func translate(texts: [AnyHashable: String], fromLang: String, toLang: String, installedOnly: Bool, onResult: @escaping ([AnyHashable: String]?) -> Void) -> Disposable {
             let id = self.nextId
             self.nextId += 1
-            self.taskContainer.with { taskContainer in
+            let admitted = self.taskContainer.with { taskContainer -> Bool in
+                if installedOnly && taskContainer.tasks.count >= 8 { return false }
                 taskContainer.tasks.append(TranslationTask(
                     id: id,
                     texts: texts,
                     fromLang: fromLang,
                     toLang: toLang,
+                    installedOnly: installedOnly,
                     completion: { result in
                         onResult(result)
                     }
                 ))
+                return true
+            }
+            guard admitted else {
+                onResult(nil)
+                return EmptyDisposable
             }
             self.taskTrigger.shouldInvalidate += 1
             
@@ -411,9 +413,12 @@ public final class ExperimentalInternalTranslationServiceImpl: ExperimentalInter
                     guard let self else {
                         return
                     }
-                    self.taskContainer.with { taskContainer in
+                    let shouldReschedule = self.taskContainer.with { taskContainer -> Bool in
+                        let wasFirst = taskContainer.tasks.first?.id == id
                         taskContainer.tasks.removeAll(where: { $0.id == id })
+                        return wasFirst && taskContainer.activeId == nil
                     }
+                    if shouldReschedule { self.taskTrigger.shouldInvalidate += 1 }
                 }
             }
         }
@@ -429,12 +434,35 @@ public final class ExperimentalInternalTranslationServiceImpl: ExperimentalInter
     
     public func translate(texts: [AnyHashable: String], fromLang: String, toLang: String) -> Signal<[AnyHashable: String]?, NoError> {
         return self.impl.signalWith { impl, subscriber in
-            return impl.translate(texts: texts, fromLang: fromLang, toLang: toLang, onResult: { result in
+            return impl.translate(texts: texts, fromLang: fromLang, toLang: toLang, installedOnly: false, onResult: { result in
                 subscriber.putNext(result)
                 subscriber.putCompletion()
             })
         }
     }
+    public func translateOnDevice(texts: [AnyHashable: String], fromLang: String, toLang: String, allowDownloads: Bool) -> Signal<[AnyHashable: String]?, NoError> {
+        return self.impl.signalWith { impl, subscriber in
+            return impl.translate(texts: texts, fromLang: fromLang, toLang: toLang, installedOnly: !allowDownloads, onResult: { result in
+                subscriber.putNext(result)
+                subscriber.putCompletion()
+            })
+        }
+    }
+}
+
+public func jerkgramTranslateText(context: AccountContext, text: String, entities: [MessageTextEntity], fromLang: String?, toLang: String, localOnly: Bool) -> Signal<(String, [MessageTextEntity]), TelegramCore.TranslationError> {
+    if #available(iOS 18.0, *), engineExperimentalInternalTranslationService == nil, let hostView = context.sharedContext.mainWindow?.hostView {
+        engineExperimentalInternalTranslationService = ExperimentalInternalTranslationServiceImpl(view: hostView.containerView)
+    }
+    let language: String?
+    if let fromLang, !fromLang.isEmpty, fromLang != "und", fromLang != "auto" {
+        language = fromLang
+    } else {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(String(text.prefix(256)))
+        language = recognizer.dominantLanguage.map { normalizeTranslationLanguage($0.rawValue) }
+    }
+    return context.account.jerkgramTranslateText(text, entities: entities, fromLang: language, toLang: toLang, localOnly: localOnly)
 }
 
 func alternativeTranslateText(text: String, fromLang: String?, toLang: String) -> Signal<(String, [MessageTextEntity])?, TelegramCore.TranslationError> {

@@ -35,6 +35,7 @@ private final class DataAndStorageControllerArguments {
     let openIntents: () -> Void
     let toggleSensitiveContent: (Bool) -> Void
     let toggleHideSponsoredContent: (Bool) -> Void
+    let openLocalBalance: (JerkgramVisualCurrency) -> Void
     let updatePrivacy: (JerkgramPrivacySetting, Bool) -> Void
 
     init(
@@ -52,6 +53,7 @@ private final class DataAndStorageControllerArguments {
         openIntents: @escaping () -> Void,
         toggleSensitiveContent: @escaping (Bool) -> Void,
         toggleHideSponsoredContent: @escaping (Bool) -> Void,
+        openLocalBalance: @escaping (JerkgramVisualCurrency) -> Void,
         updatePrivacy: @escaping (JerkgramPrivacySetting, Bool) -> Void
     ) {
         self.openStorageUsage = openStorageUsage
@@ -68,6 +70,7 @@ private final class DataAndStorageControllerArguments {
         self.openIntents = openIntents
         self.toggleSensitiveContent = toggleSensitiveContent
         self.toggleHideSponsoredContent = toggleHideSponsoredContent
+        self.openLocalBalance = openLocalBalance
         self.updatePrivacy = updatePrivacy
     }
 }
@@ -132,6 +135,7 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
     
     case connectionHeader(PresentationTheme, String)
     case connectionProxy(PresentationTheme, String, String)
+    case localBalance(JerkgramVisualCurrency, String)
     case hideSponsoredContent(String, Bool)
     case jerkgramPrivacy(Int, JerkgramPrivacySetting, String, Bool)
     
@@ -153,7 +157,7 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 return DataAndStorageSection.sensitiveContent.rawValue
             case .connectionHeader, .connectionProxy:
                 return DataAndStorageSection.connection.rawValue
-            case .hideSponsoredContent, .jerkgramPrivacy:
+            case .hideSponsoredContent, .jerkgramPrivacy, .localBalance:
                 return DataAndStorageSection.jerkgramContent.rawValue
         }
     }
@@ -208,6 +212,8 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 return 39
             case .hideSponsoredContent:
                 return 40
+            case let .localBalance(currency, _):
+                return currency == .stars ? 90 : 91
             case let .jerkgramPrivacy(index, _, _, _):
                 return 41 + index
         }
@@ -347,6 +353,11 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 } else {
                     return false
                 }
+            case let .localBalance(currency, title):
+                if case let .localBalance(other, otherTitle) = rhs {
+                    return currency == other && title == otherTitle
+                }
+                return false
             case let .jerkgramPrivacy(lhsIndex, lhsSetting, lhsText, lhsValue):
                 if case let .jerkgramPrivacy(rhsIndex, rhsSetting, rhsText, rhsValue) = rhs {
                     return lhsIndex == rhsIndex && lhsSetting == rhsSetting && lhsText == rhsText && lhsValue == rhsValue
@@ -458,6 +469,9 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
             case let .connectionHeader(_, text):
                 return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+            case let .localBalance(currency, title):
+                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "",
+                    sectionId: self.section, style: .blocks, action: { arguments.openLocalBalance(currency) })
             case let .jerkgramPrivacy(_, setting, text, value):
                 return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, enableInteractiveChanges: false, sectionId: self.section, style: .blocks, updated: { value in
                     arguments.updatePrivacy(setting, value)
@@ -715,11 +729,18 @@ private func dataAndStorageControllerEntries(context: AccountContext, state: Dat
                 (.showArchivedDeleted, "Show deleted messages", "Показывать удалённые сообщения"),
                 (.archiveEdits, "Save edit history", "Сохранять историю редактирования"),
                 (.showArchivedEdits, "Show edit history", "Показывать историю редактирования"),
-                (.portableReply, "Quote archived replies", "Цитировать удалённые сообщения в ответах")
+                (.portableReply, "Quote archived replies", "Цитировать удалённые сообщения в ответах"),
+                (.localPremium, "Local Premium", "Локальный Premium"),
+                (.savedTags, "Local Saved Messages tags", "Локальные теги Избранного"),
+                (.enhancedTranslation, "Enhanced translation", "Расширенный перевод"),
+                (.onDeviceTranslation, "Translate only on this device", "Переводить только на устройстве"),
+                (.movableAllChats, "Move the All Chats folder", "Перемещать папку «Все»")
             ]
             for (index, option) in options.enumerated() {
                 entries.append(.jerkgramPrivacy(index, option.0, isRussian ? option.2 : option.1, privacy[option.0]))
             }
+            entries.append(.localBalance(.stars, isRussian ? "Локальный баланс Stars" : "Local Stars balance"))
+            entries.append(.localBalance(.gram, isRussian ? "Локальный баланс GRAM" : "Local GRAM balance"))
         }
     }
         
@@ -977,6 +998,10 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
         // A tap belongs to this controller's account. The transaction can
         // finish after dismissal without being redirected to another account.
         let _ = setJerkgramHideSponsoredContent(account: context.account, enabled: value).start()
+    }, openLocalBalance: { currency in
+        let _ = (context.account.jerkgramVisualBalances |> take(1) |> deliverOnMainQueue).startStandalone(next: { settings in
+            pushControllerImpl?(jerkgramVisualBalanceEditor(context: context, currency: currency, stored: settings[currency]))
+        })
     }, updatePrivacy: { setting, value in
         let _ = context.account.setJerkgramPrivacy(setting, enabled: value).start()
     })

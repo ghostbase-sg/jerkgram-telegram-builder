@@ -471,13 +471,17 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
             self.presentationDataValue.get(),
             self.applyingCode.get(),
             revealedCode.get(),
-            self.isEditing.get()
-        ).start(next: { [weak self] localizationListState, peer, sharedData, presentationData, applyingCode, revealedCode, isEditing in
+            self.isEditing.get(),
+            context.account.jerkgramPrivacySettings
+            |> map { $0?[.localPremium] == true && $0?[.enhancedTranslation] == true }
+            |> distinctUntilChanged
+        ).start(next: { [weak self] localizationListState, peer, sharedData, presentationData, applyingCode, revealedCode, isEditing, enhancedTranslation in
             guard let strongSelf = self else {
                 return
             }
             
             let isPremium = peer?.isPremium ?? false
+            let canTranslateEntireChat = isPremium || enhancedTranslation
                         
             var entries: [LanguageListEntry] = []
             var activeLanguageCode: String?
@@ -491,7 +495,7 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
             var ignoredLanguages: [String] = []
             if let translationSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.translationSettings]?.get(TranslationSettings.self) {
                 showTranslate = translationSettings.showTranslate
-                translateChats = isPremium ? translationSettings.translateChats : false
+                translateChats = canTranslateEntireChat && translationSettings.translateChats
                 if let languages = translationSettings.ignoredLanguages {
                     ignoredLanguages = languages
                 } else {
@@ -526,14 +530,14 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
             if !localizationListState.availableOfficialLocalizations.isEmpty {
                 strongSelf.currentListState = localizationListState
                 
-                if translateButtonAvailable || chatTranslationAvailable {
+                if translateButtonAvailable || chatTranslationAvailable || enhancedTranslation {
                     entries.append(.translateTitle(text: presentationData.strings.Localization_TranslateMessages.uppercased()))
                     
-                    if translateButtonAvailable {
+                    if translateButtonAvailable || enhancedTranslation {
                         entries.append(.translate(text: presentationData.strings.Localization_ShowTranslate, value: showTranslate))
                     }
-                    if chatTranslationAvailable {
-                        entries.append(.translateEntire(text: presentationData.strings.Localization_TranslateEntireChat, value: translateChats, locked: !isPremium))
+                    if chatTranslationAvailable || enhancedTranslation {
+                        entries.append(.translateEntire(text: presentationData.strings.Localization_TranslateEntireChat, value: translateChats, locked: !canTranslateEntireChat))
                     }
                     
                     var value = ""

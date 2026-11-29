@@ -385,6 +385,7 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                                               current.masterDatacenterId == authorizedState.masterDatacenterId else { return nil }
                                         let phone = (transaction.getPeer(authorizedState.peerId) as? TelegramUser)?.phone
                                         JerkgramArchivePostbox.bootstrapLegacyRetention(transaction, owner: authorizedState.peerId, testing: authorizedState.isTestingEnvironment, supplementary: supplementary)
+                                        JerkgramVisualBalances.bootstrap(transaction: transaction, peerId: authorizedState.peerId, testing: authorizedState.isTestingEnvironment, supplementary: supplementary)
                                         let privacy = JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: id, peerId: authorizedState.peerId, testing: authorizedState.isTestingEnvironment, supplementary: supplementary)
                                         return (phone, privacy)
                                     }

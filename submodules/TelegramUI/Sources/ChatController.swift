@@ -244,6 +244,8 @@ struct ScrolledToMessageId: Equatable {
 }
 
 public final class ChatControllerImpl: TelegramBaseController, ChatController, GalleryHiddenMediaTarget, UIDropInteractionDelegate {    
+    var jerkgramHistoryFilterRequestGeneration: UInt64 = 0
+    private var savedTagsPolicyDisposable: Disposable?
     var validLayout: ContainerViewLayout?
     
     public weak var parentController: ViewController?
@@ -770,6 +772,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.moreBarButton.isUserInteractionEnabled = true
         
         super.init(context: context, navigationBarPresentationData: navigationBarPresentationData)
+        if chatLocation.peerId == context.account.peerId {
+            self.savedTagsPolicyDisposable = (context.account.jerkgramPrivacySettings
+            |> map { ($0?[.localPremium] == true) && ($0?[.savedTags] == true) }
+            |> distinctUntilChanged
+            |> deliverOnMainQueue).start(next: { [weak self] enabled in
+                guard let self, self.isNodeLoaded else { return }
+                self.updateChatPresentationInterfaceState(transition: .immediate, interactive: false, force: true, { state in
+                    return !enabled && state.historyFilter?.localSavedTagId != nil ? state.updatedHistoryFilter(nil) : state
+                })
+            })
+        }
+
         
         self._hasGlassStyle = true
         
@@ -4598,7 +4612,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                             break
                         }
                         
-                        if useSystemTranslation {
+                        if useSystemTranslation && !context.account.jerkgramOnDeviceTranslationEnabled && (!canCopy || !context.account.jerkgramEnhancedTranslationEnabled || context.isPremium) {
                             presentTranslateScreen(
                                 context: context,
                                 text: text.string,
@@ -4624,7 +4638,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         } else {
                             self.push(await TextProcessingScreen(
                                 context: self.context,
-                                mode: .translate(fromLanguage: language, applyResult: nil),
+                                mode: .translate(fromLanguage: language, applyResult: nil, localOnly: context.account.jerkgramEnhancedTranslationEnabled && (!canCopy || self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat)),
                                 inputText: .plain(text: text.string, entities: entities ?? []),
                                 copyResult: canCopy ? { [weak self] text in
                                     guard let self else {
@@ -7209,6 +7223,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     deinit {
+        self.savedTagsPolicyDisposable?.dispose()
         let _ = ChatControllerCount.modify { value in
             return value - 1
         }

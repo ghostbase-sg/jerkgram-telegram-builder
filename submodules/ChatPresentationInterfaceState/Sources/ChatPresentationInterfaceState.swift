@@ -410,15 +410,38 @@ public final class ChatPresentationInterfaceState: Equatable {
     }
     
     public struct HistoryFilter: Equatable {
-        public var customTag: MemoryBuffer
+        public enum Domain: Equatable {
+            case cloudReaction(MemoryBuffer)
+            case localSavedTag(String)
+        }
+        public var domain: Domain
         public var isActive: Bool
-        
+        public var customTag: MemoryBuffer? {
+            if case let .cloudReaction(tag) = self.domain { return tag }
+            return nil
+        }
+        public var localSavedTagId: String? {
+            if case let .localSavedTag(id) = self.domain { return id }
+            return nil
+        }
         public init(customTag: MemoryBuffer, isActive: Bool) {
-            self.customTag = customTag
+            self.domain = .cloudReaction(customTag)
+            self.isActive = isActive
+        }
+        public init(localSavedTagId: String, isActive: Bool = true) {
+            self.domain = .localSavedTag(localSavedTagId)
             self.isActive = isActive
         }
     }
-    
+
+    public var hasLocalSavedTags: Bool {
+        guard self.chatLocation.peerId == self.accountPeerId, self.chatLocation.threadId == nil else { return false }
+        switch self.subject {
+        case nil, .message: return true
+        default: return false
+        }
+    }
+
     public final class ReportReasonData: Equatable {
         public let title: String
         public let option: Data
@@ -1614,6 +1637,7 @@ public func canBypassRestrictions(chatPresentationInterfaceState: ChatPresentati
 }
 
 public func canSendMessagesToChat(_ state: ChatPresentationInterfaceState) -> Bool {
+    if jerkgramIsRetainedExcludedChat(state.renderedPeer?.peer) { return false }
     if let peer = state.renderedPeer?.peer {
         let canBypassRestrictions = canBypassRestrictions(chatPresentationInterfaceState: state)
         if canSendMessagesToPeer(EnginePeer(peer), ignoreDefault: canBypassRestrictions) {
@@ -1637,6 +1661,7 @@ public func canSendMessagesToChat(_ state: ChatPresentationInterfaceState) -> Bo
 }
 
 public func canSendReactionsToChat(_ state: ChatPresentationInterfaceState) -> Bool {
+    if jerkgramIsRetainedExcludedChat(state.renderedPeer?.peer) { return false }
     if let peer = state.renderedPeer?.peer {
         let canBypassRestrictions = canBypassRestrictions(chatPresentationInterfaceState: state)
         return canSendReactionsToPeer(EnginePeer(peer), ignoreDefault: canBypassRestrictions)

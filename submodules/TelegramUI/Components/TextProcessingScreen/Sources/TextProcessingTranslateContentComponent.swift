@@ -54,7 +54,7 @@ func localizedLanguageName(strings: PresentationStrings, language: String, kind:
 
 final class TextProcessingTranslateContentComponent: Component {
     enum Mode: Equatable {
-        case translate(ignoredLanguages: [String])
+        case translate(ignoredLanguages: [String], localOnly: Bool, mayUseEnhancedCloud: Bool)
         case stylize(isComposeWithAI: Bool)
         case fix
         case preview(from: ComposedRichMessage?, to: ComposedRichMessage?, authorPeer: EnginePeer?, userCount: Int, isRequesting: Bool)
@@ -238,7 +238,26 @@ final class TextProcessingTranslateContentComponent: Component {
                 let mappedMode: TelegramComposeAIMessageMode?
                 
                 switch component.mode {
-                case .translate:
+                case let .translate(_, localOnly, mayUseEnhancedCloud):
+                    let account = component.context.account
+                    let strictLocal = localOnly || account.jerkgramOnDeviceTranslationEnabled
+                    if strictLocal || (account.jerkgramEnhancedTranslationEnabled && !component.context.isPremium && mayUseEnhancedCloud && component.externalState.style == .neutral && !component.externalState.emojify) {
+                        guard case let .plain(text, entities) = component.inputText else { return }
+                        component.externalState.isProcessing = true
+                        self.processDisposable = (jerkgramTranslateText(context: component.context, text: text, entities: entities, fromLang: component.externalState.sourceLanguage, toLang: result.language, localOnly: strictLocal)
+                        |> deliverOnMainQueue).start(next: { [weak self, weak externalState = component.externalState] text, entities in
+                            guard let self, let externalState, self.component?.externalState === externalState else { return }
+                            externalState.isProcessing = false
+                            externalState.result = (result.language, .plain(text: text, entities: entities), [])
+                            if !self.isUpdating { self.state?.updated(transition: .spring(duration: 0.4)) }
+                        }, error: { [weak self, weak externalState = component.externalState] error in
+                            guard let self, let externalState, self.component?.externalState === externalState else { return }
+                            externalState.isProcessing = false
+                            if case .limitExceeded = error { externalState.nonPremiumFloodTriggered = true }
+                            if !self.isUpdating { self.state?.updated(transition: .spring(duration: 0.4)) }
+                        })
+                        return
+                    }
                     mappedMode = .translate(toLanguage: result.language, emojify: component.externalState.emojify, style: component.externalState.style)
                 case .stylize:
                     if case let .stylize(isComposeWithAI) = component.mode, isComposeWithAI {
@@ -356,7 +375,7 @@ final class TextProcessingTranslateContentComponent: Component {
             
             if component.externalState.result == nil {
                 switch component.mode {
-                case let .translate(ignoredLanguages):
+                case let .translate(ignoredLanguages, _, _):
                     var baseLang = component.strings.baseLanguageCode
                     let rawSuffix = "-raw"
                     if baseLang.hasSuffix(rawSuffix) {

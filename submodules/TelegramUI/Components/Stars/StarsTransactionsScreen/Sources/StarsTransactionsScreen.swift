@@ -153,6 +153,7 @@ final class StarsTransactionsScreenComponent: Component {
         private var ignoreScrolling: Bool = false
         
         private var stateDisposable: Disposable?
+        private var visualBalance: StarsAmount?
         private var starsState: StarsContext.State?
         
         private var revenueStateDisposable: Disposable?
@@ -393,12 +394,13 @@ final class StarsTransactionsScreenComponent: Component {
             let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
             
             if self.stateDisposable == nil {
-                self.stateDisposable = (component.starsContext.state
-                |> deliverOnMainQueue).start(next: { [weak self] state in
+                let visualBalances = component.starsContext.ton || component.starsContext !== component.context.starsContext ? Signal<JerkgramVisualBalances, NoError>.single(JerkgramVisualBalances()) : component.context.account.jerkgramVisualBalances
+                self.stateDisposable = combineLatest(queue: .mainQueue(), component.starsContext.state, visualBalances).start(next: { [weak self] state, visual in
                     guard let self else {
                         return
                     }
                     self.starsState = state
+                    self.visualBalance = visual.displayedStars
                     
                     if !self.isUpdating {
                         self.state?.updated()
@@ -610,7 +612,7 @@ final class StarsTransactionsScreenComponent: Component {
             if component.starsContext.ton {
                 formattedBalance = formatTonAmountText(self.starsState?.balance.value ?? 0, dateTimeFormat: environment.dateTimeFormat)
             } else {
-                formattedBalance = formatStarsAmountText(self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
+                formattedBalance = formatStarsAmountText(self.visualBalance ?? self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
             }
             let smallLabelFont = Font.regular(11.0)
             let labelFont = Font.semibold(14.0)
@@ -809,7 +811,7 @@ final class StarsTransactionsScreenComponent: Component {
                             theme: environment.theme,
                             strings: environment.strings,
                             dateTimeFormat: environment.dateTimeFormat,
-                            count: self.starsState?.balance ?? StarsAmount.zero,
+                            count: self.visualBalance ?? self.starsState?.balance ?? StarsAmount.zero,
                             currency: component.starsContext.ton ? .ton : .stars,
                             rate: nil,
                             actionTitle: component.starsContext.ton ? environment.strings.Ton_WithdrawViaFragment : (withdrawAvailable ? environment.strings.Stars_Intro_BuyShort : environment.strings.Stars_Intro_Buy),
