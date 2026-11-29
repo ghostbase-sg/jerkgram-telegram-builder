@@ -67,6 +67,9 @@ jobs:
       - name: Verify portable policy with Swift
         shell: bash
         run: bash tools/jerkgram-next/scripts/test-portable-swift.sh
+      - name: Verify compile graph audit regressions
+        shell: bash
+        run: python3 -B -m unittest discover -s tools/jerkgram-next/tests -p test_probe_action_audit.py
       - name: Verify the pinned Bazel binary
         shell: bash
         run: |
@@ -172,7 +175,8 @@ jobs:
             'deps(set(//submodules/TelegramCore:TelegramCore //submodules/SettingsUI:SettingsUI //submodules/TelegramUI:TelegramUI))' --include_aspects \
             > "$RUNNER_TEMP/jerkgram-next-actions.json"
           python3 tools/jerkgram-next/scripts/audit_probe_actions.py \
-            "$RUNNER_TEMP/jerkgram-next-actions.json" "$RUNNER_TEMP/jerkgram-next-action-keys.json"
+            "$RUNNER_TEMP/jerkgram-next-actions.json" "$RUNNER_TEMP/jerkgram-next-action-keys.json" \
+            --external-root "$("${bazel[@]}" info output_base)/external"
       - name: Restore synthetic library compile results
         id: compile-cache
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -190,6 +194,7 @@ jobs:
           source tools/jerkgram-next/scripts/reconstruction-probe-env.sh
           python3 tools/jerkgram-next/scripts/audit_probe_actions.py \
             "$RUNNER_TEMP/jerkgram-next-actions.json" "$RUNNER_TEMP/jerkgram-next-action-keys.json" \
+            --external-root "$("${bazel[@]}" info output_base)/external" \
             --previous "$RUNNER_TEMP/jerkgram-next-previous-action-keys.json"
           "${bazel[@]}" build "${compile_flags[@]}" \
             --disk_cache="$RUNNER_TEMP/jerkgram-next-probe-disk-cache" \
