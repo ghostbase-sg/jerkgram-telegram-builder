@@ -60,3 +60,13 @@ Swift 6.2.1 на Linux выполнил 40 portable проверок и разо
 Run `46262429476` завершил Bazel aquery по трём целям и остановился на проверке входов из-за публичного `pip/_vendor/certifi/cacert.pem` в hermetic CPython. Компиляция и XCTest не начались. Классификатор допускает два конкретных внешних пути при совпадении SHA-256 и отсутствии пути среди outputs. Бандлы сверены с закреплённым CPython 3.11.14 ARM64 и wheel pip 24.0. Публичный Apple WWDR и профили проекта остаются материалами signing и блокируются в compile-only graph.
 
 Локально прошли 15 Python-тестов, включая 4 regression-группы, проверка на фактических байтах бандлов и YAML/Bash. Полный macOS action graph проверяет повторный [run 46264036889](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46264036889), SHA `059368fc81433735c223b82d0e2f6ed9274e8c2a`, только `next/reconstruction-probes`. При записи run выполнялся. Runtime не менялся.
+
+## Phase 5B — Storage & Message Reconstruction
+
+Владелец исключил Time Machine из Next, включая интерфейс, поиск, индексы, настройки и ресурсы. Обновлены Architecture V2, AGENTS и Functional Parity. Legacy данные сохраняются. CI используется только для крупных контрольных точек по отдельному разрешению. Последнее подтверждённое падение по Certifi в run `46262429476` зафиксировано выше. Phase 5B не трогала проверку CI и не запускала workflow.
+
+Runtime `f6189bddc7eb71152b182f9c127fe222030cb21c`: явные cloud deletions и edit history пишутся в Account Postbox, локальное медиа хранится в пределах бюджета. Добавлены чтение удалённых сообщений в конкретном чате, меню версий сообщения, Portable Reply и импорт текстовых событий из ZIP V2/JSONL. Legacy файл остаётся у пользователя. [Решение и границы хранения](docs/jerkgram-next/phase-5b-storage.md)
+
+Проверено локально: 55 portable Swift checks (15 новых), 16 Swift-файлов прошли parser; 15 Python-тестов, включая имеющиеся сценарии протокола. Написан XCTest для записи в Postbox совместно с удалением и идемпотентности replay. iOS-компиляция, XCTest, IPA и проверки пользовательских данных не выполнялись.
+
+Открыты: штатные удаления вне explicit replay, отображение tombstone в истории, per-chat overrides, история медиа за пределами текущего лимита, миграция нативных legacy attributes, полный backup/export и визуальная приёмка. Следующее продолжение Phase 5B — покрыть native подтверждения удаления и недостающие поверхности совместимости, затем проверять Postbox на устройстве при разрешённом большом gate.
