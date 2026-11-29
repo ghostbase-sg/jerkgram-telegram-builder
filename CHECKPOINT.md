@@ -54,3 +54,9 @@ Builder, только `next/reconstruction-probes`. Опубликованный
 Swift 6.2.1 на Linux выполнил 40 portable проверок и разобрал 8 изменённых Swift-файлов. Пинованный launcher проверен на синтетическом UDID и пропуске двух suites при помощи stub xctestrunner. В CI та же проверка использует UDID реально созданного и загруженного симулятора до компиляции. Новый cache namespace `jerkgram-reconstruction-synthetic-v2`, запись кэша до XCTest. YAML, shell и Git diff проверены локально.
 
 Дальше проверить результат именно run `46262429476`, три compile targets, пять поимённых passing XCTest и состояние сохранения cache. Visual Parity, Functional Parity и Native Engine Preservation остаются критериями приёмки. Phase 5A ждёт iOS-проверки и продуктового тестирования на устройстве.
+
+### Восстановление аудита compile graph
+
+Run `46262429476` завершил Bazel aquery по трём целям и остановился на проверке входов из-за публичного `pip/_vendor/certifi/cacert.pem` в hermetic CPython. Компиляция и XCTest не начались. Классификатор допускает два конкретных внешних пути при совпадении SHA-256 и отсутствии пути среди outputs. Бандлы сверены с закреплённым CPython 3.11.14 ARM64 и wheel pip 24.0. Публичный Apple WWDR и профили проекта остаются материалами signing и блокируются в compile-only graph.
+
+Локально прошли 15 Python-тестов, включая 4 regression-группы, проверка на фактических байтах бандлов и YAML/Bash. Полный macOS action graph проверяет повторный [run 46264036889](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46264036889), SHA `059368fc81433735c223b82d0e2f6ed9274e8c2a`, только `next/reconstruction-probes`. При записи run выполнялся. Runtime не менялся.
