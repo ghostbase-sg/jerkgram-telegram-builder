@@ -142,21 +142,24 @@ private func actionFromActivity(_ activity: PeerInputActivity?) -> Api.SendMessa
 }
 
 private func requestActivity(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64?, activity: PeerInputActivity?, jerkgramPrivacy: JerkgramAccountPrivacy?) -> Signal<Void, NoError> {
-    if let jerkgramPrivacy {
-        guard let settings = jerkgramPrivacy.snapshot else { return .complete() }
-        let setting: JerkgramPrivacySetting?
-        switch activity {
-        case .typingText: setting = .typing
-        case .recordingVoice, .recordingInstantVideo: setting = .recording
-        case .uploadingFile, .uploadingPhoto, .uploadingVideo, .uploadingInstantVideo: setting = .uploading
-        case .choosingSticker: setting = .stickers
-        case .playingGame: setting = .games
-        case .interactingWithEmoji, .seeingEmojiInteraction: setting = .emoji
-        case .speakingInGroupCall, nil: setting = nil
-        }
-        if let setting, settings[setting] { return .complete() }
+    let setting: JerkgramPrivacySetting?
+    switch activity {
+    case .typingText: setting = .typing
+    case .recordingVoice, .recordingInstantVideo: setting = .recording
+    case .uploadingFile, .uploadingPhoto, .uploadingVideo, .uploadingInstantVideo: setting = .uploading
+    case .choosingSticker: setting = .stickers
+    case .playingGame: setting = .games
+    case .interactingWithEmoji, .seeingEmojiInteraction: setting = .emoji
+    case .speakingInGroupCall, nil: setting = nil
     }
+    func isAllowed() -> Bool {
+        guard let jerkgramPrivacy else { return true }
+        guard let settings = jerkgramPrivacy.snapshot else { return false }
+        return setting.map { !settings[$0] } ?? true
+    }
+    guard isAllowed() else { return .complete() }
     return postbox.transaction { transaction -> Signal<Void, NoError> in
+        guard isAllowed() else { return .complete() }
         if let peer = transaction.getPeer(peerId) {
             if peerId == accountPeerId {
                 return .complete()

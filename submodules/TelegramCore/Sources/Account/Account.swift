@@ -378,12 +378,17 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                                             return .unauthorized(UnauthorizedAccount(accountManager: accountManager, networkArguments: networkArguments, id: id, rootPath: rootPath, basePath: path, testingEnvironment: unauthorizedState.isTestingEnvironment, postbox: postbox, network: network, shouldKeepAutoConnection: shouldKeepAutoConnection))
                                         }
                                 case let authorizedState as AuthorizedAccountState:
-                                    return postbox.transaction { transaction -> (String?, JerkgramPrivacySettings) in
+                                    return postbox.transaction { transaction -> (String?, JerkgramPrivacySettings)? in
+                                        guard let current = transaction.getState() as? AuthorizedAccountState,
+                                              current.peerId == authorizedState.peerId,
+                                              current.isTestingEnvironment == authorizedState.isTestingEnvironment,
+                                              current.masterDatacenterId == authorizedState.masterDatacenterId else { return nil }
                                         let phone = (transaction.getPeer(authorizedState.peerId) as? TelegramUser)?.phone
                                         let privacy = JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: id, peerId: authorizedState.peerId, testing: authorizedState.isTestingEnvironment, supplementary: supplementary)
                                         return (phone, privacy)
                                     }
-                                    |> mapToSignal { phoneNumber, privacy in
+                                    |> mapToSignal { bootstrap -> Signal<AccountResult, NoError> in
+                                        guard let (phoneNumber, privacy) = bootstrap else { return .complete() }
                                         return initializedNetwork(accountId: id, arguments: networkArguments, supplementary: supplementary, datacenterId: Int(authorizedState.masterDatacenterId), keychain: keychain, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, languageCode: localizationSettings?.primaryComponent.languageCode, proxySettings: proxySettings, networkSettings: networkSettings, networkEngine: networkEngine, phoneNumber: phoneNumber, useRequestTimeoutTimers: useRequestTimeoutTimers, appConfiguration: appConfig)
                                         |> map { network -> AccountResult in
                                             return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, initialPrivacy: privacy))

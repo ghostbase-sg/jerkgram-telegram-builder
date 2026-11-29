@@ -79,3 +79,13 @@ precondition(JerkgramPrivacySettings.visibleReactionCount(total: 9, knownBlocked
 precondition(JerkgramPrivacySettings.visibleReactionCount(total: 1, knownBlocked: 3, isSelected: false) == 0)
 precondition(JerkgramPrivacySettings.visibleReactionCount(total: 1, knownBlocked: 1, isSelected: true) == 1)
 print("Blocked author and reaction projection: 8 checks passed")
+
+let returning = JerkgramPrivacySettings.migrated(peerId: 101, isTesting: false, safeLogin: true) { legacy[$0] }
+precondition(returning[.typing] && !returning[.blockedMessages])
+let previouslyDisabled = JerkgramPrivacySettings.migrated(peerId: 202, isTesting: false, safeLogin: true) { legacy[$0] }
+precondition(!previouslyDisabled[.readMessages] && previouslyDisabled[.typing])
+let testLogin = JerkgramPrivacySettings.migrated(peerId: 101, isTesting: true, safeLogin: true) { _ in
+    fatalError("Safe Login must not import production values into testing")
+}
+precondition(testLogin[.readMessages] && testLogin[.blockedMessages])
+print("Safe Login import precedence: 3 checks passed")

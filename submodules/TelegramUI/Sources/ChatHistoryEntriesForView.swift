@@ -131,12 +131,16 @@ func jerkgramBlockedHistoryProjection(context: AccountContext, peerId: PeerId) -
         |> mapToSignal { isGroup -> Signal<Set<Int64>, NoError> in
             guard isGroup else { return .single([]) }
             let blocked = context.account.jerkgramBlockedPeersContext()
-            var requestedPageAt: Int?
+            var requestedPageAt: Int32?
             return blocked.state
             |> map { state in
-                if state.canLoadMore, !state.isLoadingMore, requestedPageAt != state.peers.count {
-                    requestedPageAt = state.peers.count
-                    Queue.mainQueue().async { [weak blocked] in blocked?.loadMore() }
+                let offset = blocked.nextPageOffset
+                if state.canLoadMore, !state.isLoadingMore, requestedPageAt != offset {
+                    requestedPageAt = offset
+                    Queue.mainQueue().async { [weak blocked] in
+                        guard let blocked, blocked.nextPageOffset == offset else { return }
+                        blocked.loadMore()
+                    }
                 }
                 return Set(state.peers.map { $0.peerId.toInt64() })
             }

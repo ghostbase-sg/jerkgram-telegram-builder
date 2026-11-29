@@ -274,6 +274,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
         }
         return inputSecretChat(postbox: postbox, peerId: peerId)
         |> mapToSignal { inputPeer -> Signal<PeerReadState, PeerReadStateValidationError> in
+            if let privacy = stateManager.jerkgramPrivacy, privacy.snapshot == nil { return .single(readState) }
             // A rejected push must not be retried: the operation is only cleared once it
             // succeeds, so a permanent rejection would loop without end. The cloud branches
             // below drop their errors the same way.
@@ -290,6 +291,9 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
     } else {
         return inputPeer(postbox: postbox, peerId: peerId)
         |> mapToSignal { inputPeer -> Signal<PeerReadState, PeerReadStateValidationError> in
+            if let privacy = stateManager.jerkgramPrivacy, privacy.snapshot?[.readMessages] != false {
+                return .single(readState)
+            }
             switch inputPeer {
             case let .inputPeerChannel(inputPeerChannelData):
                 let (channelId, accessHash) = (inputPeerChannelData.channelId, inputPeerChannelData.accessHash)

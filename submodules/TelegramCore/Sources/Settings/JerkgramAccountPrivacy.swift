@@ -80,13 +80,11 @@ final class JerkgramAccountPrivacy {
             return settings
         }
         let pending = transaction.getPreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key)?.get(JerkgramPreAuthorizationPrivacy.self)
-        let settings: JerkgramPrivacySettings
-        if let pending, pending.recordId == recordId.int64, pending.testing == testing {
-            settings = JerkgramPrivacySettings.safeLogin(enabled: pending.safeLogin)
-        } else {
-            settings = JerkgramPrivacySettings.migrated(peerId: peerId.toInt64(), isTesting: testing) { key in
-                return UserDefaults.standard.object(forKey: key) as? Bool
-            }
+        let safeLogin = pending.flatMap { intent in
+            intent.recordId == recordId.int64 && intent.testing == testing ? intent.safeLogin : nil
+        }
+        let settings = JerkgramPrivacySettings.migrated(peerId: peerId.toInt64(), isTesting: testing, safeLogin: safeLogin) { key in
+            return UserDefaults.standard.object(forKey: key) as? Bool
         }
         if !supplementary {
             self.write(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing, settings: settings)

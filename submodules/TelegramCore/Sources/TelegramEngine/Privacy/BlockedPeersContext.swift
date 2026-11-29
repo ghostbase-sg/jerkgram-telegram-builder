@@ -41,6 +41,13 @@ public final class BlockedPeersContext {
     
     private let disposable = MetaDisposable()
     private var nextOffset: Int32 = 0
+
+    /// Read on the main queue alongside state emissions. A page may advance
+    /// this offset without adding any new rendered peers.
+    public var nextPageOffset: Int32 {
+        assert(Queue.mainQueue().isCurrent())
+        return self.nextOffset
+    }
     private var requestGeneration: UInt64 = 0
 
     private struct Page {
@@ -139,7 +146,7 @@ public final class BlockedPeersContext {
                     mergedPeers.append(peer)
                 }
             }
-            self._state = BlockedPeersContextState(isLoadingMore: false, canLoadMore: page.canLoadMore, totalCount: max(mergedPeers.count, page.count), peers: mergedPeers)
+            self._state = BlockedPeersContextState(isLoadingMore: false, canLoadMore: page.canLoadMore && self.nextOffset > offset, totalCount: max(mergedPeers.count, page.count), peers: mergedPeers)
         }, completed: { [weak self] in
             guard let self, self.requestGeneration == generation, !receivedResult else { return }
             self._state = BlockedPeersContextState(isLoadingMore: false, canLoadMore: true, totalCount: self._state.totalCount, peers: self._state.peers)

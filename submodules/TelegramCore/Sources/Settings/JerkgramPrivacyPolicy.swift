@@ -45,8 +45,8 @@ public struct JerkgramPrivacySettings: Codable, Equatable {
         return settings
     }
 
-    static func migrated(peerId: Int64, isTesting: Bool, readLegacy: (String) -> Bool?) -> Self {
-        var settings = Self()
+    static func migrated(peerId: Int64, isTesting: Bool, safeLogin: Bool? = nil, readLegacy: (String) -> Bool?) -> Self {
+        var settings = safeLogin.map { Self.safeLogin(enabled: $0) } ?? Self()
         guard !isTesting else { return settings }
         for setting in JerkgramPrivacySetting.allCases {
             let key = "jerkgram.account.\(peerId).setting.jerkgram.\(setting.rawValue)"
