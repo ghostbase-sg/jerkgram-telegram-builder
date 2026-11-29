@@ -136,6 +136,7 @@ public final class AccountStateManager {
         
         let auxiliaryMethods: AccountAuxiliaryMethods
         private let ignoresShortSentMessages: Bool
+        private let jerkgramPrivacy: JerkgramAccountPrivacy?
         
         private var updateService: UpdateMessageService?
         private let updateServiceDisposable = MetaDisposable()
@@ -286,7 +287,7 @@ public final class AccountStateManager {
         /// What every replay of this account's final states needs (seam 5, `FinalStateReplayer.applyReplay`). Built
         /// from the constants above, so it is the same value whenever and wherever it is read.
         var replayer: FinalStateReplayer {
-            return FinalStateReplayer(accountManager: self.accountManager, postbox: self.postbox, accountPeerId: self.accountPeerId, encryptionProvider: self.network.encryptionProvider, auxiliaryMethods: self.auxiliaryMethods, messagesRemovedContext: self.messagesRemovedContext, storyReactionContext: self.storyReactionContext, storyRefreshContext: self.storyRefreshContext, storyViewRefreshContext: self.storyViewRefreshContext)
+            return FinalStateReplayer(accountManager: self.accountManager, postbox: self.postbox, accountPeerId: self.accountPeerId, encryptionProvider: self.network.encryptionProvider, auxiliaryMethods: self.auxiliaryMethods, messagesRemovedContext: self.messagesRemovedContext, storyReactionContext: self.storyReactionContext, storyRefreshContext: self.storyRefreshContext, storyViewRefreshContext: self.storyViewRefreshContext, jerkgramPrivacy: self.ignoresShortSentMessages ? nil : self.jerkgramPrivacy)
         }
         
         fileprivate var storyUpdatesPipe: ValuePipe<[InternalStoryUpdate]> {
@@ -372,6 +373,7 @@ public final class AccountStateManager {
             peerInputActivityManager: PeerInputActivityManager?,
             auxiliaryMethods: AccountAuxiliaryMethods,
             ignoresShortSentMessages: Bool,
+            jerkgramPrivacy: JerkgramAccountPrivacy?,
             updateConfigRequested: (() -> Void)?,
             isPremiumUpdated: (() -> Void)?,
             messagesRemovedContext: MessagesRemovedContext,
@@ -389,6 +391,7 @@ public final class AccountStateManager {
             self.shouldKeepOnlinePresence = shouldKeepOnlinePresence
             self.auxiliaryMethods = auxiliaryMethods
             self.ignoresShortSentMessages = ignoresShortSentMessages
+            self.jerkgramPrivacy = jerkgramPrivacy
             self.messagesRemovedContext = messagesRemovedContext
             self.storyReactionContext = storyReactionContext
             self.storyRefreshContext = storyRefreshContext
@@ -1191,6 +1194,7 @@ public final class AccountStateManager {
                 peerInputActivityManager: peerInputActivityManager,
                 auxiliaryMethods: auxiliaryMethods,
                 ignoresShortSentMessages: ignoresShortSentMessages,
+                jerkgramPrivacy: jerkgramPrivacy,
                 updateConfigRequested: {
                     updateConfigRequestedImpl?()
                 },

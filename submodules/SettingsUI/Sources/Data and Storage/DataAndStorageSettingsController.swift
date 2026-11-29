@@ -710,7 +710,12 @@ private func dataAndStorageControllerEntries(context: AccountContext, state: Dat
                 (.online, "Hide online status", "Скрывать статус онлайн"),
                 (.scheduledSend, "Delay outgoing messages", "Отложенная отправка"),
                 (.blockedMessages, "Hide blocked users’ messages", "Скрывать сообщения заблокированных"),
-                (.blockedReactions, "Hide blocked users’ reactions", "Скрывать реакции заблокированных")
+                (.blockedReactions, "Hide blocked users’ reactions", "Скрывать реакции заблокированных"),
+                (.archiveDeleted, "Save deleted messages", "Сохранять удалённые сообщения"),
+                (.showArchivedDeleted, "Show deleted messages", "Показывать удалённые сообщения"),
+                (.archiveEdits, "Save edit history", "Сохранять историю редактирования"),
+                (.showArchivedEdits, "Show edit history", "Показывать историю редактирования"),
+                (.portableReply, "Quote archived replies", "Цитировать удалённые сообщения в ответах")
             ]
             for (index, option) in options.enumerated() {
                 entries.append(.jerkgramPrivacy(index, option.0, isRussian ? option.2 : option.1, privacy[option.0]))

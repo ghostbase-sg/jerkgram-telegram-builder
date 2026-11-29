@@ -42,6 +42,30 @@ final class FinalStateReplayerTests: StateSyncTestCase {
         XCTAssertEqual(removed.synchronouslyIsMessageDeletedInteractively(ids: [deletedId]), [deletedId])
     }
 
+    func testCaptureWritesAlongsideNativeDeletionAndReplayDoesNotDuplicate() {
+        self.fixture.seedAccount(state: self.state(pts: 100))
+        let channel = self.seedChannel(300, pts: 50, storedMessageId: 10)
+        let deletedId = self.messageId(channel, 10)
+        var replayer = self.makeReplayer(MessagesRemovedContext())
+        replayer.jerkgramPrivacy = JerkgramAccountPrivacy(settings: JerkgramPrivacySettings())
+        let finalState = self.finalState(snapshot: self.state(pts: 100), deleting: deletedId)
+
+        _ = self.fixture.transaction { transaction in
+            return replayer.applyReplay(finalState, policy: .verified, removePossiblyDeliveredMessagesUniqueIds: [:], transaction: transaction) != nil
+        }
+        XCTAssertNil(self.fixture.message(deletedId))
+        XCTAssertEqual(self.fixture.accountState()?.state?.pts, 101)
+        _ = self.fixture.transaction { transaction in
+            return replayer.applyReplay(finalState, policy: .unverifiedChannelReset, removePossiblyDeliveredMessagesUniqueIds: [:], transaction: transaction) != nil
+        }
+        let records = self.fixture.transaction { transaction in
+            return JerkgramArchivePostbox.read(transaction, peer: deletedId.peerId.toInt64()).records
+        }
+        XCTAssertEqual(records?.count, 1)
+        XCTAssertEqual(records?.first?.id, deletedId.id)
+        XCTAssertNil(records?.first?.media)
+    }
+
     func testAVerifiedReplayOfAStaleStateIsRefusedAndTheChannelResetPolicyReplaysIt() {
         self.fixture.seedAccount(state: self.state(pts: 105))
         let channel = self.seedChannel(300, pts: 50, storedMessageId: 10)

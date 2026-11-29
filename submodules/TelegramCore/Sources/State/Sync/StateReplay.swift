@@ -144,7 +144,8 @@ func replayFinalState(
     policy: ReplayPolicy,
     storyReactionContext: StoryReactionContext? = nil,
     storyRefreshContext: StoryRefreshContext? = nil,
-    storyViewRefreshContext: StoryViewRefreshContext? = nil
+    storyViewRefreshContext: StoryViewRefreshContext? = nil,
+    archiveSettings: JerkgramPrivacySettings? = nil
 ) -> AccountReplayedFinalState? {
     if policy.verifiesTransaction, ReplayRejection.verify(transaction, finalState: finalState.state) != nil {
         Logger.shared.log("State", "failed to verify final state")
@@ -154,7 +155,9 @@ func replayFinalState(
     let prepass = ReplayPrepass.prepare(transaction: transaction, finalState: finalState)
     let context = ReplayContext(accountManager: accountManager, postbox: postbox, accountPeerId: accountPeerId, mediaBox: mediaBox, encryptionProvider: encryptionProvider, transaction: transaction, finalState: finalState, removePossiblyDeliveredMessagesUniqueIds: removePossiblyDeliveredMessagesUniqueIds, policy: policy, prepass: prepass, storyReactionContext: storyReactionContext, storyRefreshContext: storyRefreshContext, storyViewRefreshContext: storyViewRefreshContext)
     let operations = batchContentAndDeferStateOperations(finalState.state.operations)
+    context.jerkgramCapture = JerkgramReplayCapture(archiveSettings)
     context.applyContentOperations(operations.content)
+    context.jerkgramCapture?.finish(transaction)
     context.applyStateAdvance(operations.stateAdvance)
     context.finalize()
     return context.buildResult()
@@ -194,6 +197,7 @@ final class ReplayContext {
     let storyReactionContext: StoryReactionContext?
     let storyRefreshContext: StoryRefreshContext?
     let storyViewRefreshContext: StoryViewRefreshContext?
+    var jerkgramCapture: JerkgramReplayCapture?
 
     // MARK: - From the prepass
     /// Prepass, then `.ReadOutbox`. Persisted by `finalize` as the peers' last activity.

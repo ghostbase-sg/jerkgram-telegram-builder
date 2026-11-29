@@ -7,6 +7,7 @@ private struct StoredJerkgramPrivacy: Codable {
     let peerId: Int64
     let testing: Bool
     let settings: JerkgramPrivacySettings
+    let archivePreferencesMigrated: Bool?
 }
 
 private struct JerkgramPreAuthorizationPrivacy: Codable {
@@ -64,19 +65,30 @@ final class JerkgramAccountPrivacy {
         }
     }
 
-    static func read(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool) -> JerkgramPrivacySettings? {
+    private static func stored(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool) -> StoredJerkgramPrivacy? {
         guard let entry = transaction.getPreferencesEntry(key: self.key)?.get(StoredJerkgramPrivacy.self),
               entry.recordId == recordId.int64, entry.peerId == peerId.toInt64(), entry.testing == testing else { return nil }
-        return entry.settings
+        return entry
+    }
+
+    static func read(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool) -> JerkgramPrivacySettings? {
+        return self.stored(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing)?.settings
     }
 
     static func write(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool, settings: JerkgramPrivacySettings) {
-        let entry = StoredJerkgramPrivacy(recordId: recordId.int64, peerId: peerId.toInt64(), testing: testing, settings: settings)
+        let entry = StoredJerkgramPrivacy(recordId: recordId.int64, peerId: peerId.toInt64(), testing: testing, settings: settings, archivePreferencesMigrated: true)
         transaction.updatePreferencesEntry(key: self.key, { _ in PreferencesEntry(entry) })
     }
 
     static func bootstrap(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool, supplementary: Bool) -> JerkgramPrivacySettings {
-        if let settings = self.read(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing) {
+        if let entry = self.stored(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing) {
+            var settings = entry.settings
+            if !supplementary, entry.archivePreferencesMigrated != true {
+                settings.importLegacyArchive(peerId: peerId.toInt64(), isTesting: testing) { key in
+                    return UserDefaults.standard.object(forKey: key) as? Bool
+                }
+                self.write(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing, settings: settings)
+            }
             return settings
         }
         let pending = transaction.getPreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key)?.get(JerkgramPreAuthorizationPrivacy.self)

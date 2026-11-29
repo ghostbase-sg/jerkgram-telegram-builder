@@ -2528,6 +2528,29 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
+        if messages.count == 1, context.account.jerkgramShowsEditHistory,
+           message.editedTime != nil, !message.isCopyProtected(),
+           message.id.peerId.namespace != Namespaces.Peer.SecretChat {
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            let isRussian = presentationData.strings.baseLanguageCode == "ru"
+            let title = isRussian ? "История редактирования" : "Edit history"
+            actions.append(.action(ContextMenuActionItem(text: title, icon: { _ in nil }, action: { c, dismiss in
+                let show = {
+                    let _ = (context.account.jerkgramArchivedMessages(peerId: message.id.peerId, threadId: message.threadId, messageId: message.id)
+                    |> deliverOnMainQueue).startStandalone(next: { records in
+                        let entries = records.filter { $0.kind == .edit }.prefix(12).map { record in
+                            let date = stringForDate(timestamp: Int32(clamping: record.timestamp), strings: presentationData.strings)
+                            return date + "\n" + String(record.text.prefix(220))
+                        }
+                        let empty = isRussian ? "Сохранённых версий нет." : "No saved versions."
+                        controllerInteraction.presentController(textAlertController(context: context, title: title,
+                            text: entries.isEmpty ? empty : entries.joined(separator: "\n\n"),
+                            actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), nil)
+                    })
+                }
+                if let c { c.dismiss(completion: show) } else { dismiss(.dismissWithoutContent); show() }
+            })))
+        }
         return ContextController.Items(content: .list(actions), tip: nil)
     }
 }

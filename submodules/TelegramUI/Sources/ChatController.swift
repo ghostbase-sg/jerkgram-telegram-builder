@@ -6511,7 +6511,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     source = .reference(ChatControllerContextReferenceContentSource(controller: strongSelf, sourceView: node.view, insets: .zero))
                 }
                 
-                let contextController = makeContextController(presentationData: strongSelf.presentationData, source: source, items: items |> map { ContextController.Items(content: .list($0)) }, gesture: gesture)
+                let archiveItems = items |> map { [weak self] items -> ContextController.Items in
+                    guard let self, self.context.account.jerkgramShowsDeletedMessages,
+                          peer.id.namespace != Namespaces.Peer.SecretChat,
+                          !EnginePeer(peer).isCopyProtectionEnabled else {
+                        return ContextController.Items(content: .list(items))
+                    }
+                    let isRussian = self.presentationData.strings.baseLanguageCode == "ru"
+                    let action = ContextMenuActionItem(text: isRussian ? "Удалённые сообщения" : "Deleted messages", icon: { _ in nil }, action: { [weak self] _, dismiss in
+                        dismiss(.dismissWithoutContent)
+                        self?.openJerkgramDeletedMessages(peerId: peer.id)
+                    })
+                    return ContextController.Items(content: .list(items + [.action(action)]))
+                }
+                let contextController = makeContextController(presentationData: strongSelf.presentationData, source: source, items: archiveItems, gesture: gesture)
                 contextController.dismissed = { [weak self] in
                     self?.canReadHistory.set(true)
                 }

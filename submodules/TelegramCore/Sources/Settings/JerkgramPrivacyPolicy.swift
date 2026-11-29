@@ -11,8 +11,19 @@ public enum JerkgramPrivacySetting: String, CaseIterable {
     case blockedMessages = "Messages.HideBlockedMessages"
     case blockedReactions = "Messages.HideBlockedReactions"
 
+    case archiveDeleted = "Messages.SaveDeleted"
+    case showArchivedDeleted = "Messages.ShowDeleted"
+    case archiveEdits = "Messages.SaveEditHistory"
+    case showArchivedEdits = "Messages.ShowEditHistory"
+    case portableReply = "Messages.DeletedPortableReplies"
+
     var defaultValue: Bool {
-        return self == .blockedMessages || self == .blockedReactions
+        switch self {
+        case .blockedMessages, .blockedReactions, .archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply:
+            return true
+        default:
+            return false
+        }
     }
 }
 
@@ -47,14 +58,23 @@ public struct JerkgramPrivacySettings: Codable, Equatable {
 
     static func migrated(peerId: Int64, isTesting: Bool, safeLogin: Bool? = nil, readLegacy: (String) -> Bool?) -> Self {
         var settings = safeLogin.map { Self.safeLogin(enabled: $0) } ?? Self()
-        guard !isTesting else { return settings }
-        for setting in JerkgramPrivacySetting.allCases {
+        settings.importLegacy(peerId: peerId, isTesting: isTesting, settings: JerkgramPrivacySetting.allCases, readLegacy: readLegacy)
+        return settings
+    }
+
+    mutating func importLegacyArchive(peerId: Int64, isTesting: Bool, readLegacy: (String) -> Bool?) {
+        self.importLegacy(peerId: peerId, isTesting: isTesting,
+            settings: [.archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply], readLegacy: readLegacy)
+    }
+
+    private mutating func importLegacy(peerId: Int64, isTesting: Bool, settings: [JerkgramPrivacySetting], readLegacy: (String) -> Bool?) {
+        guard !isTesting else { return }
+        for setting in settings {
             let key = "jerkgram.account.\(peerId).setting.jerkgram.\(setting.rawValue)"
             if let value = readLegacy(key) {
-                settings[setting] = value
+                self[setting] = value
             }
         }
-        return settings
     }
 }
 

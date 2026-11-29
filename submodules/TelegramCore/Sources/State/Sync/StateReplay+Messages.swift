@@ -274,6 +274,9 @@ extension ReplayContext {
     }
     
     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
+        if self.jerkgramCapture?.savesDeletions == true {
+            self.captureJerkgramDeletions(transaction.messageIdsForGlobalIds(ids))
+        }
         var resourceIds: [MediaResourceId] = []
         transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
@@ -285,12 +288,24 @@ extension ReplayContext {
     }
     
     func applyDeleteMessages(_ ids: [MessageId]) {
+        if self.jerkgramCapture?.savesDeletions == true {
+            self.captureJerkgramDeletions(ids)
+        }
         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
         })
         deletedMessageIds.append(contentsOf: ids.map { .messageId($0) })
     }
     
+    private func captureJerkgramDeletions(_ ids: [MessageId]) {
+        guard let capture = self.jerkgramCapture else { return }
+        for id in ids where id.namespace == Namespaces.Message.Cloud && id.peerId.namespace != Namespaces.Peer.SecretChat {
+            if let message = transaction.getMessage(id) {
+                capture.capture(message, kind: .deletion, transaction: transaction, mediaBox: mediaBox)
+            }
+        }
+    }
+
     func applyUpdateMinAvailableMessage(_ id: MessageId) {
         if let message = transaction.getMessage(id) {
             updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)
@@ -306,7 +321,16 @@ extension ReplayContext {
     
     func applyEditMessage(_ id: MessageId, _ message: StoreMessage) {
         var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
+        var archivePrevious: Message?
         transaction.updateMessage(id, update: { previousMessage in
+            if self.jerkgramCapture?.savesEdits == true,
+               previousMessage.text != message.text
+                || previousMessage.media.count != message.media.count
+                || !zip(previousMessage.media, message.media).allSatisfy({ $0.0.isEqual(to: $0.1) })
+                || previousMessage.attributes.compactMap({ ($0 as? TextEntitiesMessageAttribute)?.entities })
+                    != message.attributes.compactMap({ ($0 as? TextEntitiesMessageAttribute)?.entities }) {
+                archivePrevious = previousMessage
+            }
             let peers: [PeerId:Peer] = previousMessage.peers.reduce([:], { current, value in
                 var current = current
                 current[value.0] = value.1
@@ -322,6 +346,9 @@ extension ReplayContext {
         // A fetch in flight may be bringing the message with its old content, over the edited one or, with none stored
         // here, instead of it; it stores this edit in its place (Postbox's record of recent edits,
         // `fetchedMessagesWithRecentEdits`; owner decision 2026-10-25).
+        if let archivePrevious {
+            self.jerkgramCapture?.capture(archivePrevious, kind: .edit, transaction: transaction, mediaBox: mediaBox)
+        }
         transaction.recordMessageEdit(message)
         if let generatedEvent = generatedEvent {
             addedReactionEvents.append(generatedEvent)
