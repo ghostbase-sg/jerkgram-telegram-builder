@@ -44,3 +44,13 @@
 - Проверено локально: 37 исполняемых проверок Swift 6.2.1 в Linux-контейнере, parser для 28 изменённых Swift-файлов, YAML и вложенный Bash workflow, порядок preflight/save/test, `git diff --check`. XCTest написаны, ни они, ни iOS-компиляция и device-тесты пока не выполнялись.
 - Workflow локально выбирает установленный runtime, создаёт и проверяет симулятор до checkout, передаёт его UDID в runner. Кэш синтетической библиотечной компиляции сохраняется до XCTest, при превышении 5 GiB выводятся подробности. Критерий на будущее — каждый из 5 XCTest явно присутствует в логе. Реальные cache hits, длительность и размер требуют измерения.
 - Следующее действие после отдельного разрешения — опубликовать только целевую ветку и выполнить один объединённый gate TelegramCore / SettingsUI / TelegramUI и пять XCTest. Затем проверить матрицу S01/S02/S05 на устройстве. Полная IPA, push и CI в Phase 5A не запускались.
+
+## Prompt 11 — Integration Gate
+
+Runtime `b7b3a3fe8f3f13ca0fa47a330ae3925d0f78c5bc`. Safe Login заполняет отсутствующие значения, сохраняя scoped legacy и изоляцию testing. Bootstrap повторно проверяет авторизованного владельца внутри транзакции. Пагинация блокировок использует серверный offset, поэтому страница с дубликатами или без разрешённых peer rows способна продвинуть загрузку. После ожидания Postbox или поиска peer типинг и cloud read заново проверяют политику. Уже отправленный RPC отозвать нельзя. Global-only legacy по-прежнему требует однозначной атрибуции.
+
+Builder, только `next/reconstruction-probes`. Опубликованный SHA `1431b65be9910ffe4c76c2fd754b365b50043e50`. Один push-triggered [run 46262429476](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46262429476) был `in_progress` на момент записи. Полная сборка IPA в workflow отсутствует.
+
+Swift 6.2.1 на Linux выполнил 40 portable проверок и разобрал 8 изменённых Swift-файлов. Пинованный launcher проверен на синтетическом UDID и пропуске двух suites при помощи stub xctestrunner. В CI та же проверка использует UDID реально созданного и загруженного симулятора до компиляции. Новый cache namespace `jerkgram-reconstruction-synthetic-v2`, запись кэша до XCTest. YAML, shell и Git diff проверены локально.
+
+Дальше проверить результат именно run `46262429476`, три compile targets, пять поимённых passing XCTest и состояние сохранения cache. Visual Parity, Functional Parity и Native Engine Preservation остаются критериями приёмки. Phase 5A ждёт iOS-проверки и продуктового тестирования на устройстве.
