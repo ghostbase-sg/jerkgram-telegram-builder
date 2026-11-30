@@ -1,0 +1,29 @@
+--- a/submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift
++++ b/submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift
+@@ -341,7 +341,7 @@
+             
+             
+             var topInset: CGFloat
+-            if item.text != nil {
++            if item.text != nil || item.detailTextItem != nil {
+                 topInset = 9.0
+             } else {
+                 topInset = 11.0
+@@ -393,7 +393,7 @@
+                 let (detailLayout, detailApply) = detailNode.asyncLayout()(detail, detailParams, ItemListNeighbors(top: .sameSection(false), bottom: .sameSection(false)))
+                 // Replace this switch row's bottom title inset with the complete
+                 // original footer's own top/bottom insets and measured text.
+-                detailTextOrigin = topInset + titleLayout.size.height
++                detailTextOrigin = topInset + 1.0 + titleLayout.size.height
+                 contentSize.height = max(contentSize.height, detailTextOrigin + detailLayout.contentSize.height)
+                 detailTextLayout = (detailNode, detailLayout, detailApply)
+             }
+@@ -555,7 +555,7 @@
+                     }
+                     
+                     var titleOriginY = floorToScreenPixels((contentSize.height - titleLayout.size.height) / 2.0) + 1.0
+-                    if textLayoutAndApply != nil {
++                    if textLayoutAndApply != nil || detailTextLayout != nil {
+                         titleOriginY = topInset + 1.0
+                     }
+                     let titleFrame = CGRect(origin: CGPoint(x: leftInset, y: titleOriginY), size: titleLayout.size)

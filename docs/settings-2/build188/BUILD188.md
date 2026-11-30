@@ -46,3 +46,13 @@ Profile jerkgram, session01a18480-ac51-7df1-859c-1f00c5fafea2. Shared claim20793
 One combined IPA run46522262637, job142213895736 requested from the final head. Initially queued for the xcode-27 runner; no compiler success/failure asserted. The ghost-check workflow46522262678 was skipped by its marker condition. Historical actual Ghost execution remains46380046332. Final delivery remains ON with user preference authoritative. RAW IPA preservation remains enabled. Full compilation/package/device acceptance still separate.
 
 Next action: inspect run46522262637; if failed collect complete job logs and fix the concrete compiler error. If successful, verify TEST/RAW artifact identities before device review. Do not mix this separate Settings2 line into Next without final-SHA acceptance.
+
+## Follow-up after owner's request to finish the remaining implementation
+
+The earlier compact-reset fallback is superseded by `compact-reset-checkpoint.md`: full unmodified native ItemListTextItemNode embedded in native switch row, no overlay target, same choose handler/state, no notification observers. Original footer measurement/gestures/link highlight/accessibility retained; original switch title-with-caption anchor used for the combined row. Return via existing didAppear reloads inherited values without a new subscription.
+
+`history-identity-checkpoint.md` separately corrects marker-only eligibility at existing transaction/fetch boundaries; actual self-peer botInfo is authoritative. This addresses a demonstrated stale-marker state, not a claim that the user's general channel P0 was reproduced. The actual pure classifier body has a focused native decision fixture in the existing combined runner, using minimal type facades (not real Postbox/network execution).
+
+Follow-up source apply/idempotence/hash equality and full reverse guards PASS. Actual native TextItem equals pin; exact choose handler/model match186. UIKit/compiler/touch/device acceptance remains pending. Quote data retains true portable transport; original layout/neighbor restoration is supplied, visual gap still needs actual rendering. Initial Files blank-on-open and real external Keeper/QR runtime are not claimed verified. User requests do not create an iPhone runtime here.
+
+Combined workflow now cancels superseded same-branch runs so the updated candidate replaces the obsolete source build; TEST/RAW recovery steps remain. Settings2 remains separate from Next and Candidate only. Final source projection: `artifacts/settings2-build188/settings2-build188-compact-alignment/source` (private local path, not uploaded artifact).

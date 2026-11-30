@@ -1,0 +1,11 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "803d512cddbf66955503e86cc3c6a32cd25076bcd4fdb5517b4add396a1759cf",
+  "owners": {
+    "submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift": {
+      "before_sha256": "310a08a382cca2012ed5e897229d57d4fdb2d09ca7e67fc7cdcef940368a6ec2",
+      "after_sha256": "1d1a3bce35ec81b721973e02bf951f40385387643bd8feab7aa3b226dcd0d0c2"
+    }
+  },
+  "parent_owners": {}
+}

@@ -42,6 +42,7 @@ STAGES = (
     'settings2-build188-identity',
     'settings2-build188-compact-reset',
     'settings2-build188-history-identity',
+    'settings2-build188-compact-alignment',
 )
 
 
