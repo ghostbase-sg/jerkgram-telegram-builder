@@ -1,0 +1,18 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "4340fd5c88e2de202a06ce7fe113b9b622d6d6f80c60752247fba79a2b899571",
+  "owners": {
+    "submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift": {
+      "before_sha256": "607e167df2d6bc0d0bd54b0dd61efee0ba5103e44717540466057dfb10525162",
+      "after_sha256": "6a341511125e8dc9971544c229aae6815edb392f1497d525e6d9e37998692714"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift": {
+      "before_sha256": "8633df6222fa57b789b2edaaa69f6951296ac56089effd9723329db9c9526754",
+      "after_sha256": "a77301bfd7f4abcc760ebc853cc09cc3f14402d21feeb042b2628be78a6c092f"
+    }
+  },
+  "parent_owners": {
+    "submodules/JerkgramCore/Sources/JerkgramArchiveV2.swift": "77f1c19d622a74c2e50650bff06bde40262dbde0b0693c40a0cda9196568f852",
+    "submodules/JerkgramCore/Sources/JerkgramArchiveTransaction.swift": "f7c368767de3b690f9d8ec68eaa6924145d16de4d8a6a9dbd9cc613e624108ca"
+  }
+}

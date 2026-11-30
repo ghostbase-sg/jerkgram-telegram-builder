@@ -1,0 +1,44 @@
+--- a/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift
++++ b/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift
+@@ -190,10 +190,8 @@
+     controller.forceDarkTheme = forceDarkTheme || theme.overallDarkAppearance
+     controller.didDisappear = { [weak legacyController] in
+         legacyController?.pickerDidDisappear()
+-        if completionAfterDismissal && pendingURLs == nil {
+-            // Interactive/system dismissal without a selection is cancellation.
+-            pendingURLs = []
+-        }
++        // Original DocumentPickerPresentation permits the real pick delegate
++        // after disappearance. Do not invent a cancelled result here.
+         dismissImpl?()
+     }
+     controller.delegate = legacyController
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
+@@ -407,17 +407,21 @@
+     assert(Queue.mainQueue().isCurrent())
+     let owner = ObjectIdentifier(controller)
+     guard jerkgramArchiveImportPickerOwners.insert(owner).inserted else { return nil }
+-    return legacyICloudFilePicker(
++    let picker = legacyICloudFilePicker(
+         theme: presentationData.theme,
+         mode: .import,
+         documentTypes: ["public.zip-archive", "public.data"],
+         completionAfterDismissal: true,
+-        completion: { urls in
+-            // Native completion runs only after dismissal, including cancel.
++        dismissed: {
++            // Release this presentation once, even if its real delegate arrives
++            // later. A late old result must not unlock a newly opened picker.
+             jerkgramArchiveImportPickerOwners.remove(owner)
+-            completion(urls)
+-        }
++        },
++        completion: completion
+     )
++    // The native Files wrapper draws nothing; it is not a Settings surface.
++    picker.jerkgramSettingsScope = false
++    return picker
+ }
+ 
+ public func jerkgramPresentArchiveImport(

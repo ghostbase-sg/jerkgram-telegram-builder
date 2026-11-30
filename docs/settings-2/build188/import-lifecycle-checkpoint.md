@@ -1,0 +1,7 @@
+# Checkpoint: preserve native Files late-result semantics
+
+Native `DocumentPickerPresentation.pickerDidDisappear` explicitly permits a later delegate result.187 instead set pendingURLs=[] at disappearance, so a real picked URL arriving later could be discarded after synthetic cancellation.188 removes only that synthesis; actual cancellation remains native documentPickerWasCancelled→finish([]). Existing completion-after-dismissal barrier handles the real late delegate and delivers exactly once.
+
+The Jerkgram per-presenter busy gate is released by actual wrapper dismissal, not a result that might never arrive. A late old result no longer clears a new presentation's busy gate. The existing native Files host is excluded from inherited Settings backdrop via its existing scope flag before presentation. Native UIKit root presentation, UTIs, security-scoped access, validation/merge/rollback, retention and archive format remain unchanged. ArchiveV2/ArchiveTransaction owners are hash-protected.
+
+These are narrowly established lifecycle corrections. They do not prove the initial blank Files symptom is fixed: the native remote-picker/FaceID/app-lock behavior needs device tracing. No new controller, timer or artificial delay is added. Existing native DocumentPickerPresentationTests include disappearance-before-result/once-only finish behavior; iOS XCTest and actual Files lifecycle have not run here.
