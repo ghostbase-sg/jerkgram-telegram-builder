@@ -53,6 +53,14 @@ def run(source):
         execute('rework-format-test', [main])
 
         execute('ghost-policy', [source / 'submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift', ROOT / 'tests/settings2_ghost_native/main.swift'])
+        hooks = (source / 'submodules/TelegramCore/Sources/State/Sync/JerkgramStateHooks.swift').read_text()
+        marker = 'func ghostBaseIsBotAccount'
+        classifier = marker + hooks.split(marker, 1)[1].split('func jerkgramIncludeBotMessagePeers', 1)[0]
+        folder = directory / 'history-identity'; folder.mkdir()
+        main = folder / 'main.swift'
+        main.write_text((ROOT / 'tests/settings2_history_identity/main.swift').read_text().replace('// PRODUCTION_CLASSIFICATION', classifier))
+        execute('history-identity', [main])
+
         account_context = (source / 'submodules/AccountContext/Sources/AccountContext.swift').read_text()
         selection = account_context.split('public struct ChatAvailableMessageActionOptions:', 1)[1].split('public struct ChatAvailableMessageActions', 1)[0]
         small = directory / 'selection'

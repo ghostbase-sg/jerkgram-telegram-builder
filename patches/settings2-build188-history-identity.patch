@@ -1,0 +1,58 @@
+--- a/submodules/TelegramCore/Sources/State/ChatHistoryPreloadManager.swift
++++ b/submodules/TelegramCore/Sources/State/ChatHistoryPreloadManager.swift
+@@ -96,10 +96,8 @@
+     }
+     
+     func startIfNeeded(postbox: Postbox, accountPeerId: PeerId, download: Signal<Download, NoError>, queue: Queue) {
+-        if ghostBaseIsBotAccount(accountPeerId) {
+-            self.isStarted = true
+-            return
+-        }
++        // fetchMessageHistoryHole owns the authoritative self-peer bot check.
++        // Do not permanently skip this entry based on a legacy login marker.
+         if !self.isStarted {
+             self.isStarted = true
+             
+--- a/submodules/TelegramCore/Sources/State/Holes.swift
++++ b/submodules/TelegramCore/Sources/State/Holes.swift
+@@ -425,9 +425,8 @@
+ /// `pendingReferences`: where a fill that stores before resolving registers the reply targets and stories it is
+ /// fetching, so the views it feeds draw them as skeletons. Fills nobody is looking at pass nil.
+ func fetchMessageHistoryHole(accountPeerId: PeerId, source: FetchMessageHistoryHoleSource, postbox: Postbox, peerInput: FetchMessageHistoryHoleThreadInput, namespace: MessageId.Namespace, direction: MessageHistoryViewRelativeHoleDirection, space: MessageHistoryHoleOperationSpace, count rawCount: Int, pendingReferences: PendingMessageReferences? = nil) -> Signal<FetchMessageHistoryHoleResult?, NoError> {
+-    // Bot accounts keep locally delivered history; user-only history rejection
+-    // must never be interpreted as an empty history or clear cached messages.
+-    if ghostBaseIsBotAccount(accountPeerId) { return .single(nil) }
++    // Decide from the actual self peer in the existing transaction below;
++    // a stale legacy login marker must not suppress a normal user's history.
+     let count = min(100, rawCount)
+     
+     return postbox.stateView()
+@@ -440,7 +439,8 @@
+     }
+     |> take(1)
+     |> mapToSignal { _ -> Signal<FetchMessageHistoryHoleResult?, NoError> in
+-        return postbox.transaction { transaction -> (Peer?, Int64, Peer?) in
++        return postbox.transaction { transaction -> (Peer?, Int64, Peer?, Bool) in
++            let isBot = jerkgramIsBotAccount(accountPeerId: accountPeerId, peer: transaction.getPeer(accountPeerId))
+             switch peerInput {
+             case let .direct(peerId, _):
+                 let peer = transaction.getPeer(peerId)
+@@ -448,12 +448,13 @@
+                 if let peer {
+                     subPeerId = peerInput.requestSubPeerId(accountPeerId: accountPeerId, peer: peer)
+                 }
+-                return (peer, 0, subPeerId.flatMap(transaction.getPeer))
++                return (peer, 0, subPeerId.flatMap(transaction.getPeer), isBot)
+             case let .threadFromChannel(channelMessageId):
+-                return (transaction.getPeer(channelMessageId.peerId), 0, nil)
+-            }
+-        }
+-        |> mapToSignal { (peer, hash, subPeer) -> Signal<FetchMessageHistoryHoleResult?, NoError> in
++                return (transaction.getPeer(channelMessageId.peerId), 0, nil, isBot)
++            }
++        }
++        |> mapToSignal { (peer, hash, subPeer, isBot) -> Signal<FetchMessageHistoryHoleResult?, NoError> in
++            if isBot { return .single(nil) }
+             guard let peer = peer else {
+                 return .single(FetchMessageHistoryHoleResult(removedIndices: IndexSet(), strictRemovedIndices: IndexSet(), actualPeerId: nil, actualThreadId: nil, ids: []))
+             }
