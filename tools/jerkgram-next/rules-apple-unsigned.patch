@@ -1,0 +1,10 @@
+diff --git a/apple/internal/ios_rules.bzl b/apple/internal/ios_rules.bzl
+index 7d2f703..bd88605 100644
+--- a/apple/internal/ios_rules.bzl
++++ b/apple/internal/ios_rules.bzl
+@@ -452 +452 @@ def _ios_application_impl(ctx):
+-    if platform_prerequisites.platform.is_device:
++    if platform_prerequisites.platform.is_device and ("disable_legacy_signing" not in features or provisioning_profile):
+@@ -1433 +1433 @@ def _ios_extension_impl(ctx):
+-    if platform_prerequisites.platform.is_device:
++    if platform_prerequisites.platform.is_device and ("disable_legacy_signing" not in features or provisioning_profile):

@@ -341,7 +341,9 @@ alternate_icon_folders = [
     "PremiumTurbo",
 ]
 
-composer_icon_folders = ["Telegram"]
+is_jerkgram_performance_app = telegram_bundle_id == "com.jerkgram.ios.next"
+
+composer_icon_folders = ["JerkgramGlassReveal"] if is_jerkgram_performance_app else ["Telegram"]
 
 [
     filegroup(
@@ -419,8 +421,21 @@ plist_fragment(
 plist_fragment(
     name = "UrlTypesInfoPlist",
     extension = "plist",
-    template =
-    """
+    template = ("""
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>{telegram_bundle_id}</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>jerkgramnext</string>
+            </array>
+        </dict>
+    </array>
+    """ if is_jerkgram_performance_app else """
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -447,7 +462,7 @@ plist_fragment(
             </array>
         </dict>
     </array>
-    """.format(
+    """).format(
         telegram_bundle_id = telegram_bundle_id,
     )
 )
@@ -1923,6 +1938,7 @@ ios_application(
         ":UrlTypesInfoPlist",
     ],
     app_icons = [ ":{}_icon".format(name) for name in composer_icon_folders ],
+    primary_app_icon = "JerkgramGlassReveal" if is_jerkgram_performance_app else "Telegram",
     alternate_icons = [
         ":{}".format(name) for name in alternate_icon_folders
     ],
