@@ -9,3 +9,7 @@ Compact same-row reset remains deferred: no complete suitable original Telegram 
 Source apply/reverse and Analytics/Observer predecessor boundaries PASS. Native checkpoint workflow compiles byte-identical production Queue/policy sources, provenance-checked against guarded owners. It deterministically injects synchronous defaults delivery: old route must time out, recovered observer-free route must complete; then actual policy fixture exercises tri-state/isolation/concurrency. This is a targeted executable cause/recovery check, not UIKit/device acceptance. No source checkout or IPA build is run by that checkpoint.
 
 Native results pending. Real switch/reset touch behavior and original crash reproduction on iPhone remain NOT RUN. Later UI work must not silently restore the rejected observer/target.
+
+## Actual macOS checkpoint
+
+GitHub run46380046332, job141716711739: SUCCESS. Logs confirm reproduced187 synchronous-notification deadlock using actual Queue/policy, recovered route completion, and production policy isolation/master/tri-state/global/corruption/cache/concurrency fixture PASS. This demonstrates the conditional failure mechanism, not a read of the unavailable iPhone crash report or UIKit acceptance.

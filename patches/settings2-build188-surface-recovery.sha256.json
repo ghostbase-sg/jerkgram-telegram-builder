@@ -1,0 +1,15 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "8a7522b0c961d538dbfa2655f039509c94a92cfec2be4fc0ecf3f0acfcc08ed8",
+  "owners": {
+    "submodules/TelegramPresentationData/Sources/PresentationTheme.swift": {
+      "before_sha256": "ba73d632f44bc8a2f64bd3590d2ed432f8948d12f87d95852a9ef6ba3dbbd9ed",
+      "after_sha256": "0460720fe38332286feacd1d4c3e6fa96fe812a511a8ada457ad031dce867c7f"
+    }
+  },
+  "parent_owners": {
+    "submodules/Display/Source/ViewController.swift": "4235f161fc8bf747abf2a8f332e13fef8f2b862844229bf8cb1627022addc36a",
+    "submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift": "916744c3caa43722e7e2160d1e44bd9c938495ff8a0adfac517129291a6a03de",
+    "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift": "ef817fb658f21e9472a04ac8b7a834bff0ac6ef00405b853f990f3e070cd91b0"
+  }
+}
