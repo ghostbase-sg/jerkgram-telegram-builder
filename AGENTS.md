@@ -13,7 +13,18 @@ which simulators to use, how to drive them (XcodeBuildMCP) and the invariants of
 
 ## Native Engine Preservation
 
-Preserve Telegram's native CoreList and rendering paths. Add narrow feature adapters at native owner boundaries. Keep historical global diagnostics, synchronous logging, and process-global presentation invalidation out of hot paths. Demonstrate functional and visual parity against the accepted Jerkgram reference independently of compile and performance checks.
+Prefer Telegram's native owners, CoreList with its server kill switch, media engines and rendering paths. Changes to native subsystems are acceptable when a concrete correctness or performance problem justifies them. Compare alternatives, identify the compatibility surface and validate the effect. Keep historical global diagnostics, synchronous logging and process-global presentation invalidation out of hot paths. Demonstrate functional and visual parity against the accepted Jerkgram reference independently of build and performance checks.
+
+## Engineering standard
+
+- Own the implementation as a Senior/Staff iOS engineer. Identify inherited and newly introduced defects while working. Preserve approved behavior and data contracts while correcting defects. Understand the purpose, limitations and execution cost of any reused code. Keep sound implementations when they fit the new ownership. Study Ghostgram for specific engineering questions and validate its trade-offs for this client.
+- Consider concurrency, races, retained ownership, lifecycle, cancellation, memory, disk I/O and work on hot paths. Check cold launch, shifts between foreground and background, multi-account isolation, Low Power Mode and sustained sessions. Make the owner, cleanup and disabled path clear in the code.
+- Compare plausible implementation choices at the decision point. Base limits on a real product, platform or resource constraint. Preserve necessary functionality. Keep analysis and notes proportionate to the change.
+- Treat tests as evidence for the contracts they exercise. Track build, device behavior, visual parity, performance and energy separately. Disclose missing evidence, defects and incomplete behavior before describing a subsystem as accepted.
+
+## Device performance gate
+
+Phase 5E and further broad reconstruction are paused until the optimized Phase 5A–5D candidate is compared on a physical iPhone. The cause of Build 183's lag and the candidate's effect remain open. Use the [device comparison protocol](docs/jerkgram-next/device-performance-gate.md). If Next also stutters, compare against clean Telegram at the pinned commit with comparable release settings before expanding the runtime.
 
 ## Visual features and animations: judge them from recorded frames
 
