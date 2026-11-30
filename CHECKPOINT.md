@@ -98,3 +98,15 @@ Phase 5B предварительно принята после независи
 На Linux Swift 6.2.1 прошли 152/152 portable Swift-проверки, 42 из них новые. Swift parser прошли 36 изменённых файлов. Компиляция iOS и проверка на устройстве остаются открыты. В этой фазе CI, push и IPA не выполнялись. Штатный CoreList и сборочная инфраструктура не менялись.
 
 Следующая общая контрольная точка после отдельного разрешения — iOS-компиляция и продуктовые сценарии двух аккаунтов, тестового бота, CDN и Low Power Mode. Остальные ограничения S06, S07, S16, S17 и предыдущих фаз собраны в [BACKLOG.md](BACKLOG.md). Time Machine исключена. Settings 2 остаётся отдельным кандидатом.
+
+## Prompt 16 — экспериментальный Performance IPA
+
+Phase 5D предварительно принята, подтверждены 152 portable Swift-проверки. Phase 5E и дальнейшая широкая реконструкция приостановлены до сравнения на физическом iPhone. Причина рывков Build 183 и эффект нового runtime экспериментально не установлены. Обновлены инженерный стандарт в [AGENTS.md](AGENTS.md), критерии Download Boost в [BACKLOG.md](BACKLOG.md) и [сценарий сравнения](docs/jerkgram-next/device-performance-gate.md).
+
+Запущена одна сборка на Builder, ветка `next/reconstruction-performance`, SHA `7839809a0daab525180a28c44a8f68353f74ed26`. Run `46533002917`, попытка 1, на момент записи `in_progress`. Локальный checkout `../performance-ipa`. [GitHub Actions](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46533002917)
+
+Использован Foundation source-native маршрут на `xcode-27`, ARM64 macOS 27, с обязательной проверкой Xcode 27.1, Bazel 9.2.0 по SHA-256, 12 gitlinks, Wallet LFS и подготовки `rules_apple`. Цель `//Telegram:Telegram`, `-c opt`, iOS arm64, версия 13.2 и build number 183. Сохраняются штатные CoreList и `ios_killswitch_disable_corelist_chat_backend`. Узкий упаковочный маршрут проверяет шесть расширений, два sideload dylib, entitlements и контрольную сумму ZIP. App ID `com.jerkgram.ios.next`, App Group `group.com.jerkgram.ios.next`, отдельная Keychain group без Team wildcard и собственная URL-схема `jerkgramnext`. Проверить эти идентификаторы после переподписи на iPhone. При успехе IPA и манифест SHA-256 появятся в артефакте Actions `Jerkgram-Build183-NEXT-PERF` на 7 дней.
+
+В freeze вошёл runtime Phase 5A–5D без изменений относительно `63887a07650e8cdbc425b165a6c9907be01dc949`: account/privacy policy, фильтрация блокировок и sponsored, архив, история правок и Portable Reply, Local Premium, локальные теги, перевод, папки, Bot Inbox, Download Boost и медиа. Settings 2 и Time Machine отсутствуют. Отдельные probes и shared compile cache не использовались. До push проверены workflow и сценарии упаковки на синтетических plist, 12 gitlinks, хэши dylib и признаки приватных credentials в объектах публикации.
+
+Следующий шаг после завершения run — при успехе скачать проверенный артефакт, переподписать с сохранением экспериментальных идентификаторов и выполнить протокол на iPhone. При падении зафиксировать первую точную ошибку и подготовить конкретное исправление. Если Next продолжит дёргаться, сравнить его с чистым pinned Telegram в сопоставимой release-конфигурации до расширения runtime.
