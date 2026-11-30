@@ -39,6 +39,7 @@ STAGES = (
     'settings2-build188-context-extraction',
     'settings2-build188-compact-history',
     'settings2-build188-style-labels',
+    'settings2-build188-identity',
 )
 
 
@@ -57,6 +58,10 @@ def verify(source):
     with predecessor_view(source) as before:
         verify_analytics(before)
         verify_observer(before)
+    analytics = (Path(source) / 'submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift').read_text()
+    if analytics.count('static let productionTransportEnabled = true') != 1:
+        raise RuntimeError('Build188 final Analytics v3 delivery must be enabled')
+    print('Build188 final Analytics v3 delivery ON; stored user preference remains authoritative', flush=True)
     print('Settings2 source boundaries VERIFIED; native/app/device evidence separate', flush=True)
 
 

@@ -1,0 +1,11 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "8d9234693f85db37c6566ee09cde2e9aaf8d782dc2e18a30e358d2254cc2bc09",
+  "owners": {
+    "submodules/TelegramPresentationData/Sources/JerkgramStrings.swift": {
+      "before_sha256": "77adb992eb88d0a6fc54699d06d006ba4951bf62aaa808a0176fbcf21c79d71c",
+      "after_sha256": "0d7c39ba013bc27bb3a8c5ba35385ba0307ef55006685f1b00394a99744fa9a4"
+    }
+  },
+  "parent_owners": {}
+}

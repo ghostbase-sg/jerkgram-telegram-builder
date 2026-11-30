@@ -1,0 +1,39 @@
+# Build188 Candidate — integration status
+
+Telegram13.2 pin `24638bc69bd083981b178dd1e7f921eebbf7fc46`. Remains1.2.1 Candidate/TEST, build188; no Stable authorization. Exact frozen187 is the materialization predecessor, not the interface authority. Interface comparisons use real upstream Git blobs (manifest), functionality uses existing Jerkgram owners/physically reported working186. Current About logo and accepted screens/RAM preserved.
+
+## Independent changes
+
+| Checkpoint | Result | Evidence |
+|---|---|---|
+| Owner inventory | All Settings2 destinations and independent UI/state owners classified | source-owners.md; original-source-manifest.json; three domain audits |
+| Ghost recovery |186 controller/state/handlers and SwitchItem restored;187 global defaults observer/custom subtitle target removed. Policy/store unchanged | ghost-recovery-checkpoint.md; macOS run46380046332 SUCCESS, actual Queue/policy conditional deadlock reproduced and recovered route passes; native policy matrix passes |
+| Surfaces |186 clear canvas/native color roles;187 nested contact/search/token propagation retained | surface-recovery-checkpoint.md; source guards and visibility regressions |
+| Preview layout | Original Quick Reaction parameters/masks/clipping; native multi-message neighbors; realistic epoch dates | preview-layout-checkpoint.md; no arbitrary width shrink or quote string workaround |
+| Extracted menu | Actual bubble context callback; transferred original Recent Actions take/putBack source; one history action | context-extraction-checkpoint.md; ordinary preview factory preserved exactly; real chat history protected |
+| Compact history | Settings-only native measured SheetComponent shell transferred from ChatRankInfo; native title/close/message adapter; memory-only versions | compact-history-checkpoint.md; no full ChatController on this route |
+| Import | Preserve native late delegate; no synthetic cancel at disappearance; release per-presentation gate on dismissal; Files host excludes Settings backdrop | import-lifecycle-checkpoint.md; actual validation/restoration remains byte-identical; initial blank-screen cause/device result unconfirmed |
+| Style labels | Existing formatted label supplied to native Checkbox TextNode; original checked glyph/geometry/default callers preserved | style-labels-checkpoint.md; real-send EnqueueMessage protected |
+| Analytics | Owner-authorized production gate true; existing explicit user OFF/revocation remains authoritative | analytics-delivery.md; actual enabled-final-source native fixture added to combined pipeline |
+| Identity |188 Candidate/TEST names and original raw IPA recovery preserved | settings2_release.py and combined workflow |
+
+## Verification
+
+- Exact188 stages ordered apply, immediate idempotence and equality of all17 changed source owners to final candidate: PASS.
+- Full reverse chain incl Analytics/Observer predecessor guards: PASS. Historical Analytics predecessor reports OFF; final candidate separately asserts and reports ON.
+- Common surface/visibility regression:9 PASS,1 SKIP (local Swift unavailable).
+- Python scripts compile, authored non-patch diff whitespace: PASS. Byte-identical vendored Queue source retains native whitespace; patch contexts retain original whitespace.
+- Native macOS ghost checkpoint: PASS (real Queue/policy and production policy matrix; not UIKit).
+- New context/sheet/style/iOS full Bazel compile: NOT RUN yet. Final native Analytics fixture: NOT RUN yet.
+- Local runtime/simulator/iPhone/rendered comparison: NOT AVAILABLE; no visual acceptance claim.
+
+## Publication state
+
+Initial ghost recovery checkpoint was published as remote `ab13d8ddd1d203f76a1b4c820e3034624c184d06`, run46380046332. Later local source commits remain unpublished until connected GitHub access returns. In current session the GitHub connector tools are absent and local `gh auth status` reports invalid saved authorization. Do not claim a Build188 full IPA run was started. No token/credential was inspected or requested.
+
+## Still open
+
+- Native/full app compiler and physical UI gates: ghost fast toggle/reset, light/dark/transparency, preview wrapping/quote gap, lifting/restoration, compact height/date/close/reopen, real Files open/select/cancel/reopen/restore, external Keeper form/QR scan.
+- Exact compact same-row reset could not be justified by a complete original switch/subtitle action owner; working186 separate native reset row is retained under the owner's safety fallback. Do not present compactness as completed.
+- General infinite channel loading remains P0 OPEN without authenticated runtime evidence; no speculative resolver/runtime change.
+- Preserve accepted Main/Premium/Protected/Media/Interface/Storage/Balances/About/support composition. No schema/retention/history deletion or payment changes.
