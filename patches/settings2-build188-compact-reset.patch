@@ -1,0 +1,203 @@
+--- a/submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift
++++ b/submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift
+@@ -42,9 +42,11 @@
+     let inlineDisclosureExpanded: Bool
+     let inlineDisclosureAction: (() -> Void)?
+     let inlineDisclosureAccessibilityLabel: String?
++    let detailTextItem: ItemListTextItem?
+     public let tag: ItemListItemTag?
+     
+-    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, inlineDisclosureExpanded: Bool = false, inlineDisclosureAction: (() -> Void)? = nil, inlineDisclosureAccessibilityLabel: String? = nil, tag: ItemListItemTag? = nil) {
++    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, title: String, text: String? = nil, textColor: TextColor = .primary, titleBadgeComponent: AnyComponent<Empty>? = nil, value: Bool, type: ItemListSwitchItemNodeType = .regular, enableInteractiveChanges: Bool = true, enabled: Bool = true, displayLocked: Bool = false, disableLeadingInset: Bool = false, maximumNumberOfLines: Int = 1, noCorners: Bool = false, sectionId: ItemListSectionId, style: ItemListStyle, updated: @escaping (Bool) -> Void, activatedWhileDisabled: @escaping () -> Void = {}, action: (() -> Void)? = nil, inlineDisclosureExpanded: Bool = false, inlineDisclosureAction: (() -> Void)? = nil, inlineDisclosureAccessibilityLabel: String? = nil, tag: ItemListItemTag? = nil, detailTextItem: ItemListTextItem? = nil) {
++        self.detailTextItem = detailTextItem
+         self.presentationData = presentationData
+         self.systemStyle = systemStyle
+         self.icon = icon
+@@ -162,6 +164,7 @@
+     private let iconNode: ASImageNode
+     private let titleNode: TextNode
+     private var textNode: TextNode?
++    private var detailTextNode: ItemListTextItemNode?
+     private var switchNode: ASDisplayNode & ItemListSwitchNodeImpl
+     private let switchGestureNode: ASDisplayNode
+     // Jerkgram native inline disclosure v1 — ItemListSwitchItem
+@@ -291,6 +294,7 @@
+         let makeTextLayout = TextNode.asyncLayout(self.textNode)
+         
+         let currentItem = self.item
++        let currentDetailTextNode = self.detailTextNode
+         let nativeSwitchSize = self.switchNode.calculateSizeThatFits(.zero)
+         var currentDisabledOverlayNode = self.disabledOverlayNode
+         
+@@ -379,6 +383,21 @@
+                 textLayoutAndApply = (textLayout, textApply)
+             }
+             
++            // A complete original ItemListTextItem node owns the subtitle link:
++            // text, measuring, gestures, highlighting and accessibility. No overlay.
++            var detailTextLayout: (ItemListTextItemNode, ListViewItemNodeLayout, () -> Void)?
++            var detailTextOrigin: CGFloat = 0.0
++            if let detail = item.detailTextItem {
++                let detailNode = currentDetailTextNode ?? ItemListTextItemNode()
++                let detailParams = ListViewItemLayoutParams(width: max(0.0, params.width - trailingControlWidth), leftInset: params.leftInset + (item.icon == nil ? 0.0 : 43.0), rightInset: params.rightInset, availableHeight: params.availableHeight, isStandalone: params.isStandalone)
++                let (detailLayout, detailApply) = detailNode.asyncLayout()(detail, detailParams, ItemListNeighbors(top: .sameSection(false), bottom: .sameSection(false)))
++                // Replace this switch row's bottom title inset with the complete
++                // original footer's own top/bottom insets and measured text.
++                detailTextOrigin = topInset + titleLayout.size.height
++                contentSize.height = max(contentSize.height, detailTextOrigin + detailLayout.contentSize.height)
++                detailTextLayout = (detailNode, detailLayout, detailApply)
++            }
++
+             if !item.enabled {
+                 if currentDisabledOverlayNode == nil {
+                     currentDisabledOverlayNode = ASDisplayNode()
+@@ -403,6 +422,9 @@
+                     
+                     strongSelf.activateArea.frame = CGRect(origin: CGPoint(x: params.leftInset, y: 0.0), size: CGSize(width: params.width - params.leftInset - params.rightInset, height: layout.contentSize.height))
+                     
++                    if detailTextLayout != nil {
++                        strongSelf.activateArea.frame.size.height = detailTextOrigin
++                    }
+                     if let text = item.text, !text.isEmpty {
+                         strongSelf.activateArea.accessibilityLabel = "\(item.title), \(text)"
+                     } else {
+@@ -564,6 +586,22 @@
+                         }
+                     }
+                     
++                    if let (detailNode, detailLayout, detailApply) = detailTextLayout {
++                        if strongSelf.detailTextNode !== detailNode {
++                            strongSelf.detailTextNode?.removeFromSupernode()
++                            strongSelf.detailTextNode = detailNode
++                            strongSelf.addSubnode(detailNode)
++                        }
++                        detailNode.contentSize = detailLayout.contentSize
++                        detailNode.insets = .zero
++                        detailNode.frame = CGRect(x: 0.0, y: detailTextOrigin, width: detailLayout.contentSize.width, height: detailLayout.contentSize.height)
++                        detailNode.isUserInteractionEnabled = item.enabled && !item.displayLocked
++                        detailApply()
++                    } else if let detailNode = strongSelf.detailTextNode {
++                        detailNode.removeFromSupernode()
++                        strongSelf.detailTextNode = nil
++                    }
++
+                     if let switchView = strongSelf.switchNode.view as? UISwitch {
+                         if strongSelf.switchNode.bounds.size.width.isZero {
+                             switchView.sizeToFit()
+@@ -709,6 +747,8 @@
+     }
+     
+     override public func setHighlighted(_ highlighted: Bool, at point: CGPoint, animated: Bool) {
++        var highlighted = highlighted
++        if let detail = self.detailTextNode, detail.frame.contains(point) { highlighted = false }
+         super.setHighlighted(highlighted, at: point, animated: animated)
+         
+         if highlighted {
+@@ -746,6 +786,11 @@
+         }
+     }
+     
++    override public func visibleForSelection(at point: CGPoint) -> Bool {
++        if let detail = self.detailTextNode, detail.frame.contains(point) { return false }
++        return super.visibleForSelection(at: point)
++    }
++
+     override public func animateInsertion(_ currentTimestamp: Double, duration: Double, options: ListViewItemAnimationOptions) {
+         self.layer.allowsGroupOpacity = true
+         self.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.4, completion: { [weak self] _ in
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift
+@@ -75,7 +75,6 @@
+     // Resolution changes replace the native node type (fallback vs avatar row).
+     case peer(Int64, Bool)
+     case flag(Int64, JerkgramGhostFlag)
+-    case resetFlag(Int64, JerkgramGhostFlag)
+     case remove(Int64)
+ }
+ 
+@@ -88,6 +87,7 @@
+     let label: String
+     let expanded: Bool
+     let value: Bool
++    let inherited: Bool
+     let editing: Bool
+     let revealed: Bool
+     let dateTimeFormat: PresentationDateTimeFormat
+@@ -126,17 +126,18 @@
+                     action: { arguments.expand(id) }, inlineDisclosureExpanded: self.expanded)
+             }
+         case let .flag(id, flag):
++            let resetTitle = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Использовать общую настройку" : "Use Account Setting"
++            let resetItem: ItemListTextItem? = self.inherited ? nil : ItemListTextItem(
++                presentationData: presentationData, text: .markdown("[\(resetTitle)](jerkgram-inherit)"), sectionId: self.section,
++                linkAction: { action in
++                    if case let .tap(url) = action, url == "jerkgram-inherit" { arguments.choose(id, flag, .inherit) }
++                })
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass,
+-                title: self.title, text: self.label, value: self.value, maximumNumberOfLines: 0,
++                title: self.title, text: self.inherited ? self.label : nil, value: self.value, maximumNumberOfLines: 0,
+                 sectionId: self.section, style: .blocks,
+                 updated: { arguments.choose(id, flag, $0 ? .suppress : .allow) },
+-                action: { arguments.choose(id, flag, self.value ? .allow : .suppress) })
+-        case let .resetFlag(id, flag):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass,
+-                title: self.title,
+-                attributedTitle: NSAttributedString(string: self.title, font: Font.regular(presentationData.fontSize.itemListBaseFontSize), textColor: presentationData.theme.list.itemAccentColor),
+-                label: "", sectionId: self.section, style: .blocks, disclosureStyle: .none,
+-                action: { arguments.choose(id, flag, .inherit) })
++                action: { arguments.choose(id, flag, self.value ? .allow : .suppress) },
++                detailTextItem: resetItem)
+         case let .remove(id):
+             return ItemListActionItem(presentationData: presentationData, systemStyle: .glass,
+                 title: self.title, kind: .destructive, alignment: .natural, sectionId: self.section,
+@@ -152,7 +153,9 @@
+     let stored = policy.peerOverrides(accountPeerId: accountId)
+     let initial = GhostExceptionsState(peerIds: Set(stored.keys), overrides: stored)
+     let stateValue = Atomic(value: initial)
+-    let statePromise = ValuePromise(initial, ignoreRepeated: true)
++    // Emission on the existing didAppear lifecycle also re-evaluates inherited
++    // account values; no defaults observer or additional state model is needed.
++    let statePromise = ValuePromise(initial, ignoreRepeated: false)
+     let updateState: (@escaping (GhostExceptionsState) -> GhostExceptionsState) -> Void = { f in
+         statePromise.set(stateValue.modify(f))
+     }
+@@ -251,9 +254,9 @@
+         let russian = data.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+         var entries: [GhostExceptionEntry] = []
+         func append(_ id: GhostExceptionEntryId, section: Int32, peer: EnginePeer? = nil,
+-            title: String = "", label: String = "", expanded: Bool = false, revealed: Bool = false, value: Bool = false) {
++            title: String = "", label: String = "", expanded: Bool = false, revealed: Bool = false, value: Bool = false, inherited: Bool = true) {
+             entries.append(GhostExceptionEntry(stableId: id, index: entries.count, section: section,
+-                peer: peer, title: title, label: label, expanded: expanded, value: value, editing: state.editing,
++                peer: peer, title: title, label: label, expanded: expanded, value: value, inherited: inherited, editing: state.editing,
+                 revealed: revealed, dateTimeFormat: data.dateTimeFormat, nameOrder: data.nameDisplayOrder))
+         }
+         append(.add, section: 0, title: russian ? "Добавить исключение" : "Add Exception")
+@@ -274,11 +277,7 @@
+                     let inherited = stored == .inherit
+                     let value = inherited ? policy.configuredValue(accountPeerId: accountId, flag: flag) : stored == .suppress
+                     append(.flag(id, flag), section: section, title: ghostExceptionTitle(flag, russian: russian),
+-                        label: inherited ? (russian ? "По общей настройке" : "Uses account setting") : (russian ? "Собственная настройка" : "Custom setting"), value: value)
+-                    if !inherited {
+-                        append(.resetFlag(id, flag), section: section,
+-                            title: russian ? "Использовать общую настройку" : "Use Account Setting")
+-                    }
++                        label: russian ? "По общей настройке" : "Uses Account Setting", value: value, inherited: inherited)
+                 }
+             }
+             if expanded || state.editing {
+@@ -305,6 +304,14 @@
+     }
+     |> afterDisposed { disposables.dispose() }
+     let controller = ItemListController(context: context, state: signal)
++    controller.didAppear = { _ in
++        policy.reload(accountPeerId: accountId)
++        updateState { current in
++            var refreshed = current
++            refreshed.overrides = policy.peerOverrides(accountPeerId: accountId)
++            return refreshed
++        }
++    }
+     presentImpl = { [weak controller] child, arguments in
+         controller?.present(child, in: .window(.root), with: arguments)
+     }

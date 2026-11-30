@@ -40,6 +40,7 @@ STAGES = (
     'settings2-build188-compact-history',
     'settings2-build188-style-labels',
     'settings2-build188-identity',
+    'settings2-build188-compact-reset',
 )
 
 
