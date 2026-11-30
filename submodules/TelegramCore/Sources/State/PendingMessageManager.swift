@@ -4,6 +4,26 @@ import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
 
+private func inputPeerForSending(_ peer: Peer, transaction: Transaction, owner: PeerId) -> Api.InputPeer? {
+    guard (transaction.getPeer(owner) as? TelegramUser)?.botInfo != nil else { return apiInputPeer(peer) }
+    if peer.id == owner { return .inputPeerSelf }
+    if let user = peer as? TelegramUser {
+        return .inputPeerUser(.init(userId: user.id.id._internalGetInt64Value(), accessHash: botAccessHash(user.accessHash)))
+    }
+    if let channel = peer as? TelegramChannel {
+        return .inputPeerChannel(.init(channelId: channel.id.id._internalGetInt64Value(), accessHash: botAccessHash(channel.accessHash)))
+    }
+    if let community = peer as? TelegramCommunity {
+        return .inputPeerChannel(.init(channelId: community.id.id._internalGetInt64Value(), accessHash: botAccessHash(community.accessHash)))
+    }
+    return apiInputPeer(peer)
+}
+
+private func botAccessHash(_ hash: TelegramPeerAccessHash?) -> Int64 {
+    if case let .personal(value)? = hash { return value }
+    return 0
+}
+
 public struct PendingMessageStatus: Equatable {
     public struct Progress: Equatable {
         public let progress: Float
@@ -1206,7 +1226,7 @@ public final class PendingMessageManager {
                 }
                 
                 return .complete()
-            } else if let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) {
+            } else if let peer = transaction.getPeer(peerId), let inputPeer = inputPeerForSending(peer, transaction: transaction, owner: accountPeerId) {
                 var isForward = false
                 var hideSendersNames = false
                 var hideCaptions = false
@@ -1372,7 +1392,7 @@ public final class PendingMessageManager {
                     } else if forwardPeerIds.count != 1 {
                         assertionFailure()
                         sendMessageRequest = .fail(MTRpcError(errorCode: 400, errorDescription: "Invalid forward peer ids"))
-                    } else if let inputSourcePeerId = forwardPeerIds.first, let inputSourcePeer = transaction.getPeer(inputSourcePeerId).flatMap(apiInputPeer) {
+                    } else if let inputSourcePeerId = forwardPeerIds.first, let sourcePeer = transaction.getPeer(inputSourcePeerId), let inputSourcePeer = inputPeerForSending(sourcePeer, transaction: transaction, owner: accountPeerId) {
                         let dependencyTag = PendingMessageRequestDependencyTag(messageId: messages[0].0.id)
 
                         sendMessageRequest = network.request(Api.functions.messages.forwardMessages(flags: flags, fromPeer: inputSourcePeer, id: forwardIds.map { $0.0.id }, randomId: forwardIds.map { $0.1 }, toPeer: inputPeer, topMsgId: topMsgId, replyTo: replyTo, scheduleDate: scheduleTime, scheduleRepeatPeriod: scheduleRepeatPeriod, sendAs: sendAsInputPeer, quickReplyShortcut: quickReplyShortcut, effect: nil, videoTimestamp: videoTimestamp, allowPaidStars: allowPaidStars, suggestedPost: suggestedPost), tag: dependencyTag)
@@ -1706,7 +1726,7 @@ public final class PendingMessageManager {
             if messageId.peerId.namespace == Namespaces.Peer.SecretChat {
                 PendingMessageManager.sendSecretMessageContent(transaction: transaction, message: message, content: content)
                 return .complete()
-            } else if let peer = transaction.getPeer(messageId.peerId), let inputPeer = apiInputPeer(peer) {
+            } else if let peer = transaction.getPeer(messageId.peerId), let inputPeer = inputPeerForSending(peer, transaction: transaction, owner: accountPeerId) {
                 var uniqueId: Int64 = 0
                 var forwardSourceInfoAttribute: ForwardSourceInfoAttribute?
                 var messageEntities: [Api.MessageEntity]?
@@ -2026,7 +2046,7 @@ public final class PendingMessageManager {
                             flags |= 1 << 25
                         }
                     
-                        if let forwardSourceInfoAttribute = forwardSourceInfoAttribute, let sourcePeer = transaction.getPeer(forwardSourceInfoAttribute.messageId.peerId), let sourceInputPeer = apiInputPeer(sourcePeer) {
+                        if let forwardSourceInfoAttribute = forwardSourceInfoAttribute, let sourcePeer = transaction.getPeer(forwardSourceInfoAttribute.messageId.peerId), let sourceInputPeer = inputPeerForSending(sourcePeer, transaction: transaction, owner: accountPeerId) {
                             sendMessageRequest = network.request(Api.functions.messages.forwardMessages(flags: flags, fromPeer: sourceInputPeer, id: [sourceInfo.messageId.id], randomId: [uniqueId], toPeer: inputPeer, topMsgId: topMsgId, replyTo: replyTo, scheduleDate: scheduleTime, scheduleRepeatPeriod: scheduleRepeatPeriod, sendAs: sendAsInputPeer, quickReplyShortcut: quickReplyShortcut, effect: nil, videoTimestamp: videoTimestamp, allowPaidStars: allowPaidStars, suggestedPost: suggestedPost), tag: dependencyTag)
                             |> map(NetworkRequestResult.result)
                         } else {

@@ -7,6 +7,11 @@ import PresentationDataUtils
 import ProgressNavigationButtonNode
 import AccountContext
 
+enum AuthorizationSequencePasswordEntryMode: Equatable {
+    case password
+    case botToken
+}
+
 final class AuthorizationSequencePasswordEntryController: ViewController {
     private var controllerNode: AuthorizationSequencePasswordEntryControllerNode {
         return self.displayNode as! AuthorizationSequencePasswordEntryControllerNode
@@ -16,7 +21,14 @@ final class AuthorizationSequencePasswordEntryController: ViewController {
     
     private let sharedContext: SharedAccountContext
     private let presentationData: PresentationData
+    private let mode: AuthorizationSequencePasswordEntryMode
     
+    var botLoginDismissed: (() -> Void)?
+
+    deinit {
+        self.botLoginDismissed?()
+    }
+
     var loginWithPassword: ((String) -> Void)?
     var forgot: (() -> Void)?
     var reset: (() -> Void)?
@@ -43,9 +55,10 @@ final class AuthorizationSequencePasswordEntryController: ViewController {
         }
     }
     
-    init(sharedContext: SharedAccountContext, presentationData: PresentationData, back: @escaping () -> Void) {
+    init(sharedContext: SharedAccountContext, presentationData: PresentationData, back: @escaping () -> Void, mode: AuthorizationSequencePasswordEntryMode = .password) {
         self.sharedContext = sharedContext
         self.presentationData = presentationData
+        self.mode = mode
         
         super.init(navigationBarPresentationData: NavigationBarPresentationData(theme: AuthorizationSequenceController.navigationBarTheme(presentationData.theme), strings: NavigationBarStrings(presentationStrings: presentationData.strings)))
         
@@ -68,7 +81,7 @@ final class AuthorizationSequencePasswordEntryController: ViewController {
     }
     
     override public func loadDisplayNode() {
-        self.displayNode = AuthorizationSequencePasswordEntryControllerNode(strings: self.presentationData.strings, theme: self.presentationData.theme)
+        self.displayNode = AuthorizationSequencePasswordEntryControllerNode(strings: self.presentationData.strings, theme: self.presentationData.theme, mode: self.mode)
         self.displayNodeDidLoad()
         
         self.controllerNode.view.disableAutomaticKeyboardHandling = [.forward, .backward]
@@ -148,11 +161,15 @@ final class AuthorizationSequencePasswordEntryController: ViewController {
     }
     
     @objc func nextPressed() {
-        if self.controllerNode.currentPassword.isEmpty {
+        let value = self.controllerNode.currentPassword
+        if value.isEmpty {
             self.hapticFeedback.error()
             self.controllerNode.animateError()
         } else {
-            self.loginWithPassword?(self.controllerNode.currentPassword)
+            if self.mode == .botToken {
+                self.controllerNode.clearInput()
+            }
+            self.loginWithPassword?(value)
         }
     }
     

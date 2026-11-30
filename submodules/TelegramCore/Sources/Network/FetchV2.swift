@@ -110,7 +110,6 @@ private let fastDownloadMinWindow = 2
 private let fastDownloadFastPartLatency = 1.0
 private let fastDownloadSlowPartLatency = 2.0
 private let fastDownloadSmallPartSize: Int64 = 128 * 1024
-private let fastDownloadLargePartSize: Int64 = 512 * 1024
 private let fastDownloadLargePartThroughput: Double = 4.0 * 1024.0 * 1024.0
 private let fastDownloadSmallPartThroughput: Double = 1.5 * 1024.0 * 1024.0
 private let maxCdnFailuresBeforeFallback = 4
@@ -431,6 +430,7 @@ private final class FetchImpl {
         private var requiredRanges: [RequiredRange] = []
         
         private let defaultPartSize: Int64
+        private let boostPolicy: JerkgramDownloadBoostPolicy
         private let cdnPartSize: Int64
         private let fastDownloads: Bool
         private let masterPendingParts: Int
@@ -461,6 +461,7 @@ private final class FetchImpl {
             decryptedSize: Int64?,
             continueInBackground: Bool,
             useMainConnection: Bool,
+            downloadBoost: (() -> JerkgramDownloadBoostMode)?,
             onNext: @escaping (MediaResourceDataFetchResult) -> Void,
             onError: @escaping (MediaResourceDataFetchError) -> Void
         ) {
@@ -503,11 +504,9 @@ private final class FetchImpl {
             }
             
             self.fastDownloads = network.engineKind == .rust
-            if isStory {
-                self.defaultPartSize = 512 * 1024
-            } else {
-                self.defaultPartSize = 128 * 1024
-            }
+            let mode = encryptionKey == nil && (size ?? 0) > 1_048_576 ? downloadBoost?() ?? .off : .off
+            self.boostPolicy = JerkgramDownloadBoostPolicy.select(mode: mode, size: size, isStory: isStory, encrypted: encryptionKey != nil, lowPower: mode != .off && ProcessInfo.processInfo.isLowPowerModeEnabled)
+            self.defaultPartSize = self.boostPolicy.partSize
             self.cdnPartSize = 128 * 1024
             self.masterPendingParts = self.fastDownloads ? fastDownloadMasterPendingParts : 6
             self.cdnPendingParts = self.fastDownloads ? fastDownloadCdnPendingParts : 6
@@ -842,14 +841,17 @@ private final class FetchImpl {
                              strongSelf.resourceReference = .empty
                              }*/
                             
+                            let isDatacenter: Bool
+                            if case .datacenter = fetchLocation { isDatacenter = true } else { isDatacenter = false }
+                            let partSize = isDatacenter ? self.defaultPartSize : self.cdnPartSize
                             self.state = .fetching(FetchingState(
                                 fetchLocation: fetchLocation,
-                                partSize: self.defaultPartSize,
+                                partSize: partSize,
                                 minPartSize: 4 * 1024,
-                                maxPartSize: self.defaultPartSize,
+                                maxPartSize: partSize,
                                 partAlignment: 4 * 1024,
                                 partDivision: 1 * 1024 * 1024,
-                                maxPendingParts: self.masterPendingParts,
+                                maxPendingParts: isDatacenter ? self.masterPendingParts : self.cdnPendingParts,
                                 decryptionState: nil
                             ))
                             
@@ -1232,7 +1234,7 @@ private final class FetchImpl {
             let span = max(0.25, now - state.recentParts[0].time)
             let throughput = Double(state.recentParts.reduce(Int64(0), { $0 + $1.bytes })) / span
             if throughput >= fastDownloadLargePartThroughput {
-                state.partSize = min(state.maxPartSize, fastDownloadLargePartSize)
+                state.partSize = min(state.maxPartSize, self.boostPolicy.adaptiveLargePartSize)
             } else if throughput < fastDownloadSmallPartThroughput {
                 state.partSize = max(state.minPartSize, fastDownloadSmallPartSize)
             }
@@ -1413,6 +1415,7 @@ private final class FetchImpl {
         decryptedSize: Int64?,
         continueInBackground: Bool,
         useMainConnection: Bool,
+        downloadBoost: (() -> JerkgramDownloadBoostMode)?,
         onNext: @escaping (MediaResourceDataFetchResult) -> Void,
         onError: @escaping (MediaResourceDataFetchError) -> Void
     ) {
@@ -1434,6 +1437,7 @@ private final class FetchImpl {
                 decryptedSize: decryptedSize,
                 continueInBackground: continueInBackground,
                 useMainConnection: useMainConnection,
+                downloadBoost: downloadBoost,
                 onNext: onNext,
                 onError: onError
             )
@@ -1454,7 +1458,8 @@ func multipartFetchV2(
     encryptionKey: SecretFileEncryptionKey?,
     decryptedSize: Int64?,
     continueInBackground: Bool,
-    useMainConnection: Bool
+    useMainConnection: Bool,
+    downloadBoost: (() -> JerkgramDownloadBoostMode)?
 ) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> {
     return Signal { subscriber in
         let impl = FetchImpl(
@@ -1471,6 +1476,7 @@ func multipartFetchV2(
             decryptedSize: decryptedSize,
             continueInBackground: continueInBackground,
             useMainConnection: useMainConnection,
+            downloadBoost: downloadBoost,
             onNext: subscriber.putNext,
             onError: subscriber.putError
         )

@@ -204,8 +204,10 @@ extension ChatControllerImpl {
                             shouldAnimateMessageTransition = false
                         }
                         
+                        let isViewOnce = message.attributes.contains { ($0 as? AutoremoveTimeoutMessageAttribute)?.timeout == viewOnceTimeout }
+                        let willSchedule = scheduleTime != nil || (!isViewOnce && self.context.account.jerkgramSchedulesMessages && self.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat)
                         var usedCorrelationId = false
-                        if scheduleTime == nil, shouldAnimateMessageTransition, let extractedView = videoController.extractVideoSnapshot() {
+                        if !willSchedule, shouldAnimateMessageTransition, let extractedView = videoController.extractVideoSnapshot() {
                             usedCorrelationId = true
                             self.chatDisplayNode.messageTransitionNode.add(correlationId: correlationId, source:  .videoMessage(ChatMessageTransitionNodeImpl.Source.VideoMessage(view: extractedView)), initiated: { [weak videoController, weak self] in
                                 videoController?.hideVideoSnapshot()
@@ -366,7 +368,8 @@ extension ChatControllerImpl {
                                 shouldAnimateMessageTransition = false
                             }
                             
-                            if shouldAnimateMessageTransition, let textInputPanelNode = strongSelf.chatDisplayNode.textInputPanelNode, let micButton = textInputPanelNode.micButton {
+                            let willSchedule = !viewOnce && strongSelf.context.account.jerkgramSchedulesMessages && strongSelf.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat
+                            if !willSchedule, shouldAnimateMessageTransition, let textInputPanelNode = strongSelf.chatDisplayNode.textInputPanelNode, let micButton = textInputPanelNode.micButton {
                                 usedCorrelationId = true
                                 strongSelf.chatDisplayNode.messageTransitionNode.add(correlationId: correlationId, source: .audioMicInput(ChatMessageTransitionNodeImpl.Source.AudioMicInput(micButton: micButton)), initiated: {
                                     guard let strongSelf = self else {

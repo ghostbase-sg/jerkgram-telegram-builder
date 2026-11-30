@@ -32,7 +32,8 @@ func fetchCloudMediaLocation(
     datacenterId: Int,
     size: Int64?,
     intervals: Signal<[(Range<Int64>, MediaBoxFetchPriority)], NoError>,
-    parameters: MediaResourceFetchParameters?
+    parameters: MediaResourceFetchParameters?,
+    downloadBoost: (() -> JerkgramDownloadBoostMode)? = nil
 ) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> {
     return multipartFetch(
         accountPeerId: accountPeerId,
@@ -44,7 +45,8 @@ func fetchCloudMediaLocation(
         datacenterId: datacenterId,
         size: size,
         intervals: intervals,
-        parameters: parameters
+        parameters: parameters,
+        downloadBoost: downloadBoost
     )
 }
 
@@ -71,7 +73,11 @@ func fetchResource(account: Account, resource: MediaResource, intervals: Signal<
         isTestingEnvironment: account.testingEnvironment,
         resource: resource,
         intervals: intervals,
-        parameters: parameters
+        parameters: parameters,
+        downloadBoost: { [weak account] in
+            guard let account, !account.supplementary, let settings = account.jerkgramPrivacy.snapshot else { return .off }
+            return JerkgramDownloadBoostPolicy.effective(settings.downloadBoost, localPremium: settings[.localPremium])
+        }
     )
 }
     
@@ -84,7 +90,8 @@ func fetchResource(
     isTestingEnvironment: Bool,
     resource: MediaResource,
     intervals: Signal<[(Range<Int64>, MediaBoxFetchPriority)], NoError>,
-    parameters: MediaResourceFetchParameters?
+    parameters: MediaResourceFetchParameters?,
+    downloadBoost: (() -> JerkgramDownloadBoostMode)? = nil
 ) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError>? {
     if let _ = resource as? EmptyMediaResource {
         return .single(.reset)
@@ -113,7 +120,8 @@ func fetchResource(
             datacenterId: cloudResource.datacenterId,
             size: resource.size == 0 ? nil : resource.size,
             intervals: intervals,
-            parameters: parameters
+            parameters: parameters,
+            downloadBoost: downloadBoost
         ))
     } else if let webFileResource = resource as? MediaResourceWithWebFileReference {
         return currentWebDocumentsHostDatacenterId(postbox: postbox, isTestingEnvironment: isTestingEnvironment)

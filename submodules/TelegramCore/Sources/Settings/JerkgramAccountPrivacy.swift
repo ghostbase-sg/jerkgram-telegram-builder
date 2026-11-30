@@ -9,6 +9,7 @@ private struct StoredJerkgramPrivacy: Codable {
     let settings: JerkgramPrivacySettings
     let archivePreferencesMigrated: Bool?
     let productPreferencesMigrated: Bool?
+    let mediaSettingsMigrated: Bool?
 }
 
 private struct JerkgramPreAuthorizationPrivacy: Codable {
@@ -81,20 +82,35 @@ final class JerkgramAccountPrivacy {
     }
 
     static func write(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool, settings: JerkgramPrivacySettings) {
-        let entry = StoredJerkgramPrivacy(recordId: recordId.int64, peerId: peerId.toInt64(), testing: testing, settings: settings, archivePreferencesMigrated: true, productPreferencesMigrated: true)
+        let entry = StoredJerkgramPrivacy(recordId: recordId.int64, peerId: peerId.toInt64(), testing: testing, settings: settings, archivePreferencesMigrated: true, productPreferencesMigrated: true, mediaSettingsMigrated: true)
         transaction.updatePreferencesEntry(key: self.key, { _ in PreferencesEntry(entry) })
+    }
+
+    private static func importMediaSettings(into settings: inout JerkgramPrivacySettings, peerId: PeerId, testing: Bool) {
+        guard !testing else { return }
+        let key = "jerkgram.account.\(peerId.toInt64()).setting.jerkgram.DownloadBoost.Mode"
+        let glassKey = "jerkgram.account.\(peerId.toInt64()).setting.jerkgram.Glass.Enabled"
+        if let enabled = UserDefaults.standard.object(forKey: glassKey) as? Bool {
+            settings[.mediaGlass] = enabled
+        }
+        if let value = UserDefaults.standard.string(forKey: key), let mode = JerkgramDownloadBoostMode(rawValue: value) {
+            settings.downloadBoost = mode
+        }
     }
 
     static func bootstrap(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool, supplementary: Bool) -> JerkgramPrivacySettings {
         if let entry = self.stored(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing) {
             var settings = entry.settings
-            if !supplementary, entry.archivePreferencesMigrated != true || entry.productPreferencesMigrated != true {
+            if !supplementary, entry.archivePreferencesMigrated != true || entry.productPreferencesMigrated != true || entry.mediaSettingsMigrated != true {
                 let readLegacy: (String) -> Bool? = { UserDefaults.standard.object(forKey: $0) as? Bool }
                 if entry.archivePreferencesMigrated != true {
                     settings.importLegacyArchive(peerId: peerId.toInt64(), isTesting: testing, readLegacy: readLegacy)
                 }
                 if entry.productPreferencesMigrated != true {
                     settings.importLegacyProductSettings(peerId: peerId.toInt64(), isTesting: testing, readLegacy: readLegacy)
+                }
+                if entry.mediaSettingsMigrated != true {
+                    self.importMediaSettings(into: &settings, peerId: peerId, testing: testing)
                 }
                 self.write(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing, settings: settings)
             }
@@ -104,10 +120,11 @@ final class JerkgramAccountPrivacy {
         let safeLogin = pending.flatMap { intent in
             intent.recordId == recordId.int64 && intent.testing == testing ? intent.safeLogin : nil
         }
-        let settings = JerkgramPrivacySettings.migrated(peerId: peerId.toInt64(), isTesting: testing, safeLogin: safeLogin) { key in
+        var settings = JerkgramPrivacySettings.migrated(peerId: peerId.toInt64(), isTesting: testing, safeLogin: safeLogin) { key in
             return UserDefaults.standard.object(forKey: key) as? Bool
         }
         if !supplementary {
+            self.importMediaSettings(into: &settings, peerId: peerId, testing: testing)
             self.write(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing, settings: settings)
             transaction.updatePreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key, { _ in nil })
         }
@@ -121,6 +138,10 @@ public extension Account {
         return settings[.localPremium] && settings[.savedTags]
     }
 
+    var jerkgramSchedulesMessages: Bool {
+        return !self.supplementary && self.jerkgramPrivacy.snapshot?[.scheduledSend] == true
+    }
+
     var jerkgramLocalPolicyRevision: UInt64 {
         return self.jerkgramPrivacy.versionedSnapshot.1
     }
@@ -130,6 +151,7 @@ public extension Account {
     }
 
     func closeJerkgramPrivacySession() {
+        _ = self.jerkgramBotRecoveryId.swap(nil)
         self.jerkgramPrivacy.close()
     }
 
@@ -144,6 +166,14 @@ public extension Account {
     }
 
     func setJerkgramPrivacy(_ setting: JerkgramPrivacySetting, enabled: Bool) -> Signal<Never, NoError> {
+        return self.updateJerkgramAccountSettings { $0[setting] = enabled }
+    }
+
+    func setJerkgramDownloadBoost(_ mode: JerkgramDownloadBoostMode) -> Signal<Never, NoError> {
+        return self.updateJerkgramAccountSettings { $0.downloadBoost = mode }
+    }
+
+    private func updateJerkgramAccountSettings(_ update: @escaping (inout JerkgramPrivacySettings) -> Void) -> Signal<Never, NoError> {
         guard !self.supplementary else { return .complete() }
         let privacy = self.jerkgramPrivacy
         let recordId = self.id
@@ -155,10 +185,12 @@ public extension Account {
                   state.peerId == peerId,
                   state.isTestingEnvironment == testing else { return }
             var settings = JerkgramAccountPrivacy.read(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing) ?? JerkgramPrivacySettings()
-            guard settings[setting] != enabled else { return }
-            settings[setting] = enabled
+            let previous = settings
+            update(&settings)
+            guard settings != previous else { return }
+            let committed = settings
             JerkgramAccountPrivacy.write(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing, settings: settings)
-            transaction.afterCommit { [weak privacy] in privacy?.didCommit(settings) }
+            transaction.afterCommit { [weak privacy] in privacy?.didCommit(committed) }
         }
         |> ignoreValues
     }

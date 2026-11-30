@@ -79,6 +79,9 @@ extension ReplayContext {
 
         let _ = transaction.addMessages(messages, location: location)
         if case .UpperHistoryBlock = location {
+            if let owner = transaction.getPeer(accountPeerId) as? TelegramUser, owner.botInfo != nil {
+                includeJerkgramBotInboxPeers(transaction: transaction, owner: accountPeerId, messages: messages)
+            }
             for message in messages {
                 let chatPeerId = message.id.peerId
                 if let authorId = message.authorId {
@@ -477,7 +480,10 @@ extension ReplayContext {
             var found = false
             loop: for j in 0 ..< attributes.count {
                 if let attribute = attributes[j] as? AudioTranscriptionMessageAttribute {
-                    attributes[j] = AudioTranscriptionMessageAttribute(id: id, text: text, isPending: isPending, didRate: attribute.didRate, error: nil)
+                    let sameRequest = attribute.id == id
+                    if sameRequest && !attribute.isPending && isPending { return .skip }
+                    let merged = JerkgramTranscription.text(previous: attribute.text, incoming: text, sameRequest: sameRequest, isPending: isPending)
+                    attributes[j] = AudioTranscriptionMessageAttribute(id: id, text: merged, isPending: isPending, didRate: sameRequest && attribute.didRate, error: nil)
                     found = true
                     break loop
                 }

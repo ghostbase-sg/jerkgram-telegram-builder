@@ -80,6 +80,7 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
         public var localVideo: VideoSource?
         public var remoteVideo: VideoSource?
         public var isRemoteBatteryLow: Bool
+        public var hasExternalAudioBackdrop = false
         public var isEnergySavingEnabled: Bool
         public var isConferencePossible: Bool
         public var enableVideoSharpening: Bool
@@ -129,6 +130,9 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
                 return false
             }
             if lhs.shortName != rhs.shortName {
+                return false
+            }
+            if lhs.hasExternalAudioBackdrop != rhs.hasExternalAudioBackdrop {
                 return false
             }
             if lhs.avatarImage != rhs.avatarImage {
@@ -525,9 +529,14 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
     }
     
     public func animateOutToGroupChat(completion: @escaping () -> Void) {
+        let hadExternalBackdrop = self.params?.state.hasExternalAudioBackdrop == true
         self.isAnimatedOutToGroupCall = true
         self.animateOutToGroupCallCompletion = completion
         self.update(transition: .easeInOut(duration: 0.25))
+        if hadExternalBackdrop, self.backgroundLayer.opacity == 0, self.animateOutToGroupCallCompletion != nil {
+            self.animateOutToGroupCallCompletion = nil
+            completion()
+        }
     }
     
     public func takeIncomingVideoLayer() -> ((CALayer, VideoSource.Output?), Bool)? {
@@ -809,9 +818,9 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
         case .terminated:
             backgroundStateIndex = 0
         }
-        self.backgroundLayer.update(stateIndex: backgroundStateIndex, isEnergySavingEnabled: params.state.isEnergySavingEnabled, transition: transition)
+        self.backgroundLayer.update(stateIndex: backgroundStateIndex, isEnergySavingEnabled: params.state.isEnergySavingEnabled || params.state.hasExternalAudioBackdrop, transition: transition)
         
-        let backgroundAlpha = self.isAnimatedOutToGroupCall ? 0.0 : 1.0
+        let backgroundAlpha = (self.isAnimatedOutToGroupCall || params.state.hasExternalAudioBackdrop) ? 0.0 : 1.0
         if CGFloat(self.backgroundLayer.opacity) != backgroundAlpha {
             genericAlphaTransition.setAlpha(layer: self.backgroundLayer, alpha: backgroundAlpha, completion: { [weak self] _ in
                 guard let self else {

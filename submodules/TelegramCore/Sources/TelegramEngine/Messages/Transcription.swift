@@ -45,6 +45,7 @@ func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: Me
         }
         |> mapToSignal { result -> Signal<EngineAudioTranscriptionResult, NoError> in
             return postbox.transaction { transaction -> EngineAudioTranscriptionResult in
+                let previous = transaction.getMessage(messageId)?.attributes.compactMap { $0 as? AudioTranscriptionMessageAttribute }.first
                 let updatedAttribute: AudioTranscriptionMessageAttribute
                 switch result {
                 case let .success(transcribedAudio):
@@ -52,7 +53,10 @@ func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: Me
                     case let .transcribedAudio(transcribedAudioData):
                         let (flags, transcriptionId, text, trialRemainingCount, trialUntilDate) = (transcribedAudioData.flags, transcribedAudioData.transcriptionId, transcribedAudioData.text, transcribedAudioData.trialRemainsNum, transcribedAudioData.trialRemainsUntilDate)
                         let isPending = (flags & (1 << 0)) != 0
-                        updatedAttribute = AudioTranscriptionMessageAttribute(id: transcriptionId, text: text, isPending: isPending, didRate: false, error: nil)
+                        let sameRequest = previous?.id == transcriptionId
+                        if sameRequest, previous?.isPending == false, isPending { return .success }
+                        let merged = JerkgramTranscription.text(previous: previous?.text ?? "", incoming: text, sameRequest: sameRequest, isPending: isPending)
+                        updatedAttribute = AudioTranscriptionMessageAttribute(id: transcriptionId, text: merged, isPending: isPending, didRate: sameRequest && previous?.didRate == true, error: nil)
                         
                         _internal_updateAudioTranscriptionTrialState(transaction: transaction) { current in
                             var updated = current
@@ -67,7 +71,12 @@ func _internal_transcribeAudio(postbox: Postbox, network: Network, messageId: Me
                         }
                     }
                 case let .error(error):
-                    updatedAttribute = AudioTranscriptionMessageAttribute(id: 0, text: "", isPending: false, didRate: false, error: error)
+                    if let previous, !previous.text.isEmpty {
+                        guard previous.isPending else { return .error }
+                        updatedAttribute = AudioTranscriptionMessageAttribute(id: previous.id, text: previous.text, isPending: false, didRate: previous.didRate, error: nil)
+                    } else {
+                        updatedAttribute = AudioTranscriptionMessageAttribute(id: 0, text: "", isPending: false, didRate: false, error: error)
+                    }
                 case let .limitExceeded(timeout):
                     let cooldownTime = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970) + timeout
                     _internal_updateAudioTranscriptionTrialState(transaction: transaction) { current in

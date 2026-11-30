@@ -35,6 +35,9 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
     
     private let containerView: UIView
     private let callScreen: PrivateCallScreen
+    private var glassBackdropAllowed = false
+    private var glassBackdropDisposable: Disposable?
+    private var glassBackdrop: UIImageView?
     private var callScreenState: PrivateCallScreen.State?
     
     let isReady = Promise<Bool>()
@@ -115,6 +118,14 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
         
         self.view.addSubview(self.containerView)
         self.containerView.addSubview(self.callScreen)
+        self.glassBackdropDisposable = (call.context.account.jerkgramPrivacySettings
+        |> map { $0?[.mediaGlass] == true }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] enabled in
+            self?.glassBackdropAllowed = enabled
+            self?.update(transition: .immediate)
+        })
+
         
         // UIKit posts orientation changes only while someone generates them; the camera capturer
         // does so only while the local camera is on, and the remote video must follow the phone
@@ -293,6 +304,7 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
     }
     
     deinit {
+        self.glassBackdropDisposable?.dispose()
         if let deviceOrientationObserver = self.deviceOrientationObserver {
             NotificationCenter.default.removeObserver(deviceOrientationObserver)
         }
@@ -801,6 +813,50 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
         self.containerLayoutUpdated(layout, navigationBarHeight: navigationBarHeight, transition: transition)
     }
     
+    override func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        self.update(transition: .immediate)
+    }
+
+    override func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.glassBackdrop?.removeFromSuperview()
+        self.glassBackdrop = nil
+    }
+
+    private func updateCallGlass(state: PrivateCallScreen.State, size: CGSize) -> Bool {
+        guard self.isInHierarchy, self.glassBackdropAllowed, let avatar = state.avatarImage,
+              state.localVideo == nil, state.remoteVideo == nil, !state.isEnergySavingEnabled,
+              !UIAccessibility.isReduceTransparencyEnabled, !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+            self.glassBackdrop?.removeFromSuperview()
+            self.glassBackdrop = nil
+            return false
+        }
+        if case .terminated = state.lifecycleState {
+            self.glassBackdrop?.removeFromSuperview()
+            self.glassBackdrop = nil
+            return false
+        }
+        let backdrop: UIImageView
+        if let current = self.glassBackdrop {
+            backdrop = current
+        } else {
+            backdrop = UIImageView()
+            backdrop.contentMode = .scaleAspectFill
+            backdrop.clipsToBounds = true
+            backdrop.isUserInteractionEnabled = false
+            let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+            material.frame = backdrop.bounds
+            material.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            backdrop.addSubview(material)
+            self.containerView.insertSubview(backdrop, belowSubview: self.callScreen)
+            self.glassBackdrop = backdrop
+        }
+        if backdrop.image !== avatar { backdrop.image = avatar }
+        backdrop.frame = CGRect(origin: .zero, size: size)
+        return true
+    }
+
     func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
         self.validLayout = (layout, navigationBarHeight)
         
@@ -848,6 +904,8 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
             if let division = layout.division, division.width >= layout.size.width - 1.0, division.height < layout.size.height * 0.5 {
                 fold = division
             }
+            callScreenState.isEnergySavingEnabled = !self.sharedContext.energyUsageSettings.fullTranslucency || ProcessInfo.processInfo.isLowPowerModeEnabled
+            callScreenState.hasExternalAudioBackdrop = self.updateCallGlass(state: callScreenState, size: layout.size)
             self.callScreen.sideColumnBackButtonFrame = layout.sideColumnNavigationButtonFrame
             self.callScreen.update(
                 size: layout.size,

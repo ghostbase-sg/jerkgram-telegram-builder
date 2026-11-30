@@ -145,6 +145,10 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
     private let chatLocation: ChatLocation
     private let source: ChatHistoryListSource
     
+    private var mediaGlassDisposable: Disposable?
+    private var mediaGlassAllowed = false
+    private var backgroundMaterial: UIVisualEffectView?
+    private var backgroundMaterialDark: Bool?
     private let backgroundNode: ASImageNode
     
     let albumArtNode: TransformImageNode
@@ -308,6 +312,14 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         super.init()
         
         self.addSubnode(self.backgroundNode)
+        self.mediaGlassDisposable = (account.jerkgramPrivacySettings
+        |> map { $0?[.mediaGlass] == true }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { [weak self] value in
+            self?.mediaGlassAllowed = value
+            self?.updateBackgroundMaterial()
+        })
+
                 
         self.addSubnode(self.albumArtNode)
         //self.addSubnode(self.titleNode)
@@ -563,6 +575,7 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
     }
     
     deinit {
+        self.mediaGlassDisposable?.dispose()
         self.statusDisposable?.dispose()
         self.chapterDisposable?.dispose()
     }
@@ -581,6 +594,16 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         self.forwardButton.view.addGestureRecognizer(forwardLongPressGestureRecognizer)
     }
     
+    override func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        self.updateBackgroundMaterial()
+    }
+
+    override func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.updateBackgroundMaterial()
+    }
+
     private var wasPlaying = false
     @objc private func seekBackwardLongPress(_ gestureRecognizer: UILongPressGestureRecognizer) {
         switch gestureRecognizer.state {
@@ -660,11 +683,43 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         }
     }
     
+    private func updateBackgroundMaterial() {
+        let available = self.isInHierarchy && self.mediaGlassAllowed && !UIAccessibility.isReduceTransparencyEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        guard available else {
+            self.backgroundMaterial?.removeFromSuperview()
+            self.backgroundMaterial = nil
+            self.backgroundMaterialDark = nil
+            self.backgroundNode.isHidden = false
+            return
+        }
+        let material: UIVisualEffectView
+        if let current = self.backgroundMaterial {
+            material = current
+        } else {
+            material = UIVisualEffectView()
+            material.isUserInteractionEnabled = false
+            self.view.insertSubview(material, at: 0)
+            self.backgroundMaterial = material
+        }
+        let dark = self.presentationData.theme.overallDarkAppearance
+        if dark != self.backgroundMaterialDark {
+            self.backgroundMaterialDark = dark
+            material.effect = UIBlurEffect(style: dark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
+            material.contentView.backgroundColor = self.presentationData.theme.list.itemBlocksBackgroundColor.withAlphaComponent(dark ? 0.20 : 0.26)
+            material.layer.borderWidth = UIScreenPixel
+            material.layer.borderColor = UIColor.white.withAlphaComponent(dark ? 0.10 : 0.16).cgColor
+        }
+        material.frame = self.backgroundNode.frame
+        self.backgroundNode.isHidden = true
+    }
+
     func updatePresentationData(_ presentationData: PresentationData) {
         guard self.presentationData.theme !== presentationData.theme else {
             return
         }
         self.presentationData = presentationData
+        self.backgroundMaterialDark = nil
+        self.updateBackgroundMaterial()
         
         self.playPauseButton.circleColor = presentationData.theme.list.controlSecondaryColor.withAlphaComponent(0.35)
         self.backwardButton.circleColor = presentationData.theme.list.controlSecondaryColor.withAlphaComponent(0.35)
@@ -881,7 +936,12 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         let rateRightOffset = timestampLabelWidthForDuration(self.currentDuration)
         transition.updateFrame(node: self.rateButton, frame: CGRect(origin: CGPoint(x: width - sideInset - rightInset - rateRightOffset - 38.0, y: scrubberVerticalOrigin + 10.0 + rightLabelVerticalOffset - 6.0 + UIScreenPixel), size: CGSize(width: 24.0, height: 44.0)))
         
-        transition.updateFrame(node: self.backgroundNode, frame: CGRect(origin: CGPoint(x: 0.0, y: -8.0), size: CGSize(width: width, height: finalPanelHeight + 8.0)))
+        let backgroundFrame = CGRect(origin: CGPoint(x: 0.0, y: -8.0), size: CGSize(width: width, height: finalPanelHeight + 8.0))
+        transition.updateFrame(node: self.backgroundNode, frame: backgroundFrame)
+        if self.mediaGlassAllowed { self.updateBackgroundMaterial() }
+        if let material = self.backgroundMaterial {
+            transition.updateFrame(view: material, frame: backgroundFrame)
+        }
         
         let buttonSize = CGSize(width: 64.0, height: 64.0)
         let buttonsWidth = min(width - leftInset - rightInset - sideButtonsInset * 2.0, 320.0)

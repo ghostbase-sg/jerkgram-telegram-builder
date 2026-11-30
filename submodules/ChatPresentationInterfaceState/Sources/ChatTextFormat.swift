@@ -295,7 +295,7 @@ public func chatTextInputAddQuoteAttribute(_ state: ChatTextInputState, selectio
             if key == ChatTextInputAttributes.block {
                 attributesToRemove.append((key, range))
                 quoteRange = quoteRange.union(range)
-            } else {
+            } else if key != ChatTextInputAttributes.customEmoji {
                 attributesToRemove.append((key, nsRange))
             }
         }

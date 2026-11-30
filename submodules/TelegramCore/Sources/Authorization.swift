@@ -1745,3 +1745,78 @@ public func test_loginAndDeleteAccount(
         }
     }
 }
+
+public enum JerkgramBotAuthorizationError: Error {
+    case invalidToken
+    case alreadyAdded
+    case floodWait
+    case unavailable
+}
+
+public func authorizeJerkgramBot(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount, apiId: Int32, apiHash: String, token input: String, existingBotPeerIds: Set<Int64>) -> Signal<Never, JerkgramBotAuthorizationError> {
+    guard let credential = JerkgramBotLoginPolicy.parse(input) else { return .fail(.invalidToken) }
+    guard !existingBotPeerIds.contains(credential.peerId) else { return .fail(.alreadyAdded) }
+
+    func importBot(_ account: UnauthorizedAccount, allowMigration: Bool) -> Signal<(UnauthorizedAccount, TelegramUser), JerkgramBotAuthorizationError> {
+        return account.network.request(Api.functions.auth.importBotAuthorization(flags: 0, apiId: apiId, apiHash: apiHash, botAuthToken: credential.token), automaticFloodWait: false)
+        |> mapError { error -> JerkgramBotAuthorizationFailure in
+            let code = error.errorDescription ?? ""
+            if allowMigration, let dc = JerkgramBotLoginPolicy.migrationDatacenter(code), dc != account.masterDatacenterId { return .migrate(dc) }
+            if code.hasPrefix("FLOOD_WAIT") { return .authorization(.floodWait) }
+            if code == "ACCESS_TOKEN_INVALID" || code == "ACCESS_TOKEN_EXPIRED" || code == "BOT_TOKEN_INVALID" { return .authorization(.invalidToken) }
+            return .authorization(.unavailable)
+        }
+        |> timeout(30, queue: .concurrentDefaultQueue(), alternate: .fail(.authorization(.unavailable)))
+        |> mapToSignal { result -> Signal<(UnauthorizedAccount, TelegramUser), JerkgramBotAuthorizationFailure> in
+            guard case let .authorization(data) = result else { return .fail(.authorization(.unavailable)) }
+            let user = TelegramUser(user: data.user)
+            guard user.botInfo != nil, user.id.id._internalGetInt64Value() == credential.peerId else { return .fail(.authorization(.invalidToken)) }
+            return .single((account, user))
+        }
+        |> `catch` { failure -> Signal<(UnauthorizedAccount, TelegramUser), JerkgramBotAuthorizationError> in
+            switch failure {
+            case let .authorization(error):
+                return .fail(error)
+            case let .migrate(dc):
+                return account.changedMasterDatacenterId(accountManager: accountManager, masterDatacenterId: dc)
+                |> castError(JerkgramBotAuthorizationError.self)
+                |> mapToSignal { importBot($0, allowMigration: false) }
+            }
+        }
+    }
+
+    return accountManager.transaction { $0.getCurrentAuth()?.id == account.id }
+    |> castError(JerkgramBotAuthorizationError.self)
+    |> mapToSignal { active in
+        guard active else { return .fail(.unavailable) }
+        return importBot(account, allowMigration: true)
+    }
+    |> mapToSignal { account, user -> Signal<Never, JerkgramBotAuthorizationError> in
+        return account.postbox.transaction { transaction -> Bool in
+            guard transaction.getState() is UnauthorizedAccountState else { return false }
+            let state = AuthorizedAccountState(isTestingEnvironment: account.testingEnvironment, masterDatacenterId: account.masterDatacenterId, peerId: user.id, state: nil, invalidatedChannels: [])
+            initializedAppSettingsAfterLogin(transaction: transaction, appVersion: account.networkArguments.appVersion, syncContacts: false)
+            transaction.updatePeersInternal([user], update: { _, updated in updated })
+            transaction.setState(state)
+            return true
+        }
+        |> castError(JerkgramBotAuthorizationError.self)
+        |> mapToSignal { prepared in
+            guard prepared else { return .fail(.unavailable) }
+            return accountManager.transaction { transaction -> Bool in
+                guard transaction.getCurrentAuth()?.id == account.id else { return false }
+                switchToAuthorizedAccount(transaction: transaction, account: account, isSupportUser: false)
+                return true
+            }
+            |> castError(JerkgramBotAuthorizationError.self)
+            |> mapToSignal { committed -> Signal<Never, JerkgramBotAuthorizationError> in
+                return committed ? .complete() : .fail(.unavailable)
+            }
+        }
+    }
+}
+
+private enum JerkgramBotAuthorizationFailure: Error {
+    case migrate(Int32)
+    case authorization(JerkgramBotAuthorizationError)
+}

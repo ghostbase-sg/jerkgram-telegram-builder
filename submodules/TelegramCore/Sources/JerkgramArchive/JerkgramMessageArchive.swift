@@ -56,12 +56,20 @@ struct JerkgramMessageArchive: Codable, Equatable {
         }
     }
 
-    static func portableReply(text: String, quoted: String) -> String? {
-        let quote = String(quoted.prefix(160))
+    static func portableReply(text: String, quoted: String, maximumUTF16: Int = 4096) -> String? {
+        let marker = text.isEmpty ? "↪ " : "\n\n↪ "
+        var remaining = maximumUTF16 - text.utf16.count - marker.utf16.count
+        guard remaining > 0 else { return nil }
+        var quote = ""
+        for character in quoted.prefix(160) {
+            let fragment = String(character)
+            let length = fragment.utf16.count
+            guard length <= remaining else { break }
+            quote.append(character)
+            remaining -= length
+        }
         guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let result = text + (text.isEmpty ? "↪ " : "\n\n↪ ") + quote
-        guard result.utf16.count <= 4096 else { return nil }
-        return result
+        return text + marker + quote
     }
 }
 

@@ -900,20 +900,35 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
         var allowsQuote: Bool?
         let now = JerkgramArchivePostbox.now()
         messages = messages.map { transformed, message in
-            guard case let .message(text, attributes, inlineStickers, nil, thread, reply?, story, group, correlation, stickers) = message,
+            guard case let .message(text, attributes, inlineStickers, media, thread, reply?, story, group, correlation, stickers) = message,
                   reply.messageId.peerId == peerId, reply.innerSubject == nil, reply.quote == nil,
+                  !attributes.contains(where: { ($0 as? AutoremoveTimeoutMessageAttribute)?.timeout == viewOnceTimeout }),
                   transaction.getMessage(reply.messageId) == nil else { return (transformed, message) }
             if allowsQuote == nil {
-                allowsQuote = transaction.getPeer(peerId).map { !EnginePeer($0).isCopyProtectionEnabled } ?? false
+                let cached = transaction.getPeerCachedData(peerId: peerId) as? CachedUserData
+                let directRestriction = cached.map { $0.flags.contains(.copyProtectionEnabled) || $0.flags.contains(.myCopyProtectionEnabled) } ?? false
+                allowsQuote = !directRestriction && (transaction.getPeer(peerId).map { !EnginePeer($0).isCopyProtectionEnabled } ?? false)
             }
             guard allowsQuote == true else { return (transformed, message) }
             if !prepared {
                 JerkgramArchivePostbox.migrate(transaction, peer: peerId.toInt64())
                 prepared = true
             }
+            let limit: Int
+            if let media {
+                if let file = media.media as? TelegramMediaFile {
+                    guard !file.isVoice, !file.isInstantVideo, !file.isSticker else { return (transformed, message) }
+                } else if !(media.media is TelegramMediaImage) {
+                    return (transformed, message)
+                }
+                let premium = transaction.getPeer(account.peerId)?.isPremium == true
+                limit = Int(UserLimitsConfiguration(appConfiguration: currentAppConfiguration(transaction: transaction), isPremium: premium).maxCaptionLength)
+            } else {
+                limit = 4096
+            }
             guard let record = JerkgramArchivePostbox.deleted(transaction, id: reply.messageId, thread: thread, now: now),
-                  let portable = JerkgramMessageArchive.portableReply(text: text, quoted: record.text) else { return (transformed, message) }
-            return (transformed, .message(text: portable, attributes: attributes, inlineStickers: inlineStickers, mediaReference: nil,
+                  let portable = JerkgramMessageArchive.portableReply(text: text, quoted: record.text, maximumUTF16: limit) else { return (transformed, message) }
+            return (transformed, .message(text: portable, attributes: attributes, inlineStickers: inlineStickers, mediaReference: media,
                 threadId: thread, replyToMessageId: nil, replyToStoryId: story, localGroupingKey: group, correlationId: correlation,
                 bubbleUpEmojiOrStickersets: stickers))
         }
@@ -922,7 +937,10 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
         let now = Int32(clamping: Int64(account.network.globalTime))
         if let timestamp = privacy.automaticSchedule(now: now, isSecret: false, hasExplicitSchedule: false) {
             messages = messages.map { transformed, message in
-                guard !message.attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute || $0 is OutgoingQuickReplyMessageAttribute }) else {
+                guard !message.attributes.contains(where: {
+                    $0 is OutgoingScheduleInfoMessageAttribute || $0 is OutgoingQuickReplyMessageAttribute
+                        || ($0 as? AutoremoveTimeoutMessageAttribute)?.timeout == viewOnceTimeout
+                }) else {
                     return (transformed, message)
                 }
                 return (transformed, message.withUpdatedAttributes { attributes in

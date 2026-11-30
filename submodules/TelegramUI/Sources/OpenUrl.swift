@@ -500,6 +500,10 @@ private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURL
                         handleResolvedUrl(.share(url: nil, text: shareText, to: sharePhoneNumber))
                         return
                     }
+                case "openmessage":
+                    if let value = params["user_id"].flatMap(jerkgramNumericMentionPeerId) {
+                        convertedUrl = makeTelegramUrl("/@id\(value)")
+                    }
                 case "msg_url":
                     if let shareUrl = params["url"] {
                         var queryItems: [URLQueryItem] = [URLQueryItem(name: "url", value: shareUrl)]

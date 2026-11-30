@@ -97,3 +97,5 @@ runArchiveRetentionChecks()
 runArchiveMediaChecks()
 
 runProductPolicyChecks()
+
+try runMediaAndBotChecks()

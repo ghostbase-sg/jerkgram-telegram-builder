@@ -61,6 +61,8 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     weak var confirmationController: PhoneConfirmationController?
     
     private let termsDisposable = MetaDisposable()
+    private let botAuthorization = MetaDisposable()
+    private weak var botController: AuthorizationSequencePasswordEntryController?
     
     private let hapticFeedback = HapticFeedback()
     
@@ -105,6 +107,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     
     deinit {
         self.termsDisposable.dispose()
+        self.botAuthorization.dispose()
     }
     
     @objc private func cancelPressed() {
@@ -157,6 +160,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
             strongSelf.account = account
             strongSelf.accountUpdated?(account)
         }
+        self.controllerNode.loginAsBot = { [weak self] in self?.openBotLogin() }
         self.controllerNode.retryPasskey = { [weak self] in
             guard let self else {
                 return
@@ -206,7 +210,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     private func loadAndPresentPasskey(force: Bool) {
         if #available(iOS 16.0, *) {
             Task { @MainActor [weak self] in
-                guard let self, let account = self.account else {
+                guard let self, self.botController == nil, let account = self.account else {
                     return
                 }
                 
@@ -256,7 +260,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     
     public func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
         Task { @MainActor [weak self] in
-            guard let self, let account = self.account else {
+            guard let self, self.botController == nil, let account = self.account else {
                 return
             }
             
@@ -376,13 +380,62 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
         }
     }
     
+    private func openBotLogin() {
+        guard let account = self.account, self.botController == nil, !self.inProgress else { return }
+        self.view.endEditing(true)
+        let controller = AuthorizationSequencePasswordEntryController(sharedContext: self.sharedContext, presentationData: self.presentationData, back: { [weak self] in
+            self?.botAuthorization.set(nil)
+            self?.navigationController?.popViewController(animated: true)
+        }, mode: .botToken)
+        self.botController = controller
+        controller.botLoginDismissed = { [weak self] in self?.botAuthorization.set(nil) }
+        controller.loginWithPassword = { [weak self, weak controller] token in
+            guard let self, let controller, !controller.inProgress else { return }
+            controller.inProgress = true
+            let existing = self.sharedContext.activeAccountContexts
+            |> take(1)
+            |> map { value in
+                return Set(value.accounts.compactMap { entry -> Int64? in
+                    let other = entry.1.account
+                    return other.testingEnvironment == account.testingEnvironment ? other.peerId.id._internalGetInt64Value() : nil
+                })
+            }
+            self.botAuthorization.set((existing
+            |> castError(JerkgramBotAuthorizationError.self)
+            |> mapToSignal { ids in
+                authorizeJerkgramBot(accountManager: self.sharedContext.accountManager, account: account, apiId: self.apiId, apiHash: self.apiHash, token: token, existingBotPeerIds: ids)
+            }
+            |> deliverOnMainQueue).start(error: { [weak self, weak controller] error in
+                guard let self, let controller, self.botController === controller else { return }
+                controller.inProgress = false
+                let ru = self.presentationData.strings.baseLanguageCode.hasPrefix("ru")
+                let message: String
+                switch error {
+                case .invalidToken:
+                    controller.passwordIsInvalid()
+                    message = ru ? "Проверьте токен BotFather." : "Check the BotFather token."
+                case .alreadyAdded:
+                    message = ru ? "Аккаунт бота уже добавлен." : "This bot account is already added."
+                case .floodWait:
+                    message = ru ? "Попробуйте позже." : "Try again later."
+                case .unavailable:
+                    message = ru ? "Не удалось войти в аккаунт бота." : "Could not log in to the bot account."
+                }
+                controller.present(textAlertController(sharedContext: self.sharedContext, title: nil, text: message, actions: [
+                    TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})
+                ]), in: .window(.root))
+            }, completed: { [weak controller] in controller?.inProgress = false }))
+        }
+        self.push(controller)
+    }
+
     public func dismissConfirmation() {
         self.confirmationController?.dismissAnimated()
         self.confirmationController = nil
     }
     
     @objc func nextPressed() {
-        guard self.confirmationController == nil else {
+        guard self.confirmationController == nil, self.botController == nil else {
             return
         }
         let (_, _, number) = self.controllerNode.codeAndNumber

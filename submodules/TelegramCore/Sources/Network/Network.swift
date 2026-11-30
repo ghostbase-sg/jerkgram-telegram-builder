@@ -31,6 +31,9 @@ final class WrappedFunctionDescription: CustomStringConvertible {
     }
     
     var description: String {
+        if self.desc.name == "auth.importBotAuthorization" {
+            return self.desc.name
+        }
         return apiFunctionDescription(of: self.desc)
     }
     
@@ -47,6 +50,9 @@ final class WrappedShortFunctionDescription: CustomStringConvertible {
     }
     
     var description: String {
+        if self.desc.name == "auth.importBotAuthorization" {
+            return self.desc.name
+        }
         return apiShortFunctionDescription(of: self.desc)
     }
     

@@ -378,22 +378,22 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                                             return .unauthorized(UnauthorizedAccount(accountManager: accountManager, networkArguments: networkArguments, id: id, rootPath: rootPath, basePath: path, testingEnvironment: unauthorizedState.isTestingEnvironment, postbox: postbox, network: network, shouldKeepAutoConnection: shouldKeepAutoConnection))
                                         }
                                 case let authorizedState as AuthorizedAccountState:
-                                    return postbox.transaction { transaction -> (String?, JerkgramPrivacySettings)? in
+                                    return postbox.transaction { transaction -> (String?, Bool, JerkgramPrivacySettings)? in
                                         guard let current = transaction.getState() as? AuthorizedAccountState,
                                               current.peerId == authorizedState.peerId,
                                               current.isTestingEnvironment == authorizedState.isTestingEnvironment,
                                               current.masterDatacenterId == authorizedState.masterDatacenterId else { return nil }
-                                        let phone = (transaction.getPeer(authorizedState.peerId) as? TelegramUser)?.phone
+                                        let selfUser = transaction.getPeer(authorizedState.peerId) as? TelegramUser
                                         JerkgramArchivePostbox.bootstrapLegacyRetention(transaction, owner: authorizedState.peerId, testing: authorizedState.isTestingEnvironment, supplementary: supplementary)
                                         JerkgramVisualBalances.bootstrap(transaction: transaction, peerId: authorizedState.peerId, testing: authorizedState.isTestingEnvironment, supplementary: supplementary)
                                         let privacy = JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: id, peerId: authorizedState.peerId, testing: authorizedState.isTestingEnvironment, supplementary: supplementary)
-                                        return (phone, privacy)
+                                        return (selfUser?.phone, selfUser?.botInfo != nil, privacy)
                                     }
                                     |> mapToSignal { bootstrap -> Signal<AccountResult, NoError> in
-                                        guard let (phoneNumber, privacy) = bootstrap else { return .complete() }
+                                        guard let (phoneNumber, isBot, privacy) = bootstrap else { return .complete() }
                                         return initializedNetwork(accountId: id, arguments: networkArguments, supplementary: supplementary, datacenterId: Int(authorizedState.masterDatacenterId), keychain: keychain, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, languageCode: localizationSettings?.primaryComponent.languageCode, proxySettings: proxySettings, networkSettings: networkSettings, networkEngine: networkEngine, phoneNumber: phoneNumber, useRequestTimeoutTimers: useRequestTimeoutTimers, appConfiguration: appConfig)
                                         |> map { network -> AccountResult in
-                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, initialPrivacy: privacy))
+                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, initialPrivacy: privacy, isJerkgramBot: isBot))
                                         }
                                     }
                                 case _:
@@ -1245,6 +1245,8 @@ public class Account {
     public let testingEnvironment: Bool
     public let supplementary: Bool
     public let isSupportUser: Bool
+    public let isJerkgramBot: Bool
+    let jerkgramBotRecoveryId = Atomic<UUID?>(value: nil)
     public let postbox: Postbox
     public let network: Network
     public let networkArguments: NetworkInitializationArguments
@@ -1333,7 +1335,7 @@ public class Account {
     public let filteredStorySubscriptionsContext: StorySubscriptionsContext?
     public let hiddenStorySubscriptionsContext: StorySubscriptionsContext?
     
-    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool, initialPrivacy: JerkgramPrivacySettings = JerkgramPrivacySettings()) {
+    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool, initialPrivacy: JerkgramPrivacySettings = JerkgramPrivacySettings(), isJerkgramBot: Bool = false) {
         self.jerkgramPrivacy = JerkgramAccountPrivacy(settings: initialPrivacy)
         self.accountManager = accountManager
         self.id = id
@@ -1347,6 +1349,7 @@ public class Account {
         self.auxiliaryMethods = auxiliaryMethods
         self.supplementary = supplementary
         self.isSupportUser = isSupportUser
+        self.isJerkgramBot = isJerkgramBot
         
         self.networkStatsContext = NetworkStatsContext(postbox: postbox)
         
@@ -1387,13 +1390,13 @@ public class Account {
         self.contactSyncManager = ContactSyncManager(postbox: postbox, network: network, accountPeerId: peerId, stateManager: self.stateManager)
         self.localInputActivityManager = PeerInputActivityManager()
         let keepOnline = combineLatest(self.shouldKeepOnlinePresence.get(), self.jerkgramPrivacy.signal)
-        |> map { requested, privacy in requested && privacy?[.online] == false }
+        |> map { requested, privacy in requested && !isJerkgramBot && privacy?[.online] == false }
         |> distinctUntilChanged
         self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: keepOnline, network: network)
         #if os(iOS)
         // iOS only for now: the Rust engine is the macOS default, and its online keepalive cadence
         // (pings every 1-2 s while the account is in front) has not been measured there.
-        network.isUserOnline.set(self.shouldKeepOnlinePresence.get())
+        network.isUserOnline.set(isJerkgramBot ? .single(false) : self.shouldKeepOnlinePresence.get())
         #endif
         let _ = (postbox.transaction { transaction -> Void in
             transaction.updatePeerPresencesInternal(presences: [peerId: TelegramUserPresence(status: .present(until: Int32.max - 1), lastActivity: 0)], merge: { _, updated in return updated })
@@ -1419,7 +1422,7 @@ public class Account {
         self.network.loggedOut = { [weak self] in
             Logger.shared.log("Account", "network logged out")
             if let strongSelf = self {
-                strongSelf.jerkgramPrivacy.close()
+                strongSelf.closeJerkgramPrivacySession()
                 strongSelf._loggedOut.set(true)
                 strongSelf.callSessionManager.dropAll()
             }
@@ -1492,26 +1495,30 @@ public class Account {
         self.network.shouldExplicitelyKeepWorkerConnections.set(self.shouldExplicitelyKeepWorkerConnections.get())
         self.network.shouldKeepBackgroundDownloadConnections.set(self.shouldKeepBackgroundDownloadConnections.get())
         
-        self.managedServiceViewsDisposable.set(shouldBeMaster.start(next: { [weak self] value in
-            guard let strongSelf = self else {
-                return
-            }
-            
-            if value {
-                Logger.shared.log("Account", "Became master")
-                let data = managedServiceViews(accountPeerId: peerId, network: network, postbox: postbox, stateManager: strongSelf.stateManager, pendingMessageManager: strongSelf.pendingMessageManager, pendingReferences: strongSelf.viewTracker.pendingMessageReferences)
-                
-                let resetPeerHoles = data.resetPeerHoles
-                strongSelf.resetPeerHoleManagement = { peerId in
-                    resetPeerHoles(peerId)
+        // A bot consumes native update differences. User-only history/dialog
+        // hole fetchers and the Stories timer cannot fill its inbox.
+        if !isJerkgramBot {
+            self.managedServiceViewsDisposable.set(shouldBeMaster.start(next: { [weak self] value in
+                guard let strongSelf = self else {
+                    return
                 }
-                strongSelf.managedServiceViewsActionDisposable.set(data.disposable)
-            } else {
-                Logger.shared.log("Account", "Resigned master")
-                strongSelf.managedServiceViewsActionDisposable.set(nil)
-            }
-        }))
-        
+            
+                if value {
+                    Logger.shared.log("Account", "Became master")
+                    let data = managedServiceViews(accountPeerId: peerId, network: network, postbox: postbox, stateManager: strongSelf.stateManager, pendingMessageManager: strongSelf.pendingMessageManager, pendingReferences: strongSelf.viewTracker.pendingMessageReferences)
+                
+                    let resetPeerHoles = data.resetPeerHoles
+                    strongSelf.resetPeerHoleManagement = { peerId in
+                        resetPeerHoles(peerId)
+                    }
+                    strongSelf.managedServiceViewsActionDisposable.set(data.disposable)
+                } else {
+                    Logger.shared.log("Account", "Resigned master")
+                    strongSelf.managedServiceViewsActionDisposable.set(nil)
+                }
+            }))
+        }
+
         let pendingMessageManager = self.pendingMessageManager
         Logger.shared.log("Account", "Begin watching unsent message ids")
         self.managedOperationsDisposable.add(postbox.unsentMessageIdsView().start(next: { [weak pendingMessageManager] view in
@@ -1704,10 +1711,11 @@ public class Account {
     }
     
     public func resetStateManagement() {
+        _ = self.jerkgramBotRecoveryId.swap(nil)
         self.stateManager.reset()
         self.restartContactManagement()
         self.managedStickerPacksDisposable.set(manageStickerPacks(network: self.network, postbox: self.postbox).start())
-        if !self.supplementary {
+        if !self.supplementary && !self.isJerkgramBot {
             self.viewTracker.chatHistoryPreloadManager.start()
         }
     }

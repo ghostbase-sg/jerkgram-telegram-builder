@@ -22,12 +22,13 @@ public enum JerkgramPrivacySetting: String, CaseIterable {
     case enhancedTranslation = "EnhancedTranslation"
     case onDeviceTranslation = "Translation.OnDeviceOnly"
     case movableAllChats = "UnlockDefaultChatFolder"
+    case mediaGlass = "Glass.Enabled"
 
     static let productSettings: [Self] = [.localPremium, .savedTags, .enhancedTranslation, .onDeviceTranslation, .movableAllChats]
 
     var defaultValue: Bool {
         switch self {
-        case .savedTags, .enhancedTranslation, .blockedMessages, .blockedReactions, .archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply:
+        case .mediaGlass, .savedTags, .enhancedTranslation, .blockedMessages, .blockedReactions, .archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply:
             return true
         default:
             return false
@@ -37,6 +38,12 @@ public enum JerkgramPrivacySetting: String, CaseIterable {
 
 public struct JerkgramPrivacySettings: Codable, Equatable {
     private var overrides: [String: Bool] = [:]
+    private var storedDownloadBoost: JerkgramDownloadBoostMode?
+
+    public var downloadBoost: JerkgramDownloadBoostMode {
+        get { self.storedDownloadBoost ?? .off }
+        set { self.storedDownloadBoost = newValue == .off ? nil : newValue }
+    }
 
     public init() {}
 

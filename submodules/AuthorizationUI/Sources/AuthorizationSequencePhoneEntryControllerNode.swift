@@ -321,6 +321,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     private let phoneAndCountryNode: PhoneAndCountryNode
     private let contactSyncNode: ContactSyncNode
     private let proceedNode: SolidRoundedButtonNode
+    private let botLoginNode = HighlightableButtonNode()
+    var loginAsBot: (() -> Void)?
     
     private var qrNode: ASImageNode?
     private let exportTokenDisposable = MetaDisposable()
@@ -445,6 +447,13 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.addSubnode(self.noticeActivateAreaNode)
         self.addSubnode(self.phoneAndCountryNode)
         self.addSubnode(self.contactSyncNode)
+        let botTitle = strings.baseLanguageCode.hasPrefix("ru") ? "Войти как бот" : "Log in as a bot"
+        self.botLoginNode.setAttributedTitle(NSAttributedString(string: botTitle, font: Font.regular(16.0), textColor: theme.list.itemAccentColor), for: .normal)
+        self.botLoginNode.isAccessibilityElement = true
+        self.botLoginNode.accessibilityLabel = botTitle
+        self.botLoginNode.accessibilityTraits = [.button]
+        self.botLoginNode.addTarget(self, action: #selector(self.botPressed), forControlEvents: .touchUpInside)
+        self.addSubnode(self.botLoginNode)
         self.addSubnode(self.proceedNode)
         self.addSubnode(self.animationNode)
         self.addSubnode(self.managedAnimationNode)
@@ -671,15 +680,20 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             self.managedAnimationNode.isHidden = true
         }
         
-        let buttonFrame: CGRect
-        if let forcedButtonFrame = self.forcedButtonFrame, (layout.inputHeight ?? 0.0).isZero {
-            buttonFrame = forcedButtonFrame
+        let keyboardVisible = (layout.inputHeight ?? 0.0) > 0.0
+        let showBot = self.account != nil && !keyboardVisible
+        self.botLoginNode.isHidden = !showBot
+        let botHeight: CGFloat = showBot ? 40.0 : 0.0
+        let buttonFrame = CGRect(origin: CGPoint(x: bottomBandMinX + floorToScreenPixels((bottomBandWidth - proceedSize.width) / 2.0), y: layout.size.height - insets.bottom - proceedSize.height - inset - botHeight), size: proceedSize)
+        if let forcedButtonFrame = self.forcedButtonFrame, !keyboardVisible {
+            transition.updateFrame(node: self.proceedNode, frame: forcedButtonFrame)
         } else {
-            buttonFrame = CGRect(origin: CGPoint(x: bottomBandMinX + floorToScreenPixels((bottomBandWidth - proceedSize.width) / 2.0), y: layout.size.height - insets.bottom - proceedSize.height - inset), size: proceedSize)
+            transition.updateFrame(node: self.proceedNode, frame: buttonFrame)
         }
-        
-        transition.updateFrame(node: self.proceedNode, frame: buttonFrame)
-        
+        if showBot {
+            transition.updateFrame(node: self.botLoginNode, frame: CGRect(x: buttonFrame.minX, y: buttonFrame.maxY, width: buttonFrame.width, height: botHeight))
+        }
+
         self.animationNode.updateLayout(size: animationSize)
         
         let _ = layoutAuthorizationItems(bounds: CGRect(origin: CGPoint(x: bandMinX, y: insets.top), size: CGSize(width: bandWidth, height: layout.size.height - insets.top - insets.bottom - additionalBottomInset)), items: items, transition: transition, failIfDoesNotFit: false)
@@ -694,6 +708,11 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.noticeActivateAreaNode.frame = self.noticeNode.frame
     }
     
+    @objc private func botPressed() {
+        guard !self.inProgress else { return }
+        self.loginAsBot?()
+    }
+
     func activateInput() {
         self.phoneAndCountryNode.phoneInputNode.numberField.textField.becomeFirstResponder()
     }

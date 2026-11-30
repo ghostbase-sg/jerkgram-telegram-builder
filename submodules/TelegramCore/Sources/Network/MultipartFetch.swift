@@ -1130,7 +1130,8 @@ func multipartFetch(
     encryptionKey: SecretFileEncryptionKey? = nil,
     decryptedSize: Int64? = nil,
     continueInBackground: Bool = false,
-    useMainConnection: Bool = false
+    useMainConnection: Bool = false,
+    downloadBoost: (() -> JerkgramDownloadBoostMode)? = nil
 ) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> {
     if network.useExperimentalFeatures, let _ = resource as? TelegramCloudMediaResource {
         return multipartFetchV2(
@@ -1146,7 +1147,8 @@ func multipartFetch(
             encryptionKey: encryptionKey,
             decryptedSize: decryptedSize,
             continueInBackground: continueInBackground,
-            useMainConnection: useMainConnection
+            useMainConnection: useMainConnection,
+            downloadBoost: downloadBoost
         )
     }
     return multipartFetchV1(
