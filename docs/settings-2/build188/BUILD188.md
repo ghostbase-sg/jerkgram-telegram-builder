@@ -37,3 +37,12 @@ Initial ghost recovery checkpoint was published as remote `ab13d8ddd1d203f76a1b4
 - Exact compact same-row reset could not be justified by a complete original switch/subtitle action owner; working186 separate native reset row is retained under the owner's safety fallback. Do not present compactness as completed.
 - General infinite channel loading remains P0 OPEN without authenticated runtime evidence; no speculative resolver/runtime change.
 - Preserve accepted Main/Premium/Protected/Media/Interface/Storage/Balances/About/support composition. No schema/retention/history deletion or payment changes.
+
+
+## Publication continuation — 2026-12-01, Europe/Moscow
+
+Profile jerkgram, session01a18480-ac51-7df1-859c-1f00c5fafea2. Shared claim20793743-f936-4a7c-b6b2-d93e83938bfd acquired before mutation; repeated preflight retained all pre-existing untracked files. GitHub connector restored. Eight independent local source commits21b8035..556bde7 published as an equivalent remote commit chain on dev/settings-2-13.2; final remote39a7bb595ada1b77dff5068c17dd20288766007a. Final tree df17b2dd8d89e66bdc5e2bc08f6b5c2740e5421c matches local556bde7 exactly; all38 unique blob identities and each intermediate tree verified. No memory files/private artifacts/credentials uploaded.
+
+One combined IPA run46522262637, job142213895736 requested from the final head. Initially queued for the xcode-27 runner; no compiler success/failure asserted. The ghost-check workflow46522262678 was skipped by its marker condition. Historical actual Ghost execution remains46380046332. Final delivery remains ON with user preference authoritative. RAW IPA preservation remains enabled. Full compilation/package/device acceptance still separate.
+
+Next action: inspect run46522262637; if failed collect complete job logs and fix the concrete compiler error. If successful, verify TEST/RAW artifact identities before device review. Do not mix this separate Settings2 line into Next without final-SHA acceptance.
