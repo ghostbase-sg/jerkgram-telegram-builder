@@ -38,6 +38,7 @@ STAGES = (
     'settings2-build188-import-lifecycle',
     'settings2-build188-context-extraction',
     'settings2-build188-compact-history',
+    'settings2-build188-style-labels',
 )
 
 

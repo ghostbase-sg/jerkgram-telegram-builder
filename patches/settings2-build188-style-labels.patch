@@ -1,0 +1,47 @@
+--- a/submodules/ItemListUI/Sources/Items/ItemListCheckboxItem.swift
++++ b/submodules/ItemListUI/Sources/Items/ItemListCheckboxItem.swift
+@@ -32,6 +32,7 @@
+     let iconSize: CGSize?
+     let iconPlacement: IconPlacement
+     let title: String
++    let attributedTitle: NSAttributedString?
+     let subtitle: String?
+     let style: ItemListCheckboxItemStyle
+     let color: ItemListCheckboxItemColor
+@@ -44,13 +45,14 @@
+     let deleteAction: (() -> Void)?
+     public let tag: Any?
+     
+-    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, iconSize: CGSize? = nil, iconPlacement: IconPlacement = .default, title: String, subtitle: String? = nil, style: ItemListCheckboxItemStyle, color: ItemListCheckboxItemColor = .accent, textColor: TextColor = .primary, checked: Bool, enabled: Bool = true, zeroSeparatorInsets: Bool, sectionId: ItemListSectionId, action: @escaping () -> Void, deleteAction: (() -> Void)? = nil, tag: Any? = nil) {
++    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, iconSize: CGSize? = nil, iconPlacement: IconPlacement = .default, title: String, subtitle: String? = nil, style: ItemListCheckboxItemStyle, color: ItemListCheckboxItemColor = .accent, textColor: TextColor = .primary, checked: Bool, enabled: Bool = true, zeroSeparatorInsets: Bool, sectionId: ItemListSectionId, action: @escaping () -> Void, deleteAction: (() -> Void)? = nil, tag: Any? = nil, attributedTitle: NSAttributedString? = nil) {
+         self.presentationData = presentationData
+         self.systemStyle = systemStyle
+         self.icon = icon
+         self.iconSize = iconSize
+         self.iconPlacement = iconPlacement
+         self.title = title
++        self.attributedTitle = attributedTitle
+         self.subtitle = subtitle
+         self.style = style
+         self.color = color
+@@ -236,7 +238,7 @@
+                 titleColor = item.presentationData.theme.list.itemDisabledTextColor
+             }
+             
+-            let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.title, font: titleFont, textColor: titleColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - trailingInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
++            let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: item.attributedTitle ?? NSAttributedString(string: item.title, font: titleFont, textColor: titleColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - trailingInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+             
+             let (subtitleLayout, subtitleApply) = makeSubtitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.subtitle ?? "", font: subtitleFont, textColor: subtitleColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: params.width - leftInset - trailingInset, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+             
+--- a/submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift
++++ b/submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift
+@@ -3042,7 +3042,8 @@
+                 presentationData: presentationData, systemStyle: .glass,
+                 title: title, style: .right, checked: selected,
+                 zeroSeparatorInsets: false, sectionId: self.section,
+-                action: { arguments.select(value) }
++                action: { arguments.select(value) },
++                attributedTitle: ghostBaseSendStyleAttributedText(style: value, text: title, color: presentationData.theme.list.itemPrimaryTextColor, size: presentationData.fontSize.itemListBaseFontSize)
+             )
+         }
+     }

@@ -1,0 +1,17 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "fbb41857a969add068de10d4dba3af206d48e2d7d7c6ab5ecfaa864270dc7c5c",
+  "owners": {
+    "submodules/ItemListUI/Sources/Items/ItemListCheckboxItem.swift": {
+      "before_sha256": "78b4addf8c0a9a56f0ed50bce4b51d7dae997605c9d5b552bdd10b5af84e2bf3",
+      "after_sha256": "dbf8e9570670c9b797e26b17e7671535848ba8854d5f9c1e4d76e8fbf4f0f817"
+    },
+    "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift": {
+      "before_sha256": "ef817fb658f21e9472a04ac8b7a834bff0ac6ef00405b853f990f3e070cd91b0",
+      "after_sha256": "960a9d6803e47265549a81927f29dabc9ee4822d81a4c45a5c5c9de2154540cd"
+    }
+  },
+  "parent_owners": {
+    "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift": "a36c8d3b9c13cf832fe1c56e1ba7bd62888dc876ba0fe36eb6da4b28ffed993e"
+  }
+}
