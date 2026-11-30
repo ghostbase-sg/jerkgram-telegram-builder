@@ -1,0 +1,102 @@
+{
+  "pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "read_method": "git show PIN:path, never the modified working tree",
+  "owners": {
+    "submodules/SettingsUI/Sources/Privacy and Security/DataPrivacySettingsController.swift": {
+      "sha256": "abf5a06457fae09a28145b62f85306c7fd207d7a86449f3c4bd5dc2cbb0c31a3",
+      "git_blob": "9fd4913d03e893d10e25657b4844684d4b5aab0b"
+    },
+    "submodules/ItemListUI/Sources/ItemListController.swift": {
+      "sha256": "bce790f79bc3f3a7dd463a5645455fa80b46105458e3edd06d151a7c724a1108",
+      "git_blob": "56d2cc088d3701c16c4523191484b70a8eebaa28"
+    },
+    "submodules/ItemListUI/Sources/ItemListControllerNode.swift": {
+      "sha256": "414b83ec69fb58b4085e17bc175b36c4d70b9193b73af47c442bfaa712fd3d6b",
+      "git_blob": "634867fa45043aa40f558656ef96e6a3428efa74"
+    },
+    "submodules/ItemListUI/Sources/ItemListNeighborFacet.swift": {
+      "sha256": "1c58c40e6d80c01bfcd85ca788913b5d65a0c5b7502f78513ccfa8c69b2b846a",
+      "git_blob": "c1af77cfc7de4d4f671e2d2bee87ba503a1b2d76"
+    },
+    "submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift": {
+      "sha256": "790c7a831b0be0c9fd8e81fc7e25dabbb53dea7318b24d57455a93fd9825fa82",
+      "git_blob": "a43101e4d1eb0464ce1230d24b9c4b0588a93f31"
+    },
+    "submodules/ItemListUI/Sources/Items/ItemListTextItem.swift": {
+      "sha256": "0818c1d8b395343ba07625f2876348a1066b4e627b26c2c259f3efaffcf7ea30",
+      "git_blob": "0652c599f5f452c6bd9bfe74ffa02e65ad28a857"
+    },
+    "submodules/ItemListUI/Sources/Items/ItemListCheckboxItem.swift": {
+      "sha256": "78b4addf8c0a9a56f0ed50bce4b51d7dae997605c9d5b552bdd10b5af84e2bf3",
+      "git_blob": "d6b67078696e45df8971cfdd3e3dce37dc63b975"
+    },
+    "submodules/ItemListUI/Sources/Items/ItemListSingleLineInputItem.swift": {
+      "sha256": "5cb25f69a9b54f971d03216da0e7b3b770625ac8be0b60517e7e798722927732",
+      "git_blob": "7021c4c2e3d5c35604e4663aac65c9513ff09656"
+    },
+    "submodules/ItemListUI/Sources/Items/ItemListActionItem.swift": {
+      "sha256": "a43e68d102593164a4e6a4c30aa9dd5ab334b37da50488c24efd5f2b9605d05b",
+      "git_blob": "866b5f58d81b99b6b5f0466ad48b62f0c3b565ce"
+    },
+    "submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsBalanceComponent.swift": {
+      "sha256": "32af473a272d72426b019833c43a803fe4941080e7ba281d3b3393781b55c810",
+      "git_blob": "7d2a94cf4257ea5ecc43d8add958d93e41b7db58"
+    },
+    "submodules/PremiumUI/Sources/PremiumIntroScreen.swift": {
+      "sha256": "ffef14ff8c9d2c98142029026a53748a5f4c888f3df3ed6a7c6edc138922b30b",
+      "git_blob": "36a4ee1e7408bc4bed79695b1daf3469f3b634bf"
+    },
+    "submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/QuickReactionSetupController.swift": {
+      "sha256": "99b4dcd5f4ed22537c9c49521f17d4d495a0633754148981911552be8cab834b",
+      "git_blob": "2cb32a6233b5610214992d95024a9ba4dc5fa160"
+    },
+    "submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift": {
+      "sha256": "453c424f86ea04a0fc61eb6a14a07ac7c9073fb7591220c7e63c054f9f8e403b",
+      "git_blob": "d9788643a28557b932cdfcc7c93686865816ba9d"
+    },
+    "submodules/SettingsUI/Sources/Themes/ThemeSettingsChatPreviewItem.swift": {
+      "sha256": "d1c182cf4f8d5fd029d089bd8cc4b037f29c9bea791c2f330be50ad2ac66e883",
+      "git_blob": "7755194564ee5d13c69557e050438677b3d40f35"
+    },
+    "submodules/SettingsUI/Sources/Privacy and Security/ForwardPrivacyChatPreviewItem.swift": {
+      "sha256": "1a1a9202aba27f057b477aee96b6950aadbbf7ae46f3ed765787211a9113df9e",
+      "git_blob": "74b71b02f23bb4cde3860185249005ff29f25012"
+    },
+    "submodules/TelegramUI/Components/Settings/PeerNameColorScreen/Sources/PeerNameColorChatPreviewItem.swift": {
+      "sha256": "5ae6356d1e1d8202213fd0eeac507b1bd45c40556074be2fe9f5cad18607d8e6",
+      "git_blob": "4bb56da6f2ea41dcf8c950ee87bec09118766254"
+    },
+    "submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift": {
+      "sha256": "b8b4f79330318a42b0794bd42dbbfbab2f10da3c7eb4f59a438078e77a414639",
+      "git_blob": "091f98eaa5d11e9166588f202a96ee163b60736c"
+    },
+    "submodules/TelegramUI/Sources/SharedAccountContext.swift": {
+      "sha256": "2c326826f4d3e6e82982db8cde56c2598969515fc0aee977821b1d74b511d30d",
+      "git_blob": "be2822e736c25dbb71170ec1a4371d16a1b1d5df"
+    },
+    "submodules/TelegramPresentationData/Sources/PresentationTheme.swift": {
+      "sha256": "cc065b9d80288da487477a4af2a857ff98843cba983236582c3c61f14b423ea8",
+      "git_blob": "906ac312f19a86a1c4b65d6054894727052afa29"
+    },
+    "submodules/SettingsUI/Sources/Privacy and Security/Recent Sessions/RecentSessionsHeaderItem.swift": {
+      "sha256": "fbdf92f65efb57887f57dcee5352dfa294cbefcf57244f5504d7a6cd5c3b6545",
+      "git_blob": "7927a4feb9d507ffa141cc83f051fb5f70cdd29e"
+    },
+    "submodules/SettingsUI/Sources/Privacy and Security/GlobalAutoremoveHeaderItem.swift": {
+      "sha256": "68b6b17be76ddc35a46a0f72c66e4b2d52377f9c733cf5388c1e9f3b049385f2",
+      "git_blob": "a91a6bad9f232abf256dd4d4c421482d4d63d93d"
+    },
+    "submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift": {
+      "sha256": "3959767cb2ac6aed28e9a14ca3b45a3444f5b08a5f1d7967e43d8d8b3c60f04e",
+      "git_blob": "fc5851e685e3ce579a79332dab0ff57b9b5a001d"
+    },
+    "submodules/TelegramUI/Components/Chat/ChatRankInfoScreen/Sources/ChatRankInfoScreen.swift": {
+      "sha256": "55e860c182af1b081a35d925954e9d0c4e9cdc13511f6ba19ad41697f5aefaac",
+      "git_blob": "96d978e7fdd80619f440d1907fc440de4c0884bd"
+    },
+    "submodules/TelegramUI/Components/Chat/ChatRecentActionsController/Sources/ChatRecentActionsControllerNode.swift": {
+      "sha256": "7e263a6bc379f4cb195935c573140c1b5ea7e526e8fd7b1e72982a9af4b2ab9f",
+      "git_blob": "00062b6fcb68e5b349b201e66740d14fb676953a"
+    }
+  }
+}

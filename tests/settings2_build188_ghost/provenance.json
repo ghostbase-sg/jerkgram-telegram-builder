@@ -1,0 +1,10 @@
+{
+  "JerkgramGhostModePolicy.swift": {
+    "source_owner": "submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift",
+    "sha256": "916744c3caa43722e7e2160d1e44bd9c938495ff8a0adfac517129291a6a03de"
+  },
+  "Queue.swift": {
+    "source_owner": "submodules/SSignalKit/SwiftSignalKit/Source/Queue.swift",
+    "sha256": "ac7db4cdf6b9728f0936bf35998cee3f6b8d7824abbc07e71e679e068315b31b"
+  }
+}

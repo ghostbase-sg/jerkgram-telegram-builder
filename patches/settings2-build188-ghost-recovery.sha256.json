@@ -1,0 +1,18 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "a1ce4a460dbbda32f491b4ffe8ac5fc9acb3b51bb0a0f07d6e90cf549ab33fdb",
+  "owners": {
+    "submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift": {
+      "before_sha256": "3f31ed3de9ceaa39954e10f0e136aadf4605e85b515fc101e433dcd6efa83c31",
+      "after_sha256": "d8967a148555884be8d51c80eaabee972ead00ef0ba76de94ad552ea8c1eda6a"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift": {
+      "before_sha256": "643ee3764e95ec2cbf2153d37918163a5a62ede2db72987a2ff5141d0421e4b6",
+      "after_sha256": "2deffbcdc883e8d60bc822bd5b070505b7339265f13d4e1b44a7c173e09f47bd"
+    }
+  },
+  "parent_owners": {
+    "submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift": "916744c3caa43722e7e2160d1e44bd9c938495ff8a0adfac517129291a6a03de",
+    "submodules/SSignalKit/SwiftSignalKit/Source/Queue.swift": "ac7db4cdf6b9728f0936bf35998cee3f6b8d7824abbc07e71e679e068315b31b"
+  }
+}

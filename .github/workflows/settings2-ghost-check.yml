@@ -1,0 +1,16 @@
+name: Settings2 ghost recovery checkpoint
+on:
+  push:
+    branches: [dev/settings-2-13.2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ghost:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[settings2-ghost-check]') }}
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify production policy recovery before presentation changes
+        run: python3 tests/settings2_build188_ghost/run.py

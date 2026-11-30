@@ -31,6 +31,7 @@ STAGES = (
     'settings2-build185-identity',
     'settings2-build186-native-rework',
     'settings2-build187-native-fixes',
+    'settings2-build188-ghost-recovery',
 )
 
 
