@@ -1,0 +1,22 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "8a08906fbcdc178899e009f4e5120fa2c88fff2de35381acd880399060adc6f5",
+  "owners": {
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift": {
+      "before_sha256": "11fbfdab007fb2eb01c8722a8c400e534ecc53099595279e5b0b8de672b55b87",
+      "after_sha256": "19c452a75aec84d2b725e3da38eb3afee37a2a592c2f5962b612302f839eaab9"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramSendStylePreviewItem.swift": {
+      "before_sha256": "b2ad1632ecf20bd6ad44a1a9fb6b9c307c2ecc8d7cc875aa5ec78a4d1b1c6001",
+      "after_sha256": "385028a2dea5b1a1ae5c4b7a467b0f530bc735dae87e99c71f4c60fe0baa2175"
+    },
+    "submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift": {
+      "before_sha256": "b239edd6da5222067f0933854f2b6622d379ee8ee51af5fa818a694b9dfe1798",
+      "after_sha256": "981611ae9112d5467ffe8685e6939291cdbf4262c4e0b1deb71b0b51092a37bd"
+    }
+  },
+  "parent_owners": {
+    "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift": "ef817fb658f21e9472a04ac8b7a834bff0ac6ef00405b853f990f3e070cd91b0",
+    "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift": "a36c8d3b9c13cf832fe1c56e1ba7bd62888dc876ba0fe36eb6da4b28ffed993e"
+  }
+}

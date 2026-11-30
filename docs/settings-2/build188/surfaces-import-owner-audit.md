@@ -126,3 +126,62 @@ H186→B187 archive-controller diff contains the new helper and replacements of 
 - Data: v2/v3 fixture validation and restoration, account isolation, bounded/corrupt input, profile-history retention, merge/retry/rollback and no modification of preexisting archives.
 
 These gates are NOT RUN. This audit justifies a centralized surface projection correction, preserving existing selector propagation, and a focused picker lifecycle investigation/correction. It does not claim a proven runtime remedy for the reported blank screen.
+
+## Follow-up checkpoint — smallest import correction and executable evidence
+
+This section is a further read-only proposal requested after the root reported Stage A native checks and the Stage B theme-projection restoration. Those runs were not independently executed by this investigator. No implementation or test files are added here.
+
+### Minimal outcome correction, preserving the original state machine
+
+The first change to evaluate is deletion of **only** B187's `if completionAfterDismissal && pendingURLs == nil { pendingURLs = [] }` block in `controller.didDisappear`. Leave `legacyController?.pickerDidDisappear()` and `dismissImpl?()` intact. Do not modify `DocumentPickerPresentation`, its 4-second lost-presentation policy, native `finish`, delegates, or the opening/presentation chain.
+
+Why the remaining B187 barrier suffices for a late real result:
+
+1. Disappearance records native `didDisappear`, then requests existing wrapper dismissal, without claiming an outcome.
+2. If the real delegate arrives before wrapper dismissal finishes, the existing native `finish()` authorizes it once; the factory stores its actual URLs in `pendingURLs`, and `deliverResult` waits for `dismissalFinished`.
+3. If wrapper dismissal finishes first, `deliverResult` does nothing because `pendingURLs` remains nil. A later delegate stores actual URLs, calls `dismissImpl`, reaches the existing `dismissalStarted` branch, and now delivers the real result because dismissal has finished. No second animation or timer is necessary.
+4. Real cancellation is still `documentPickerWasCancelled` → `finish(urls:[])`. Empty URLs remain a native result, not a guess based on disappearance. Lost-before-appearance cancellation continues to use original `cancelIfPickerLost` → `finish(urls:[])`.
+
+There is a separate busy-gate lifetime issue: if a host genuinely disappears without any delegate result, preserving native unknown-result semantics must not leave `jerkgramArchiveImportPickerOwners` locked indefinitely. The existing opt-in `dismissed:` callback is already invoked after wrapper removal, so the local archive helper can release its presentation gate there **instead of** in the outcome callback. Remove the existing cleanup from the result callback if moving it: a late result from an old picker must not remove the same presenter's gate belonging to a newly opened picker. The factory's `dismissalStarted` guard gives one wrapper dismissal and therefore one `dismissed` event in the opt-in path. This is callback wiring to the existing host lifecycle, not a new state model. Validate the reentrant/late-result case below before adopting it. If choosing to retain result-owned cleanup instead, explicitly retain the no-result reopen limitation; do not synthesize a cancel to conceal it.
+
+`dismissed:` and result have different meanings. Releasing the presentation gate must not start import, show a confirmation, or call the result callback. Only genuine delegate/lost-picker terminal results enter archive validation. Opening a new picker while an old, now-dismissed picker has a delayed delegate is possible; late-result tests must show that the old cleanup cannot unlock the new presentation and that a stale host is not mistaken for the current one. Device acceptance must additionally inspect whether such a late native result can conflict with a newly opened modal.
+
+### Exclude the transparent system host locally
+
+The safe existing scope boundary is `jerkgramArchiveImportFilePicker` in the **Jerkgram** archive controller. Store the factory return value in a local `picker`, set `picker.jerkgramSettingsScope = false`, then return it. Do this before either existing archive call site presents it. The explicit false makes `jerkgramInheritSettingsSurface(from:)` decline inheritance, since that method only admits destinations with nil scope. At this point the wrapper has not appeared, acquired a backdrop or entered the settings scope, so there is no stale material to remove and no new observer required.
+
+This affects the one helper shared by the two archive import entries, leaves export and every other native Files consumer untouched, and leaves the factory/UIDocumentPicker/LegacyController presentation untouched. Do not set a global `LegacyController.jerkgramAcceptsSettingsSurface` override or alter generic `ViewController.present`.
+
+It addresses a **proved scope contamination**: a host intended to draw nothing currently accepts the settings background and can paint a full-window blank blur. It does not make Files appear when UIKit presentation fails; without Files it remains an empty transparent host until the original native recovery acts. Therefore report this as restoring the original host's transparent content, not as proving that the user's missing-browser failure is fixed. A source check can verify the boundary and untouched native opening chain; only a failing-device trace can establish the browser cause.
+
+### Original native executable tests already exist
+
+The actual source includes `submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift`, importing UIKit/XCTest and `@testable import LegacyMediaPickerUI`. It tests: no loss before request, UIKit's legitimate pre-presentation wait, loss after the native limit, released-picker loss, `testNotLostOnceDisappeared`, completed state, and `testFinishesOnlyOnce`. `testNotLostOnceDisappeared` expressly retains the native picker with `withExtendedLifetime`, calls `pickerDidDisappear`, advances time, asserts no loss, then successfully calls `finish`. This is executable original evidence for the late-delegate contract, not just a comment.
+
+The existing `LegacyMediaPickerUI/BUILD` supplies `LegacyMediaPickerUITests`, `LegacyMediaPickerUITestsLib`, and a pinned `ios_test_runner` (iPhone 17 / iOS 26.5 in the inspected checkout). A matching simulator/runtime and real Bazel target dependencies are required; do not silently run a different simulator or infer runtime availability. Its tests deliberately avoid putting `UIWindow` on screen in the hostless process because doing so traps at exit. This target verifies native state policy, not Files' remote UI.
+
+### Focused source-executable fixture specification
+
+For the existing macOS verification route, compile the **actual** `DocumentPickerPresentation` class body from the selected source (record source hash and original pin), preserving all logic verbatim. Imports can be stripped only to replace the unavailable UIKit/QuartzCore types with small test facades: a retained/weak `UIViewController` carrying `presentingViewController` and `viewIfLoaded?.window`, plus injected `now`. These facades supply external facts; they must not reimplement `isLost` or `finish`. Keep `withExtendedLifetime` to avoid optimized-build premature release changing a test's meaning. This is a native Swift executable using production state logic; call it a facade-level state test, not a UIKit/device test.
+
+For the opt-in barrier, execute the real production closure statements in the factory: its pending/result flags, `deliverResult`, `LegacyICloudFileController` completion closure, document-picker disappearance closure, and `dismissImpl`. Prefer compiling the complete factory against minimal declared dependency facades, so callback extraction cannot omit a relevant branch. If extraction is used, extract the exact closure bodies from source with fail-closed unique delimiters, record their hashes, and retain a source-structure assertion that the tested closures are the ones installed on the returned factory object. Do not write a second state machine that merely resembles the intended implementation. A hand-written reproduction cannot demonstrate that the production closure was fixed.
+
+External facade controls should expose UIKit dismissal requested/completed, transition-coordinator completion, native wrapper dismissal requested/completed, the true native delegate `finish`, and observed `dismissed`/result calls. Assertions inspect event order, exact URL arrays, number of animations/results, and the actual helper gate. A fake event completing twice must not be confused with the real UIKit API contract; test duplicate **requests** separately.
+
+| Native event sequence | Required observable result |
+| --- | --- |
+| Disappear → wrapper completion → real file delegate | No empty result; one actual URL result after wrapper completion. This must fail against B187 synthesis and pass against the deletion. |
+| Disappear → real file delegate → wrapper completion | Zero results before completion, then one actual URL result; one wrapper dismissal. |
+| Real file delegate → UIKit completion → wrapper completion | No result until both layers finish, then one actual URL result. |
+| Real cancel delegate → UIKit/wrapper finish | One empty URL result, only after the barrier; gate clears. |
+| Cancel delegate and disappearance both request dismissal | One dismissal chain and one empty result; native `finish` refuses a repeated delegate. |
+| UIKit already being dismissed, active transition coordinator | Await that coordinator, then wrapper completion, then deliver exactly once. |
+| Native lost-before-appearance path → `finish([])` | Existing state says lost; one genuine empty result and gate cleanup. |
+| Disappear without delegate | No invented outcome. Wrapper is removed; presentation gate releases if moved to `dismissed`; later native result remains deliverable. |
+| Cancel/finish → open again using same presenter | Second factory invocation succeeds; rapid second tap while first host remains is refused. |
+| First wrapper finishes without result → second opens → late first result | First result may deliver once; its outcome callback does not remove second's gate. A rapid third opening while second remains must still be refused. |
+| Completion callback opens another import | Cleanup precedes callback; reentrant open succeeds without an old callback clearing the new gate. |
+| Wrapper preset `jerkgramSettingsScope=false` → settings presenter attempts inheritance | Scope remains false, no backdrop provider/admission; native factory opening parameters/closure are unchanged. |
+| Default opt-in flag false | Preserve original callback timing and export behavior; changes remain isolated to archive opt-in. |
+
+The first row is the required red/green regression. Native `DocumentPickerPresentation` tests should run unchanged alongside the barrier fixtures, so a passing fix cannot rely on editing the original `didDisappear`/`finish` contract. The ON/OFF host scope assertion is an integration check against existing `jerkgramInheritSettingsSurface`, not a global style refactor. None of these fixtures have been implemented or run in this read-only follow-up.

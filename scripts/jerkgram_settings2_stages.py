@@ -33,6 +33,7 @@ STAGES = (
     'settings2-build187-native-fixes',
     'settings2-build188-ghost-recovery',
     'settings2-build188-surface-recovery',
+    'settings2-build188-preview-layout',
 )
 
 

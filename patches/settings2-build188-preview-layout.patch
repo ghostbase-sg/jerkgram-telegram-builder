@@ -1,0 +1,158 @@
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift
+@@ -12,6 +12,8 @@
+ 
+ // Settings-only sample data: never inserted into the account or sent to a peer.
+ final class JerkgramMessagesPreviewItem: ListViewItem, ItemListItem {
++    private static let sampleTimestamp = Int32(Date().timeIntervalSince1970) - 300
++
+     let context: AccountContext
+     let presentationData: PresentationData
+     let showDeleted: Bool
+@@ -56,6 +58,7 @@
+     var historyTitle: String { self.russian ? "История изменений" : "Edit history" }
+ 
+     func sampleMessages() -> [EngineMessage] {
++        let sampleTimestamp = Self.sampleTimestamp
+         let peerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(1))
+         let otherPeerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(2))
+         let authorPeer = TelegramUser(id: peerId, accessHash: nil, firstName: self.author, lastName: "", username: nil, phone: nil, photo: [], botInfo: nil, restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil, nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, subscriberCount: nil, verificationIconFileId: nil)
+@@ -64,12 +67,12 @@
+         peers[peerId] = authorPeer
+         peers[otherPeerId] = outgoingPeer
+         func message(id: Int32, text: String, outgoing: Bool = false, attributes: [EngineMessage.Attribute] = [], associated: EngineSimpleDictionary<EngineMessage.Id, EngineRawMessage> = EngineSimpleDictionary()) -> EngineRawMessage {
+-            return EngineRawMessage(stableId: UInt32(id), stableVersion: 0, id: EngineMessage.Id(peerId: peerId, namespace: 0, id: id), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 66000 + id * 60, flags: outgoing ? [] : [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: outgoing ? outgoingPeer : authorPeer, text: text, attributes: attributes, media: [], peers: peers, associatedMessages: associated, associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
++            return EngineRawMessage(stableId: UInt32(id), stableVersion: 0, id: EngineMessage.Id(peerId: peerId, namespace: 0, id: id), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: sampleTimestamp + id * 60, flags: outgoing ? [] : [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: outgoing ? outgoingPeer : authorPeer, text: text, attributes: attributes, media: [], peers: peers, associatedMessages: associated, associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+         }
+-        let deleted = message(id: 1, text: self.deleted, attributes: [GhostBaseMessageAttribute(originalText: self.deleted, editHistoryTexts: [], editHistoryDates: [], isDeleted: true, deletedAt: 66120)])
++        let deleted = message(id: 1, text: self.deleted, attributes: [GhostBaseMessageAttribute(originalText: self.deleted, editHistoryTexts: [], editHistoryDates: [], isDeleted: true, deletedAt: sampleTimestamp + 120)])
+         let edited = message(id: 2, text: self.edited, attributes: [
+-            EditedMessageAttribute(date: 66200, isHidden: false),
+-            GhostBaseMessageAttribute(originalText: self.original, editHistoryTexts: [self.original, self.edited], editHistoryDates: ["66000", "66060"], isDeleted: false, deletedAt: 0)
++            EditedMessageAttribute(date: sampleTimestamp + 150, isHidden: false),
++            GhostBaseMessageAttribute(originalText: self.original, editHistoryTexts: [self.original, self.edited], editHistoryDates: [String(sampleTimestamp + 120), String(sampleTimestamp + 150)], isDeleted: false, deletedAt: 0)
+         ])
+         var messages: [EngineMessage] = []
+         if self.showDeleted { messages.append(EngineMessage(deleted)) }
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramSendStylePreviewItem.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSendStylePreviewItem.swift
+@@ -12,6 +12,8 @@
+ // The original Quick Reaction item owns wallpaper, neighbours, clipping and
+ // message layout; the real message node handles formatting and spoiler taps.
+ final class JerkgramSendStylePreviewItem: ListViewItem, ItemListItem {
++    private static let sampleTimestamp = Int32(Date().timeIntervalSince1970) - 60
++
+     let context: AccountContext
+     let presentationData: PresentationData
+     let style: String
+@@ -53,7 +55,7 @@
+         let attributes: [EngineMessage.Attribute] = entities.isEmpty ? [] : [TextEntitiesMessageAttribute(entities: entities)]
+         return EngineMessage(EngineRawMessage(stableId: 901, stableVersion: version,
+             id: EngineMessage.Id(peerId: peerId, namespace: 0, id: 901), globallyUniqueId: nil,
+-            groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 66000, flags: [], tags: [],
++            groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: Self.sampleTimestamp, flags: [], tags: [],
+             globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: author,
+             text: prefix + body, attributes: attributes, media: [], peers: peers,
+             associatedMessages: EngineSimpleDictionary(), associatedMessageIds: [], associatedMedia: [:],
+--- a/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
++++ b/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
+@@ -149,16 +149,9 @@
+         }
+     }
+ 
+-    private static func previewLayoutParams(item: ReactionChatPreviewItem, params: ListViewItemLayoutParams) -> ListViewItemLayoutParams {
+-        guard item.previewMessages != nil else { return params }
+-        let leftInset = max(16.0, params.leftInset)
+-        let rightInset = max(16.0, params.rightInset)
+-        return ListViewItemLayoutParams(width: max(0.0, params.width - leftInset - rightInset), leftInset: 0.0, rightInset: 0.0, availableHeight: params.availableHeight, isStandalone: params.isStandalone)
+-    }
+-
+-    /// ChatMessageItemImpl configures/updates through asynchronous completions,
+-    /// even when its `async` executor is immediate. Complete every native child
++    /// Complete every native child through its configuration/update callback
+     /// before measuring the enclosing original Quick Reaction container.
++    /// Keep collection correct whether the callback runs inline or is deferred.
+     func preparePreview(item: ReactionChatPreviewItem, params: ListViewItemLayoutParams, completion: @escaping ([ListViewItemNode]) -> Void) {
+         guard let messages = item.previewMessages, !messages.isEmpty else { completion([]); return }
+         if self.backgroundNode == nil {
+@@ -166,7 +159,6 @@
+         }
+         self.backgroundNode?.update(wallpaper: item.wallpaper, animated: false)
+         self.backgroundNode?.updateBubbleTheme(bubbleTheme: item.theme, bubbleCorners: item.chatBubbleCorners)
+-        let messageParams = Self.previewLayoutParams(item: item, params: params)
+         let currentNodes = self.previewNodes
+         var prepared = Array<ListViewItemNode?>(repeating: nil, count: messages.count)
+         var remainingCount = messages.count
+@@ -178,11 +170,17 @@
+                 completion(prepared.compactMap { $0 })
+             }
+         }
+-        for (index, message) in messages.reversed().enumerated() {
+-            let preview = item.context.sharedContext.makeChatMessagePreviewItem(context: item.context, messages: [message], theme: item.theme, strings: item.strings, wallpaper: item.wallpaper, fontSize: item.fontSize, chatBubbleCorners: item.chatBubbleCorners, dateTimeFormat: item.dateTimeFormat, nameOrder: item.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: self.backgroundNode, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: false, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
++        let previews = messages.reversed().map { message in
++            return item.context.sharedContext.makeChatMessagePreviewItem(context: item.context, messages: [message], theme: item.theme, strings: item.strings, wallpaper: item.wallpaper, fontSize: item.fontSize, chatBubbleCorners: item.chatBubbleCorners, dateTimeFormat: item.dateTimeFormat, nameOrder: item.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: self.backgroundNode, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: false, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
++        }
++        for (index, preview) in previews.enumerated() {
++            let neighbors = ListViewItemNeighbors(
++                previous: index == 0 ? nil : previews[index - 1].neighborDescriptor,
++                next: index == previews.count - 1 ? nil : previews[index + 1].neighborDescriptor
++            )
+             if index < currentNodes.count {
+                 let current = currentNodes[index]
+-                preview.updateNode(async: { $0() }, node: { current }, params: messageParams, neighbors: .none, animation: .None, completion: { layout, apply in
++                preview.updateNode(async: { $0() }, node: { current }, params: params, neighbors: neighbors, animation: .None, completion: { layout, apply in
+                     current.contentSize = layout.contentSize
+                     current.insets = layout.insets
+                     current.frame = CGRect(origin: .zero, size: layout.size)
+@@ -190,7 +188,7 @@
+                     collect(current, at: index)
+                 })
+             } else {
+-                preview.nodeConfiguredForParams(async: { $0() }, params: messageParams, synchronousLoads: false, neighbors: .none, completion: { created, apply in
++                preview.nodeConfiguredForParams(async: { $0() }, params: params, synchronousLoads: false, neighbors: neighbors, completion: { created, apply in
+                     apply().1(ListViewItemApply())
+                     created.frame = CGRect(origin: .zero, size: CGSize(width: created.contentSize.width, height: created.contentSize.height + created.insets.top + created.insets.bottom))
+                     collect(created, at: index)
+@@ -355,11 +353,6 @@
+         var currentBackgroundNode = self.backgroundNode
+         
+         return { [weak self] item, params, neighbors in
+-            let outerParams = params
+-            // The adapter uses native grouped list margins; the stock quick
+-            // reaction screen keeps its existing geometry unchanged.
+-            let previewInset = item.previewMessages == nil ? 0.0 : max(16.0, params.leftInset)
+-            let params = ReactionChatPreviewItemNode.previewLayoutParams(item: item, params: params)
+             if currentBackgroundNode == nil {
+                 currentBackgroundNode = createWallpaperBackgroundNode(context: item.context, forChatDisplay: false)
+                 currentBackgroundNode?.update(wallpaper: item.wallpaper, animated: false)
+@@ -424,9 +417,9 @@
+                 //contentSize.height += 34.0
+             }
+             for previewNode in previewNodes { contentSize.height += previewNode.frame.height }
+-            insets = itemListNeighborsGroupedInsets(neighbors, outerParams)
+-            
+-            let layout = ListViewItemNodeLayout(contentSize: CGSize(width: outerParams.width, height: contentSize.height), insets: insets)
++            insets = itemListNeighborsGroupedInsets(neighbors, params)
++            
++            let layout = ListViewItemNodeLayout(contentSize: contentSize, insets: insets)
+             let layoutSize = layout.size
+             
+             return (layout, { [weak self] animation in
+@@ -454,7 +447,7 @@
+                     
+                     strongSelf.containerNode.frame = CGRect(origin: CGPoint(), size: contentSize)
+                     
+-                    animation.animator.updateFrame(layer: strongSelf.clippingNode.layer, frame: CGRect(origin: CGPoint(x: previewInset, y: 0.0), size: contentSize), completion: nil)
++                    animation.animator.updateFrame(layer: strongSelf.clippingNode.layer, frame: CGRect(origin: CGPoint(), size: contentSize), completion: nil)
+                     
+                     var topOffset: CGFloat = 16.0
+                     if let node = node {
+@@ -545,7 +538,7 @@
+                         backgroundNode.updateLayout(size: backgroundNode.bounds.size, displayMode: displayMode, transition: .immediate)
+                     }
+ 
+-                    animation.animator.updateFrame(layer: strongSelf.maskNode.layer, frame: backgroundFrame.offsetBy(dx: previewInset, dy: 0.0).inset(by: UIEdgeInsets(top: 0.0, left: params.leftInset, bottom: 0.0, right: params.rightInset)), completion: nil)
++                    animation.animator.updateFrame(layer: strongSelf.maskNode.layer, frame: backgroundFrame.inset(by: UIEdgeInsets(top: 0.0, left: params.leftInset, bottom: 0.0, right: params.rightInset)), completion: nil)
+                     
+                     strongSelf.topStripeNode.frame = CGRect(origin: CGPoint(x: 0.0, y: -min(insets.top, separatorHeight)), size: CGSize(width: layoutSize.width, height: separatorHeight))
+                     strongSelf.bottomStripeNode.frame = CGRect(origin: CGPoint(x: bottomStripeInset, y: contentSize.height + bottomStripeOffset), size: CGSize(width: layoutSize.width - bottomStripeInset - params.rightInset - separatorRightInset, height: separatorHeight))
