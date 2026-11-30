@@ -1,0 +1,7 @@
+# Checkpoint D: original message extraction route
+
+Settings sample now routes through the native bubble's ChatControllerInteraction.openMessageContextMenu instead of a parent longTap/reference source. Existing ordinary preview factory remains unchanged and private callback defaults nil. New AccountContext factory carries only data/public node types; TelegramUI owns the actual extraction implementation.
+
+`JerkgramSettingsPreviewExtractedSource` transfers pinned ChatRecentActionsMessageContextExtractedContentSource: keepInPlace/ignoreContentTouches/blurBackground, stableId check, getMessageContextSourceNode, native .node takeView and putBack. Concrete RecentActions list traversal is replaced only by weak selected preview node and a fresh containing ListView/window viewport conversion. One actual ContextUI action dismisses with completion before history. No custom menu, real ChatController, account fetch or stored fake message.
+
+Stock Quick Reaction keeps its original recognizer/hitTest. Only opt-in context samples route touch to the actual bubble and suppress the parent gesture; spoilers retain native message handling. The real chat history/context implementation is hash-protected. TelegramUI explicitly depends on the original ChatMessageItemView module. Source-chain/API review performed; native compilation, extracted animation/restoration and device hit-testing NOT RUN. Compact history remains separate next checkpoint; no claim that the interim pushed history is accepted.

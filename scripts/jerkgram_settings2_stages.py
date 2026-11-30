@@ -36,6 +36,7 @@ STAGES = (
     'settings2-build188-preview-layout',
     'settings2-build188-analytics-delivery',
     'settings2-build188-import-lifecycle',
+    'settings2-build188-context-extraction',
 )
 
 

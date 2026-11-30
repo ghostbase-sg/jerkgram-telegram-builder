@@ -1,0 +1,33 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "aa8e272d6ed7e3f0f2bfe68decc4cc2bbf57523fc0dfdaf9fe64d8d43f2b8369",
+  "owners": {
+    "submodules/AccountContext/Sources/AccountContext.swift": {
+      "before_sha256": "dbe7c340b7659080635239b3ee996b5974271bf37de636ae0f9e095068fb751e",
+      "after_sha256": "6e35fa8aee4178f38503df27c343e7cea0b27d21bde248c9e52db3616d67669c"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift": {
+      "before_sha256": "19c452a75aec84d2b725e3da38eb3afee37a2a592c2f5962b612302f839eaab9",
+      "after_sha256": "ebbeb69f32b07de1816ea12a09415abec7ff57e4ebf13a1eb7d07d25482e46f2"
+    },
+    "submodules/TelegramUI/BUILD": {
+      "before_sha256": "f9f21b6e49424318dd65ff0f1f40d44bf9eebe9acc1c04f14a0214f8f5105f61",
+      "after_sha256": "47adcc6ac42ab29bac892a18ad852534c4bc33539c05e78bdb754d6d54fc812b"
+    },
+    "submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift": {
+      "before_sha256": "981611ae9112d5467ffe8685e6939291cdbf4262c4e0b1deb71b0b51092a37bd",
+      "after_sha256": "120cded4bd10147253715a193a5c847b01e02e42c7e589c0e83b5912c56930c7"
+    },
+    "submodules/TelegramUI/Sources/JerkgramSettingsPreviewContext.swift": {
+      "before_sha256": null,
+      "after_sha256": "5cf5c51a63c867626b322636495e01fc0de1cbb5e02c3f506e5ee0301665684f"
+    },
+    "submodules/TelegramUI/Sources/SharedAccountContext.swift": {
+      "before_sha256": "704a99fbf20bfb5ea91aeb49caeec2689d8ae4a84e20cf6ee82f6f8af77b7b56",
+      "after_sha256": "e81144fdf7960bdffb7671b934fd3ba14f24e8584eeda504c02224447fbaf309"
+    }
+  },
+  "parent_owners": {
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "b99bf90b456c3cc106b3042d46cf74b4c3e59b57afcce3659527bae89b721593"
+  }
+}

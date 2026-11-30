@@ -1,0 +1,253 @@
+--- a/submodules/AccountContext/Sources/AccountContext.swift
++++ b/submodules/AccountContext/Sources/AccountContext.swift
+@@ -1566,6 +1566,8 @@
+     func subscribeChatListData(context: AccountContext, location: ChatListControllerLocation) -> Signal<EngineChatList, NoError>
+     func jerkgramMakePreviewEditHistoryController(context: AccountContext, message: EngineMessage, title: String) -> ViewController
+     func makeChatMessagePreviewItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, forcedResourceStatus: FileMediaResourceStatus?, tapMessage: ((EngineMessage) -> Void)?, clickThroughMessage: ((UIView?, CGPoint?) -> Void)?, backgroundNode: ASDisplayNode?, availableReactions: AvailableReactions?, accountPeer: EnginePeer?, isCentered: Bool, isPreview: Bool, isStandalone: Bool, rank: String?, rankRole: ChatRankInfoScreenRole?, isGiftMessageComposerPreview: Bool, activateGiftMessageInput: (() -> Void)?) -> ListViewItem
++    func jerkgramMakeSettingsPreviewItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, forcedResourceStatus: FileMediaResourceStatus?, tapMessage: ((EngineMessage) -> Void)?, clickThroughMessage: ((UIView?, CGPoint?) -> Void)?, backgroundNode: ASDisplayNode?, availableReactions: AvailableReactions?, accountPeer: EnginePeer?, isCentered: Bool, isPreview: Bool, isStandalone: Bool, rank: String?, rankRole: ChatRankInfoScreenRole?, isGiftMessageComposerPreview: Bool, activateGiftMessageInput: (() -> Void)?, openMessageContextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)?) -> ListViewItem
++    func jerkgramMakeSettingsPreviewContextController(presentationData: PresentationData, message: EngineMessage, selectAll: Bool, node: ASDisplayNode, recognizer: UIGestureRecognizer?, visibleArea: @escaping () -> CGRect?, historyTitle: String, openHistory: @escaping () -> Void) -> ViewController?
+     /// A message bubble's content for a feed row (the News tab's expanded post): the bubble's text, link preview and
+     /// other content, drawn without the bubble's background and author line. The host draws the channel line and the
+     /// photos and videos (the item never shows them).
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift
+@@ -8,7 +8,6 @@
+ import ItemListUI
+ import AccountContext
+ import QuickReactionSetupController
+-import ContextUI
+ 
+ // Settings-only sample data: never inserted into the account or sent to a peer.
+ final class JerkgramMessagesPreviewItem: ListViewItem, ItemListItem {
+@@ -36,8 +35,20 @@
+ 
+     // Use the original Quick Reaction container, layout and gesture recognizer.
+     private func nativePreview() -> ListViewItem {
+-        return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: self.sampleMessages(), longPress: { [self] message, view in
+-            if message.id.id == 2 && self.showEditHistory { self.openHistory(from: view) }
++        return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: self.sampleMessages(), contextMenu: { [self] message, selectAll, node, _, gesture, _ in
++            guard message.id.id == 2 && self.showEditHistory else { return }
++            let visibleArea: () -> CGRect? = { [weak node] in
++                var current: ASDisplayNode? = node
++                while let candidate = current {
++                    if let list = candidate as? ListView, let window = list.view.window {
++                        return list.view.convert(list.bounds, to: window).intersection(window.bounds)
++                    }
++                    current = candidate.supernode
++                }
++                return nil
++            }
++            guard let controller = self.context.sharedContext.jerkgramMakeSettingsPreviewContextController(presentationData: self.presentationData, message: message, selectAll: selectAll, node: node, recognizer: gesture, visibleArea: visibleArea, historyTitle: self.historyTitle, openHistory: { [self] in self.presentHistory() }) else { return }
++            self.presentController(controller)
+         })
+     }
+ 
+@@ -94,26 +105,9 @@
+         return messages
+     }
+ 
+-    func openHistory(from view: UIView) {
+-        guard self.showEditHistory else { return }
+-        let action = ContextMenuActionItem(text: self.historyTitle, icon: { _ in nil }, action: { [self] controller, _ in
+-            controller?.dismiss(completion: { self.presentHistory() })
+-        })
+-        let controller = makeContextController(presentationData: self.presentationData, source: .reference(JerkgramPreviewContextSource(view: view)), items: .single(ContextController.Items(content: .list([.action(action)]))))
+-        self.presentController(controller)
+-    }
+-
+     private func presentHistory() {
+         guard let message = self.sampleMessages().first(where: { $0.id.id == 2 }) else { return }
+         self.pushController(self.context.sharedContext.jerkgramMakePreviewEditHistoryController(context: self.context, message: message, title: self.historyTitle))
+     }
+ }
+ 
+-private final class JerkgramPreviewContextSource: ContextReferenceContentSource {
+-    private let view: UIView
+-    init(view: UIView) { self.view = view }
+-    func transitionInfo() -> ContextControllerReferenceViewInfo? {
+-        return ContextControllerReferenceViewInfo(referenceView: self.view, contentAreaInScreenSpace: mainWindowScreenBounds)
+-    }
+-}
+-
+--- a/submodules/TelegramUI/BUILD
++++ b/submodules/TelegramUI/BUILD
+@@ -65,6 +65,7 @@
+         "//conditions:default": [],
+     }),
+     deps = [
++        "//submodules/TelegramUI/Components/Chat/ChatMessageItemView",
+         "//submodules/CrashReporting:CrashReporting",
+         "//submodules/JerkgramCore:JerkgramCore",
+         "//third-party/recaptcha:RecaptchaEnterprise",
+--- a/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
++++ b/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
+@@ -15,7 +15,7 @@
+ 
+ class ReactionChatPreviewItem: ListViewItem, ItemListItem {
+     var previewMessages: [EngineMessage]?
+-    var previewLongPress: ((EngineMessage, UIView) -> Void)?
++    var previewContextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)?
+     var previewAllowsMessageInteraction = false
+     let context: AccountContext
+     let theme: PresentationTheme
+@@ -125,7 +125,7 @@
+         
+         let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
+         recognizer.tapActionAtPoint = { [weak self] _ in
+-            return self?.item?.previewAllowsMessageInteraction == true ? .fail : .waitForDoubleTap
++            return (self?.item?.previewAllowsMessageInteraction == true || self?.item?.previewContextMenu != nil) ? .fail : .waitForDoubleTap
+         }
+         self.previewRecognizer = recognizer
+         self.view.addGestureRecognizer(recognizer)
+@@ -133,20 +133,8 @@
+     }
+     
+     private func updatePreviewGesture() {
+-        guard let recognizer = self.previewRecognizer else { return }
+-        if self.item?.previewMessages != nil && self.item?.previewLongPress != nil {
+-            recognizer.longTap = { [weak self] point, _ in
+-                guard let self, let item = self.item, let messages = item.previewMessages else { return }
+-                for (message, node) in zip(messages.reversed(), self.previewNodes) {
+-                    let local = node.view.convert(point, from: self.view)
+-                    if node.bounds.contains(local) { item.previewLongPress?(message, node.view); return }
+-                }
+-            }
+-        } else {
+-            // Preserve the stock recognizer's nil longTap behavior: installing
+-            // an empty handler would cancel other gestures and capture a hold.
+-            recognizer.longTap = nil
+-        }
++        // Sample interaction belongs to the actual bubble's native context gesture.
++        self.previewRecognizer?.longTap = nil
+     }
+ 
+     /// Complete every native child through its configuration/update callback
+@@ -163,7 +151,7 @@
+         var prepared = Array<ListViewItemNode?>(repeating: nil, count: messages.count)
+         var remainingCount = messages.count
+         func collect(_ node: ListViewItemNode, at index: Int) {
+-            node.isUserInteractionEnabled = item.previewAllowsMessageInteraction
++            node.isUserInteractionEnabled = item.previewAllowsMessageInteraction || item.previewContextMenu != nil
+             prepared[index] = node
+             remainingCount -= 1
+             if remainingCount == 0 {
+@@ -171,7 +159,7 @@
+             }
+         }
+         let previews = messages.reversed().map { message in
+-            return item.context.sharedContext.makeChatMessagePreviewItem(context: item.context, messages: [message], theme: item.theme, strings: item.strings, wallpaper: item.wallpaper, fontSize: item.fontSize, chatBubbleCorners: item.chatBubbleCorners, dateTimeFormat: item.dateTimeFormat, nameOrder: item.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: self.backgroundNode, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: false, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
++            return item.context.sharedContext.jerkgramMakeSettingsPreviewItem(context: item.context, messages: [message], theme: item.theme, strings: item.strings, wallpaper: item.wallpaper, fontSize: item.fontSize, chatBubbleCorners: item.chatBubbleCorners, dateTimeFormat: item.dateTimeFormat, nameOrder: item.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: self.backgroundNode, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: false, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil, openMessageContextMenu: item.previewContextMenu)
+         }
+         for (index, preview) in previews.enumerated() {
+             let neighbors = ListViewItemNeighbors(
+@@ -214,7 +202,7 @@
+     }
+     
+     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+-        if self.item?.previewAllowsMessageInteraction == true { return super.hitTest(point, with: event) }
++        if self.item?.previewAllowsMessageInteraction == true || self.item?.previewContextMenu != nil { return super.hitTest(point, with: event) }
+         if self.bounds.contains(point) {
+             return self.view
+         } else {
+@@ -561,10 +549,10 @@
+ }
+ 
+ // Reuses the actual Quick Reaction item and its node/layout/gesture pipeline.
+-public func jerkgramQuickReactionPreviewItem(context: AccountContext, presentationData: PresentationData, sectionId: ItemListSectionId, messages: [EngineMessage], allowsMessageInteraction: Bool = false, longPress: ((EngineMessage, UIView) -> Void)? = nil) -> ListViewItem {
++public func jerkgramQuickReactionPreviewItem(context: AccountContext, presentationData: PresentationData, sectionId: ItemListSectionId, messages: [EngineMessage], allowsMessageInteraction: Bool = false, contextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)? = nil) -> ListViewItem {
+     let item = ReactionChatPreviewItem(context: context, theme: presentationData.theme, strings: presentationData.strings, systemStyle: .glass, sectionId: sectionId, fontSize: presentationData.chatFontSize, chatBubbleCorners: presentationData.chatBubbleCorners, wallpaper: presentationData.chatWallpaper, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, availableReactions: nil, reaction: nil, accountPeer: nil, toggleReaction: {})
+     item.previewMessages = messages
+     item.previewAllowsMessageInteraction = allowsMessageInteraction
+-    item.previewLongPress = longPress
++    item.previewContextMenu = contextMenu
+     return item
+ }
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/JerkgramSettingsPreviewContext.swift
+@@ -0,0 +1,49 @@
++import Foundation
++import UIKit
++import AsyncDisplayKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import ContextUI
++import ChatMessageItemView
++
++// Transferred from pinned ChatRecentActionsMessageContextExtractedContentSource.
++// Host substitutions only: weak selected preview node and fresh list viewport.
++private final class JerkgramSettingsPreviewExtractedSource: ContextExtractedContentSource {
++    let keepInPlace = false
++    let ignoreContentTouches = false
++    let blurBackground = true
++    private weak var node: ChatMessageItemView?
++    private let stableId: UInt32
++    private let selectAll: Bool
++    private let visibleArea: () -> CGRect?
++    var shouldBeDismissed: Signal<Bool, NoError> { return .single(false) }
++    init(node: ChatMessageItemView, stableId: UInt32, selectAll: Bool, visibleArea: @escaping () -> CGRect?) {
++        self.node = node; self.stableId = stableId; self.selectAll = selectAll; self.visibleArea = visibleArea
++    }
++    func takeView() -> ContextControllerTakeViewInfo? {
++        guard let node, let item = node.item,
++              item.content.contains(where: { $0.0.stableId == self.stableId }),
++              let content = node.getMessageContextSourceNode(stableId: self.selectAll ? nil : self.stableId),
++              let area = self.visibleArea() else { return nil }
++        return ContextControllerTakeViewInfo(containingItem: .node(content), contentAreaInScreenSpace: area)
++    }
++    func putBack() -> ContextControllerPutBackViewInfo? {
++        guard let node, let item = node.item,
++              item.content.contains(where: { $0.0.stableId == self.stableId }),
++              let area = self.visibleArea() else { return nil }
++        return ContextControllerPutBackViewInfo(contentAreaInScreenSpace: area)
++    }
++}
++
++func jerkgramBuildSettingsPreviewContextController(presentationData: PresentationData, message: EngineMessage, selectAll: Bool, node: ASDisplayNode, recognizer: UIGestureRecognizer?, visibleArea: @escaping () -> CGRect?, historyTitle: String, openHistory: @escaping () -> Void) -> ViewController? {
++    guard let node = node as? ChatMessageItemView, let item = node.item,
++          item.content.contains(where: { $0.0.stableId == message.stableId }),
++          visibleArea() != nil else { return nil }
++    let source = JerkgramSettingsPreviewExtractedSource(node: node, stableId: message.stableId, selectAll: selectAll, visibleArea: visibleArea)
++    let action = ContextMenuActionItem(text: historyTitle, icon: { _ in nil }, action: { controller, _ in
++        controller?.dismiss(completion: openHistory)
++    })
++    return makeContextController(presentationData: presentationData, source: .extracted(source), items: .single(ContextController.Items(content: .list([.action(action)]))), recognizer: recognizer as? TapLongTapOrDoubleTapGestureRecognizer, gesture: recognizer as? ContextGesture)
++}
+--- a/submodules/TelegramUI/Sources/SharedAccountContext.swift
++++ b/submodules/TelegramUI/Sources/SharedAccountContext.swift
+@@ -2567,6 +2567,14 @@
+         return self.makeStandaloneChatMessageItem(context: context, messages: messages, theme: theme, strings: strings, wallpaper: wallpaper, fontSize: fontSize, chatBubbleCorners: chatBubbleCorners, dateTimeFormat: dateTimeFormat, nameOrder: nameOrder, forcedResourceStatus: forcedResourceStatus, tapMessage: tapMessage, clickThroughMessage: clickThroughMessage, backgroundNode: backgroundNode, availableReactions: availableReactions, accountPeer: accountPeer, isCentered: isCentered, isPreview: isPreview, isStandalone: isStandalone, rank: rank, rankRole: rankRole, isGiftMessageComposerPreview: isGiftMessageComposerPreview, activateGiftMessageInput: activateGiftMessageInput, feedActions: nil)
+     }
+ 
++    public func jerkgramMakeSettingsPreviewContextController(presentationData: PresentationData, message: EngineMessage, selectAll: Bool, node: ASDisplayNode, recognizer: UIGestureRecognizer?, visibleArea: @escaping () -> CGRect?, historyTitle: String, openHistory: @escaping () -> Void) -> ViewController? {
++        return jerkgramBuildSettingsPreviewContextController(presentationData: presentationData, message: message, selectAll: selectAll, node: node, recognizer: recognizer, visibleArea: visibleArea, historyTitle: historyTitle, openHistory: openHistory)
++    }
++
++    public func jerkgramMakeSettingsPreviewItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, forcedResourceStatus: FileMediaResourceStatus?, tapMessage: ((EngineMessage) -> Void)?, clickThroughMessage: ((UIView?, CGPoint?) -> Void)? = nil, backgroundNode: ASDisplayNode?, availableReactions: AvailableReactions?, accountPeer: EnginePeer?, isCentered: Bool, isPreview: Bool, isStandalone: Bool, rank: String?, rankRole: ChatRankInfoScreenRole?, isGiftMessageComposerPreview: Bool, activateGiftMessageInput: (() -> Void)?, openMessageContextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)?) -> ListViewItem {
++        return self.makeStandaloneChatMessageItem(context: context, messages: messages, theme: theme, strings: strings, wallpaper: wallpaper, fontSize: fontSize, chatBubbleCorners: chatBubbleCorners, dateTimeFormat: dateTimeFormat, nameOrder: nameOrder, forcedResourceStatus: forcedResourceStatus, tapMessage: tapMessage, clickThroughMessage: clickThroughMessage, backgroundNode: backgroundNode, availableReactions: availableReactions, accountPeer: accountPeer, isCentered: isCentered, isPreview: isPreview, isStandalone: isStandalone, rank: rank, rankRole: rankRole, isGiftMessageComposerPreview: isGiftMessageComposerPreview, activateGiftMessageInput: activateGiftMessageInput, feedActions: nil, previewContextMenu: openMessageContextMenu)
++    }
++
+     public func makeChatMessageFeedItem(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData, accountPeer: EnginePeer?, actions: ChatMessageFeedItemActions) -> ListViewItem {
+         // Not a preview: a preview hides a link preview's action button (Instant View), and the feed shows it.
+         // No tails: the text and link preview content nodes draw no status line (views, time) then, and the row
+@@ -2578,7 +2586,7 @@
+ 
+     /// The item behind both the preview and the feed bubble; `feedActions` is set for the feed, which draws no
+     /// bubble background or author line and routes its taps to the host.
+-    private func makeStandaloneChatMessageItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, forcedResourceStatus: FileMediaResourceStatus?, tapMessage: ((EngineMessage) -> Void)?, clickThroughMessage: ((UIView?, CGPoint?) -> Void)?, backgroundNode: ASDisplayNode?, availableReactions: AvailableReactions?, accountPeer: EnginePeer?, isCentered: Bool, isPreview: Bool, isStandalone: Bool, rank: String?, rankRole: ChatRankInfoScreenRole?, isGiftMessageComposerPreview: Bool, activateGiftMessageInput: (() -> Void)?, feedActions: ChatMessageFeedItemActions?) -> ListViewItem {
++    private func makeStandaloneChatMessageItem(context: AccountContext, messages: [EngineMessage], theme: PresentationTheme, strings: PresentationStrings, wallpaper: TelegramWallpaper, fontSize: PresentationFontSize, chatBubbleCorners: PresentationChatBubbleCorners, dateTimeFormat: PresentationDateTimeFormat, nameOrder: PresentationPersonNameOrder, forcedResourceStatus: FileMediaResourceStatus?, tapMessage: ((EngineMessage) -> Void)?, clickThroughMessage: ((UIView?, CGPoint?) -> Void)?, backgroundNode: ASDisplayNode?, availableReactions: AvailableReactions?, accountPeer: EnginePeer?, isCentered: Bool, isPreview: Bool, isStandalone: Bool, rank: String?, rankRole: ChatRankInfoScreenRole?, isGiftMessageComposerPreview: Bool, activateGiftMessageInput: (() -> Void)?, feedActions: ChatMessageFeedItemActions?, previewContextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)? = nil) -> ListViewItem {
+         let messages = messages.map { $0._asMessage() }
+         let controllerInteraction: ChatControllerInteraction
+ 
+@@ -2597,7 +2605,9 @@
+                 feedActions?.openPeer(peer)
+             },
+             openPeerMention: { _, _ in },
+-            openMessageContextMenu: { _, _, _, _, _, _ in },
++            openMessageContextMenu: { message, selectAll, node, rect, gesture, location in
++                previewContextMenu?(EngineMessage(message), selectAll, node, rect, gesture, location)
++            },
+             openMessageReactionContextMenu: { _, _, _, _ in
+             },
+             updateMessageReaction: { _, _, _, _ in },
