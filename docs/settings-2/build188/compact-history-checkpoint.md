@@ -1,0 +1,9 @@
+# Checkpoint E: measured original compact history presentation
+
+Settings-only history bridge now returns JerkgramPreviewHistorySheet and is presented over settings after ContextUI dismissal. It no longer creates/pushes a full ChatController. Real-chat history implementation remains byte-identical and parent-hash protected.
+
+Presentation shell transferred from pinned ChatRankInfoScreen/ChatRankInfoSheetComponent: actual SheetComponent glass mode, followContentSizeChanges/clipsContent/animateOut/ExternalState, measured contentHeight presentation-context layout, floating-panel policy, native close/pan/background dismissal, navigationBar.none/statusBar.ignore/flatModal and interactive-dismiss coordination. Rank business data/actions are replaced by supplied in-memory message/title. No custom pan/dim/height/navigation stack.
+
+Version content uses original BalancedText title/date labels, GlassBarButton close and ListItemComponentAdaptor hosting original message preview items, measured from native content. Original rank content dimensions are retained where used (title/close/text safe margins, existing spacing roles); rank icon/explanation/action button are omitted as unrelated elements. Version projection reads only supplied GhostBaseMessageAttribute text/entities/inline-sticker data and realistic epoch dates. No historical loader, defaults, Postbox insertion or archive writes. Demo intentionally shows the original/current two versions.
+
+This is original shell/code transfer with a documented data-content adaptation, not a claim that Telegram ships a stock Jerkgram edit-history sheet. Source/API review and guarded parent checks passed; Swift/Bazel compilation, measured height, long text/large font, native extraction restoration and sheet presentation/cancel/reopen are NOT RUN yet. The candidate must not be described as ready based on these checks.
