@@ -56,3 +56,18 @@ The earlier compact-reset fallback is superseded by `compact-reset-checkpoint.md
 Follow-up source apply/idempotence/hash equality and full reverse guards PASS. Actual native TextItem equals pin; exact choose handler/model match186. UIKit/compiler/touch/device acceptance remains pending. Quote data retains true portable transport; original layout/neighbor restoration is supplied, visual gap still needs actual rendering. Initial Files blank-on-open and real external Keeper/QR runtime are not claimed verified. User requests do not create an iPhone runtime here.
 
 Combined workflow now cancels superseded same-branch runs so the updated candidate replaces the obsolete source build; TEST/RAW recovery steps remain. Settings2 remains separate from Next and Candidate only. Final source projection: `artifacts/settings2-build188/settings2-build188-compact-alignment/source` (private local path, not uploaded artifact).
+
+
+## Follow-up publication — 2026-12-01
+
+Profile jerkgram / session01a18480-ac51-7df1-859c-1f00c5fafea2, shared claim0ef8d9ce-df32-4c11-88b1-638a21274233. Local source c9c0016 -> remote0f76f2202640a7a07dc2022157f8460c94a2ac79, exact tree587815849ccaad628e4713eec9fc5b63f708707a. Four independent commits (including prior doc-only evidence),16 unique blob identities and all trees verified. Ref updated with expected39a7bb595ada1b77dff5068c17dd20288766007a, no force.
+
+Current combined IPA run46533867727 / job142254840372 is in progress; Xcode setup passed and pinned source preparation started. Earlier run46522262637 cancelled as superseded; it is not a failure or full-build success. Its completed logs confirm actual native Analytics v3 core, wallet URL/balance precision, Ghost policy/projection, selection, archive transaction/retention/file safety, pinned MiniZip and SQLCipher logical archive fixtures PASS on predecessor39a7bb5. Those do not prove newly added compact-row UIKit execution or the actual history-fetch Postbox path. Old run reached ongoing Bazel before cancellation, no full IPA claimed.
+
+Next: inspect current job142254840372; if failed read all compiler errors and fix concretely; if successful verify TEST/RAW artifact metadata and physical UI. No claim that all TЗ acceptance criteria are met without runtime. Next line/refs unchanged; initial Files/quote rendering and general channel behavior remain physical gates.
+
+## Native runner output collision — 2026-12-01
+
+Run46533867727/job142254840372 failed before app compilation: `ld: open() failed, errno=21 (Is a directory)` for the `history-identity` executable. The newly added fixture directory and executable shared a path. This is a runner defect, not evidence of an application linker failure. No IPA was produced; recovery upload steps explicitly reported no files. The preceding enabled Analytics/Observer/balance/Ghost fixtures had completed.
+
+The shared native execute helper now gives all nine generated executables a `.bin` suffix, separate from fixture directories. Python syntax, unique output-path inspection, and diff checks PASS locally. Swift execution remains macOS-only; repeat the combined job to execute history classification and subsequent native fixtures, then the actual Bazel app build. No source stage, feature behavior, telemetry consent, archive schema or Next ref changed in this correction.

@@ -17,7 +17,7 @@ def run(source):
         directory = Path(folder)
 
         def execute(name, files):
-            binary = directory / name
+            binary = directory / (name + '.bin')
             subprocess.run([compiler, '-O', *map(str, files), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
