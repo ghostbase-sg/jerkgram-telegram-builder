@@ -1,0 +1,13 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "d90a5995b3f9bff5f09d7e1b6854bdc4259259d127036ef687a589da951695a7",
+  "owners": {
+    "submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift": {
+      "before_sha256": "03436ac52a2d3e561ee0b2cfd15a7cd3582445b961371577141291dfe43ec566",
+      "after_sha256": "3b06529896b789380c2646c53cede833c1663bdf7ec3e5fe83f95f82fae04e45"
+    }
+  },
+  "parent_owners": {
+    "submodules/TelegramUI/Sources/JerkgramAnalyticsV3Bridge.swift": "4058c704c64d6db171e8bfe96298ba20aa3d400c9194ffc3116dab3bed12874f"
+  }
+}

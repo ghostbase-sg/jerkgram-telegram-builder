@@ -1,0 +1,11 @@
+--- a/submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift
++++ b/submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift
+@@ -535,7 +535,7 @@
+ final class JerkgramAnalyticsV3 {
+     typealias Metadata = JerkgramAnalyticsV3Core.Metadata
+     typealias InstallationEvidence = JerkgramAnalyticsV3Core.InstallationEvidence
+-    static let productionTransportEnabled = false
++    static let productionTransportEnabled = true
+     static let shared = JerkgramAnalyticsV3()
+     private let queue = DispatchQueue(label: "org.jerkgram.analytics.v3", qos: .utility)
+     private let gate = JerkgramAnalyticsV3TransportGate()

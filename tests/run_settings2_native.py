@@ -21,6 +21,17 @@ def run(source):
             subprocess.run([compiler, '-O', *map(str, files), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
+        # Final188 source enables delivery; legacy materialization stays frozen.
+        analytics = source / 'submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift'
+        analytics_text = analytics.read_text()
+        assert analytics_text.count('static let productionTransportEnabled = true') == 1
+        fixture = (ROOT / 'tests/analytics_v3_native/main.swift').read_text()
+        folder = directory / 'analytics-enabled'; folder.mkdir()
+        main = folder / 'main.swift'
+        # Ordinary fixtures use injected transport, never production network.
+        main.write_text(fixture + '\nprecondition(JerkgramAnalyticsV3.productionTransportEnabled)\n')
+        execute('analytics-enabled-core', [analytics, main])
+
         observer = (source / 'submodules/TelegramCore/Sources/JerkgramProfileObserver.swift').read_text()
         archive_method = '    func archivePerform<T>' + observer.split('    func archivePerform<T>', 1)[1].split('    private func persistGap', 1)[0]
         folder = directory / 'observer-archive'; folder.mkdir()
