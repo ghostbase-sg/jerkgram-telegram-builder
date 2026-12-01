@@ -827,7 +827,15 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     
     private let clientId: Atomic<Int32>
     
-    private var translationLang: (fromLang: String?, toLang: String)?
+    private var translationLang: (fromLang: String?, toLang: String)? {
+        didSet {
+            if oldValue?.fromLang != self.translationLang?.fromLang || oldValue?.toLang != self.translationLang?.toLang {
+                self.jerkgramTranslationTasks.dispose()
+                self.jerkgramTranslationTasks = DisposableSet()
+            }
+        }
+    }
+    private var jerkgramTranslationTasks = DisposableSet()
     
     private var allowDustEffect: Bool = true
     private var dustEffectLayer: DustEffectLayer?
@@ -1095,8 +1103,20 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             context?.account.viewTracker.refreshStoriesForMessageIds(messageIds: Set(messageIds.map(\.messageId)))
         }
         self.translationProcessingManager.process = { [weak self, weak context] messageIds in
-            if let context, let translationLang = self?.translationLang {
-                let _ = translateMessageIds(context: context, messageIds: Array(messageIds.map(\.messageId)), fromLang: translationLang.fromLang, toLang: translationLang.toLang).startStandalone()
+            guard let self, let context, let translationLang = self.translationLang else { return }
+            let request = translateMessageIds(context: context, messageIds: Array(messageIds.map(\.messageId)), fromLang: translationLang.fromLang, toLang: translationLang.toLang)
+            if context.account.jerkgramEnhancedTranslationEnabled && !context.isPremium {
+                let task = MetaDisposable()
+                let tasks = self.jerkgramTranslationTasks
+                tasks.add(task)
+                let finished = { [weak tasks, weak task] in
+                    guard let task else { return }
+                    tasks?.remove(task)
+                    task.dispose()
+                }
+                task.set((request |> deliverOnMainQueue).start(error: { _ in finished() }, completed: finished))
+            } else {
+                let _ = request.startStandalone()
             }
         }
         self.factCheckProcessingManager.process = { [weak context] messageIds in
@@ -1355,6 +1375,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     }
     
     deinit {
+        self.jerkgramTranslationTasks.dispose()
         self.localSavedTagsHistory?.dispose()
         self.historyDisposable.dispose()
         self.readHistoryDisposable.dispose()
@@ -1502,6 +1523,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     private let previousHistoryAppearsCleared = Atomic<Bool?>(value: nil)
     
     private func beginChatHistoryTransitions(resetScrolling: Bool, switchedToAnotherSource: Bool) {
+        if switchedToAnotherSource { self.translationLang = nil }
         self.historyDisposable.set(nil)
         self._isReady.set(false)
         

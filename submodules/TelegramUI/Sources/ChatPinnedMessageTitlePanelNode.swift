@@ -521,6 +521,9 @@ final class ChatPinnedMessageTitlePanelNode: ChatTitleAccessoryPanelNode {
             currentTranslateToLanguageUpdated = true
         }
         
+        if currentTranslateToLanguageUpdated || messageUpdated {
+            self.translationDisposable.set(nil)
+        }
         if currentTranslateToLanguageUpdated || messageUpdated, let message = interfaceState.pinnedMessage?.message {
             if let translation = message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, translation.toLang == translateToLanguage?.toLang {
             } else if let translateToLanguage {
