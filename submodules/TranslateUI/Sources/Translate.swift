@@ -292,11 +292,15 @@ private struct TranslationViewImpl: View {
                       configuredSource == Locale.Language(identifier: first.fromLang),
                       configuredTarget == Locale.Language(identifier: first.toLang) else { return nil }
                 container.activeId = first.id
+                container.activeCancelled = false
                 return container.tasks.removeFirst()
             }
             guard let task else { return }
             defer {
-                self.taskContainer.with { $0.activeId = nil }
+                self.taskContainer.with {
+                    $0.activeId = nil
+                    $0.cancelActive = nil
+                }
                 self.scheduleNext()
             }
             do {
@@ -324,6 +328,14 @@ private struct TranslationViewImpl: View {
                 } else {
                     selectedSession = session
                 }
+                let canStart = self.taskContainer.with { container in
+                    guard !container.activeCancelled else { return false }
+                    container.cancelActive = {
+                        if #available(iOS 26.0, *) { selectedSession.cancel() }
+                    }
+                    return true
+                }
+                guard canStart else { return }
                 let responses = try await selectedSession.translations(from: translationRequests)
                 var resultMap: [AnyHashable: String] = [:]
                 for response in responses {
@@ -332,9 +344,9 @@ private struct TranslationViewImpl: View {
                     }
                 }
                 
-                task.completion(resultMap)
+                if self.taskContainer.with({ !$0.activeCancelled }) { task.completion(resultMap) }
             } catch {
-                task.completion(nil)
+                if self.taskContainer.with({ !$0.activeCancelled }) { task.completion(nil) }
             }
         })
     }
@@ -363,6 +375,8 @@ public final class ExperimentalInternalTranslationServiceImpl: ExperimentalInter
     fileprivate final class TranslationTaskContainer {
         var tasks: [TranslationTask] = []
         var activeId: Int?
+        var activeCancelled = false
+        var cancelActive: (() -> Void)?
         
         init() {
         }
@@ -413,11 +427,16 @@ public final class ExperimentalInternalTranslationServiceImpl: ExperimentalInter
                     guard let self else {
                         return
                     }
-                    let shouldReschedule = self.taskContainer.with { taskContainer -> Bool in
+                    let (shouldReschedule, cancelActive) = self.taskContainer.with { taskContainer -> (Bool, (() -> Void)?) in
+                        if taskContainer.activeId == id {
+                            taskContainer.activeCancelled = true
+                            return (false, taskContainer.cancelActive)
+                        }
                         let wasFirst = taskContainer.tasks.first?.id == id
                         taskContainer.tasks.removeAll(where: { $0.id == id })
-                        return wasFirst && taskContainer.activeId == nil
+                        return (wasFirst && taskContainer.activeId == nil, nil)
                     }
+                    cancelActive?()
                     if shouldReschedule { self.taskTrigger.shouldInvalidate += 1 }
                 }
             }
