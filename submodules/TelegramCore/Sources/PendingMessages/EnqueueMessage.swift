@@ -946,8 +946,18 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                 limit = 4096
             }
             guard let record = JerkgramArchivePostbox.deleted(transaction, id: reply.messageId, thread: thread, now: now),
-                  let portable = JerkgramMessageArchive.portableReply(text: text, quoted: record.text, maximumUTF16: limit) else { return (transformed, message) }
-            return (transformed, .message(text: portable, attributes: attributes, inlineStickers: inlineStickers, mediaReference: media,
+                  let portable = record.portableReplySuffix(draftUTF16Length: text.utf16.count, maximumUTF16: limit) else { return (transformed, message) }
+            var updatedAttributes = attributes
+            if !portable.entities.isEmpty {
+                let offset = text.utf16.count
+                let existing = attributes.compactMap { ($0 as? TextEntitiesMessageAttribute)?.entities }.flatMap { $0 }
+                let quoted = portable.entities.map { entity in
+                    MessageTextEntity(range: (offset + entity.range.lowerBound)..<(offset + entity.range.upperBound), type: entity.type)
+                }
+                updatedAttributes.removeAll(where: { $0 is TextEntitiesMessageAttribute })
+                updatedAttributes.append(TextEntitiesMessageAttribute(entities: existing + quoted))
+            }
+            return (transformed, .message(text: text + portable.text, attributes: updatedAttributes, inlineStickers: inlineStickers, mediaReference: media,
                 threadId: thread, replyToMessageId: nil, replyToStoryId: story, localGroupingKey: group, correlationId: correlation,
                 bubbleUpEmojiOrStickersets: stickers))
         }

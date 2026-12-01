@@ -19,6 +19,10 @@ public struct JerkgramArchivedMessage: Codable, Equatable {
     var contentSignature: Data? = nil
     var retainedFile: String? = nil
     var retainedBytes: Int64? = nil
+    // JSONL carries metadata only. An imported file reference never owns local storage.
+    var importedMediaReference: Bool? = nil
+    var legacyEventId: String? = nil
+    var legacyObservedAtMs: Int64? = nil
     public var originalTimestamp: Int32? = nil
     public var originalStableId: UInt32? = nil
     public var mediaOmission: MediaOmission? = nil
@@ -29,7 +33,8 @@ public struct JerkgramArchivedMessage: Codable, Equatable {
 
     func matches(_ other: Self) -> Bool {
         guard self.namespace == other.namespace, self.id == other.id, self.kind == other.kind else { return false }
-        return self.kind == .deletion || (self.revision == other.revision && self.text == other.text && self.contentSignature == other.contentSignature)
+        return self.kind == .deletion || (self.revision == other.revision && self.text == other.text && self.contentSignature == other.contentSignature
+            && self.legacyEventId == other.legacyEventId && self.legacyObservedAtMs == other.legacyObservedAtMs)
     }
 }
 
@@ -57,8 +62,12 @@ struct JerkgramMessageArchive: Codable, Equatable {
     }
 
     static func portableReply(text: String, quoted: String, maximumUTF16: Int = 4096) -> String? {
-        let marker = text.isEmpty ? "↪ " : "\n\n↪ "
-        var remaining = maximumUTF16 - text.utf16.count - marker.utf16.count
+        return self.portableReplySuffix(draftLength: text.utf16.count, quoted: quoted, maximumUTF16: maximumUTF16).map { text + $0.text }
+    }
+
+    static func portableReplySuffix(draftLength: Int, quoted: String, maximumUTF16: Int) -> (text: String, markerLength: Int)? {
+        let marker = draftLength == 0 ? "↪ " : "\n\n↪ "
+        var remaining = maximumUTF16 - draftLength - marker.utf16.count
         guard remaining > 0 else { return nil }
         var quote = ""
         for character in quoted.prefix(160) {
@@ -69,7 +78,7 @@ struct JerkgramMessageArchive: Codable, Equatable {
             remaining -= length
         }
         guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return text + marker + quote
+        return (marker + quote, marker.utf16.count)
     }
 }
 
@@ -98,6 +107,7 @@ enum JerkgramLegacyArchive {
         let senderPeerId: Int64?
         let observedAtMs: Int64
         let payload: Payload
+        var nextRecord: JerkgramArchivedMessage? = nil
     }
 
     static func encode(_ record: JerkgramArchivedMessage, account: Int64, peer: Int64, id: String) throws -> Data {
@@ -107,10 +117,10 @@ enum JerkgramLegacyArchive {
                                     metadata: record.thread.map { ["threadId": String($0)] } ?? [:])
         let (timestamp, overflow) = record.timestamp.multipliedReportingOverflow(by: 1000)
         guard !overflow else { throw Failure.size }
-        var data = try encoder.encode(Event(schemaVersion: 1, accountPeerId: account, chatPeerId: peer,
-            eventId: id, sequence: record.timestamp, kind: record.kind == .deletion ? "deletedMessage" : "editedMessage",
+        var data = try encoder.encode(Event(schemaVersion: 2, accountPeerId: account, chatPeerId: peer,
+            eventId: record.legacyEventId ?? id, sequence: record.timestamp, kind: record.kind == .deletion ? "deletedMessage" : "editedMessage",
             messageNamespace: record.namespace, messageId: record.id, senderPeerId: record.sender,
-            observedAtMs: timestamp, payload: payload))
+            observedAtMs: record.legacyObservedAtMs ?? timestamp, payload: payload, nextRecord: record))
         data.append(10)
         return data
     }
@@ -127,7 +137,7 @@ enum JerkgramLegacyArchive {
             }
         }
         return try events.compactMap { event in
-            guard event.schemaVersion == 1 else { throw Failure.schema }
+            guard event.schemaVersion == 1 || event.schemaVersion == 2 else { throw Failure.schema }
             guard event.accountPeerId == account else { throw Failure.account }
             guard event.observedAtMs > 0, let id = event.messageId, let namespace = event.messageNamespace else { return nil }
             let kind: JerkgramArchivedMessage.Kind
@@ -142,10 +152,18 @@ enum JerkgramLegacyArchive {
             default:
                 return nil
             }
+            if event.schemaVersion == 2 {
+                guard let record = event.nextRecord, record.id == id, record.namespace == namespace,
+                      record.kind == kind, record.sender == event.senderPeerId, record.timestamp == event.observedAtMs / 1000 else { throw Failure.schema }
+                return (event.chatPeerId, record)
+            }
             let time = event.observedAtMs / 1000
             let revision = kind == .edit ? Int32(clamping: time) : nil
-            return (event.chatPeerId, JerkgramArchivedMessage(namespace: namespace, id: id, thread: event.payload.metadata?["threadId"].flatMap(Int64.init), sender: event.senderPeerId,
-                kind: kind, timestamp: time, revision: revision, text: text, media: nil))
+            var record = JerkgramArchivedMessage(namespace: namespace, id: id, thread: event.payload.metadata?["threadId"].flatMap(Int64.init), sender: event.senderPeerId,
+                kind: kind, timestamp: time, revision: revision, text: text, media: nil)
+            record.legacyEventId = event.eventId
+            record.legacyObservedAtMs = event.observedAtMs
+            return (event.chatPeerId, record)
         }
     }
 }

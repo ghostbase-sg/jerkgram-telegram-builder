@@ -15,6 +15,20 @@ public struct JerkgramArchivedPage {
     public let unreadableEntries: Int
 }
 
+public extension JerkgramArchivedMessage {
+    func portableReplySuffix(draftUTF16Length: Int, maximumUTF16: Int) -> (text: String, entities: [MessageTextEntity])? {
+        guard let suffix = JerkgramMessageArchive.portableReplySuffix(draftLength: draftUTF16Length, quoted: self.text, maximumUTF16: maximumUTF16) else { return nil }
+        let length = suffix.text.utf16.count - suffix.markerLength
+        let decoded = self.textEntities.flatMap { try? JSONDecoder().decode([[MessageTextEntity]].self, from: $0) } ?? []
+        let entities = decoded.joined().compactMap { entity -> MessageTextEntity? in
+            // Entities that extend past the retained quote may refer to a link or a custom emoji.
+            guard !entity.range.isEmpty, entity.range.lowerBound >= 0, entity.range.upperBound <= length else { return nil }
+            return MessageTextEntity(range: (suffix.markerLength + entity.range.lowerBound)..<(suffix.markerLength + entity.range.upperBound), type: entity.type)
+        }
+        return (suffix.text, entities)
+    }
+}
+
 enum JerkgramArchivePostbox {
     private static let oldCollection = applicationSpecificItemCacheCollectionId(41)
     private static let oldMediaCollection = applicationSpecificItemCacheCollectionId(42)
@@ -83,6 +97,12 @@ enum JerkgramArchivePostbox {
             digest.update(data: Data(record.text.utf8))
             if let contentSignature = record.contentSignature {
                 digest.update(data: contentSignature)
+            }
+            if let legacyId = record.legacyEventId {
+                digest.update(data: Data("\0legacy-id\0".utf8))
+                digest.update(data: Data(legacyId.utf8))
+            } else if let observed = record.legacyObservedAtMs {
+                digest.update(data: Data("\0legacy-time\0\(observed)".utf8))
             }
             key.setData(21, value: Data(digest.finalize()))
         } else {
@@ -171,7 +191,7 @@ enum JerkgramArchivePostbox {
         let history = self.retention(transaction).policy(for: peer).history
         let now = self.now()
         let records = rows.compactMap { $0.1.get(JerkgramArchivedMessage.self) }.filter {
-            $0.thread == thread && history.includes($0.timestamp, now: now)
+            (thread == nil || $0.thread == thread) && history.includes($0.timestamp, now: now)
         }
         return (records, rows.count == 64 ? rows.last?.0 : nil)
     }
@@ -185,7 +205,7 @@ enum JerkgramArchivePostbox {
         var removed = 0
         for (key, entry) in rows {
             guard let record = entry.get(JerkgramArchivedMessage.self), !duration.includes(record.timestamp, now: now) else { continue }
-            if record.retainedFile != nil {
+            if record.retainedFile != nil && record.importedMediaReference != true {
                 // Persist the cleanup intent before releasing the file. Old
                 // v1 blobs remain in their original collection.
                 transaction.putItemCacheEntry(id: ItemCacheEntryId(collectionId: self.mediaCleanup, key: key), entry: entry)
@@ -464,7 +484,8 @@ public extension Account {
                 return read(before: nil)
             }
         }
-        |> distinctUntilChanged)
+        )
+        |> distinctUntilChanged
     }
 
     func jerkgramArchivedMedia(peerId: PeerId, record: JerkgramArchivedMessage) -> Signal<[JerkgramArchivedMediaItem], NoError> {
@@ -477,7 +498,7 @@ public extension Account {
                      thread: record.thread, now: JerkgramArchivePostbox.now()) == record else { return (nil, nil, false) }
             let policy = JerkgramArchivePostbox.retention(transaction)
             guard policy.account.media != .disabled, policy.policy(for: peerId.toInt64()).media != .disabled else { return (nil, nil, false) }
-            if let name = record.retainedFile {
+            if let name = record.retainedFile, record.importedMediaReference != true {
                 return (JerkgramArchiveMediaFiles.url(root: root, name: name), nil, true)
             }
             let bytes = record.media == nil ? nil : JerkgramArchivePostbox.legacyMedia(transaction, peer: peerId.toInt64(), record: record)
@@ -587,11 +608,12 @@ public extension Account {
             guard self.jerkgramPrivacy.snapshot != nil else { return 0 }
             var peers = Set<Int64>()
             var result = 0
-            for (peer, record) in events {
+            for (peer, var record) in events {
                 guard record.namespace == Namespaces.Message.Cloud, PeerId(peer).namespace != Namespaces.Peer.SecretChat else { continue }
                 if peers.insert(peer).inserted {
                     JerkgramArchivePostbox.migrate(transaction, peer: peer)
                 }
+                if record.retainedFile != nil { record.importedMediaReference = true }
                 if JerkgramArchivePostbox.insert(transaction, peer: peer, record: record) { result += 1 }
             }
             return result
