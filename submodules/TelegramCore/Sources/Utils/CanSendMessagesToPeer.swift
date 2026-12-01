@@ -6,7 +6,23 @@ import Postbox
 private final class LinkHelperClass: NSObject {
 }
 
+// Build 183 stored this bit in the flags of retained, read-only chats.
+private func isLegacyRetainedExcludedChat(_ peer: EnginePeer) -> Bool {
+    let retainedFlag: Int32 = 1 << 30
+    switch peer {
+    case let .channel(channel):
+        return channel.participationStatus == .kicked && channel.flags.contains(TelegramChannelFlags(rawValue: retainedFlag))
+    case let .legacyGroup(group):
+        return group.membership == .Removed && group.flags.contains(TelegramGroupFlags(rawValue: retainedFlag))
+    default:
+        return false
+    }
+}
+
 public func canSendMessagesToPeer(_ peer: EnginePeer, ignoreDefault: Bool = false) -> Bool {
+    if isLegacyRetainedExcludedChat(peer) {
+        return false
+    }
     if case let .user(user) = peer, user.addressName == "replies" {
         return false
     }
@@ -23,6 +39,9 @@ public func canSendMessagesToPeer(_ peer: EnginePeer, ignoreDefault: Bool = fals
 }
 
 public func canSendReactionsToPeer(_ peer: EnginePeer, ignoreDefault: Bool = false) -> Bool {
+    if isLegacyRetainedExcludedChat(peer) {
+        return false
+    }
     switch peer {
     case .user:
         return !peer.isDeleted
