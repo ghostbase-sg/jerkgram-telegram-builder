@@ -162,3 +162,9 @@ Run `46603476398` остановился до Bazel. Подпись и её пр
 При успешной компиляции CI загружает отдельный `Jerkgram-Build183-NEXT-COMPILE-OUTPUT-NOT-INSTALLABLE` с неизменённым выходом Bazel и SHA-256 до начала упаковки. Артефакт кандидата загружается после полной проверки. Параметры release, disk cache и `--keep_going` сохранены. Локально проверены путь упаковки, отклонение изменённой dylib и отклонение манифеста другой попытки на ARM64 fixture с заменой macOS codesign.
 
 По отдельному разрешению запущен один Performance Gate `46607033233`, попытка 1, SHA `3df62210d46192d9f9990d0ced199d9f340d30c8` на `next/reconstruction-performance`. При регистрации `in_progress`. [GitHub Actions](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46607033233)
+
+## Engineering remediation
+
+Phase 5A–5D не приняты. Вход — `../FULL_ENGINEERING_REVIEW.md`. [Таблица JG-00–JG-18](docs/jerkgram-next/engineering-remediation.md)
+
+Группы `f9030181e7`, `7652d3f164` и `4f6bb6721e` закрывают подтверждённые дефекты типа SettingsUI, CDN OFF, подключения Saved Tags, зависаний от несвязанных настроек, лишней работы folder badges, blocklist и первого кадра. Архив читает текущий диапазон отдельно от нативной истории. Риски дискового владения и полностью удалённого окна зафиксированы в таблице. Следующая группа — Safe Login и сетевые read RPC, auto-schedule, точечные контракты данных и перевода. CI не запускался.
