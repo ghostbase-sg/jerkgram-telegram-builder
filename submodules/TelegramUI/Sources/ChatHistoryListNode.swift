@@ -2040,18 +2040,36 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             blockedPresentation = .single(nil)
         }
         let archivePresentation: Signal<[JerkgramArchivedMessage], NoError>
-        if mode == .bubbles, subject == nil, tag == nil, let peer = chatLocation.peerId {
+        let nativeHistory: Signal<(ChatHistoryViewUpdate, Int, ChatHistoryLocationInput?, ClosedRange<Int32>?, Set<MessageId>), NoError>
+        if mode == .bubbles, subject == nil, tag == nil, self.localSavedTagsHistory == nil, let peer = chatLocation.peerId {
             let thread: Int64?
             if case let .replyThread(message) = chatLocation {
                 thread = message.threadId
             } else {
                 thread = nil
             }
-            archivePresentation = context.account.jerkgramDeletedMessageProjection(peerId: peer, threadId: thread)
+            let shared = Promise(initializeOnFirstAccess: historyViewUpdate)
+            nativeHistory = shared.get()
+            let window = shared.get()
+            |> map { update, _, _, _, _ -> ClosedRange<Int32>? in
+                guard case let .HistoryView(view, _, _, _, _, _, _) = update else { return nil }
+                var lower: Int32?
+                var upper: Int32?
+                for entry in view.entries where entry.message.id.namespace == Namespaces.Message.Cloud {
+                    let id = entry.message.id.id
+                    lower = min(lower ?? id, id)
+                    upper = max(upper ?? id, id)
+                }
+                if let lower, let upper { return lower ... upper }
+                return nil
+            }
+            |> distinctUntilChanged
+            archivePresentation = context.account.jerkgramDeletedMessageProjection(peerId: peer, threadId: thread, window: window)
         } else {
+            nativeHistory = historyViewUpdate
             archivePresentation = .single([])
         }
-        let historyAndBlockView = combineLatest(queue: messageViewQueue, historyViewUpdate, blockedPresentation, archivePresentation)
+        let historyAndBlockView = combineLatest(queue: messageViewQueue, nativeHistory, blockedPresentation, archivePresentation)
         let historyViewTransitionDisposable = (combineLatest(queue: messageViewQueue,
             historyAndBlockView |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_historyViewUpdate"),
             self.chatPresentationDataPromise.get() |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_chatPresentationData"),

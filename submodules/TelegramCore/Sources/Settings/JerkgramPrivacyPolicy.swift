@@ -56,6 +56,10 @@ public struct JerkgramPrivacySettings: Codable, Equatable {
         return !isSecret && self[.readMessages]
     }
 
+    var usesArchive: Bool {
+        return self[.archiveDeleted] || self[.archiveEdits] || self[.showArchivedDeleted] || self[.showArchivedEdits] || self[.portableReply]
+    }
+
     func automaticSchedule(now: Int32, isSecret: Bool, hasExplicitSchedule: Bool) -> Int32? {
         guard self[.scheduledSend], !isSecret, !hasExplicitSchedule else { return nil }
         let (timestamp, overflow) = now.addingReportingOverflow(12)

@@ -25,7 +25,7 @@ public final class BlockedPeersContext {
         case stories
     }
     
-    private let account: Account
+    private weak var account: Account?
     private let subject: Subject
     private var _state: BlockedPeersContextState {
         didSet {
@@ -41,6 +41,32 @@ public final class BlockedPeersContext {
     
     private let disposable = MetaDisposable()
     private var nextOffset: Int32 = 0
+    private let historyPeers = ValuePromise<Set<Int64>>([], ignoreRepeated: true)
+    private var historySubscribers = 0
+    private var lastHistoryRefresh: TimeInterval?
+
+    public var historyBlockedPeerIds: Signal<Set<Int64>, NoError> {
+        return Signal { subscriber in
+            assert(Queue.mainQueue().isCurrent())
+            self.historySubscribers += 1
+            let subscription = self.historyPeers.get().start(next: subscriber.putNext)
+            if !self._state.isLoadingMore {
+                if let refreshed = self.lastHistoryRefresh {
+                    if ProcessInfo.processInfo.systemUptime - refreshed >= 5 * 60 {
+                        self.refresh()
+                    }
+                } else {
+                    self.loadMore()
+                }
+            }
+            return ActionDisposable { [weak self] in
+                subscription.dispose()
+                Queue.mainQueue().async {
+                    self?.historySubscribers -= 1
+                }
+            }
+        }
+    }
 
     /// Read on the main queue alongside state emissions. A page may advance
     /// this offset without adding any new rendered peers.
@@ -75,7 +101,7 @@ public final class BlockedPeersContext {
     
     public func loadMore() {
         assert(Queue.mainQueue().isCurrent())
-        guard !self._state.isLoadingMore, self._state.canLoadMore else { return }
+        guard let account = self.account, !self._state.isLoadingMore, self._state.canLoadMore else { return }
         self.requestGeneration &+= 1
         let generation = self.requestGeneration
         let offset = self.nextOffset
@@ -84,13 +110,13 @@ public final class BlockedPeersContext {
         guard self.requestGeneration == generation else { return }
         self._state = BlockedPeersContextState(isLoadingMore: true, canLoadMore: self._state.canLoadMore, totalCount: self._state.totalCount, peers: self._state.peers)
         guard self.requestGeneration == generation else { return }
-        let postbox = self.account.postbox
-        let accountPeerId = self.account.peerId
+        let postbox = account.postbox
+        let accountPeerId = account.peerId
         var flags: Int32 = 0
         if case .stories = self.subject { flags |= 1 << 0 }
         let limit: Int32 = offset == 0 ? 200 : 100
         var receivedResult = false
-        requestDisposable.set((self.account.network.request(Api.functions.contacts.getBlocked(flags: flags, offset: offset, limit: limit))
+        requestDisposable.set((account.network.request(Api.functions.contacts.getBlocked(flags: flags, offset: offset, limit: limit))
         |> retryRequestIfNotFrozen
         |> mapToSignal { result -> Signal<Page?, NoError> in
             guard let result else { return .single(nil) }
@@ -132,6 +158,7 @@ public final class BlockedPeersContext {
             guard let self, self.requestGeneration == generation else { return }
             receivedResult = true
             guard let page else {
+                self.lastHistoryRefresh = ProcessInfo.processInfo.systemUptime
                 self._state = BlockedPeersContextState(isLoadingMore: false, canLoadMore: false, totalCount: self._state.totalCount, peers: self._state.peers)
                 return
             }
@@ -147,8 +174,16 @@ public final class BlockedPeersContext {
                 }
             }
             self._state = BlockedPeersContextState(isLoadingMore: false, canLoadMore: page.canLoadMore && self.nextOffset > offset, totalCount: max(mergedPeers.count, page.count), peers: mergedPeers)
+            guard self.requestGeneration == generation else { return }
+            if self._state.canLoadMore {
+                if self.historySubscribers != 0 { self.loadMore() }
+            } else {
+                self.lastHistoryRefresh = ProcessInfo.processInfo.systemUptime
+                self.historyPeers.set(Set(mergedPeers.lazy.map { $0.peerId.toInt64() }))
+            }
         }, completed: { [weak self] in
             guard let self, self.requestGeneration == generation, !receivedResult else { return }
+            self.lastHistoryRefresh = ProcessInfo.processInfo.systemUptime
             self._state = BlockedPeersContextState(isLoadingMore: false, canLoadMore: true, totalCount: self._state.totalCount, peers: self._state.peers)
         }))
     }
@@ -162,6 +197,7 @@ public final class BlockedPeersContext {
         self.requestGeneration &+= 1
         let generation = self.requestGeneration
         self.nextOffset = 0
+        self.lastHistoryRefresh = nil
         self.disposable.set(nil)
         guard self.requestGeneration == generation else { return }
         self._state = BlockedPeersContextState(isLoadingMore: false, canLoadMore: true, totalCount: totalCount.map { max(peers.count, $0) }, peers: peers)
@@ -171,8 +207,9 @@ public final class BlockedPeersContext {
 
     public func updatePeerIds(_ peerIds: [EnginePeer.Id]) -> Signal<Never, BlockedPeersContextAddError> {
         assert(Queue.mainQueue().isCurrent())
-        let postbox = self.account.postbox
-        let network = self.account.network
+        guard let account = self.account else { return .fail(.generic) }
+        let postbox = account.postbox
+        let network = account.network
         let subject = self.subject
         let currentPeerIds = Set(self._state.peers.map { $0.peerId })
         var flags: Int32 = 0
@@ -229,8 +266,9 @@ public final class BlockedPeersContext {
     public func add(peerId: PeerId) -> Signal<Never, BlockedPeersContextAddError> {
         assert(Queue.mainQueue().isCurrent())
         
-        let postbox = self.account.postbox
-        let network = self.account.network
+        guard let account = self.account else { return .fail(.generic) }
+        let postbox = account.postbox
+        let network = account.network
         let subject = self.subject
         
         var flags: Int32 = 0
@@ -238,7 +276,7 @@ public final class BlockedPeersContext {
             flags |= 1 << 0
         }
     
-        return self.account.postbox.transaction { transaction -> Api.InputPeer? in
+        return postbox.transaction { transaction -> Api.InputPeer? in
             return transaction.getPeer(peerId).flatMap(apiInputPeer)
         }
         |> castError(BlockedPeersContextAddError.self)
@@ -302,8 +340,9 @@ public final class BlockedPeersContext {
     
     public func remove(peerId: PeerId) -> Signal<Never, BlockedPeersContextRemoveError> {
         assert(Queue.mainQueue().isCurrent())
-        let postbox = self.account.postbox
-        let network = self.account.network
+        guard let account = self.account else { return .fail(.generic) }
+        let postbox = account.postbox
+        let network = account.network
         let subject = self.subject
         
         var flags: Int32 = 0
@@ -311,7 +350,7 @@ public final class BlockedPeersContext {
             flags |= 1 << 0
         }
         
-        return self.account.postbox.transaction { transaction -> Api.InputPeer? in
+        return postbox.transaction { transaction -> Api.InputPeer? in
             return transaction.getPeer(peerId).flatMap(apiInputPeer)
         }
         |> castError(BlockedPeersContextRemoveError.self)

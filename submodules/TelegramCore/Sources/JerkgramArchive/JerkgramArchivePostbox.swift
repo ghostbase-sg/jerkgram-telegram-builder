@@ -48,7 +48,7 @@ enum JerkgramArchivePostbox {
             let configuration = try JerkgramArchiveRetention.decodeLegacy(bytes, account: peer)
             transaction.updatePreferencesEntry(key: self.retentionKey, { _ in PreferencesEntry(configuration) })
         } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
-            // No source policy is available for this record.
+            transaction.updatePreferencesEntry(key: self.retentionKey, { _ in PreferencesEntry(JerkgramArchiveRetention()) })
         } catch {
             Logger.shared.log("JerkgramArchive", "Legacy retention could not be imported; source retained")
         }
@@ -71,7 +71,7 @@ enum JerkgramArchivePostbox {
         return key
     }
 
-    private static func eventKey(_ peer: Int64, _ record: JerkgramArchivedMessage) -> ItemCacheEntryId {
+    fileprivate static func eventKey(_ peer: Int64, _ record: JerkgramArchivedMessage) -> ItemCacheEntryId {
         let prefix = self.prefix(peer, kind: record.kind, message: (record.namespace, record.id))
         let key = ValueBoxKey(length: self.eventKeySize)
         key.setData(0, value: prefix.getData(0, length: 17))
@@ -127,7 +127,12 @@ enum JerkgramArchivePostbox {
     @discardableResult
     static func insert(_ transaction: Transaction, peer: Int64, record: JerkgramArchivedMessage) -> Bool {
         let key = self.eventKey(peer, record)
-        guard transaction.retrieveItemCacheEntry(id: key) == nil, let value = CodableEntry(record) else { return false }
+        guard transaction.retrieveItemCacheEntry(id: key) == nil else { return false }
+        return self.insertNew(transaction, peer: peer, record: record, key: key)
+    }
+
+    fileprivate static func insertNew(_ transaction: Transaction, peer: Int64, record: JerkgramArchivedMessage, key: ItemCacheEntryId) -> Bool {
+        guard let value = CodableEntry(record) else { return false }
         transaction.putItemCacheEntry(id: key, entry: value)
         if record.kind == .deletion {
             let revision = self.deletionRevision(peer)
@@ -137,10 +142,6 @@ enum JerkgramArchivePostbox {
             }
         }
         return true
-    }
-
-    static func contains(_ transaction: Transaction, peer: Int64, record: JerkgramArchivedMessage) -> Bool {
-        return transaction.retrieveItemCacheEntry(id: self.eventKey(peer, record)) != nil
     }
 
     static func page(_ transaction: Transaction, peer: Int64, kind: JerkgramArchivedMessage.Kind, message: MessageId? = nil,
@@ -160,6 +161,19 @@ enum JerkgramArchivePostbox {
         }
         let next = rows.count == limit ? rows.last.map { $0.0.getData(0, length: $0.0.length) } : nil
         return JerkgramArchivedPage(records: records, next: next, unreadableEntries: rows.count - decoded.count)
+    }
+
+    static func deletionWindowPage(_ transaction: Transaction, peer: Int64, thread: Int64?, window: ClosedRange<Int32>, before: ValueBoxKey?) -> (records: [JerkgramArchivedMessage], next: ValueBoxKey?) {
+        let prefix = self.prefix(peer, kind: .deletion)
+        let upper = self.prefix(peer, kind: .deletion, message: (Namespaces.Message.Cloud, window.upperBound)).successor
+        let lower = self.prefix(peer, kind: .deletion, message: (Namespaces.Message.Cloud, window.lowerBound))
+        let rows = transaction.retrieveItemCacheEntries(collectionId: self.events, prefix: prefix, before: before ?? upper, after: lower, limit: 64)
+        let history = self.retention(transaction).policy(for: peer).history
+        let now = self.now()
+        let records = rows.compactMap { $0.1.get(JerkgramArchivedMessage.self) }.filter {
+            $0.thread == thread && history.includes($0.timestamp, now: now)
+        }
+        return (records, rows.count == 64 ? rows.last?.0 : nil)
     }
 
     static func purgeExpiredPage(_ transaction: Transaction, peer: Int64, kind: JerkgramArchivedMessage.Kind, before: Data?) -> (removed: Int, next: Data?) {
@@ -318,7 +332,8 @@ final class JerkgramReplayCapture {
                 record.contentSignature = Data(hash.finalize())
             }
         }
-        guard !JerkgramArchivePostbox.contains(transaction, peer: peer, record: record) else { return }
+        let eventKey = JerkgramArchivePostbox.eventKey(peer, record)
+        guard transaction.retrieveItemCacheEntry(id: eventKey) == nil else { return }
 
         var mediaSize: Int64 = 0
         if kind == .deletion, let resource = Self.completeMediaResource(message) {
@@ -345,7 +360,7 @@ final class JerkgramReplayCapture {
             }
         }
 
-        if JerkgramArchivePostbox.insert(transaction, peer: peer, record: record), mediaSize > 0 {
+        if JerkgramArchivePostbox.insertNew(transaction, peer: peer, record: record, key: eventKey), mediaSize > 0 {
             JerkgramArchivePostbox.addMediaUsage(transaction, peer: peer, bytes: mediaSize)
         }
     }
@@ -418,23 +433,38 @@ public extension Account {
 
     /// Live projection for a chat history. The archive browser pages all rows;
     /// this projection holds only the recent presentation range in memory.
-    func jerkgramDeletedMessageProjection(peerId: PeerId, threadId: Int64?) -> Signal<[JerkgramArchivedMessage], NoError> {
+    func jerkgramDeletedMessageProjection(peerId: PeerId, threadId: Int64?, window: Signal<ClosedRange<Int32>?, NoError>) -> Signal<[JerkgramArchivedMessage], NoError> {
         guard !self.supplementary, peerId.namespace != Namespaces.Peer.SecretChat else { return .single([]) }
         let revision: PostboxViewKey = .cachedItem(JerkgramArchivePostbox.deletionRevision(peerId.toInt64()))
         let retention: PostboxViewKey = .preferences(keys: [JerkgramArchivePostbox.retentionKey])
-        return self.jerkgramPrivacySettings
+        return .single([])
+        |> then(self.jerkgramPrivacySettings
         |> map { $0?[.showArchivedDeleted] == true }
         |> distinctUntilChanged
         |> mapToSignal { [weak self] enabled -> Signal<[JerkgramArchivedMessage], NoError> in
             guard let self, enabled else { return .single([]) }
-            return self.postbox.combinedView(keys: [revision, retention])
-            |> mapToSignal { [weak self] _ -> Signal<[JerkgramArchivedMessage], NoError> in
-                guard let self else { return .single([]) }
-                return self.jerkgramArchivedPage(peerId: peerId, threadId: threadId, kind: .deletion)
-                |> map { $0.records }
+            return combineLatest(self.postbox.combinedView(keys: [revision, retention]), window)
+            |> mapToSignal { [weak self] _, range -> Signal<[JerkgramArchivedMessage], NoError> in
+                guard let self, let range else { return .single([]) }
+                let rawPeer = peerId.toInt64()
+                var accumulated: [JerkgramArchivedMessage] = []
+                func read(before: ValueBoxKey?) -> Signal<[JerkgramArchivedMessage], NoError> {
+                    return self.postbox.transaction { transaction -> (records: [JerkgramArchivedMessage], next: ValueBoxKey?) in
+                        guard self.jerkgramPrivacy.snapshot?[.showArchivedDeleted] == true,
+                              let peer = transaction.getPeer(peerId), !EnginePeer(peer).isCopyProtectionEnabled else { return ([], nil) }
+                        if before == nil { JerkgramArchivePostbox.migrate(transaction, peer: rawPeer) }
+                        return JerkgramArchivePostbox.deletionWindowPage(transaction, peer: rawPeer, thread: threadId, window: range, before: before)
+                    }
+                    |> mapToSignal { records, next -> Signal<[JerkgramArchivedMessage], NoError> in
+                        accumulated.append(contentsOf: records)
+                        guard let next else { return .single(accumulated) }
+                        return read(before: next)
+                    }
+                }
+                return read(before: nil)
             }
         }
-        |> distinctUntilChanged
+        |> distinctUntilChanged)
     }
 
     func jerkgramArchivedMedia(peerId: PeerId, record: JerkgramArchivedMessage) -> Signal<[JerkgramArchivedMediaItem], NoError> {

@@ -66,7 +66,8 @@ struct JerkgramBlockedHistoryProjection: Equatable {
     let blockedAuthors: Set<Int64>
 
     func projectReactions(_ message: Message, accountPeerId: PeerId) -> (Message, ReactionsMessageAttribute?) {
-        guard self.settings[.blockedReactions], !self.blockedAuthors.isEmpty else { return (message, nil) }
+        guard self.settings[.blockedReactions], !self.blockedAuthors.isEmpty,
+              message.attributes.contains(where: { $0 is ReactionsMessageAttribute }) else { return (message, nil) }
         var projection: ReactionsMessageAttribute?
         let attributes = message.attributes.map { attribute -> MessageAttribute in
             guard let reactions = attribute as? ReactionsMessageAttribute, !reactions.isTags else { return attribute }
@@ -130,21 +131,7 @@ func jerkgramBlockedHistoryProjection(context: AccountContext, peerId: PeerId) -
         |> deliverOnMainQueue
         |> mapToSignal { isGroup -> Signal<Set<Int64>, NoError> in
             guard isGroup else { return .single([]) }
-            let blocked = context.account.jerkgramBlockedPeersContext()
-            var requestedPageAt: Int32?
-            return blocked.state
-            |> map { state in
-                let offset = blocked.nextPageOffset
-                if state.canLoadMore, !state.isLoadingMore, requestedPageAt != offset {
-                    requestedPageAt = offset
-                    Queue.mainQueue().async { [weak blocked] in
-                        guard let blocked, blocked.nextPageOffset == offset else { return }
-                        blocked.loadMore()
-                    }
-                }
-                return Set(state.peers.map { $0.peerId.toInt64() })
-            }
-            |> afterDisposed { withExtendedLifetime(blocked) {} }
+            return context.account.jerkgramBlockedPeersContext().historyBlockedPeerIds
         }
     }
     return .single(nil)
@@ -992,6 +979,7 @@ func chatHistoryEntriesForView(
         let currentIds = Set(view.entries.map { $0.message.id })
         let currentStableIds = Set(view.entries.map { $0.message.stableId })
         let isRussian = presentationData.strings.baseLanguageCode == "ru"
+        var archivedEntries: [ChatHistoryEntry] = []
         for record in archivedDeletedMessages {
             guard let timestamp = record.originalTimestamp, let stableId = record.originalStableId,
                   !currentStableIds.contains(stableId) else { continue }
@@ -1012,8 +1000,21 @@ func chatHistoryEntriesForView(
                 peers: SimpleDictionary<PeerId, Peer>(), associatedMessages: SimpleDictionary<MessageId, Message>(),
                 associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
             let entry = ChatHistoryEntry.MessageEntry(message, presentationData, true, nil, .none, ChatMessageEntryAttributes())
-            let insertAt = entries.firstIndex { $0.index > entry.index } ?? entries.endIndex
-            entries.insert(entry, at: insertAt)
+            archivedEntries.append(entry)
+        }
+        if !archivedEntries.isEmpty {
+            var merged: [ChatHistoryEntry] = []
+            merged.reserveCapacity(entries.count + archivedEntries.count)
+            var index = entries.startIndex
+            for entry in archivedEntries.sorted(by: { $0.index < $1.index }) {
+                while index < entries.endIndex, entries[index].index <= entry.index {
+                    merged.append(entries[index])
+                    index += 1
+                }
+                merged.append(entry)
+            }
+            merged.append(contentsOf: entries[index...])
+            entries = merged
         }
     }
 

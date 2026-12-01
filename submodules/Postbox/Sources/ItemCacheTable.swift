@@ -76,7 +76,7 @@ final class ItemCacheTable: Table {
         return nil
     }
     
-    func retrieveEntries(collectionId: ItemCacheCollectionId, prefix: ValueBoxKey, before: ValueBoxKey?, limit: Int) -> [(ValueBoxKey, CodableEntry)] {
+    func retrieveEntries(collectionId: ItemCacheCollectionId, prefix: ValueBoxKey, before: ValueBoxKey?, after: ValueBoxKey?, limit: Int) -> [(ValueBoxKey, CodableEntry)] {
         guard limit > 0 else { return [] }
         let lower = self.itemKey(id: ItemCacheEntryId(collectionId: collectionId, key: prefix))
         let upper = lower.successor
@@ -88,8 +88,10 @@ final class ItemCacheTable: Table {
         } else {
             start = upper
         }
+        let end = after.map { self.itemKey(id: ItemCacheEntryId(collectionId: collectionId, key: $0)) } ?? lower
+        guard end >= lower, end < start else { return [] }
         var result: [(ValueBoxKey, CodableEntry)] = []
-        self.valueBox.range(self.table, start: start, end: lower, values: { key, value in
+        self.valueBox.range(self.table, start: start, end: end, values: { key, value in
             let entryKey = ValueBoxKey(length: key.length - 2)
             memcpy(entryKey.memory, key.memory.advanced(by: 2), entryKey.length)
             result.append((entryKey, CodableEntry(data: value.makeData())))
