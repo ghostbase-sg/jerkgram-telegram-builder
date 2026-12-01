@@ -68,16 +68,21 @@ public struct JerkgramPrivacySettings: Codable, Equatable {
 
     static func safeLogin(enabled: Bool) -> Self {
         var settings = Self()
-        let protections: [JerkgramPrivacySetting] = [.readMessages, .typing, .recording, .uploading, .stickers, .games, .emoji, .online]
-        for setting in protections {
-            settings[setting] = enabled
-        }
+        settings.applySafeLogin(enabled: enabled)
         return settings
     }
 
+    mutating func applySafeLogin(enabled: Bool) {
+        let protections: [JerkgramPrivacySetting] = [.readMessages, .typing, .recording, .uploading, .stickers, .games, .emoji, .online]
+        for setting in protections {
+            self[setting] = enabled
+        }
+    }
+
     static func migrated(peerId: Int64, isTesting: Bool, safeLogin: Bool? = nil, readLegacy: (String) -> Bool?) -> Self {
-        var settings = safeLogin.map { Self.safeLogin(enabled: $0) } ?? Self()
+        var settings = Self()
         settings.importLegacy(peerId: peerId, isTesting: isTesting, settings: JerkgramPrivacySetting.allCases, readLegacy: readLegacy)
+        if let safeLogin { settings.applySafeLogin(enabled: safeLogin) }
         return settings
     }
 
@@ -106,6 +111,7 @@ struct JerkgramPrivacyLifetime {
     private(set) var revision: UInt64 = 0
     private(set) var savedTagsRevision: UInt64 = 0
     private(set) var folderRevision: UInt64 = 0
+    private(set) var translationRevision: UInt64 = 0
 
     init(settings: JerkgramPrivacySettings) {
         self.snapshot = settings
@@ -119,6 +125,10 @@ struct JerkgramPrivacyLifetime {
         if snapshot[.movableAllChats] != settings[.movableAllChats] {
             self.folderRevision &+= 1
         }
+        if snapshot[.localPremium] != settings[.localPremium] || snapshot[.enhancedTranslation] != settings[.enhancedTranslation]
+            || snapshot[.onDeviceTranslation] != settings[.onDeviceTranslation] {
+            self.translationRevision &+= 1
+        }
         self.snapshot = settings
         self.revision &+= 1
         return true
@@ -129,6 +139,7 @@ struct JerkgramPrivacyLifetime {
         self.revision &+= 1
         self.savedTagsRevision &+= 1
         self.folderRevision &+= 1
+        self.translationRevision &+= 1
     }
 }
 

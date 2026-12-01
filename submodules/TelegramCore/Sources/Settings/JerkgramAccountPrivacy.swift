@@ -51,6 +51,10 @@ final class JerkgramAccountPrivacy {
         return self.state.with { ($0.snapshot?[.movableAllChats] == true, $0.folderRevision) }
     }
 
+    var translationPolicy: (JerkgramPrivacySettings?, UInt64) {
+        return self.state.with { ($0.snapshot, $0.translationRevision) }
+    }
+
     var signal: Signal<JerkgramPrivacySettings?, NoError> {
         return self.changes.get()
     }
@@ -109,8 +113,13 @@ final class JerkgramAccountPrivacy {
     }
 
     static func bootstrap(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool, supplementary: Bool) -> JerkgramPrivacySettings {
+        let pending = transaction.getPreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key)?.get(JerkgramPreAuthorizationPrivacy.self)
+        let safeLogin = pending.flatMap { intent in
+            intent.recordId == recordId.int64 && intent.testing == testing ? intent.safeLogin : nil
+        }
         if let entry = self.stored(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing) {
             var settings = entry.settings
+            var migrated = false
             if !supplementary, entry.archivePreferencesMigrated != true || entry.productPreferencesMigrated != true || entry.mediaSettingsMigrated != true {
                 let readLegacy: (String) -> Bool? = { UserDefaults.standard.object(forKey: $0) as? Bool }
                 if entry.archivePreferencesMigrated != true {
@@ -122,13 +131,19 @@ final class JerkgramAccountPrivacy {
                 if entry.mediaSettingsMigrated != true {
                     self.importMediaSettings(into: &settings, peerId: peerId, testing: testing)
                 }
+                migrated = true
+            }
+            if let safeLogin {
+                settings.applySafeLogin(enabled: safeLogin)
+                migrated = true
+                if !supplementary {
+                    transaction.updatePreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key, { _ in nil })
+                }
+            }
+            if migrated && !supplementary {
                 self.write(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing, settings: settings)
             }
             return settings
-        }
-        let pending = transaction.getPreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key)?.get(JerkgramPreAuthorizationPrivacy.self)
-        let safeLogin = pending.flatMap { intent in
-            intent.recordId == recordId.int64 && intent.testing == testing ? intent.safeLogin : nil
         }
         var settings = JerkgramPrivacySettings.migrated(peerId: peerId.toInt64(), isTesting: testing, safeLogin: safeLogin) { key in
             return UserDefaults.standard.object(forKey: key) as? Bool

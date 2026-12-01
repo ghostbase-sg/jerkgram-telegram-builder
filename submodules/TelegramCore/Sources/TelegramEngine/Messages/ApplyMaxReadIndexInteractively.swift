@@ -180,6 +180,17 @@ func _internal_togglePeerUnreadMarkInteractively(postbox: Postbox, network: Netw
     }
 }
 
+private func sendForumReadReceipt(transaction: Transaction, network: Network, viewTracker: AccountViewTracker, peer: Peer, threadId: Int64, maxId: Int32) {
+    // Both automatic and explicit reads update local state. Ghost Mode keeps cloud receipts local.
+    guard viewTracker.account?.jerkgramPrivacy.snapshot?.suppressReadReceipt(isSecret: false) == false,
+          let inputPeer = apiInputPeer(peer) else { return }
+    if peer.isForum {
+        let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: maxId)).start()
+    } else if peer.isMonoForum, let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
+        let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: maxId)).start()
+    }
+}
+
 func _internal_toggleForumThreadUnreadMarkInteractively(transaction: Transaction, network: Network, viewTracker: AccountViewTracker, peerId: PeerId, threadId: Int64, setToValue: Bool?) {
     guard let peer = transaction.getPeer(peerId) else {
         return
@@ -219,15 +230,7 @@ func _internal_toggleForumThreadUnreadMarkInteractively(transaction: Transaction
                 transaction.setMessageHistoryThreadInfo(peerId: peerId, threadId: threadId, info: entry)
             }
             
-            if peer.isForum {
-                if let inputPeer = apiInputPeer(peer) {
-                    let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start()
-                }
-            } else if peer.isMonoForum {
-                if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                    let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
-                }
-            }
+            sendForumReadReceipt(transaction: transaction, network: network, viewTracker: viewTracker, peer: peer, threadId: threadId, maxId: messageIndex.id.id)
         }
     }
 }
@@ -255,15 +258,7 @@ func _internal_markForumThreadAsReadInteractively(transaction: Transaction, netw
             transaction.setMessageHistoryThreadInfo(peerId: peerId, threadId: threadId, info: entry)
         }
         
-        if peer.isForum {
-            if let inputPeer = apiInputPeer(peer) {
-                let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: messageIndex.id.id)).start()
-            }
-        } else if peer.isMonoForum {
-            if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
-                let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
-            }
-        }
+        sendForumReadReceipt(transaction: transaction, network: network, viewTracker: viewTracker, peer: peer, threadId: threadId, maxId: messageIndex.id.id)
     }
 }
 
@@ -297,15 +292,7 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
                     transaction.setMessageHistoryThreadInfo(peerId: peerId, threadId: item.threadId, info: entry)
                 }
                 
-                if peer.isForum {
-                    if let inputPeer = apiInputPeer(peer) {
-                        let _ = network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: messageIndex.id.id)).start()
-                    }
-                } else if peer.isMonoForum {
-                    if let inputPeer = apiInputPeer(peer), let subPeer = transaction.getPeer(PeerId(item.threadId)).flatMap(apiInputPeer) {
-                        let _ = network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: messageIndex.id.id)).start()
-                    }
-                }
+                sendForumReadReceipt(transaction: transaction, network: network, viewTracker: viewTracker, peer: peer, threadId: item.threadId, maxId: messageIndex.id.id)
             }
         }
     } else {

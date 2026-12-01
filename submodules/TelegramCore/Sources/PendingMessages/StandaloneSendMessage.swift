@@ -384,11 +384,13 @@ private func sendUploadedMessageContent(
             var replyTodoItemId: Int32?
             var replyPollOption: Buffer?
             var scheduleTime: Int32?
-            if stateManager.jerkgramPrivacy?.snapshot?[.scheduledSend] == true {
-                scheduleTime = stateManager.jerkgramPrivacy?.snapshot?.automaticSchedule(
+            if let privacy = stateManager.jerkgramPrivacy?.snapshot, privacy[.scheduledSend],
+               jerkgramCanAutomaticallySchedule(destination: peer, accountPeerId: accountPeerId),
+               jerkgramCanAutomaticallySchedule(attributes: attributes) {
+                scheduleTime = privacy.automaticSchedule(
                     now: Int32(clamping: Int64(network.globalTime)),
-                    isSecret: peerId.namespace == Namespaces.Peer.SecretChat,
-                    hasExplicitSchedule: attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute })
+                    isSecret: false,
+                    hasExplicitSchedule: false
                 )
             }
             var scheduleRepeatPeriod: Int32?
@@ -716,11 +718,13 @@ private func sendMessageContent(account: Account, peerId: PeerId, attributes: [M
             var replyMessageId: Int32?
             var replyToStoryId: StoryId?
             var scheduleTime: Int32?
-            if let privacy = account.jerkgramPrivacy.snapshot, privacy[.scheduledSend] {
+            if let privacy = account.jerkgramPrivacy.snapshot, privacy[.scheduledSend],
+               jerkgramCanAutomaticallySchedule(destination: peer, accountPeerId: account.peerId),
+               jerkgramCanAutomaticallySchedule(attributes: attributes) {
                 scheduleTime = privacy.automaticSchedule(
                     now: Int32(clamping: Int64(account.network.globalTime)),
                     isSecret: false,
-                    hasExplicitSchedule: attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute })
+                    hasExplicitSchedule: false
                 )
             }
             var scheduleRepeatPeriod: Int32?
