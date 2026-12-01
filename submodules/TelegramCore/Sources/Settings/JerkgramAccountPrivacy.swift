@@ -39,10 +39,6 @@ final class JerkgramAccountPrivacy {
     // Main-queue state, allocated on first use and released with the account.
     var blockedPeersContext: BlockedPeersContext?
 
-    var versionedSnapshot: (JerkgramPrivacySettings?, UInt64) {
-        return self.state.with { ($0.snapshot, $0.revision) }
-    }
-
     var snapshot: JerkgramPrivacySettings? {
         return self.state.with { $0.snapshot }
     }
