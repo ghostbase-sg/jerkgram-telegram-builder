@@ -1,0 +1,10 @@
+{
+  "pin": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "owners": {
+    "submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/QuickReactionSetupController.swift": "99b4dcd5f4ed22537c9c49521f17d4d495a0633754148981911552be8cab834b",
+    "submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift": "453c424f86ea04a0fc61eb6a14a07ac7c9073fb7591220c7e63c054f9f8e403b",
+    "submodules/TelegramUI/Sources/ChatMessageContextControllerContentSource.swift": "41e4fd64c086717d79bae4d93de5516547938a0a951f1b664b0d7cc56a87a96a",
+    "submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageCategoriesComponent.swift": "010ab2fa175d5ee52ebde9bd74b5c7b08cc102e8254948333333c56bde6e1814",
+    "submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift": "3959767cb2ac6aed28e9a14ca3b45a3444f5b08a5f1d7967e43d8d8b3c60f04e"
+  }
+}

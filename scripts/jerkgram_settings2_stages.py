@@ -47,6 +47,7 @@ STAGES = (
     'settings2-build189-native-preview',
     'settings2-build189-core',
     'settings2-build189-storage',
+    'settings2-build189-candidate',
 )
 
 

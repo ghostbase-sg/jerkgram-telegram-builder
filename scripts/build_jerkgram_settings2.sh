@@ -10,6 +10,7 @@ python3 scripts/materialize_jg132_product.py
 python3 scripts/apply_jerkgram_analytics_v3.py
 JERKGRAM_SOURCE_ROOT="$PWD/work/swiftgram-src" python3 scripts/apply_jerkgram_profile_observer_v1.py
 python3 scripts/jerkgram_settings2_stages.py
+python3 tests/check_settings2_build189.py --source-root "$PWD/work/swiftgram-src"
 python3 tests/run_settings2_native.py --source-root "$PWD/work/swiftgram-src"
 python3 tests/settings2_archive_native/check_bounded_zip.py --source-root "$PWD/work/swiftgram-src"
 python3 tests/settings2_archive_native/check_profile_archive.py --source-root "$PWD/work/swiftgram-src"

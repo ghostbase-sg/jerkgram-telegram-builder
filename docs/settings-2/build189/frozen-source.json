@@ -1,0 +1,20 @@
+{
+  "submodules/TelegramPresentationData/Sources/PresentationTheme.swift": "0460720fe38332286feacd1d4c3e6fa96fe812a511a8ada457ad031dce867c7f",
+  "submodules/TelegramPresentationData/Sources/Resources/PresentationResourcesItemList.swift": "da8983592249952d25c72dc7dc2c8f9490b7a78aaf23a70e6241c531f706a417",
+  "submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift": "83d61d9189bc603578f220c8eb8393cc394cb803715f92cdabe1b85b7a8dae32",
+  "submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift": "0a6af24573304a311ebac78ac42020bbf3951288fa9f9528f14f8bf85247a971",
+  "submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift": "916744c3caa43722e7e2160d1e44bd9c938495ff8a0adfac517129291a6a03de",
+  "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift": "a36c8d3b9c13cf832fe1c56e1ba7bd62888dc876ba0fe36eb6da4b28ffed993e",
+  "submodules/Display/Source/GhostBaseGlass.swift": "81c72e8adff2784a94ce8dfb699c9e847a309a0e3a4967a262c329ffc5be452c",
+  "submodules/Display/Source/ViewController.swift": "4235f161fc8bf747abf2a8f332e13fef8f2b862844229bf8cb1627022addc36a",
+  "submodules/ItemListUI/Sources/ItemListController.swift": "a91a56ea5f8f9bdecf2a0767f150b4bde1722b74d4db3320990520b68b839e54",
+  "submodules/ItemListUI/Sources/ItemListControllerNode.swift": "b6fc16f2f773cdb4f8f7809f4feab18da3d9fd7842cf395b6910079d8d0a3500",
+  "submodules/TelegramUI/Sources/JerkgramPreviewHistorySheet.swift": "c99f2671b54335a6d650530b04b4c872c275e725aa890a338b6022e4ceb81e9d",
+  "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "b99bf90b456c3cc106b3042d46cf74b4c3e59b57afcce3659527bae89b721593",
+  "submodules/TelegramUI/Sources/ChatMessageContextControllerContentSource.swift": "41e4fd64c086717d79bae4d93de5516547938a0a951f1b664b0d7cc56a87a96a",
+  "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift": "536603a4b5d166f1ff579365c49bbb1b412bc9aa1384b6e5ce04063b50fe30f7",
+  "submodules/AccountContext/Sources/AccountContext.swift": "6e35fa8aee4178f38503df27c343e7cea0b27d21bde248c9e52db3616d67669c",
+  "submodules/JerkgramCore/Sources/JerkgramRetention.swift": "3668fb6752c4b47974c983c47486ff0cfac2f59ed183424bc8ed55498be1bd34",
+  "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift": "a77301bfd7f4abcc760ebc853cc09cc3f14402d21feeb042b2628be78a6c092f",
+  "submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift": "528f793e92402a4cc167dc22d4ad4989e71a1e2e9d7a32ed43f3a617e6808de9"
+}
