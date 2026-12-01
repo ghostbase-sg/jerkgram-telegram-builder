@@ -118,3 +118,9 @@ Run завершился на компиляции Postbox. Удалены се�
 Локально прошли 152 portable Swift-проверки, 3 проверки реального адаптера очереди с `-warnings-as-errors` и синтаксический разбор 113 изменённых Swift-файлов. Проверено 18 прямых зависимостей Bazel, объявления затронутых публичных API и владельцы вызовов Saved Tags. iOS-компиляция и XCTest остаются открытыми.
 
 Исправление на `next/reconstruction` — `2f5d28d2f3e4845734b609a55eb482b366096412`, на локальной `next/reconstruction-performance` — `222693bfaf66e3c8cd844e281360a81ae02c7192`. Ветка Builder остаётся на SHA запущенной сборки. Push и повторный CI не выполнялись.
+
+### Повторная экспериментальная IPA
+
+По отдельному разрешению запущен один Performance Gate на `next/reconstruction-performance`. Run `46570793348`, попытка 1, при регистрации `in_progress`. SHA CI `0bb299c27291995c59266dc6dda737d420f7a5bf` — пустой коммит с маркером запуска. Дерево Git совпадает с исправленным `222693bfaf66e3c8cd844e281360a81ae02c7192`. [GitHub Actions](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46570793348)
+
+Оставлены прежние Xcode 27.1, Bazel 9.2.0, ARM64 release `-c opt`, Build 183 и изоляция `com.jerkgram.ios.next`. Дополнительные probes не запускались. Результат компиляции и артефакт ожидаются.
