@@ -28,6 +28,7 @@ jobs:
           test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 27.1'
           xcrun --sdk iphoneos --show-sdk-version
           command -v codesign >/dev/null
+          command -v ditto >/dev/null
           git lfs version
           python3 -c 'import sys; assert sys.version_info >= (3, 10)'
           python3 - <<'PYTHON'
@@ -61,6 +62,9 @@ jobs:
       - name: Prepare pinned dependencies and verify source
         shell: bash
         run: python3 "$NEXT_KIT/scripts/prepare.py" --source-sha "$GITHUB_SHA" --prepare-dependencies
+      - name: Check compatibility dylib signing before compilation
+        shell: bash
+        run: python3 "$NEXT_KIT/scripts/verify_ipa.py" --preflight-signing
       - name: Prepare public release inputs
         env:
           JERKGRAM_TELEGRAM_API_ID: "22732185"
@@ -71,7 +75,6 @@ jobs:
           test ! -e "$RUNNER_TEMP/jerkgram-next-release-disk-cache"
           python3 "$NEXT_KIT/scripts/prepare.py" --configure
       - name: Restore public release action cache
-        id: release-cache
         continue-on-error: true
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -101,7 +104,6 @@ jobs:
       - name: Finalize public release action cache
         id: release-cache-size
         if: ${{ !cancelled() && (steps.public-compile.outcome == 'success' || steps.public-compile.outcome == 'failure') }}
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -114,18 +116,18 @@ jobs:
           build-input/bazel-9.2.0-darwin-arm64 --nosystem_rc --nohome_rc shutdown
           kb=$(du -sk "$cache" | cut -f1)
           echo "Public release action cache: $kb KiB"
-          if [[ -d "$cache/ac" ]] && (( kb <= 5 * 1024 * 1024 )); then
-            echo "save=true" >> "$GITHUB_OUTPUT"
-          elif (( kb > 5 * 1024 * 1024 )); then
+          if (( kb > 5 * 1024 * 1024 )); then
             echo "::warning::Public release action cache exceeds the 5 GiB archive budget after Bazel GC"
+          fi
+          if [[ -d "$cache/ac" ]]; then
+            echo "save=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Save public release action cache
         if: ${{ !cancelled() && steps.release-cache-size.outputs.save == 'true' }}
-        continue-on-error: true
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/jerkgram-next-release-disk-cache
-          key: ${{ steps.release-cache.outputs.cache-primary-key }}
+          key: next-release-public-v1-${{ steps.preflight.outputs.toolchain }}-${{ hashFiles('.bazelrc', 'MODULE.bazel*', 'tools/jerkgram-next/dependencies.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Package and verify IPA
         env:
           JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}

@@ -68,8 +68,6 @@ def verify(ipa, config, expected_api_hash=None):
                 require(valid_api_hash(api_hash) and api_hash == main.get(PACKAGED_API_HASH_KEY)
                         and (expected_api_hash is None or api_hash == expected_api_hash),
                         "Missing or inconsistent packaged API configuration: " + name)
-        for name, expected in [("sideloadKeychainFix.dylib", keychain.EXPECTED_SHA256), ("FilePickerFix.dylib", picker.FILE_PICKER_SHA256)]:
-            require(hashlib.sha256(z.read(app + "Frameworks/" + name)).hexdigest() == expected, "Stable asset hash mismatch: " + name)
         require(main.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName") == "JerkgramGlassReveal", "Primary Jerkgram icon lost")
 
 
@@ -96,18 +94,25 @@ def main():
     # Keep an untouched compiled archive before any packaging mutates the candidate.
     # Recovery is diagnostic only: it never bypasses verify() or marks a release valid.
     raw = preserve_raw_ipa(Path(sys.argv[1]), out, artifact_name, config)
-    shutil.copy2(raw, ipa)
-    # Same asset hashes and main-app-only packaging as the proven Build138.
-    keychain.package_ipa(ipa)
-    picker.package_file_picker(ipa)
     with tempfile.TemporaryDirectory(prefix="jg13-package-") as tmp:
         root = Path(tmp)
-        with zipfile.ZipFile(ipa) as z:
-            infos = z.infolist()
-            z.extractall(root)
-        app = next((root / "Payload").glob("*.app"))
-        bundles = [app] + list((app / "PlugIns").glob("*.appex"))
+        subprocess.run(["ditto", "-x", "-k", "--norsrc", str(raw), str(root)], check=True)
+        app, = (root / "Payload").glob("*.app")
+        bundles = sorted((app / "PlugIns").glob("*.appex")) + [app]
         require(len(bundles) == 7, "Unexpected main/extension topology")
+        app_executable = app / plistlib.loads((app / "Info.plist").read_bytes())["CFBundleExecutable"]
+        frameworks = app / "Frameworks"
+        frameworks.mkdir(exist_ok=True)
+        approved_dylibs = {
+            frameworks / "sideloadKeychainFix.dylib": keychain.approved_dylib(keychain.ASSET),
+            frameworks / picker.FILE_PICKER_NAME: picker.approved_file_picker().data,
+        }
+        executable = keychain.inject_load_dylib(app_executable.read_bytes(), keychain.INSTALL_NAME)
+        app_executable.write_bytes(keychain.inject_load_dylib(executable, picker.FILE_PICKER_INSTALL_NAME))
+        for path, data in approved_dylibs.items():
+            path.write_bytes(data)
+            path.chmod(0o755)
+        signing = ["codesign", "--force", "--sign", "-", "--timestamp=none"]
         for bundle in bundles:
             p = bundle / "Info.plist"
             data = plistlib.loads(p.read_bytes())
@@ -119,7 +124,12 @@ def main():
                 data[PACKAGED_API_HASH_KEY] = api_hash
             p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY, sort_keys=False))
             (bundle / "embedded.mobileprovision").unlink(missing_ok=True)
-            shutil.rmtree(bundle / "_CodeSignature", ignore_errors=True)
+            # Sign nested frameworks first so the enclosing bundle seals its plist and code.
+            frameworks = bundle / "Frameworks"
+            for framework in sorted(frameworks.glob("*.framework")):
+                subprocess.run([*signing, str(framework)], check=True)
+            for library in sorted(frameworks.glob("*.dylib")):
+                subprocess.run([*signing, str(library)], check=True)
             entitlements = {
                 "application-identifier": "C67CF9S4VU." + data["CFBundleIdentifier"],
                 "com.apple.security.application-groups": ["group." + config["bundle_id"]],
@@ -132,12 +142,10 @@ def main():
                 entitlements["aps-environment"] = "production"
             ep = root / (bundle.name + ".entitlements.plist")
             ep.write_bytes(plistlib.dumps(entitlements))
-            subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", "--generate-entitlement-der", "--entitlements", str(ep), str(bundle / data["CFBundleExecutable"])], check=True)
+            subprocess.run([*signing, "--generate-entitlement-der", "--entitlements", str(ep), str(bundle)], check=True)
         replacement = ipa.with_suffix(".tmp")
-        with zipfile.ZipFile(replacement, "w", compression=zipfile.ZIP_DEFLATED) as z:
-            for p in (root / "Payload").rglob("*"):
-                if p.is_file():
-                    z.write(p, p.relative_to(root).as_posix())
+        replacement.unlink(missing_ok=True)
+        subprocess.run(["ditto", "-c", "-k", "--keepParent", "--norsrc", str(root / "Payload"), str(replacement)], check=True)
         replacement.replace(ipa)
     verify(ipa, config, expected_api_hash=api_hash)
     report = dict(config, ci_run_id=os.environ.get("GITHUB_RUN_ID"), ci_commit=os.environ.get("GITHUB_SHA"), ipa=ipa.name, ipa_sha256=sha256_file(ipa), status="COMPILED, NOT RUNTIME TESTED")

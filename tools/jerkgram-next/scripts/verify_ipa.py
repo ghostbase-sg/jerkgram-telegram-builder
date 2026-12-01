@@ -2,13 +2,41 @@
 import json
 from pathlib import Path
 import plistlib
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import zipfile
 
 import jerkgram_finalize_build126_keychain_package1 as macho
 import jerkgram_finalize_build128_file_picker_package1 as picker
-from package_jg13 import ROOT, EXTENSIONS, require, verify
+from package_jg13 import ROOT, EXTENSIONS, require, sha256_file, verify
+
+
+COMPATIBILITY_ASSETS = (macho.ASSET, picker.FILE_PICKER_ASSET)
+
+
+def verify_compatibility_payload(frameworks, scratch):
+    for asset in COMPATIBILITY_ASSETS:
+        approved = scratch / ("approved-" + asset.name)
+        packaged = scratch / ("packaged-" + asset.name)
+        shutil.copyfile(asset, approved)
+        shutil.copyfile(frameworks / asset.name, packaged)
+        subprocess.run(["codesign", "--remove-signature", str(approved), str(packaged)], check=True)
+        require(sha256_file(approved) == sha256_file(packaged), "Compatibility dylib changed beyond signing: " + asset.name)
+
+
+def preflight_signing():
+    with tempfile.TemporaryDirectory(prefix="jg13-signing-") as tmp:
+        root = Path(tmp)
+        for asset in COMPATIBILITY_ASSETS:
+            copy = root / asset.name
+            shutil.copyfile(asset, copy)
+            subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(copy)], check=True)
+            subprocess.run(["codesign", "--verify", "--strict", "--all-architectures", str(copy)], check=True)
+        verify_compatibility_payload(root, root)
+    print("Sideload dylib signing and payload integrity verified")
 
 
 def signed_entitlements(binary):
@@ -59,8 +87,16 @@ def main(ipa):
             for install_name in (macho.INSTALL_NAME, picker.FILE_PICKER_INSTALL_NAME):
                 require(load_paths.count(install_name) == int(extension is None),
                         "Compatibility dylib load mismatch: " + info["CFBundleIdentifier"])
-    print("Next performance IPA verified: isolated app and keychain identities, six extensions, entitlements and dylib loads")
+    with tempfile.TemporaryDirectory(prefix="jg13-verify-") as tmp:
+        subprocess.run(["ditto", "-x", "-k", "--norsrc", ipa, tmp], check=True)
+        signed_app = Path(tmp) / root.rstrip("/")
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", "--all-architectures", str(signed_app)], check=True)
+        verify_compatibility_payload(signed_app / "Frameworks", Path(tmp))
+    print("Next performance IPA verified: bundle signatures, isolated app and keychain identities, six extensions, entitlements and dylib loads")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if sys.argv[1:] == ["--preflight-signing"]:
+        preflight_signing()
+    else:
+        main(sys.argv[1])
