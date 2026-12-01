@@ -14,6 +14,7 @@ import TooltipComponent
 import Markdown
 import PlainButtonComponent
 import TextFieldComponent
+import PresentationDataUtils
 
 private let languageRecognizer = NLLanguageRecognizer()
 
@@ -241,8 +242,25 @@ final class TextProcessingTranslateContentComponent: Component {
                 case let .translate(_, localOnly, mayUseEnhancedCloud):
                     let account = component.context.account
                     let strictLocal = localOnly || account.jerkgramOnDeviceTranslationEnabled
-                    if strictLocal || (account.jerkgramEnhancedTranslationEnabled && !component.context.isPremium && mayUseEnhancedCloud && component.externalState.style == .neutral && !component.externalState.emojify) {
-                        guard case let .plain(text, entities) = component.inputText else { return }
+                    if strictLocal, case .rich = component.inputText {
+                        self.processDisposable = EmptyDisposable
+                        component.externalState.isProcessing = false
+                        DispatchQueue.main.async { [weak self, weak externalState = component.externalState] in
+                            guard let component = self?.component, let externalState, component.externalState === externalState else { return }
+                            let text = component.strings.baseLanguageCode == "ru"
+                                ? "Этот формат пока недоступен для перевода на устройстве."
+                                : "This format is unavailable for on-device translation."
+                            component.present(textAlertController(context: component.context, title: nil, text: text,
+                                actions: [TextAlertAction(type: .defaultAction, title: component.strings.Common_OK, action: {})]), nil)
+                        }
+                        return
+                    }
+                    if strictLocal, case .empty = component.inputText {
+                        component.externalState.isProcessing = false
+                        return
+                    }
+                    if case let .plain(text, entities) = component.inputText,
+                       strictLocal || (account.jerkgramEnhancedTranslationEnabled && !component.context.isPremium && mayUseEnhancedCloud && component.externalState.style == .neutral && !component.externalState.emojify) {
                         component.externalState.isProcessing = true
                         self.processDisposable = (jerkgramTranslateText(context: component.context, text: text, entities: entities, fromLang: component.externalState.sourceLanguage, toLang: result.language, localOnly: strictLocal)
                         |> deliverOnMainQueue).start(next: { [weak self, weak externalState = component.externalState] text, entities in
