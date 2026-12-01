@@ -154,3 +154,11 @@ Linux Bazel 9.2.0 подтвердил два попадания в disk cache �
 На Linux проверены страницы подписанных assets, добавление load commands в синтетический ARM64 Mach-O и отказ при изменении payload с заменой macOS codesign. Реальная подпись IPA и авторизация на iPhone ещё открыты. В workflow попытка сохранить Bazel disk cache выполняется после ошибки компиляции и до передачи API hash упаковщику. Превышение целевого размера выдаёт предупреждение и не отменяет попытку сохранения.
 
 По отдельному разрешению запущен один Performance Gate `46603476398`, попытка 1, SHA `1a97442be7c5ed353f4cd8bde4bc1afff137fe9a` на `next/reconstruction-performance`. При регистрации `in_progress`. [GitHub Actions](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46603476398)
+
+### Манифест подписанных dylib и сохранение результата компиляции
+
+Run `46603476398` остановился до Bazel. Подпись и её проверка прошли, а сравнение после снятия подписи отклонило `FilePickerFix.dylib`. Убраны снятие подписи и отдельный preflight повторной подписи. Упаковщик проверяет закреплённые SHA-256 исходных dylib, подписывает и проверяет их штатным `codesign`, затем до упаковки сохраняет SHA-256 подписанных файлов во внешний `*.dylibs.json`. Верификация IPA сверяет извлечённые файлы с манифестом текущей попытки и повторно проверяет подписи файлов и бандлов. API hash записывается в Info.plist до подписи. Runtime неизменен.
+
+При успешной компиляции CI загружает отдельный `Jerkgram-Build183-NEXT-COMPILE-OUTPUT-NOT-INSTALLABLE` с неизменённым выходом Bazel и SHA-256 до начала упаковки. Артефакт кандидата загружается после полной проверки. Параметры release, disk cache и `--keep_going` сохранены. Локально проверены путь упаковки, отклонение изменённой dylib и отклонение манифеста другой попытки на ARM64 fixture с заменой macOS codesign.
+
+По отдельному разрешению запущен один Performance Gate `46607033233`, попытка 1, SHA `3df62210d46192d9f9990d0ced199d9f340d30c8` на `next/reconstruction-performance`. При регистрации `in_progress`. [GitHub Actions](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46607033233)
