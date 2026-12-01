@@ -112,6 +112,7 @@ struct JerkgramPrivacyLifetime {
     private(set) var savedTagsRevision: UInt64 = 0
     private(set) var folderRevision: UInt64 = 0
     private(set) var translationRevision: UInt64 = 0
+    var hidesSponsoredContent = false
 
     init(settings: JerkgramPrivacySettings) {
         self.snapshot = settings

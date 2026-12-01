@@ -3,6 +3,32 @@ import XCTest
 @testable import TelegramCore
 
 final class JerkgramAccountPrivacyTests: XCTestCase {
+    func testSponsoredVisibilityIsPublishedOnlyByTheOwningAccount() {
+        let account = JerkgramAccountPrivacy(settings: JerkgramPrivacySettings())
+        let other = JerkgramAccountPrivacy(settings: JerkgramPrivacySettings())
+        let hidden = self.expectation(description: "paid projection changes on its owning account")
+        let visibleAgain = self.expectation(description: "logout clears the projection")
+        var observedHidden = false
+        let subscription = account.sponsoredSignal.start(next: { value in
+            if value {
+                observedHidden = true
+                hidden.fulfill()
+            } else if observedHidden {
+                visibleAgain.fulfill()
+            }
+        })
+        defer { subscription.dispose() }
+        account.didCommitSponsoredVisibility(true)
+        self.wait(for: [hidden], timeout: 3)
+        XCTAssertTrue(account.hidesSponsoredContent)
+        XCTAssertFalse(other.hidesSponsoredContent)
+        XCTAssertEqual(account.savedTagsRevision, 0)
+        account.close()
+        account.didCommitSponsoredVisibility(true)
+        self.wait(for: [visibleAgain], timeout: 3)
+        XCTAssertFalse(account.hidesSponsoredContent)
+    }
+
     func testCommittedSettingsReachOnlyTheirAccount() {
         let first = JerkgramAccountPrivacy(settings: JerkgramPrivacySettings())
         var otherSettings = JerkgramPrivacySettings()

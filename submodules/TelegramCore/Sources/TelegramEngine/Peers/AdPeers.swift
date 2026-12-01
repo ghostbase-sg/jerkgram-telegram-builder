@@ -39,11 +39,8 @@ public class AdPeer: Equatable {
 }
 
 func _internal_searchAdPeers(account: Account, query: String) -> Signal<[AdPeer], NoError> {
-    return account.postbox.transaction { transaction in
-        JerkgramSponsoredContentSettings.read(transaction: transaction).hideSponsoredContent
-    }
-    |> mapToSignal { hideSponsored -> Signal<Api.contacts.SponsoredPeers?, NoError> in
-        guard !hideSponsored else {
+    let request = deferred { () -> Signal<Api.contacts.SponsoredPeers?, NoError> in
+        guard !account.jerkgramPrivacy.hidesSponsoredContent else {
             return .single(nil)
         }
         return account.network.request(Api.functions.contacts.getSponsoredPeers(q: query))
@@ -52,11 +49,12 @@ func _internal_searchAdPeers(account: Account, query: String) -> Signal<[AdPeer]
             return .single(nil)
         }
     }
-    |> mapToSignal { result in
+    return request |> mapToSignal { result in
         guard let result else {
             return .single([])
         }
         return account.postbox.transaction { transaction -> [AdPeer] in
+            guard !account.jerkgramPrivacy.hidesSponsoredContent else { return [] }
             switch result {
             case let .sponsoredPeers(sponsoredPeersData):
                 let (peers, chats, users) = (sponsoredPeersData.peers, sponsoredPeersData.chats, sponsoredPeersData.users)
