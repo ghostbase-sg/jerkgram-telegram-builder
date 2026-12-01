@@ -59,3 +59,13 @@ Scope/safety limits: new observations after the deletion boundary may create new
 Physical acceptance matrix: Messages/Send Style margins vs adjacent groups, light/dark and effect OFF/ON; portable vs plain reply, no empty paragraph; hold edited message with History ON/OFF, native lift/cancel/restore, one action, compact original/edited dates/close/reopen. Storage: none/each/all selections, only test-account data, Forever, independent unselected categories/account B, relaunch, export/import, forced write failure. Transparency/Keeper are frozen accepted features, not reopened design tasks.
 
 Final source projection: `artifacts/settings2-build188/settings2-build189-candidate/source`. The four published stages are native-preview, core, storage, candidate.18 frozen owners remain identical. Measurement completion discards stale pre-deletion results and coalesces one fresh measurement; no unbounded queue or timer.
+
+## Publication — 2026-12-01
+
+Local c1c0cf6cf2032c999b50ed36c6136a114c60852f -> remote10d0e10e4356eb2ca5bcf8786bd0d9af443825fb, exact tree7db60e9e8fd3fc14d4b537efebb141750c2308c4.25 unique blobs and5 trees verified (prior188 doc-only checkpoint plus four independent189 changes). Ref updated once from expected fbfacce2, no force and no per-patch IPA. Four remote implementation commits:223356e7eae4bd3d868323cbcd530a31ff1da0e2 / d4d0675b380f9ab4b3a8d888f23b4e73f5a4055f /30066a25f75fd5c0395b7057b074a134bfe1e792 /10d0e10e4356eb2ca5bcf8786bd0d9af443825fb.
+
+One combined Candidate run46598534508/job142473617241: setup, checkout, Xcode27.1 and pinned source preparation PASS; combined native/app step in progress during initial observation. No189 Swift/full-app/IPA/device success asserted. TEST/RAW recovery preserved. Earlier188 run46571114636 independently success; owner's188 device report is distinct evidence. Private artifacts/memory/credentials not uploaded; Next refs untouched.
+
+Deletion scope is the measured account-owned local archive. Unscoped legacy `jerkgram.EditHistory.<peer>.<namespace>.<message>` values and ordinary Postbox GhostBaseMessageAttribute history are not blindly erased by this canonical/archive cleanup. Real-chat history owners are frozen as required by the preview task; this is not a claim that every legacy history copy is removed. Extending deletion to those owners needs account-safe attribution and dedicated migration/permission tests, rather than deleting shared keys. Record this limitation in acceptance; do not call the storage task fully accepted on a green build alone.
+
+Next: inspect run46598534508; fix actual errors if it fails, or verify189 TEST/RAW artifact metadata if successful. Physical preview/hold/sheet/selection acceptance remains open. Do not publish Stable.
