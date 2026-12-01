@@ -100,6 +100,8 @@ public struct JerkgramPrivacySettings: Codable, Equatable {
 struct JerkgramPrivacyLifetime {
     private(set) var snapshot: JerkgramPrivacySettings?
     private(set) var revision: UInt64 = 0
+    private(set) var savedTagsRevision: UInt64 = 0
+    private(set) var folderRevision: UInt64 = 0
 
     init(settings: JerkgramPrivacySettings) {
         self.snapshot = settings
@@ -107,6 +109,12 @@ struct JerkgramPrivacyLifetime {
 
     mutating func update(_ settings: JerkgramPrivacySettings) -> Bool {
         guard let snapshot = self.snapshot, snapshot != settings else { return false }
+        if (snapshot[.localPremium] && snapshot[.savedTags]) != (settings[.localPremium] && settings[.savedTags]) {
+            self.savedTagsRevision &+= 1
+        }
+        if snapshot[.movableAllChats] != settings[.movableAllChats] {
+            self.folderRevision &+= 1
+        }
         self.snapshot = settings
         self.revision &+= 1
         return true
@@ -115,6 +123,8 @@ struct JerkgramPrivacyLifetime {
     mutating func close() {
         self.snapshot = nil
         self.revision &+= 1
+        self.savedTagsRevision &+= 1
+        self.folderRevision &+= 1
     }
 }
 

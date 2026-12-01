@@ -503,7 +503,8 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
     private var localRenderGate = JerkgramLocalSavedTagsRenderGate()
     private var localButtons: [LocalButton] = []
     private var localItemViews: [String: ItemView] = [:]
-    private var localReactionFiles: [(MessageReaction.Reaction, TelegramMediaFile)] = []
+    private var localAvailableReactions: AvailableReactions?
+    private var localReactionFiles: [MessageReaction.Reaction: TelegramMediaFile?] = [:]
     private let localMutation = MetaDisposable()
     private let localPromptLoad = MetaDisposable()
     private weak var localNamePrompt: AlertController?
@@ -576,6 +577,7 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
                     self.localService = nil
                     self.localTags = []
                     self.localRevision = -1
+                    self.localReactionFiles.removeAll()
                     self.update(transition: .immediate)
                 }
             }))
@@ -615,8 +617,13 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
                 return
             }
             self.items.removeAll()
-            self.localReactionFiles = (availableReactions?.reactions ?? []).map { ($0.value, $0.selectAnimation._parse()) }
-            self.localRenderGate.invalidate()
+            if self.localEligible {
+                if self.localService != nil, self.localAvailableReactions != availableReactions {
+                    self.localReactionFiles.removeAll()
+                    self.localRenderGate.invalidate()
+                }
+                self.localAvailableReactions = availableReactions
+            }
             
             let (tags, files) = tagsAndFiles
             for (reaction, count) in tags {
@@ -683,10 +690,10 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
     private func openLocalTagEditor(id: String?) {
         guard let service = self.localService,
             self.context.account.jerkgramLocalSavedTagsEnabled else { return }
-        let generation = self.context.account.jerkgramLocalPolicyRevision
+        let generation = self.context.account.jerkgramSavedTagsRevision
         self.localPromptLoad.set((self.context.availableReactions |> filter { $0 != nil } |> take(1) |> deliverOnMainQueue).start(next: { [weak self, weak service] reactions in
             guard let self, let service, self.localService === service, let params = self.params,
-                self.context.account.jerkgramLocalPolicyRevision == generation,
+                self.context.account.jerkgramSavedTagsRevision == generation,
                 let candidate = reactions?.reactions.first(where: { $0.value == .builtin("👍") }) ?? reactions?.reactions.first else { return }
             let reaction = candidate.value
             let file = candidate.selectAnimation._parse()
@@ -697,7 +704,7 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
             value: current?.name ?? "", reaction: reaction, file: file, characterLimit: 64,
             apply: { [weak self, weak service] name in
                 guard let self, let service, self.localService === service, let name,
-                    self.context.account.jerkgramLocalPolicyRevision == generation else { return }
+                    self.context.account.jerkgramSavedTagsRevision == generation else { return }
                 let mutation: Signal<Result<Int64, LocalSavedTagsError>, NoError>
                 if let id { mutation = service.rename(tagId: id, name: name) }
                 else { mutation = service.create(name: name) |> map { $0.map { _ in Int64(0) } } }
@@ -765,7 +772,13 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
         for tag in self.localTags {
             let emoji = String(tag.name.first ?? "🏷")
             let reaction = MessageReaction.Reaction.builtin(emoji)
-            let file = self.localReactionFiles.first(where: { $0.0 == reaction })?.1
+            let file: TelegramMediaFile?
+            if let cached = self.localReactionFiles[reaction] {
+                file = cached
+            } else {
+                file = self.localAvailableReactions?.reactions.first(where: { $0.value == reaction })?.selectAnimation._parse()
+                self.localReactionFiles[reaction] = .some(file)
+            }
             let title = file == nil ? tag.name : String(tag.name.dropFirst()).trimmingCharacters(in: .whitespaces)
             add(id: tag.id, item: Item(reaction: file == nil ? .builtin("🏷") : reaction, count: Int(tag.count), title: title, file: file), action: { [weak self] in
                 guard let self, self.localService != nil,

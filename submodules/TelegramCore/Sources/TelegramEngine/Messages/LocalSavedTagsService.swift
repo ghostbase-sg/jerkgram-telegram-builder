@@ -52,7 +52,7 @@ public final class LocalSavedTagsService {
     fileprivate let account: Account
     fileprivate let delivery = LocalSavedTagsDelivery()
     private var generation: UInt64 = 0
-    private var disposed = false
+    private let disposed = Atomic<Bool>(value: false)
     private var subscriptions: [UUID: MetaDisposable] = [:]
 
     public init(account: Account) {
@@ -64,7 +64,7 @@ public final class LocalSavedTagsService {
     deinit { self.dispose() }
     public func dispose() {
         let subscriptions: [MetaDisposable] = self.delivery.sync {
-            self.disposed = true
+            _ = self.disposed.swap(true)
             self.generation &+= 1
             let subscriptions = Array(self.subscriptions.values)
             self.subscriptions.removeAll()
@@ -77,10 +77,10 @@ public final class LocalSavedTagsService {
     fileprivate func bind<T>(_ signal: Signal<T, NoError>) -> Signal<T, NoError> {
         return Signal { subscriber in
             let id = UUID()
-            let policyGeneration = self.account.jerkgramLocalPolicyRevision
+            let policyGeneration = self.account.jerkgramSavedTagsRevision
             let disposable = MetaDisposable()
             let generation: UInt64? = self.delivery.sync {
-                guard !self.disposed else { return nil }
+                guard !self.disposed.with({ $0 }) else { return nil }
                 self.subscriptions[id] = disposable
                 return self.generation
             }
@@ -90,13 +90,13 @@ public final class LocalSavedTagsService {
             }
             disposable.set(signal.start(next: { value in
                 self.delivery.async {
-                    guard !self.disposed && self.generation == generation && self.subscriptions[id] != nil,
-                        self.account.jerkgramLocalPolicyRevision == policyGeneration else { return }
+                    guard self.generation == generation && self.subscriptions[id] != nil,
+                        self.account.jerkgramSavedTagsRevision == policyGeneration else { return }
                     subscriber.putNext(value)
                 }
             }, completed: {
                 self.delivery.async {
-                    guard !self.disposed && self.generation == generation && self.subscriptions.removeValue(forKey: id) != nil else { return }
+                    guard self.generation == generation && self.subscriptions.removeValue(forKey: id) != nil else { return }
                     subscriber.putCompletion()
                 }
             }))
@@ -108,8 +108,7 @@ public final class LocalSavedTagsService {
     }
     fileprivate func transaction<T>(_ body: @escaping (Transaction) -> Result<T, LocalSavedTagsError>) -> Signal<Result<T, LocalSavedTagsError>, NoError> {
         return self.bind(self.account.postbox.transaction { transaction in
-            let active = self.delivery.sync { !self.disposed }
-            guard active, self.account.jerkgramLocalSavedTagsEnabled else { return .failure(.unavailable) }
+            guard !self.disposed.with({ $0 }), self.account.jerkgramLocalSavedTagsEnabled else { return .failure(.unavailable) }
             guard let state = transaction.getState() as? AuthorizedAccountState,
                   state.peerId == self.selfPeerId, state.isTestingEnvironment == self.testingEnvironment else { return .failure(.wrongAccount) }
             return body(transaction)

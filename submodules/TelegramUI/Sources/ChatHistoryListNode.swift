@@ -1509,12 +1509,6 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         let chatLocation = self.chatLocation
         let subject = self.subject
         let source: ChatHistoryListSource = self.localSavedTagsHistory.map { .customView(historyView: $0.signal) } ?? self.source
-        let selectedHistoryView: Signal<(MessageHistoryView, ViewUpdateType), NoError>?
-        if let localSavedTagsHistory = self.localSavedTagsHistory {
-            selectedHistoryView = localSavedTagsHistory.signal
-        } else if case let .customView(historyView) = source {
-            selectedHistoryView = historyView
-        } else { selectedHistoryView = nil }
         let tag = self.tag
         let chatLocationContextHolder = self.chatLocationContextHolder
         let controllerInteraction = self.controllerInteraction
@@ -1616,7 +1610,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         var isSavedMusic = false
         var canReorder = false
         var richMessageQueueId: EngineMessage.Id?
-        if case let .custom(messages, at, quote, isSavedMusicValue, canReorderValue, richMessageIdValue, _) = self.source {
+        if case let .custom(messages, at, quote, isSavedMusicValue, canReorderValue, richMessageIdValue, _) = source {
             isSavedMusic = isSavedMusicValue
             canReorder = canReorderValue
             richMessageQueueId = richMessageIdValue
@@ -1640,7 +1634,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 
                 return (ChatHistoryViewUpdate.HistoryView(view: MessageHistoryView(tag: nil, namespaces: .all, entries: messages.reversed().map { MessageHistoryEntry(message: $0, isRead: false, location: nil, monthLocation: nil, attributes: MutableMessageHistoryEntryAttributes(authorIsContact: false)) }, holeEarlier: hasMore, holeLater: false, isLoading: false), type: .Generic(type: version > 0 ? ViewUpdateType.Generic : ViewUpdateType.Initial), scrollPosition: scrollPosition, flashIndicators: false, originalScrollPosition: nil, initialData: ChatHistoryCombinedInitialData(initialData: nil, buttonKeyboardMessage: nil, cachedData: nil, cachedDataMessages: nil, readStateData: nil), id: 0), version, nil, nil, Set())
             }
-        } else if case let .customView(historyView) = self.source {
+        } else if case let .customView(historyView) = source {
             historyViewUpdate = combineLatest(queue: .mainQueue(),
                 self.chatHistoryLocationPromise.get(),
                 self.ignoreMessagesInTimestampRangePromise.get(),
