@@ -893,6 +893,25 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
     }
 }
 
+func jerkgramCanAutomaticallySchedule(destination: Peer, accountPeerId: PeerId) -> Bool {
+    guard destination.id != accountPeerId, destination.id.namespace != Namespaces.Peer.SecretChat else { return false }
+    if let user = destination as? TelegramUser {
+        return user.botInfo == nil && !user.flags.contains(.requireStars)
+    }
+    if let channel = destination as? TelegramChannel {
+        return channel.sendPaidMessageStars == nil || channel.flags.contains(.isCreator) || channel.adminRights != nil
+    }
+    return true
+}
+
+func jerkgramCanAutomaticallySchedule(attributes: [MessageAttribute]) -> Bool {
+    return !attributes.contains(where: {
+        $0 is OutgoingScheduleInfoMessageAttribute || $0 is OutgoingQuickReplyMessageAttribute || $0 is PaidStarsMessageAttribute
+            || ($0 as? AutoremoveTimeoutMessageAttribute)?.timeout == viewOnceTimeout
+            || ($0 as? AutoclearTimeoutMessageAttribute)?.timeout == viewOnceTimeout
+    })
+}
+
 func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
     var messages = messages
     if account.jerkgramQuotesDeletedMessages, peerId.namespace != Namespaces.Peer.SecretChat {
@@ -933,14 +952,26 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                 bubbleUpEmojiOrStickersets: stickers))
         }
     }
-    if let privacy = account.jerkgramPrivacy.snapshot, privacy[.scheduledSend], peerId.namespace != Namespaces.Peer.SecretChat {
+    if let privacy = account.jerkgramPrivacy.snapshot, privacy[.scheduledSend],
+       let peer = transaction.getPeer(peerId), jerkgramCanAutomaticallySchedule(destination: peer, accountPeerId: account.peerId) {
         let now = Int32(clamping: Int64(account.network.globalTime))
         if let timestamp = privacy.automaticSchedule(now: now, isSecret: false, hasExplicitSchedule: false) {
-            messages = messages.map { transformed, message in
-                guard !message.attributes.contains(where: {
-                    $0 is OutgoingScheduleInfoMessageAttribute || $0 is OutgoingQuickReplyMessageAttribute
-                        || ($0 as? AutoremoveTimeoutMessageAttribute)?.timeout == viewOnceTimeout
-                }) else {
+            enum Album: Hashable { case local(Int64), forward(PeerId, Int64) }
+            let candidates: [(eligible: Bool, album: Album?)] = messages.map { _, message in
+                let album: Album?
+                if let key = message.groupingKey {
+                    album = .local(key)
+                } else if case let .forward(source, _, .auto, _, _) = message, let key = transaction.getMessage(source)?.groupingKey {
+                    album = .forward(source.peerId, key)
+                } else {
+                    album = nil
+                }
+                return (jerkgramCanAutomaticallySchedule(attributes: message.attributes), album)
+            }
+            let excludedAlbums = Set(candidates.compactMap { $0.eligible ? nil : $0.album })
+            messages = zip(messages, candidates).map { pair, candidate in
+                let (transformed, message) = pair
+                guard candidate.eligible, candidate.album.map({ !excludedAlbums.contains($0) }) ?? true else {
                     return (transformed, message)
                 }
                 return (transformed, message.withUpdatedAttributes { attributes in

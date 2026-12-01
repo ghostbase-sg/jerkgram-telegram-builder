@@ -252,13 +252,14 @@ func managedReadReactionOrPollVoteActions(postbox: Postbox, network: Network, st
 }
 
 private func synchronizeConsumeMessageContents(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, id: MessageId) -> Signal<Void, NoError> {
+    let suppress = stateManager.jerkgramPrivacy.map { $0.snapshot?.suppressReadReceipt(isSecret: false) ?? true } ?? false
     if id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup {
-        return network.request(Api.functions.messages.readMessageContents(id: [id.id]))
+        let request: Signal<Api.messages.AffectedMessages?, NoError> = suppress ? .single(nil) : (network.request(Api.functions.messages.readMessageContents(id: [id.id]))
             |> map(Optional.init)
             |> `catch` { _ -> Signal<Api.messages.AffectedMessages?, NoError> in
                 return .single(nil)
-            }
-            |> mapToSignal { result -> Signal<Void, NoError> in
+            })
+        return request |> mapToSignal { result -> Signal<Void, NoError> in
                 if let result = result {
                     switch result {
                         case let .affectedMessages(affectedMessagesData):
@@ -288,10 +289,11 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, postbox
             }
     } else if id.peerId.namespace == Namespaces.Peer.CloudChannel {
         if let peer = transaction.getPeer(id.peerId), let inputChannel = apiInputChannel(peer) {
-            return network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id]))
+            let request: Signal<Api.Bool, NoError> = suppress ? .single(.boolFalse) : (network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id]))
                 |> `catch` { _ -> Signal<Api.Bool, NoError> in
                     return .single(.boolFalse)
-                } |> mapToSignal { result -> Signal<Void, NoError> in
+                })
+            return request |> mapToSignal { _ -> Signal<Void, NoError> in
                     return postbox.transaction { transaction -> Void in
                         transaction.setPendingMessageAction(type: .consumeUnseenPersonalMessage, id: id, action: nil)
                         transaction.updateMessage(id, update: { currentMessage in
@@ -321,13 +323,14 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, postbox
 }
 
 private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, id: MessageId) -> Signal<Void, NoError> {
+    let suppress = stateManager.jerkgramPrivacy.map { $0.snapshot?.suppressReadReceipt(isSecret: false) ?? true } ?? false
     if id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup {
-        return network.request(Api.functions.messages.readMessageContents(id: [id.id]))
+        let request: Signal<Api.messages.AffectedMessages?, NoError> = suppress ? .single(nil) : (network.request(Api.functions.messages.readMessageContents(id: [id.id]))
         |> map(Optional.init)
         |> `catch` { _ -> Signal<Api.messages.AffectedMessages?, NoError> in
             return .single(nil)
-        }
-        |> mapToSignal { result -> Signal<Void, NoError> in
+        })
+        return request |> mapToSignal { result -> Signal<Void, NoError> in
             if let result = result {
                 switch result {
                     case let .affectedMessages(affectedMessagesData):
@@ -365,11 +368,11 @@ private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction
         }
     } else if id.peerId.namespace == Namespaces.Peer.CloudChannel {
         if let peer = transaction.getPeer(id.peerId), let inputChannel = apiInputChannel(peer) {
-            return network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id]))
+            let request: Signal<Api.Bool, NoError> = suppress ? .single(.boolFalse) : (network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id]))
             |> `catch` { _ -> Signal<Api.Bool, NoError> in
                 return .single(.boolFalse)
-            }
-            |> mapToSignal { result -> Signal<Void, NoError> in
+            })
+            return request |> mapToSignal { _ -> Signal<Void, NoError> in
                 return postbox.transaction { transaction -> Void in
                     transaction.setPendingMessageAction(type: .readReactionOrPollVote, id: id, action: nil)
                     transaction.updateMessage(id, update: { currentMessage in
