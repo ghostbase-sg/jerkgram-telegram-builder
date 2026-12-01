@@ -42123,87 +42123,6 @@ index 26b1523..1e0d3ef 100644
          return ([], [])
      }
      
-diff --git a/submodules/TelegramCore/Sources/ApiUtils/StoreMessage_Telegram.swift b/submodules/TelegramCore/Sources/ApiUtils/StoreMessage_Telegram.swift
-index 554b7bf..95385ae 100644
---- a/submodules/TelegramCore/Sources/ApiUtils/StoreMessage_Telegram.swift
-+++ b/submodules/TelegramCore/Sources/ApiUtils/StoreMessage_Telegram.swift
-@@ -174,6 +174,44 @@ if let attribute = richText {
-     return (tags, globalTags)
- }
- 
-+
-+private func jerkgramBuild133FilteredActivityTags(
-+    accountPeerId: PeerId,
-+    chatPeerId: PeerId,
-+    authorId: PeerId?,
-+    attributes: [MessageAttribute],
-+    tags: MessageTags
-+) -> MessageTags {
-+    var tags = tags
-+
-+    // Api.Message does not carry the TelegramChannelInfo required to
-+    // distinguish a supergroup from a broadcast channel. Filter only legacy
-+    // groups here; supergroups are filtered later where the full Message peer
-+    // is available. Private chats and broadcast channels remain stock.
-+    guard chatPeerId.namespace == Namespaces.Peer.CloudGroup else {
-+        return tags
-+    }
-+
-+    if tags.contains(.unseenPersonalMessage),
-+       JerkgramBlockedReactionPolicy.hideBlockedMessages(accountPeerId: accountPeerId),
-+       let authorId,
-+       authorId != accountPeerId,
-+       JerkgramBlockedReactionPolicy.isBlocked(accountPeerId: accountPeerId, peerId: authorId) {
-+        tags.remove(.unseenPersonalMessage)
-+    }
-+
-+    if tags.contains(.unseenReaction),
-+       let attribute = attributes.first(where: { $0 is ReactionsMessageAttribute }) as? ReactionsMessageAttribute,
-+       !JerkgramBlockedReactionPolicy.hasVisibleUnseenReactionInGroup(
-+            accountPeerId: accountPeerId,
-+            attribute: attribute
-+       ) {
-+        tags.remove(.unseenReaction)
-+    }
-+
-+    return tags
-+}
-+
- func apiMessagePeerId(_ messsage: Api.Message) -> PeerId? {
-     switch messsage {
-         case let .message(messageData):
-@@ -1463,7 +1501,14 @@ extension StoreMessage {
-                 
-                 let isPinned = (flags & (1 << 24)) != 0
-                 
--                let (tags, globalTags) = tagsForStoreMessage(incoming: storeFlags.contains(.Incoming), attributes: attributes, media: medias, textEntities: entitiesAttribute?.entities, isPinned: isPinned)
-+                let (jerkgramBuild133RawTags, globalTags) = tagsForStoreMessage(incoming: storeFlags.contains(.Incoming), attributes: attributes, media: medias, textEntities: entitiesAttribute?.entities, isPinned: isPinned)
-+                let tags = jerkgramBuild133FilteredActivityTags(
-+                    accountPeerId: accountPeerId,
-+                    chatPeerId: peerId,
-+                    authorId: authorId,
-+                    attributes: attributes,
-+                    tags: jerkgramBuild133RawTags
-+                )
-                 
-                 storeFlags.insert(.CanBeGroupedIntoFeed)
-                 
-@@ -1601,7 +1646,14 @@ extension StoreMessage {
-                     attributes.append(AutoremoveTimeoutMessageAttribute(timeout: ttlPeriod, countdownBeginTime: date))
-                 }
-                 
--                let (tags, globalTags) = tagsForStoreMessage(incoming: storeFlags.contains(.Incoming), attributes: attributes, media: media, textEntities: nil, isPinned: false)
-+                let (jerkgramBuild133RawTags, globalTags) = tagsForStoreMessage(incoming: storeFlags.contains(.Incoming), attributes: attributes, media: media, textEntities: nil, isPinned: false)
-+                let tags = jerkgramBuild133FilteredActivityTags(
-+                    accountPeerId: accountPeerId,
-+                    chatPeerId: peerId,
-+                    authorId: authorId,
-+                    attributes: attributes,
-+                    tags: jerkgramBuild133RawTags
-+                )
-                 
-                 storeFlags.insert(.CanBeGroupedIntoFeed)
-                 
 diff --git a/submodules/TelegramCore/Sources/Authorization.swift b/submodules/TelegramCore/Sources/Authorization.swift
 index 96c1336..9e3051b 100644
 --- a/submodules/TelegramCore/Sources/Authorization.swift
@@ -50786,7 +50705,7 @@ index 1cf44fa..fbc02be 100644
              }
          }
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift
-index d5b37f2..b04d2bd 100644
+index d5b37f2..f197a61 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift
 @@ -10,6 +10,9 @@ private class AdMessagesHistoryContextImpl {
@@ -50823,16 +50742,15 @@ index d5b37f2..b04d2bd 100644
  
          if messageId == nil {
              self.state.set(CachedState.getCached(postbox: account.postbox, peerId: peerId)
-@@ -151,7 +169,7 @@ private class AdMessagesHistoryContextImpl {
+@@ -151,6 +169,7 @@ private class AdMessagesHistoryContextImpl {
                  if let cachedState = cachedState, cachedState.timestamp >= Int32(Date().timeIntervalSince1970) - 5 * 60 {
                      return account.postbox.transaction { transaction -> State in
                          return State(interPostInterval: cachedState.interPostInterval, messages: cachedState.messages.compactMap { message -> Message? in
--                            return message.toMessage(peerId: peerId, transaction: transaction)
-+                            return message.toMessage(peerId: peerId, transaction: transaction, removeSponsored: JerkgramSponsoredContentPolicy.removeSponsored(accountPeerId: account.peerId.toInt64()))
++                            guard JerkgramSponsoredContentPolicy.shouldDisplay(isSponsored: message.messageType == .sponsored, removeSponsored: JerkgramSponsoredContentPolicy.removeSponsored(accountPeerId: account.peerId.toInt64())) else { return nil }
+                             return message.toMessage(peerId: peerId, transaction: transaction)
                          })
                      }
-                 } else {
-@@ -166,6 +184,7 @@ private class AdMessagesHistoryContextImpl {
+@@ -166,6 +185,7 @@ private class AdMessagesHistoryContextImpl {
      }
      
      deinit {
@@ -50840,7 +50758,7 @@ index d5b37f2..b04d2bd 100644
          self.disposable.dispose()
          self.maskAsSeenDisposables.dispose()
      }
-@@ -180,6 +199,7 @@ private class AdMessagesHistoryContextImpl {
+@@ -180,6 +200,7 @@ private class AdMessagesHistoryContextImpl {
          let accountPeerId = self.account.peerId
          let account = self.account
          let messageId = self.messageId
@@ -50848,16 +50766,24 @@ index d5b37f2..b04d2bd 100644
          
          let signal: Signal<(interPostInterval: Int32?, startDelay: Int32?, betweenDelay: Int32?, messages: [Message]), NoError> = account.postbox.transaction { transaction -> Api.InputPeer? in
              return transaction.getPeer(peerId).flatMap(apiInputPeer)
-@@ -216,7 +236,7 @@ private class AdMessagesHistoryContextImpl {
+@@ -193,7 +214,7 @@ private class AdMessagesHistoryContextImpl {
+                 flags |= (1 << 0)
+             }
+             return account.network.request(Api.functions.messages.getSponsoredMessages(flags: flags, peer: inputPeer, msgId: messageId?.id))
+-            |> map(Optional.init)
++            |> map { result -> Api.messages.SponsoredMessages? in result }
+             |> `catch` { _ -> Signal<Api.messages.SponsoredMessages?, NoError> in
+                 return .single(nil)
+             }
+@@ -216,6 +237,7 @@ private class AdMessagesHistoryContextImpl {
                          }
                          
                          return (postsBetween, startDelay, betweenDelay, parsedMessages.compactMap { message -> Message? in
--                            return message.toMessage(peerId: peerId, transaction: transaction)
-+                            return message.toMessage(peerId: peerId, transaction: transaction, removeSponsored: JerkgramSponsoredContentPolicy.removeSponsored(accountPeerId: account.peerId.toInt64()))
++                            guard JerkgramSponsoredContentPolicy.shouldDisplay(isSponsored: message.messageType == .sponsored, removeSponsored: JerkgramSponsoredContentPolicy.removeSponsored(accountPeerId: account.peerId.toInt64())) else { return nil }
+                             return message.toMessage(peerId: peerId, transaction: transaction)
                          })
                      case .sponsoredMessagesEmpty:
-                         return (nil, nil, nil, [])
-@@ -227,7 +247,7 @@ private class AdMessagesHistoryContextImpl {
+@@ -227,7 +249,7 @@ private class AdMessagesHistoryContextImpl {
          
          self.disposable.set((signal
          |> deliverOn(self.queue)).start(next: { [weak self] interPostInterval, startDelay, betweenDelay, messages in

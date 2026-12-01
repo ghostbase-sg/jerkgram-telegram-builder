@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "abeae3b844d70e676291dcc80ac5e5296258fd25f0440d2f154f0ff1323ff394",
+  "patch_sha256": "cf6f70e2fdf108d4bb0059a6f9947f746282df73ffd96b9d1ca8556ee06c9ec1",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -878,11 +878,6 @@
       "after_sha256": "12e77353888309e65dfd73feec35bfae66b293cfaa14f9311a311b7d10fad008",
       "upstream_blob": "26b15235838b712a7738c80d06e7aad2bb438c1d"
     },
-    "submodules/TelegramCore/Sources/ApiUtils/StoreMessage_Telegram.swift": {
-      "before_sha256": "283bd198c554b2dbd7daa422fb88ccbba27403916a2c7a6d501ad14ab6999791",
-      "after_sha256": "9108003a8800e34ecc72fd4abe06cd2ac9eac8049ca933ad57d0ada017e8a1fa",
-      "upstream_blob": "554b7bf6009e6f921c603b27e6956ba93f077a09"
-    },
     "submodules/TelegramCore/Sources/Authorization.swift": {
       "before_sha256": "9df24f0608613b0f72145c05869065b424d1ce27e8c2521d806b03dbf3f3541f",
       "after_sha256": "92e8fc0730f5eae967dac8eb2fa061c18531d2f4bb134cf9552d722f1584795b",
@@ -1140,7 +1135,7 @@
     },
     "submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift": {
       "before_sha256": "7bb87a06b2c7e4ef67da043a7229659807bae2f2e4671c8cf1a0580475b76f6c",
-      "after_sha256": "1dc296b00ca63c0427decf074f7e6ee15829cce1386d69fe736e3f28ff60019c",
+      "after_sha256": "35ddd04e6ef3ec25d031ed26247b30c3e5ed35b3fc316c22416dcd5efcb2110f",
       "upstream_blob": "d5b37f2cc68f76b02ae576efec03115cc5413376"
     },
     "submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift": {
