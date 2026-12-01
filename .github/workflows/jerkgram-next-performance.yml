@@ -16,6 +16,7 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Preflight runner and Build 183 API configuration
+        id: preflight
         env:
           JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
           JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
@@ -32,9 +33,12 @@ jobs:
           python3 - <<'PYTHON'
           import os
           import re
-          if os.environ.get("JERKGRAM_TELEGRAM_API_ID") != "22732185" or not re.fullmatch(r"[a-fA-F0-9]{32}", os.environ.get("JERKGRAM_TELEGRAM_API_HASH", "")):
+          api_hash = os.environ.get("JERKGRAM_TELEGRAM_API_HASH", "")
+          if os.environ.get("JERKGRAM_TELEGRAM_API_ID") != "22732185" or not re.fullmatch(r"[a-fA-F0-9]{32}", api_hash) or api_hash == "0" * 32:
               raise SystemExit("Missing or invalid Build 183 API configuration")
           PYTHON
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          echo "toolchain=$fingerprint" >> "$GITHUB_OUTPUT"
       - name: Checkout source commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         env:
@@ -57,28 +61,74 @@ jobs:
       - name: Prepare pinned dependencies and verify source
         shell: bash
         run: python3 "$NEXT_KIT/scripts/prepare.py" --source-sha "$GITHUB_SHA" --prepare-dependencies
-      - name: Generate isolated Build 183 release configuration
+      - name: Prepare public release inputs
         env:
-          JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
-          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
-        shell: bash
-        run: python3 "$NEXT_KIT/scripts/prepare.py" --configure
-      - name: Compile source in release mode
+          JERKGRAM_TELEGRAM_API_ID: "22732185"
+          JERKGRAM_TELEGRAM_API_HASH: "00000000000000000000000000000000"
         shell: bash
         run: |
           set -euo pipefail
-          # Keep the probes cache separate because release BuildConfig embeds the Telegram API secret.
-          build-input/bazel-9.2.0-darwin-arm64 build \
+          test ! -e "$RUNNER_TEMP/jerkgram-next-release-disk-cache"
+          python3 "$NEXT_KIT/scripts/prepare.py" --configure
+      - name: Restore public release action cache
+        id: release-cache
+        continue-on-error: true
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/jerkgram-next-release-disk-cache
+          key: next-release-public-v1-${{ steps.preflight.outputs.toolchain }}-${{ hashFiles('.bazelrc', 'MODULE.bazel*', 'tools/jerkgram-next/dependencies.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: next-release-public-v1-${{ steps.preflight.outputs.toolchain }}-${{ hashFiles('.bazelrc', 'MODULE.bazel*', 'tools/jerkgram-next/dependencies.json') }}-
+      - name: Compile source in release mode
+        id: public-compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          build-input/bazel-9.2.0-darwin-arm64 --nosystem_rc --nohome_rc build \
             -c opt \
             --keep_going \
             --ios_multi_cpus=arm64 \
             --check_direct_dependencies=off \
             --//Telegram:disableExtensions=false \
             --//Telegram:disableProvisioningProfiles=true \
+            --//Telegram:embedWatchApp=false \
             --features=disable_legacy_signing \
             --define=buildNumber=183 \
+            --remote_cache= \
+            --disk_cache="$RUNNER_TEMP/jerkgram-next-release-disk-cache" \
+            --experimental_disk_cache_gc_max_size=4G \
+            --experimental_disk_cache_gc_idle_delay=2s \
             //Telegram:Telegram
+      - name: Finalize public release action cache
+        id: release-cache-size
+        if: ${{ !cancelled() && (steps.public-compile.outcome == 'success' || steps.public-compile.outcome == 'failure') }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/jerkgram-next-release-disk-cache"
+          test -d "$cache" || exit 0
+          kb=$(du -sk "$cache" | cut -f1)
+          if (( kb > 5 * 1024 * 1024 )); then
+            sleep 10
+          fi
+          build-input/bazel-9.2.0-darwin-arm64 --nosystem_rc --nohome_rc shutdown
+          kb=$(du -sk "$cache" | cut -f1)
+          echo "Public release action cache: $kb KiB"
+          if [[ -d "$cache/ac" ]] && (( kb <= 5 * 1024 * 1024 )); then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          elif (( kb > 5 * 1024 * 1024 )); then
+            echo "::warning::Public release action cache exceeds the 5 GiB archive budget after Bazel GC"
+          fi
+      - name: Save public release action cache
+        if: ${{ !cancelled() && steps.release-cache-size.outputs.save == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/jerkgram-next-release-disk-cache
+          key: ${{ steps.release-cache.outputs.cache-primary-key }}
       - name: Package and verify IPA
+        env:
+          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
         shell: bash
         run: |
           set -euo pipefail

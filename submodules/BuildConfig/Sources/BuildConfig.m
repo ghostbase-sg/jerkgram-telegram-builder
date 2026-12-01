@@ -132,7 +132,15 @@ API_AVAILABLE(ios(10))
     self = [super init];
     if (self != nil) {
         _apiId = APP_CONFIG_API_ID;
+#if defined(APP_CONFIG_USE_PACKAGED_API_HASH)
+        id apiHash = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"JerkgramTelegramAPIHash"];
+        if (![apiHash isKindOfClass:[NSString class]] || [apiHash length] != 32) {
+            @throw [NSException exceptionWithName:NSInternalInconsistencyException reason:@"Missing Jerkgram Next API configuration" userInfo:nil];
+        }
+        _apiHash = apiHash;
+#else
         _apiHash = @(APP_CONFIG_API_HASH);
+#endif
         
         _dataDict = [[NSMutableDictionary alloc] init];
         
