@@ -1168,36 +1168,41 @@ public struct JerkgramChatListFilterSnapshot {
 }
 
 private func jerkgramFolderPolicy(_ account: Account) -> (enabled: Bool, generation: UInt64) {
-    let (settings, generation) = account.jerkgramPrivacy.versionedSnapshot
-    return (!account.supplementary && settings?[.movableAllChats] == true, generation)
+    return account.supplementary ? (false, 0) : account.jerkgramPrivacy.folderPolicy
 }
 
 func _internal_updatedJerkgramChatListFilters(account: Account) -> Signal<JerkgramChatListFilterSnapshot, NoError> {
-    let preferencesKey = PostboxViewKey.preferences(keys: Set([PreferencesKeys.chatListFilters, JerkgramDefaultFolderOrder.key, PreferencesKeys.appConfiguration]))
     let peerKey = PostboxViewKey.basicPeer(account.peerId)
-    return combineLatest(
-        account.postbox.combinedView(keys: [preferencesKey, peerKey]),
-        account.viewTracker.hiddenChatListFilterIds,
-        account.jerkgramPrivacySettings
-    ) |> map { views, hiddenIds, _ -> JerkgramChatListFilterSnapshot in
-        let policy = jerkgramFolderPolicy(account)
-        guard let preferences = views.views[preferencesKey] as? PreferencesView,
-              let peerView = views.views[peerKey] as? BasicPeerView else { preconditionFailure() }
-        let state = preferences.values[PreferencesKeys.chatListFilters]?.get(ChatListFiltersState.self) ?? .default
-        let saved = preferences.values[JerkgramDefaultFolderOrder.key]?.get(JerkgramDefaultFolderOrder.self)?.ids ?? [0]
-        let premium = peerView.peer?.isPremium
-        let configuration = preferences.values[PreferencesKeys.appConfiguration]?.get(AppConfiguration.self) ?? .defaultValue
-        let limits = EngineConfiguration.UserLimits(UserLimitsConfiguration(appConfiguration: configuration, isPremium: false))
-        let limit = max(0, Int(limits.maxFoldersCount))
-        let native = state.filters.filter { !hiddenIds.contains($0.id) }
-        let allowed = Set(native.filter { $0.id != 0 }.prefix(limit).map { $0.id })
-        let active = policy.enabled && premium == false
-        let ids = JerkgramFolderOrder.effective(native: native.map { $0.id }, saved: saved, allowed: allowed, active: active)
-        let filters = ids.compactMap { id -> ChatListFilter? in
-            if id == 0 { return .allChats }
-            return native.first(where: { $0.id == id })
+    return account.jerkgramPrivacySettings
+    |> map { _ in jerkgramFolderPolicy(account) }
+    |> distinctUntilChanged(isEqual: { $0.enabled == $1.enabled && $0.generation == $1.generation })
+    |> mapToSignal { policy -> Signal<JerkgramChatListFilterSnapshot, NoError> in
+        var keys: Set<ValueBoxKey> = [PreferencesKeys.chatListFilters, PreferencesKeys.appConfiguration]
+        if policy.enabled { keys.insert(JerkgramDefaultFolderOrder.key) }
+        let preferencesKey = PostboxViewKey.preferences(keys: keys)
+        return combineLatest(account.postbox.combinedView(keys: [preferencesKey, peerKey]), account.viewTracker.hiddenChatListFilterIds)
+        |> map { views, hiddenIds -> JerkgramChatListFilterSnapshot in
+            guard let preferences = views.views[preferencesKey] as? PreferencesView,
+                  let peerView = views.views[peerKey] as? BasicPeerView else { preconditionFailure() }
+            let state = preferences.values[PreferencesKeys.chatListFilters]?.get(ChatListFiltersState.self) ?? .default
+            let premium = peerView.peer?.isPremium
+            let configuration = preferences.values[PreferencesKeys.appConfiguration]?.get(AppConfiguration.self) ?? .defaultValue
+            let limits = EngineConfiguration.UserLimits(UserLimitsConfiguration(appConfiguration: configuration, isPremium: false))
+            let native = state.filters.filter { !hiddenIds.contains($0.id) }
+            let active = policy.enabled && premium == false
+            guard active else {
+                return JerkgramChatListFilterSnapshot(filters: native, nativeFilters: native, isPremium: premium, limits: limits, allowedIds: [], localReady: !policy.enabled || premium != nil, policyEnabled: policy.enabled, configuredDefaultId: 0, generation: policy.generation, localActive: false, defaultMissing: false, proposal: nil)
+            }
+            let saved = preferences.values[JerkgramDefaultFolderOrder.key]?.get(JerkgramDefaultFolderOrder.self)?.ids ?? [0]
+            let limit = max(0, Int(limits.maxFoldersCount))
+            let allowed = Set(native.lazy.filter { $0.id != 0 }.prefix(limit).map { $0.id })
+            let nativeIds = native.map { $0.id }
+            let ids = JerkgramFolderOrder.effective(native: nativeIds, saved: saved, allowed: allowed, active: true)
+            let byId = Dictionary(native.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let filters = ids.compactMap { id in id == 0 ? .allChats : byId[id] }
+            let defaultId = saved.first ?? 0
+            return JerkgramChatListFilterSnapshot(filters: filters, nativeFilters: native, isPremium: premium, limits: limits, allowedIds: allowed, localReady: true, policyEnabled: true, configuredDefaultId: defaultId, generation: policy.generation, localActive: true, defaultMissing: defaultId != 0 && !allowed.contains(defaultId), proposal: JerkgramChatListFilterProposal(token: JerkgramFolderProposalToken(lifetime: account.postbox, generation: policy.generation), nativeIds: nativeIds, allowedIds: allowed))
         }
-        return JerkgramChatListFilterSnapshot(filters: filters, nativeFilters: native, isPremium: premium, limits: limits, allowedIds: allowed, localReady: true, policyEnabled: policy.enabled, configuredDefaultId: saved.first ?? 0, generation: policy.generation, localActive: active, defaultMissing: active && saved.first != 0 && !allowed.contains(saved.first ?? 0), proposal: active ? JerkgramChatListFilterProposal(token: JerkgramFolderProposalToken(lifetime: account.postbox, generation: policy.generation), nativeIds: native.map { $0.id }, allowedIds: allowed) : nil)
     }
 }
 

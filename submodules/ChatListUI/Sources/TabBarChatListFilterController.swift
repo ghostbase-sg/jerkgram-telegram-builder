@@ -352,9 +352,12 @@ func chatListFilterBadgeCorrection(data: ChatListFilterData, unreadChats: [Engin
 
 // Metadata and unread tuples are emitted from the same presentation snapshot.
 func jerkgramChatListFilterItems(context: AccountContext) -> Signal<(JerkgramChatListFilterSnapshot, (Int, [(ChatListFilter, Int, Bool)])), NoError> {
-    return context.engine.peers.updatedJerkgramChatListFilters()
-    |> mapToSignal { snapshot in
-        return chatListFilterItems(context: context, filters: .single(snapshot.filters))
-        |> map { (snapshot, $0) }
+    return Signal { subscriber in
+        let snapshots = Promise(initializeOnFirstAccess: context.engine.peers.updatedJerkgramChatListFilters())
+        let filters = snapshots.get() |> map { $0.filters }
+        return (combineLatest(snapshots.get(), chatListFilterItems(context: context, filters: filters))
+        |> filter { snapshot, badges in
+            snapshot.filters.elementsEqual(badges.1, by: { $0 == $1.0 })
+        }).start(next: subscriber.putNext)
     }
 }

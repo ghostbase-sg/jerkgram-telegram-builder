@@ -44,6 +44,14 @@ final class JerkgramAccountPrivacy {
         return self.state.with { $0.snapshot }
     }
 
+    var savedTagsRevision: UInt64 {
+        return self.state.with { $0.savedTagsRevision }
+    }
+
+    var folderPolicy: (enabled: Bool, generation: UInt64) {
+        return self.state.with { ($0.snapshot?[.movableAllChats] == true, $0.folderRevision) }
+    }
+
     var signal: Signal<JerkgramPrivacySettings?, NoError> {
         return self.changes.get()
     }
@@ -142,8 +150,8 @@ public extension Account {
         return !self.supplementary && self.jerkgramPrivacy.snapshot?[.scheduledSend] == true
     }
 
-    var jerkgramLocalPolicyRevision: UInt64 {
-        return self.jerkgramPrivacy.versionedSnapshot.1
+    var jerkgramSavedTagsRevision: UInt64 {
+        return self.jerkgramPrivacy.savedTagsRevision
     }
 
     var jerkgramPrivacySettings: Signal<JerkgramPrivacySettings?, NoError> {

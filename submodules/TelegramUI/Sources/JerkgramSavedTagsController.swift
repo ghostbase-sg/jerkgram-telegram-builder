@@ -267,6 +267,10 @@ private final class JerkgramSavedTagsSession {
                 }
             }
             self.changed()
+        }, completed: { [weak self] in
+            guard let self, self.visible, self.generation == generation, self.mutating else { return }
+            self.mutating = false
+            self.changed()
         }))
     }
     func updateDraft(_ value: String) { guard !self.mutating else { return }; self.draft = value; self.changed() }
@@ -576,6 +580,11 @@ final class JerkgramLocalSavedTagsHistory {
                 self.loading = false; self.publish(loading: false)
                 self.status?(self.strings.text("Local tagged messages could not load. Tap Retry.", "Не удалось загрузить сообщения с локальным тегом. Нажмите «Повторить»."))
             }
+        }, completed: { [weak self] in
+            guard let self, !self.disposed, self.generation == generation, self.loading else { return }
+            self.failedRequest = request
+            self.loading = false
+            self.publish(loading: false)
         }))
     }
     @discardableResult func loadBoundary(earlier: Bool) -> Bool {
