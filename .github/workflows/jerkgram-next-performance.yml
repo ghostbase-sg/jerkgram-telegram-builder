@@ -67,8 +67,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Keep the probes cache separate because release BuildConfig embeds the Telegram API secret.
           build-input/bazel-9.2.0-darwin-arm64 build \
             -c opt \
+            --keep_going \
             --ios_multi_cpus=arm64 \
             --check_direct_dependencies=off \
             --//Telegram:disableExtensions=false \
