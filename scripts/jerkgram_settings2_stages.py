@@ -44,6 +44,7 @@ STAGES = (
     'settings2-build188-history-identity',
     'settings2-build188-compact-alignment',
     'settings2-build188-neighbor-labels',
+    'settings2-build189-native-preview',
 )
 
 
@@ -64,8 +65,8 @@ def verify(source):
         verify_observer(before)
     analytics = (Path(source) / 'submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift').read_text()
     if analytics.count('static let productionTransportEnabled = true') != 1:
-        raise RuntimeError('Build188 final Analytics v3 delivery must be enabled')
-    print('Build188 final Analytics v3 delivery ON; stored user preference remains authoritative', flush=True)
+        raise RuntimeError('Settings2 final Analytics v3 delivery must be enabled')
+    print('Settings2 final Analytics v3 delivery ON; stored user preference remains authoritative', flush=True)
     print('Settings2 source boundaries VERIFIED; native/app/device evidence separate', flush=True)
 
 
@@ -74,7 +75,7 @@ def apply(source):
     identity = manifest(STAGES[-1])
     name = next(iter(identity['owners']))
     from jg132_beta3_stages import digest
-    if digest((source / name).read_bytes()) == identity['owners'][name]['after_sha256']:
+    if (source / name).is_file() and digest((source / name).read_bytes()) == identity['owners'][name]['after_sha256']:
         verify(source)
         return
     # Check the complete chain in owned copies before mutating any real owner.

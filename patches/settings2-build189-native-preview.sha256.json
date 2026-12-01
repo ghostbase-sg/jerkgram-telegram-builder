@@ -1,0 +1,31 @@
+{
+  "upstream_sha": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
+  "patch_sha256": "4f701a2c38b8d02554f257d610dcf6d4b17030339956a6e44e370d17eafca4c3",
+  "owners": {
+    "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift": {
+      "before_sha256": "960a9d6803e47265549a81927f29dabc9ee4822d81a4c45a5c5c9de2154540cd",
+      "after_sha256": "91ae0712edba0a77d1d0582c69d14bb25dcbb9c5be9596db46e516d6e0f5c158"
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift": {
+      "before_sha256": "4ad2e599aad43789d6d0e7c7212b7dbe413b62fdbe8625f72fb16c3cd62827ea",
+      "after_sha256": "06b2980f9cf5a4288cfa78c1a2b79e9dc73a2de44883841d896074553b76d5ad"
+    },
+    "submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift": {
+      "before_sha256": "120cded4bd10147253715a193a5c847b01e02e42c7e589c0e83b5912c56930c7",
+      "after_sha256": "01b699b96e13a2be3e18d61281782028cd8556593522ce0e266c0ae1c1f82ce9"
+    },
+    "submodules/TelegramUI/Sources/JerkgramSettingsPreviewContext.swift": {
+      "before_sha256": "5cf5c51a63c867626b322636495e01fc0de1cbb5e02c3f506e5ee0301665684f",
+      "after_sha256": "6df8515676c074dbd2689cb17a65665c85cc177740c9c82a3343173fc62a8328"
+    }
+  },
+  "parent_owners": {
+    "submodules/TelegramPresentationData/Sources/PresentationTheme.swift": "0460720fe38332286feacd1d4c3e6fa96fe812a511a8ada457ad031dce867c7f",
+    "submodules/TelegramPresentationData/Sources/Resources/PresentationResourcesItemList.swift": "da8983592249952d25c72dc7dc2c8f9490b7a78aaf23a70e6241c531f706a417",
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift": "83d61d9189bc603578f220c8eb8393cc394cb803715f92cdabe1b85b7a8dae32",
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift": "0a6af24573304a311ebac78ac42020bbf3951288fa9f9528f14f8bf85247a971",
+    "submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift": "a36c8d3b9c13cf832fe1c56e1ba7bd62888dc876ba0fe36eb6da4b28ffed993e",
+    "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift": "a77301bfd7f4abcc760ebc853cc09cc3f14402d21feeb042b2628be78a6c092f",
+    "submodules/TelegramUI/Sources/JerkgramPreviewHistorySheet.swift": "c99f2671b54335a6d650530b04b4c872c275e725aa890a338b6022e4ceb81e9d"
+  }
+}
