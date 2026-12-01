@@ -46,6 +46,7 @@ STAGES = (
     'settings2-build188-neighbor-labels',
     'settings2-build189-native-preview',
     'settings2-build189-core',
+    'settings2-build189-storage',
 )
 
 

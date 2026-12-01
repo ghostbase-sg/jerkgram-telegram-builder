@@ -1,0 +1,289 @@
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
+@@ -31,10 +31,12 @@
+ }
+ 
+ private final class JerkgramDataUIArguments {
++    let cleanup: (Set<String>) -> Void
+     let decimalSeparator: String
+     let action: (String) -> Void
+     let toggle: (String, Bool) -> Void
+-    init(decimalSeparator: String, action: @escaping (String) -> Void, toggle: @escaping (String, Bool) -> Void) {
++    init(decimalSeparator: String, cleanup: @escaping (Set<String>) -> Void = { _ in }, action: @escaping (String) -> Void, toggle: @escaping (String, Bool) -> Void) {
++        self.cleanup = cleanup
+         self.decimalSeparator = decimalSeparator
+         self.action = action
+         self.toggle = toggle
+@@ -71,7 +73,7 @@
+         let arguments = arguments as! JerkgramDataUIArguments
+         switch self {
+         case let .overview(measurement, isCleaning):
+-            return JerkgramStorageSettingsHeaderItem(theme: presentationData.theme, strings: presentationData.strings, decimalSeparator: arguments.decimalSeparator, measurement: measurement, isCleaning: isCleaning, cleanup: { arguments.action("cleanup") })
++            return JerkgramStorageSettingsHeaderItem(theme: presentationData.theme, strings: presentationData.strings, decimalSeparator: arguments.decimalSeparator, measurement: measurement, isCleaning: isCleaning, cleanup: arguments.cleanup)
+         case let .header(_, title):
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: title, sectionId: self.section)
+         case let .summary(_, _, title, value):
+@@ -181,6 +183,7 @@
+     weak var actionTarget: ItemListController?
+ 
+     var measuring = false
++    var needsStorageRefresh = false
+     weak var clearProgress: JerkgramStorageClearProgressView?
+ 
+     func showFailure() {
+@@ -204,7 +207,8 @@
+     }
+ 
+     func refreshStorage() {
+-        guard !measuring, !stateValue.with({ $0.isCleaning }) else { return }
++        guard !stateValue.with({ $0.isCleaning }) else { return }
++        if measuring { needsStorageRefresh = true; return }
+         measuring = true
+         let accountRoot = jerkgramDataCoreRootURL().appendingPathComponent("accounts", isDirectory: true).appendingPathComponent(String(accountPeerId), isDirectory: true)
+         let mediaRoot = URL(fileURLWithPath: context.engine.resources.mediaBasePath, isDirectory: true).appendingPathComponent("ghostbase-deleted-media", isDirectory: true)
+@@ -213,6 +217,12 @@
+             let measured = JerkgramLocalStorageMeasurement.measure(accountDirectory: accountRoot, mediaDirectory: mediaRoot, profileDirectory: profileRoot)
+             Queue.mainQueue().async {
+                 measuring = false
++                let repeatMeasurement = needsStorageRefresh
++                needsStorageRefresh = false
++                if repeatMeasurement || stateValue.with({ $0.isCleaning }) {
++                    refreshStorage()
++                    return
++                }
+                 let next = stateValue.modify { current -> JerkgramDataUIState in
+                     var current = current
+                     current.measurement = measured
+@@ -224,9 +234,85 @@
+         }
+     }
+ 
++    func deleteSelected(_ selected: Set<JerkgramLocalDataCategory>) {
++        guard !selected.isEmpty, let controller = actionTarget,
++              !stateValue.with({ $0.isCleaning }),
++              let lease = JerkgramLocalStorageOperations.begin(accountPeerId: accountPeerId) else { return }
++        let next = stateValue.modify { current -> JerkgramDataUIState in
++            var current = current; current.isCleaning = true; return current
++        }
++        statePromise.set(next)
++        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++        let overlay = JerkgramStorageClearProgressView(presentationData: presentationData)
++        overlay.frame = controller.view.bounds
++        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++        controller.view.addSubview(overlay)
++        overlay.updateLayout(size: controller.view.bounds.size, bottomInset: controller.view.safeAreaInsets.bottom)
++        clearProgress = overlay
++        func finish(_ failed: Bool) {
++            Queue.mainQueue().async {
++                clearProgress?.setProgress(1.0); clearProgress?.removeFromSuperview(); clearProgress = nil
++                JerkgramLocalStorageOperations.end(accountPeerId: accountPeerId, lease: lease)
++                let next = stateValue.modify { current -> JerkgramDataUIState in
++                    var current = current; current.isCleaning = false; return current
++                }
++                statePromise.set(next)
++                if failed { showFailure() }
++                refreshStorage()
++            }
++        }
++        let clearOtherStores = {
++            Queue.concurrentDefaultQueue().async {
++                do {
++                    try JerkgramCaptureRecorder.withFlushedWrites {
++                        let store = JerkgramJSONLEventStore(rootURL: jerkgramDataCoreRootURL())
++                        try JerkgramSelectiveCleanup.apply(accountPeerId: accountPeerId, categories: selected,
++                            store: store, rootURL: jerkgramDataCoreRootURL())
++                        if selected.contains(.media) {
++                            try jerkgramWithRetainedMediaExclusiveAccess {
++                                let root = URL(fileURLWithPath: context.engine.resources.mediaBasePath, isDirectory: true)
++                                    .appendingPathComponent("ghostbase-deleted-media", isDirectory: true)
++                                try JerkgramSelectiveCleanup.removeFiles(in: root,
++                                    ownedRoot: URL(fileURLWithPath: context.engine.resources.mediaBasePath, isDirectory: true))
++                            }
++                        }
++                    }
++                    finish(false)
++                } catch { finish(true) }
++            }
++        }
++        if selected.contains(.profiles) {
++            jerkgramClearLocalProfileHistory(account: context.account, completion: { result in
++                switch result {
++                case .success: clearOtherStores()
++                case .failure: finish(true)
++                }
++            })
++        } else { clearOtherStores() }
++    }
++
++    func confirmDeletion(_ identifiers: Set<String>) {
++        let selected = Set(identifiers.compactMap(JerkgramLocalDataCategory.init(rawValue:)))
++        guard !selected.isEmpty, let controller = actionTarget, !stateValue.with({ $0.isCleaning }) else { return }
++        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++        let ru = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
++        let names = JerkgramLocalDataCategory.allCases.filter { selected.contains($0) }.map { category -> String in
++            switch category {
++            case .profiles: return ru ? "История профилей" : "Profile History"
++            case .media: return ru ? "Восстановленные медиа" : "Recovered Media"
++            case .messages: return ru ? "История сообщений" : "Message History"
++            }
++        }.joined(separator: ", ")
++        let text = (ru ? "Безвозвратно удалить: " : "Permanently delete: ") + names +
++            (ru ? "? Эти локальные данные могут быть невосстановимы. Невыбранные категории сохранятся." : "? This local data may be unrecoverable. Unselected categories will be preserved.")
++        controller.present(textAlertController(context: context, title: ru ? "Удаление локальных данных" : "Delete Local Data", text: text,
++            actions: [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
++                      TextAlertAction(type: .destructiveAction, title: presentationData.strings.Common_Delete, action: { deleteSelected(selected) })]), in: .window(.root))
++    }
++
+     let durations: [JerkgramHistoryDuration] = [.disabled, .days7, .days30, .days90, .forever]
+     let mediaLimits: [JerkgramMediaByteLimit] = [.disabled, .megabytes250, .megabytes500, .gigabytes1, .gigabytes2, .gigabytes5, .unlimited]
+-    let arguments = JerkgramDataUIArguments(decimalSeparator: context.sharedContext.currentPresentationData.with { $0 }.dateTimeFormat.decimalSeparator, action: { action in
++    let arguments = JerkgramDataUIArguments(decimalSeparator: context.sharedContext.currentPresentationData.with { $0 }.dateTimeFormat.decimalSeparator, cleanup: confirmDeletion, action: { action in
+         guard !stateValue.with({ $0.isCleaning }) else { return }
+         switch action {
+         case "duration", "media":
+@@ -273,45 +359,6 @@
+                 ))
+             }
+             actionTarget?.push(picker)
+-        case "cleanup":
+-            guard let controller = actionTarget, !stateValue.with({ $0.isCleaning }), let lease = JerkgramLocalStorageOperations.begin(accountPeerId: accountPeerId) else { return }
+-            let next = stateValue.modify { current -> JerkgramDataUIState in
+-                var current = current; current.isCleaning = true; return current
+-            }
+-            statePromise.set(next)
+-            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+-            let overlay = JerkgramStorageClearProgressView(presentationData: presentationData)
+-            overlay.frame = controller.view.bounds
+-            overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+-            controller.view.addSubview(overlay)
+-            overlay.updateLayout(size: controller.view.bounds.size, bottomInset: controller.view.safeAreaInsets.bottom)
+-            clearProgress = overlay
+-            Queue.concurrentDefaultQueue().async {
+-                var failed = false
+-                do {
+-                    JerkgramCaptureRecorder.flushSynchronously()
+-                    let store = JerkgramJSONLEventStore(rootURL: jerkgramDataCoreRootURL())
+-                    try store.withExclusiveAccess {
+-                        let events = try store.events(accountPeerId: accountPeerId, chatPeerId: nil)
+-                        let configuration = JerkgramRetentionRuntime.configuration(accountPeerId: accountPeerId)
+-                        let plan = JerkgramRetentionEngine.cleanupPlan(events: events, configuration: configuration, nowMs: Int64(Date().timeIntervalSince1970 * 1000.0))
+-                        try JerkgramRetentionEngine.applyCleanup(accountPeerId: accountPeerId, originalEvents: events, plan: plan, mediaRootURL: jerkgramDataCoreRootURL(), eventStore: store)
+-                    }
+-                    let configuration = JerkgramRetentionRuntime.configuration(accountPeerId: accountPeerId)
+-                    _ = try jerkgramCleanupPreservedNativeMedia(account: context.account, configuration: configuration)
+-                } catch { failed = true }
+-                Queue.mainQueue().async {
+-                    clearProgress?.setProgress(1.0)
+-                    clearProgress?.removeFromSuperview()
+-                    JerkgramLocalStorageOperations.end(accountPeerId: accountPeerId, lease: lease)
+-                    let next = stateValue.modify { current -> JerkgramDataUIState in
+-                        var current = current; current.isCleaning = false; return current
+-                    }
+-                    statePromise.set(next)
+-                    if failed { showFailure() }
+-                    refreshStorage()
+-                }
+-            }
+         default:
+             break
+         }
+--- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramStorageSettingsHeaderItem.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramStorageSettingsHeaderItem.swift
+@@ -15,11 +15,11 @@
+     let decimalSeparator: String
+     let measurement: JerkgramLocalStorageMeasurement
+     let isCleaning: Bool
+-    let cleanup: () -> Void
++    let cleanup: (Set<String>) -> Void
+     let sectionId: ItemListSectionId = 0
+     let isAlwaysPlain = true
+ 
+-    init(theme: PresentationTheme, strings: PresentationStrings, decimalSeparator: String, measurement: JerkgramLocalStorageMeasurement, isCleaning: Bool, cleanup: @escaping () -> Void) {
++    init(theme: PresentationTheme, strings: PresentationStrings, decimalSeparator: String, measurement: JerkgramLocalStorageMeasurement, isCleaning: Bool, cleanup: @escaping (Set<String>) -> Void) {
+         self.theme = theme
+         self.strings = strings
+         self.decimalSeparator = decimalSeparator
+--- a/submodules/TelegramUI/Components/StorageUsageScreen/Sources/PieChartComponent.swift
++++ b/submodules/TelegramUI/Components/StorageUsageScreen/Sources/PieChartComponent.swift
+@@ -1442,9 +1442,9 @@
+     }
+ }
+ 
+-/// The storage screen's chart, animated center total, read-only category legend
+-/// and action block. Legend markers are informational: unique local history is
+-/// never handed to Telegram's clearStorage cache API.
++/// The storage screen's chart, animated center total, native selectable category legend
++/// and action block. Selection uses StorageCategoriesComponent; explicit local deletion never
++/// calls Telegram's clearStorage cache API.
+ private final class JerkgramStorageOverviewComponent: Component {
+     typealias EnvironmentType = Empty
+     let theme: PresentationTheme
+@@ -1453,9 +1453,9 @@
+     let safeInsets: UIEdgeInsets
+     let decimalSeparator: String
+     let isCleaning: Bool
+-    let cleanup: () -> Void
+-
+-    init(theme: PresentationTheme, strings: PresentationStrings, categories: [JerkgramStorageChartCategory], safeInsets: UIEdgeInsets, decimalSeparator: String, isCleaning: Bool, cleanup: @escaping () -> Void) {
++    let cleanup: (Set<String>) -> Void
++
++    init(theme: PresentationTheme, strings: PresentationStrings, categories: [JerkgramStorageChartCategory], safeInsets: UIEdgeInsets, decimalSeparator: String, isCleaning: Bool, cleanup: @escaping (Set<String>) -> Void) {
+         self.theme = theme
+         self.strings = strings
+         self.categories = categories
+@@ -1478,6 +1478,7 @@
+         private let explanation = ComponentView<Empty>()
+         private let categories = ComponentView<Empty>()
+         private var chartAnimationVisible = false
++        private var selectedCategories: Set<StorageUsageScreenComponent.Category> = [.avatars, .photos, .files]
+ 
+         func setChartAnimationVisible(_ visible: Bool) {
+             self.chartAnimationVisible = visible
+@@ -1496,11 +1497,11 @@
+                 }
+             }
+             let nonempty = component.categories.filter { $0.bytes > 0 }.sorted { $0.bytes > $1.bytes }
+-            let displayBytes = nonempty.reduce(Int64(0)) { $0 + $1.bytes }
++            let displayBytes = nonempty.filter { self.selectedCategories.contains(key($0.id)) }.reduce(Int64(0)) { $0 + $1.bytes }
+             let decimalSeparator = component.decimalSeparator
+             let listCategories = nonempty.map { category -> StorageCategoriesComponent.CategoryData in
+-                let fraction = displayBytes > 0 ? Double(category.bytes) / Double(displayBytes) : 0.0
+-                return .init(key: key(category.id), color: category.color, title: category.title, size: category.bytes, sizeFraction: fraction, isSelected: false, subcategories: [])
++                let fraction = self.selectedCategories.contains(key(category.id)) && displayBytes > 0 ? Double(category.bytes) / Double(displayBytes) : 0.0
++                return .init(key: key(category.id), color: category.color, title: category.title, size: category.bytes, sizeFraction: fraction, isSelected: self.selectedCategories.contains(key(category.id)), subcategories: [])
+             }
+             let chartItems = listCategories.map { category -> PieChartComponent.ChartData.Item in
+                 return PieChartComponent.ChartData.Item(id: category.key, displayValue: category.sizeFraction, displaySize: category.size, value: category.sizeFraction, color: category.color, particle: category.key.particle, title: category.title, mergeable: false, mergeFactor: 1.0, decimalSeparator: decimalSeparator)
+@@ -1552,13 +1553,21 @@
+             }
+             y += titleSize.height + 24.0
+             self.categories.parentState = state
+-            let categoriesSize = self.categories.update(transition: transition, component: AnyComponent(StorageCategoriesComponent(theme: component.theme, strings: component.strings, categories: listCategories, isOtherExpanded: false, displayAction: true, toggleCategorySelection: { _ in }, toggleOtherExpanded: {}, isReadOnly: true, decimalSeparator: decimalSeparator, actionTitle: component.isCleaning ? (ru ? "Очистка…" : "Cleaning…") : (ru ? "Очистить истёкшие данные" : "Clean Up Expired Data"), actionEnabled: !component.isCleaning, clearAction: component.cleanup)), environment: {}, containerSize: CGSize(width: availableSize.width - sideInset - rightSideInset, height: 10000.0))
++            let categoriesSize = self.categories.update(transition: transition, component: AnyComponent(StorageCategoriesComponent(theme: component.theme, strings: component.strings, categories: listCategories.filter { $0.key != .misc }, isOtherExpanded: false, displayAction: true, toggleCategorySelection: { [weak self, weak state] category in
++                guard let self, !component.isCleaning,
++                      let id = nonempty.first(where: { key($0.id) == category })?.id, id != "other" else { return }
++                if self.selectedCategories.contains(category) { self.selectedCategories.remove(category) } else { self.selectedCategories.insert(category) }
++                state?.updated(transition: ComponentTransition(animation: .curve(duration: 0.3, curve: .spring)))
++            }, toggleOtherExpanded: {}, isReadOnly: false, decimalSeparator: decimalSeparator, actionTitle: component.isCleaning ? (ru ? "Очистка…" : "Cleaning…") : (ru ? "Удалить выбранное" : "Delete Selected"), actionEnabled: !component.isCleaning && displayBytes > 0, clearAction: { [weak self] in
++                guard let self, !component.isCleaning, displayBytes > 0 else { return }
++                component.cleanup(Set(component.categories.filter { self.selectedCategories.contains(key($0.id)) }.map { $0.id }))
++            })), environment: {}, containerSize: CGSize(width: availableSize.width - sideInset - rightSideInset, height: 10000.0))
+             if let view = self.categories.view {
+                 if view.superview == nil { self.addSubview(view) }
+                 transition.setFrame(view: view, frame: CGRect(origin: CGPoint(x: sideInset, y: y), size: categoriesSize))
+             }
+             y += categoriesSize.height + 8.0
+-            let explanationText = ru ? "Диаграмма показывает все локальные данные. Очистка применяет сроки хранения и лимиты медиа ко всей истории сообщений и восстановленным медиа. История профилей хранится отдельно и не очищается этой кнопкой." : "The chart shows all local data. Cleanup applies retention periods and media limits to all message history and recovered media. Profile history is stored separately and is not removed by this button."
++            let explanationText = ru ? "Выберите категории для безвозвратного удаления. Остальные данные и правила автоматической очистки сохранятся. Другие данные включают настройки и служебные индексы и не удаляются этой кнопкой." : "Select categories to permanently delete. Other data and automatic retention rules stay unchanged. Other Data includes settings and service indexes and is not deleted by this button."
+             let explanationSize = self.explanation.update(transition: transition, component: AnyComponent(MultilineTextComponent(text: .plain(NSAttributedString(string: explanationText, font: Font.regular(13.0), textColor: component.theme.list.freeTextColor)), maximumNumberOfLines: 0)), environment: {}, containerSize: CGSize(width: availableSize.width - sideInset - rightSideInset - 30.0, height: 10000.0))
+             if let view = self.explanation.view {
+                 if view.superview == nil { self.addSubview(view) }
+@@ -1587,7 +1596,7 @@
+     }
+ 
+     @discardableResult
+-    public func update(theme: PresentationTheme, strings: PresentationStrings, categories: [JerkgramStorageChartCategory], width: CGFloat, safeInsets: UIEdgeInsets, isCleaning: Bool, decimalSeparator: String? = nil, cleanup: @escaping () -> Void) -> CGSize {
++    public func update(theme: PresentationTheme, strings: PresentationStrings, categories: [JerkgramStorageChartCategory], width: CGFloat, safeInsets: UIEdgeInsets, isCleaning: Bool, decimalSeparator: String? = nil, cleanup: @escaping (Set<String>) -> Void) -> CGSize {
+         let size = self.overview.update(transition: .immediate, component: AnyComponent(JerkgramStorageOverviewComponent(theme: theme, strings: strings, categories: categories, safeInsets: safeInsets, decimalSeparator: decimalSeparator ?? Locale(identifier: strings.baseLanguageCode).decimalSeparator ?? ".", isCleaning: isCleaning, cleanup: cleanup)), environment: {}, containerSize: CGSize(width: width, height: 10000.0))
+         self.setChartAnimationVisible(self.animationVisible)
+         if let view = self.overview.view {
