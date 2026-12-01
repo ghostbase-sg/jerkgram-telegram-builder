@@ -14,7 +14,7 @@ def configuration():
                 upstream_new_sha="4334a025cfdfcbf10ed5d98d5f07914797e7c19f", upstream_new_version="13.5",
                 bundle_short_version="13.5", artifact_suffix='TEST',
                 product_base_branch='dev/settings-2-13.2',
-                upstream_migration_evidence={"manifest": "patches/settings2-13.5/manifest.json", "scope": "400 exact source owners; Swift and runtime evidence separate"})
+                upstream_migration_evidence={"manifest": "patches/settings2-13.5/manifest.json", "scope": "Exact source owners; Swift and runtime evidence separate"})
 
 
 if __name__ == '__main__':

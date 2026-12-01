@@ -14,6 +14,10 @@ cd work/swiftgram-src
 git submodule sync --recursive
 git submodule update --init --recursive --depth 1
 python3 ../../scripts/prepare_jg13_build_rules.py
+if [[ "${SETTINGS2_MODULE_AUDIT:-false}" == true ]]; then
+  python3 ../../scripts/compile_settings2_135_modules.py --source-root "$PWD" \
+    --events ../../artifacts/settings2-module-events.jsonl --bazel "${BAZEL_BIN:-bazelisk}"
+fi
 compiled_ipa="$PWD/bazel-bin/Telegram/Telegram.ipa"
 recovery_script="$PWD/../../scripts/package_settings2.py"
 preserve_compiled_ipa() {

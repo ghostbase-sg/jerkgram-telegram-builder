@@ -14,13 +14,14 @@ concurrency:
 
 jobs:
   combined:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[settings2-full-compile]') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[settings2-full-compile]') || contains(github.event.head_commit.message, '[settings2-module-audit]') }}
     runs-on: xcode-27
     timeout-minutes: 180
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: 9.2.0
       BAZEL_BIN: bazelisk
+      SETTINGS2_MODULE_AUDIT: ${{ contains(github.event.head_commit.message, '[settings2-module-audit]') }}
       JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
       JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
     steps:
@@ -74,6 +75,7 @@ jobs:
           name: settings2-compile-evidence
           path: |
             artifacts/settings2-build.log
+            artifacts/settings2-module-events.jsonl
             patches/settings2-13.5/manifest.json
             patches/settings2-*.sha256.json
             patches/jg00*.sha256.json
