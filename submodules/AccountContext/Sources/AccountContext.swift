@@ -16,6 +16,23 @@ import Photos
 import TextFormat
 import WalletContext
 
+public func jerkgramMediaGlassSystemAvailability() -> Signal<Bool, NoError> {
+    return Signal<Bool, NoError> { subscriber in
+        let center = NotificationCenter.default
+        func update() {
+            subscriber.putNext(!ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceTransparencyEnabled)
+        }
+        let power = center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in update() }
+        let transparency = center.addObserver(forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main) { _ in update() }
+        update()
+        return ActionDisposable {
+            center.removeObserver(power)
+            center.removeObserver(transparency)
+        }
+    }
+    |> distinctUntilChanged
+}
+
 public final class TelegramApplicationOpenUrlCompletion {
     public let completion: (Bool) -> Void
     

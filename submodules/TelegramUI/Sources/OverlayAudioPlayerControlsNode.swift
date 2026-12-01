@@ -146,6 +146,7 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
     private let source: ChatHistoryListSource
     
     private var mediaGlassDisposable: Disposable?
+    private let mediaGlassSystemDisposable = MetaDisposable()
     private var mediaGlassAllowed = false
     private var backgroundMaterial: UIVisualEffectView?
     private var backgroundMaterialDark: Bool?
@@ -316,8 +317,9 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
         |> map { $0?[.mediaGlass] == true }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] value in
-            self?.mediaGlassAllowed = value
-            self?.updateBackgroundMaterial()
+            guard let self else { return }
+            self.mediaGlassAllowed = value
+            self.updateMediaGlassObservation()
         })
 
                 
@@ -576,6 +578,7 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
     
     deinit {
         self.mediaGlassDisposable?.dispose()
+        self.mediaGlassSystemDisposable.dispose()
         self.statusDisposable?.dispose()
         self.chapterDisposable?.dispose()
     }
@@ -596,12 +599,24 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
     
     override func didEnterHierarchy() {
         super.didEnterHierarchy()
-        self.updateBackgroundMaterial()
+        self.updateMediaGlassObservation()
     }
 
     override func didExitHierarchy() {
         super.didExitHierarchy()
+        self.mediaGlassSystemDisposable.set(nil)
         self.updateBackgroundMaterial()
+    }
+
+    private func updateMediaGlassObservation() {
+        if self.isInHierarchy && self.mediaGlassAllowed {
+            self.mediaGlassSystemDisposable.set(jerkgramMediaGlassSystemAvailability().start(next: { [weak self] _ in
+                self?.updateBackgroundMaterial()
+            }))
+        } else {
+            self.mediaGlassSystemDisposable.set(nil)
+            self.updateBackgroundMaterial()
+        }
     }
 
     private var wasPlaying = false
