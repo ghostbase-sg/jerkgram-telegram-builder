@@ -1,0 +1,192 @@
+--- /dev/null
++++ b/submodules/JerkgramCore/Sources/JerkgramSelectiveCleanup.swift
+@@ -0,0 +1,86 @@
++import Foundation
++
++public enum JerkgramLocalDataCategory: String, CaseIterable, Hashable {
++    case profiles, media, messages
++}
++public enum JerkgramSelectiveCleanupError: Error { case pendingWrites, unsafeDirectory }
++
++/// Explicit deletion, independent from automatic retention and Forever.
++public enum JerkgramSelectiveCleanup {
++    public static func retainedEvents(_ events: [JerkgramCanonicalEvent], accountPeerId: Int64,
++                                      categories: Set<JerkgramLocalDataCategory>) throws -> [JerkgramCanonicalEvent] {
++        for event in events where event.accountPeerId != accountPeerId {
++            throw JerkgramCoreError.accountScopeMismatch(expected: accountPeerId, actual: event.accountPeerId)
++        }
++        return events.compactMap { event in
++            let removeHistory: Bool
++            switch event.kind {
++            case .deletedMessage, .editedMessage, .deletedReply: removeHistory = categories.contains(.messages)
++            case .profileSnapshot, .presence, .gift, .personalChannel: removeHistory = categories.contains(.profiles)
++            case .recoveredMedia: removeHistory = false
++            }
++            // Media-only records preserve their message identity but no history text.
++            if removeHistory && (categories.contains(.media) || event.payload.mediaRelativePath == nil) { return nil }
++            if event.kind == .recoveredMedia && categories.contains(.media) { return nil }
++            var payload = event.payload
++            if categories.contains(.media) { payload.mediaRelativePath = nil; payload.mediaByteCount = nil }
++            if removeHistory {
++                payload = JerkgramEventPayload(mediaKind: event.payload.mediaKind,
++                    mediaRelativePath: event.payload.mediaRelativePath, mediaByteCount: event.payload.mediaByteCount)
++            }
++            if !removeHistory && payload == event.payload { return event }
++            return JerkgramCanonicalEvent(accountPeerId: event.accountPeerId, chatPeerId: event.chatPeerId,
++                eventId: event.eventId, sequence: event.sequence, kind: removeHistory ? .recoveredMedia : event.kind,
++                senderPeerId: event.senderPeerId, messageNamespace: event.messageNamespace, messageId: event.messageId,
++                observedAtMs: event.observedAtMs, payload: payload)
++        }
++    }
++
++    /// Only caller-owned account media directories. Refuse symlink ancestors;
++    /// unlink regular files without following links, preserving unrelated stores.
++    public static func removeFiles(in directory: URL, ownedRoot: URL) throws {
++        let fm = FileManager.default
++        let owner = ownedRoot.standardizedFileURL
++        var ancestor = directory.standardizedFileURL
++        guard ancestor.path == owner.path || ancestor.path.hasPrefix(owner.path + "/") else {
++            throw JerkgramSelectiveCleanupError.unsafeDirectory
++        }
++        // Stop at the trusted account container; OS aliases such as /var are
++        // legitimate on iOS/macOS. Reject links in every caller-owned component.
++        while true {
++            if (try? ancestor.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
++                throw JerkgramSelectiveCleanupError.unsafeDirectory
++            }
++            if ancestor.path == owner.path { break }
++            ancestor.deleteLastPathComponent()
++        }
++        guard fm.fileExists(atPath: directory.path) else { return }
++        var enumerationError: Error?
++        guard let enumeration = fm.enumerator(at: directory,
++            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: [],
++            errorHandler: { _, error in enumerationError = error; return false }) else {
++            throw JerkgramSelectiveCleanupError.unsafeDirectory
++        }
++        for case let file as URL in enumeration {
++            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
++            if values.isSymbolicLink == true { enumeration.skipDescendants(); continue }
++            if values.isRegularFile == true { try fm.removeItem(at: file) }
++        }
++        if let enumerationError { throw enumerationError }
++    }
++
++    public static func apply(accountPeerId: Int64, categories: Set<JerkgramLocalDataCategory>,
++                             store: JerkgramJSONLEventStore, rootURL: URL) throws {
++        guard !categories.isEmpty else { return }
++        try store.withExclusiveAccess {
++            let original = try store.events(accountPeerId: accountPeerId, chatPeerId: nil)
++            let retained = try self.retainedEvents(original, accountPeerId: accountPeerId, categories: categories)
++            // Publish canonical bytes/index before unlinking media. Failure leaves files intact.
++            if retained != original { try store.replaceAtomically(accountPeerId: accountPeerId, events: retained) }
++            if categories.contains(.media) {
++                let account = rootURL.appendingPathComponent("accounts").appendingPathComponent(String(accountPeerId))
++                for name in ["media", "recovered-media"] { try self.removeFiles(in: account.appendingPathComponent(name), ownedRoot: rootURL) }
++            }
++        }
++    }
++}
+--- a/submodules/JerkgramCore/Sources/JerkgramStore.swift
++++ b/submodules/JerkgramCore/Sources/JerkgramStore.swift
+@@ -934,6 +934,20 @@
+         }
+     }
+ 
++    /// Manual deletion boundary: drain accepted captures and serialize the mutation
++    /// with the existing recorder. A failed drain aborts instead of resurrecting
++    /// pre-deletion events on its retry timer. No changes to ordinary recording.
++    public static func withFlushedWrites<T>(_ body: @escaping () throws -> T) throws -> T {
++        let operation = { () throws -> T in
++            while !self.pendingEvents.isEmpty {
++                guard self.flush(scheduleContinuation: false) else { throw JerkgramSelectiveCleanupError.pendingWrites }
++            }
++            return try body()
++        }
++        if DispatchQueue.getSpecific(key: self.queueKey) != nil { return try operation() }
++        return try self.queue.sync(execute: operation)
++    }
++
+     public static func flushSynchronously() {
+         _ = self.lifecycleObservers
+         let drain: () -> Void = {
+--- a/submodules/TelegramCore/Sources/JerkgramProfileHistoryStore.swift
++++ b/submodules/TelegramCore/Sources/JerkgramProfileHistoryStore.swift
+@@ -381,6 +381,7 @@
+     // retain provenance; they never enroll a peer or overwrite current truth.
+     @discardableResult func migrateLegacy(defaults: UserDefaults, peerId: Int64? = nil) -> Bool {
+         guard self.open() else { return false }
++        if self.wasManuallyCleared() { return true }
+         let sources: [String: Any]
+         if let peerId {
+             // Profile openings inspect a fixed set of source keys. They never
+@@ -532,6 +533,7 @@
+     @discardableResult func migrateLegacyObserver(databasePath sourcePath: String) -> Bool {
+         guard FileManager.default.fileExists(atPath: sourcePath) else { return true }
+         guard sourcePath != self.databasePath, self.open() else { return false }
++        if self.wasManuallyCleared() { return true }
+         var source: OpaquePointer?
+         let opened = sqlite3_open_v2(sourcePath, &source, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil)
+         guard opened == SQLITE_OK, let source else {
+@@ -826,6 +828,43 @@
+         let record = JerkgramProfileArchiveRecord(table: table.name, identity: origin + ":" + table.name + ":" + String(localId), values: values, legacySourceIdentity: reference)
+         if table.immutable { try self.archiveSaveMapping(record, localId: localId) }
+         return record
++    }
++
++    private func wasManuallyCleared() -> Bool {
++        guard let statement = self.prepare("SELECT value FROM metadata WHERE key='manual_history_clear'") else { return false }
++        defer { sqlite3_finalize(statement) }
++        return sqlite3_step(statement) == SQLITE_ROW
++    }
++
++    /// Invoked only on the owning Observer queue, after draining its admission
++    /// backlog. Keep watches/current profile baselines, schema and device key.
++    func clearHistory(defaults: UserDefaults? = nil, validateSession: () throws -> Void = {}) throws {
++        _ = try self.archiveSchema()
++        try self.archiveTransaction {
++            try validateSession()
++            for table in ["events", "presence_events", "presence_current", "legacy_sources", "gaps"] {
++                try self.archiveRequire(self.execute("DELETE FROM \(table)"))
++            }
++            try self.archiveRequire(self.execute("DELETE FROM archive_record_ids WHERE table_name != 'watched'"))
++            try self.archiveRequire(self.execute("INSERT OR REPLACE INTO metadata(key,value) VALUES('manual_history_clear','1')"))
++            try validateSession()
++        }
++        if let defaults {
++            // Legacy UI values with proven account attribution only. Preserve
++            // unscoped sources and watch configuration belonging to other owners.
++            for key in defaults.dictionaryRepresentation().keys {
++                if let owner = self.legacyOwner(key),
++                   ["profile", "profile_intel", "personal_channel", "presence", "gift"].contains(owner.family) {
++                    defaults.removeObject(forKey: key)
++                }
++            }
++        }
++        // Reclaim encrypted pages through this connection, never unlink an open
++        // database/WAL/SHM. Repeat is safe; imports may explicitly restore data.
++        try self.archiveRequire(self.execute("PRAGMA wal_checkpoint(TRUNCATE)"))
++        try self.archiveRequire(self.execute("VACUUM"))
++        try self.archiveRequire(self.execute("PRAGMA wal_checkpoint(TRUNCATE)"))
++        try self.archiveRequire(self.protectFiles())
+     }
+ 
+     func archiveExport(directory: URL, validateSession: () throws -> Void = {}) throws -> JerkgramProfileHistoryArchiveInventory {
+--- a/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
++++ b/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
+@@ -451,3 +451,15 @@
+         // ordinary exact SQLite membership check rejects. Never a false negative.
+     }, completion: completion)
+ }
++
++/// Explicit per-account clear, sharing the existing live encrypted connection
++/// and archive queue boundary. Other accounts/legacy source files are untouched.
++public func jerkgramClearLocalProfileHistory(account: Account, completion: @escaping (Result<Void, Error>) -> Void) {
++    guard let session = JerkgramProfileObserverRegistry.shared.session(account: account) else {
++        completion(.failure(JerkgramProfileArchiveError.sessionUnavailable)); return
++    }
++    session.archivePerform(account: account, operation: { store, validate in
++        try validate()
++        try store.clearHistory(defaults: .standard, validateSession: validate)
++    }, completion: completion)
++}

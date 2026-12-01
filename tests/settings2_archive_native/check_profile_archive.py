@@ -51,6 +51,29 @@ with tempfile.TemporaryDirectory(prefix='archive-real-cipher-') as temporary:
     # Reinsert proves the rollback removed the identity, not just the history.
     execute("INSERT INTO archive_record_ids VALUES('origin:events:2','events',100,x'00')")
     assert db.sqlite3_exec(handle, b"INSERT INTO archive_record_ids VALUES('origin:events:1','events',101,x'ff')", None, None, None) != 0
+    # New manual clear uses this live connection and preserves watches/metadata.
+    execute("INSERT INTO watched VALUES(22,1,x'7b7d')")
+    execute("INSERT INTO events(peer_id,observed_at_ms,kind,source,payload,changed_fields) VALUES(22,1,'snapshot','test',x'7b7d',x'5b5d')")
+    clear_method = store.read_text().split('    func clearHistory(', 1)[1].split('    func archiveExport(', 1)[0]
+    tables = re.search(r'for table in \[(.*?)\]', clear_method).group(1)
+    execute('BEGIN IMMEDIATE')
+    for table in re.findall(r'"([a-z_]+)"', tables):
+        execute('DELETE FROM ' + table)
+    for statement in re.findall(r'self.execute\("((?:DELETE|INSERT)[^"\\]+)"\)', clear_method):
+        execute(statement)
+    execute('COMMIT')
+    execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    execute('VACUUM')
+    execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    rows = []
+    callback_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_char_p))
+    @callback_type
+    def collect(_, count, values, names):
+        rows.append([values[i].decode() if values[i] else None for i in range(count)])
+        return 0
+    assert db.sqlite3_exec(handle, b"SELECT (SELECT count(*) FROM events),(SELECT count(*) FROM watched),(SELECT value FROM metadata WHERE key='manual_history_clear')", ctypes.cast(collect, ctypes.c_void_p), None, None) == 0
+    assert rows == [['0', '1', '1']], rows
+    print('PASS actual SQLCipher manual-clear SQL, watch preservation, marker, checkpoint and vacuum (Swift execution separate)')
     db.sqlite3_close(handle)
     assert not (build / 'probe.sqlite').read_bytes().startswith(b'SQLite format 3')
     print('PASS actual pinned SQLCipher prepared schema, identity uniqueness and transactional rollback SQL (not Swift codec execution)')

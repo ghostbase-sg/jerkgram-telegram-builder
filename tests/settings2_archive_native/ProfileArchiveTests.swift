@@ -98,6 +98,37 @@ import sqlcipher
         }, rollbackOtherStores: {})
         let preserved = try canonical.events(accountPeerId: 11, chatPeerId: nil)
         precondition(preserved == [oldEvent, restoredEvent, liveEvent])
+        // Destructive tests use only the temporary stores created above.
+        let beforeB = b.counts(peerId: 22)!
+        let watches = thirdInventory.tableCounts["watched"]
+        let clearSuite = "settings2-clear-owned-" + UUID().uuidString
+        let clearOwnedDefaults = UserDefaults(suiteName: clearSuite)!
+        defer { clearOwnedDefaults.removePersistentDomain(forName: clearSuite) }
+        clearOwnedDefaults.set("account A history", forKey: "jerkgram.ProfileHistory.V11G.11.22")
+        clearOwnedDefaults.set("account B history", forKey: "jerkgram.ProfileHistory.V11G.12.22")
+        clearOwnedDefaults.set("unscoped history", forKey: "jerkgram.ProfileHistory.V11G.22")
+        try a.clearHistory(defaults: clearOwnedDefaults)
+        precondition(clearOwnedDefaults.object(forKey: "jerkgram.ProfileHistory.V11G.11.22") == nil)
+        precondition(clearOwnedDefaults.string(forKey: "jerkgram.ProfileHistory.V11G.12.22") == "account B history")
+        precondition(clearOwnedDefaults.string(forKey: "jerkgram.ProfileHistory.V11G.22") == "unscoped history")
+        try a.clearHistory(defaults: clearOwnedDefaults)
+        let cleared = try a.archiveExport(directory: root.appendingPathComponent("cleared"))
+        for table in ["events", "presence_events", "presence_current", "legacy_sources", "gaps"] {
+            precondition(cleared.tableCounts[table] == 0)
+        }
+        precondition(cleared.tableCounts["watched"] == watches)
+        precondition(b.counts(peerId: 22)!.snapshots == beforeB.snapshots)
+        a.close()
+        precondition(a.open())
+        let suiteName = "settings2-clear-" + UUID().uuidString
+        let clearDefaults = UserDefaults(suiteName: suiteName)!
+        defer { clearDefaults.removePersistentDomain(forName: suiteName) }
+        clearDefaults.set([["date": 1, "about": "old"]], forKey: "jerkgram.ProfileHistory.V11G.11.22")
+        precondition(a.migrateLegacy(defaults: clearDefaults))
+        precondition(a.page(peerId: 22, beforeSequence: nil, limit: 64).isEmpty)
+        try a.archiveImport(directory: export, inventory: inventory, commitOtherStores: {}, rollbackOtherStores: {})
+        precondition(!a.page(peerId: 22, beforeSequence: nil, limit: 64).isEmpty)
+        print("PASS profile clear: live encrypted connection, repeat/reopen, watch preservation, account isolation, legacy non-resurrection, explicit archive restore")
         print("PASS actual SQLCipher store logical archive pagination, all tables, NULL semantics, account guard, identities, repeated import and callback rollback")
     }
 }

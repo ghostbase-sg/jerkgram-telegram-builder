@@ -77,7 +77,7 @@ def run(source):
         main.write_text('import Foundation\nprivate enum JerkgramGhostCompatibilityProjection' + projection + (ROOT / 'tests/settings2_ghost_ui_native/main.swift').read_text())
         execute('ghost-projection', [main])
 
-        # Compile the actual final Foundation module once with four independent
+        # Compile the actual final Foundation module once with six independent
         # regressions. File-private fixture names remain isolated by source file.
         fixtures = [
             ROOT / 'tests/settings2_storage_native/StorageSafetyTests.swift',
@@ -85,6 +85,7 @@ def run(source):
             ROOT / 'tests/settings2_storage_native/StoreTransactionTests.swift',
             ROOT / 'tests/settings2_canonical_native/CanonicalRetentionTests.swift',
             ROOT / 'tests/settings2_storage_native/ArchiveMergeTests.swift',
+            ROOT / 'tests/settings2_selective_native/SelectiveCleanupTests.swift',
         ]
         copies = []
         for fixture in fixtures:
