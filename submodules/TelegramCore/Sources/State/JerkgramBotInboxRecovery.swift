@@ -132,6 +132,7 @@ public extension Account {
     private func confirmJerkgramBotInboxPage(_ requested: Set<MessageId>, progress: JerkgramBotInboxProgress, next: JerkgramBotHistoryCursor, finished: Bool, id: UUID) -> Signal<JerkgramBotInboxRecoveryResult, JerkgramBotInboxRecoveryError> {
         typealias Page = (messages: [Api.Message], users: [Api.User], chats: [Api.Chat])
         guard self.jerkgramBotRecoveryId.with({ $0 }) == id, self.jerkgramPrivacy.snapshot != nil else { return .fail(.unavailable) }
+        let sentAt = FetchedAnswerAge.now()
         let response: Signal<Page, JerkgramBotInboxRecoveryError>
         if requested.isEmpty {
             response = .single(([], [], []))
@@ -150,28 +151,33 @@ public extension Account {
         |> mapToSignal { page -> Signal<JerkgramBotInboxRecoveryResult, JerkgramBotInboxRecoveryError> in
             self.postbox.transaction { transaction -> JerkgramBotInboxRecoveryResult? in
                 guard self.jerkgramBotRecoveryId.with({ $0 }) == id, self.jerkgramPrivacy.snapshot != nil,
+                      !FetchedAnswerAge.isTooOldToStore(answeredAt: sentAt),
                       let state = transaction.getState() as? AuthorizedAccountState, state.peerId == self.peerId,
                       state.isTestingEnvironment == self.testingEnvironment, self.botInboxProgress(transaction) == progress else { return nil }
                 var peers: [Peer] = page.users.map { TelegramUser(user: $0) }
                 peers.append(contentsOf: page.chats.compactMap { parseTelegramGroupOrChannel(chat: $0) })
                 transaction.updatePeersInternal(peers) { current, historical in current ?? historical }
                 var seen = Set<MessageId>()
+                let requestedIds = Array(requested)
+                let removedContext = self.stateManager.messagesRemovedContext
+                let removed = Set(removedContext.synchronouslyIsMessageDeletedInteractively(ids: requestedIds))
+                    .union(removedContext.synchronouslyIsMessageDeletedRemotely(ids: requestedIds))
                 let candidates = page.messages.compactMap { source -> StoreMessage? in
                     guard let messageId = self.botInboxMessage(source), requested.contains(messageId), seen.insert(messageId).inserted,
-                          !transaction.messageExists(id: messageId),
-                          self.stateManager.messagesRemovedContext.synchronouslyIsMessageDeletedInteractively(ids: [messageId]).isEmpty,
-                          self.stateManager.messagesRemovedContext.synchronouslyIsMessageDeletedRemotely(ids: [messageId]).isEmpty else { return nil }
-                    guard let message = StoreMessage(apiMessage: source, accountPeerId: self.peerId, peerIsForum: false),
-                          !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute }) else { return nil }
-                    return message
+                          !transaction.messageExists(id: messageId), !removed.contains(messageId) else { return nil }
+                    return StoreMessage(apiMessage: source, accountPeerId: self.peerId, peerIsForum: false)
                 }
-                _ = transaction.addMessages(candidates, location: .Random)
-                includeJerkgramBotInboxPeers(transaction: transaction, owner: self.peerId, messages: candidates)
+                let surviving = fetchedMessagesWithoutRecentDeletions(transaction: transaction, messages: candidates, logTag: "BotInbox", logPrefix: "history recovery")
+                let confirmed = fetchedMessagesWithRecentEdits(transaction: transaction, messages: surviving, since: sentAt, logTag: "BotInbox", logPrefix: "history recovery").filter { message in
+                    return !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute })
+                }
+                _ = transaction.addMessages(confirmed, location: .Random)
+                includeJerkgramBotInboxPeers(transaction: transaction, owner: self.peerId, messages: confirmed)
                 var updated = progress
                 updated.cursor = next
                 updated.finished = finished
                 transaction.updatePreferencesEntry(key: JerkgramBotInboxProgress.key, { _ in PreferencesEntry(updated) })
-                return JerkgramBotInboxRecoveryResult(inserted: candidates.count, finished: finished)
+                return JerkgramBotInboxRecoveryResult(inserted: confirmed.count, finished: finished)
             }
             |> castError(JerkgramBotInboxRecoveryError.self)
             |> mapToSignal { result in

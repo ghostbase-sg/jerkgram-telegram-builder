@@ -138,8 +138,8 @@ func jerkgramBlockedHistoryProjection(context: AccountContext, peerId: PeerId) -
     |> then(combineLatest(flags, peers)
     |> map { settings, peers in
         settings.map { JerkgramBlockedHistoryProjection(settings: $0, blockedAuthors: peers) }
-    }
-    |> distinctUntilChanged)
+    })
+    |> distinctUntilChanged
 }
 
 func chatHistoryEntriesForView(

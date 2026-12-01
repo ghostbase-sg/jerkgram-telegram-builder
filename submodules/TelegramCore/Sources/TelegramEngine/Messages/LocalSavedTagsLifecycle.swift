@@ -4,7 +4,8 @@ import Postbox
 // Semantic deletion only. Authorization comes from the enclosing transaction;
 // uncached IDs are resolved by the local index, never by message history.
 func _internal_removeLocalSavedTagsMessages(transaction: Transaction, ids: [MessageId]) {
-    guard let state = transaction.getState() as? AuthorizedAccountState else { return }
+    guard let state = transaction.getState() as? AuthorizedAccountState,
+          transaction.getPreferencesEntry(key: localSavedTagsRevisionKey()) != nil else { return }
     var batch: [MessageId] = []
     for id in ids where id.peerId == state.peerId && id.namespace == Namespaces.Message.Cloud && id.id > 0 {
         batch.append(id)
@@ -17,7 +18,8 @@ func _internal_removeLocalSavedTagsMessages(transaction: Transaction, ids: [Mess
 }
 
 func _internal_removeLocalSavedTagsGlobalIds(transaction: Transaction, ids: [Int32]) {
-    guard let state = transaction.getState() as? AuthorizedAccountState else { return }
+    guard let state = transaction.getState() as? AuthorizedAccountState,
+          transaction.getPreferencesEntry(key: localSavedTagsRevisionKey()) != nil else { return }
     var batch: [Int32] = []
     for id in ids where id > 0 {
         batch.append(id)
@@ -31,6 +33,7 @@ func _internal_removeLocalSavedTagsGlobalIds(transaction: Transaction, ids: [Int
 
 func _internal_removeLocalSavedTagsRange(transaction: Transaction, peerId: PeerId, namespaces: MessageIdNamespaces, scope: LocalSavedTagsDeletionScope) {
     guard let state = transaction.getState() as? AuthorizedAccountState,
-          peerId == state.peerId, namespaces.contains(Namespaces.Message.Cloud) else { return }
+          peerId == state.peerId, namespaces.contains(Namespaces.Message.Cloud),
+          transaction.getPreferencesEntry(key: localSavedTagsRevisionKey()) != nil else { return }
     _ = transaction.removeLocalSavedTagsRange(selfPeerId: state.peerId, scope: scope)
 }
