@@ -1637,7 +1637,6 @@ public func canBypassRestrictions(chatPresentationInterfaceState: ChatPresentati
 }
 
 public func canSendMessagesToChat(_ state: ChatPresentationInterfaceState) -> Bool {
-    if jerkgramIsRetainedExcludedChat(state.renderedPeer?.peer) { return false }
     if let peer = state.renderedPeer?.peer {
         let canBypassRestrictions = canBypassRestrictions(chatPresentationInterfaceState: state)
         if canSendMessagesToPeer(EnginePeer(peer), ignoreDefault: canBypassRestrictions) {
@@ -1661,7 +1660,6 @@ public func canSendMessagesToChat(_ state: ChatPresentationInterfaceState) -> Bo
 }
 
 public func canSendReactionsToChat(_ state: ChatPresentationInterfaceState) -> Bool {
-    if jerkgramIsRetainedExcludedChat(state.renderedPeer?.peer) { return false }
     if let peer = state.renderedPeer?.peer {
         let canBypassRestrictions = canBypassRestrictions(chatPresentationInterfaceState: state)
         return canSendReactionsToPeer(EnginePeer(peer), ignoreDefault: canBypassRestrictions)
