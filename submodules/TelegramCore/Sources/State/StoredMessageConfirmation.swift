@@ -211,7 +211,7 @@ func confirmStoredMessages(accountPeerId: PeerId, postbox: Postbox, source: Fetc
 /// Returns the ids it deleted: the private-chat and basic-group ones, then the channel ones, each in the order given.
 @discardableResult
 func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId]) -> [MessageId] {
-    StoredMessageConfirmationDeletionReporters.shared.captureBeforeDeletion(ids, mediaBox: mediaBox, transaction: transaction)
+    let reportDeletion = StoredMessageConfirmationDeletionReporters.shared.prepareDeletion(ids, mediaBox: mediaBox, transaction: transaction)
     var regularIds: [MessageId] = []
     var channelIds: [MessageId] = []
     for id in ids {
@@ -239,7 +239,7 @@ func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: 
     let deletedIds = regularIds + channelIds
     // The received-deletion events (owner decision D1): reported inside this transaction, as the replay reports
     // its deletions inside its own; the deletedMessages pipe fires once it has committed.
-    StoredMessageConfirmationDeletionReporters.shared.report(deletedIds, mediaBox: mediaBox, transaction: transaction)
+    reportDeletion(deletedIds)
     return deletedIds
 }
 

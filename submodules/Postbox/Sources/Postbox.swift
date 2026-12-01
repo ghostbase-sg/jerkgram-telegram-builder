@@ -973,9 +973,9 @@ public final class Transaction {
         return self.postbox?.retrieveItemCacheEntry(id: id)
     }
     
-    public func retrieveItemCacheEntries(collectionId: ItemCacheCollectionId, prefix: ValueBoxKey, before: ValueBoxKey?, limit: Int) -> [(ValueBoxKey, CodableEntry)] {
+    public func retrieveItemCacheEntries(collectionId: ItemCacheCollectionId, prefix: ValueBoxKey, before: ValueBoxKey?, after: ValueBoxKey? = nil, limit: Int) -> [(ValueBoxKey, CodableEntry)] {
         assert(!self.disposed)
-        return self.postbox?.retrieveItemCacheEntries(collectionId: collectionId, prefix: prefix, before: before, limit: limit) ?? []
+        return self.postbox?.retrieveItemCacheEntries(collectionId: collectionId, prefix: prefix, before: before, after: after, limit: limit) ?? []
     }
 
     public func clearItemCacheCollection(collectionId: ItemCacheCollectionId) {
@@ -3377,8 +3377,8 @@ final class PostboxImpl {
         self.currentUpdatedCacheEntryKeys.insert(id)
     }
     
-    fileprivate func retrieveItemCacheEntries(collectionId: ItemCacheCollectionId, prefix: ValueBoxKey, before: ValueBoxKey?, limit: Int) -> [(ValueBoxKey, CodableEntry)] {
-        return self.itemCacheTable.retrieveEntries(collectionId: collectionId, prefix: prefix, before: before, limit: limit)
+    fileprivate func retrieveItemCacheEntries(collectionId: ItemCacheCollectionId, prefix: ValueBoxKey, before: ValueBoxKey?, after: ValueBoxKey?, limit: Int) -> [(ValueBoxKey, CodableEntry)] {
+        return self.itemCacheTable.retrieveEntries(collectionId: collectionId, prefix: prefix, before: before, after: after, limit: limit)
     }
 
     func retrieveItemCacheEntry(id: ItemCacheEntryId) -> CodableEntry? {

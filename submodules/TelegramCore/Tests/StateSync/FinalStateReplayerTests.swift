@@ -88,6 +88,24 @@ final class FinalStateReplayerTests: StateSyncTestCase {
         XCTAssertEqual(records?.2, [1])
     }
 
+    func testArchiveWindowPagesWithinIdBoundsAndThread() {
+        self.fixture.seedAccount(state: self.state(pts: 100))
+        let peer = self.seedChannel(300, pts: 50, storedMessageId: nil)
+        let records = self.fixture.transaction { transaction -> [Int32] in
+            for index in 1 ... 150 {
+                let record = JerkgramArchivedMessage(namespace: Namespaces.Message.Cloud, id: Int32(index), thread: index % 2 == 0 ? 11 : 12, sender: nil, kind: .deletion,
+                    timestamp: JerkgramArchivePostbox.now(), revision: nil, text: "cached", media: nil)
+                _ = JerkgramArchivePostbox.insert(transaction, peer: peer.toInt64(), record: record)
+            }
+            let first = JerkgramArchivePostbox.deletionWindowPage(transaction, peer: peer.toInt64(), thread: 11, window: 10 ... 80, before: nil)
+            let second = first.next.map {
+                JerkgramArchivePostbox.deletionWindowPage(transaction, peer: peer.toInt64(), thread: 11, window: 10 ... 80, before: $0).records
+            } ?? []
+            return (first.records + second).map(\.id)
+        }
+        XCTAssertEqual(records, Array(stride(from: Int32(80), through: Int32(10), by: -2)))
+    }
+
     func testAVerifiedReplayOfAStaleStateIsRefusedAndTheChannelResetPolicyReplaysIt() {
         self.fixture.seedAccount(state: self.state(pts: 105))
         let channel = self.seedChannel(300, pts: 50, storedMessageId: 10)

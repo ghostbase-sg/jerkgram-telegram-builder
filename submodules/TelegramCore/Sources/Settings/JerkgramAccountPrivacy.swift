@@ -32,9 +32,8 @@ final class JerkgramAccountPrivacy {
         self.changes = ValuePromise(settings, ignoreRepeated: true)
     }
 
-    // Main-queue weak reference. Screen subscriptions and native block settings
-    // keep the context alive only while in use.
-    weak var blockedPeersContext: BlockedPeersContext?
+    // Main-queue state, allocated on first use and released with the account.
+    var blockedPeersContext: BlockedPeersContext?
 
     var versionedSnapshot: (JerkgramPrivacySettings?, UInt64) {
         return self.state.with { ($0.snapshot, $0.revision) }
@@ -76,6 +75,9 @@ final class JerkgramAccountPrivacy {
         }
         self.publishQueue.async { [weak self] in
             self?.changes.set(nil)
+        }
+        Queue.mainQueue().async { [weak self] in
+            self?.blockedPeersContext = nil
         }
     }
 
@@ -196,6 +198,9 @@ public extension Account {
             let previous = settings
             update(&settings)
             guard settings != previous else { return }
+            if settings.usesArchive && !previous.usesArchive {
+                JerkgramArchivePostbox.bootstrapLegacyRetention(transaction, owner: peerId, testing: testing, supplementary: false)
+            }
             let committed = settings
             JerkgramAccountPrivacy.write(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing, settings: settings)
             transaction.afterCommit { [weak owner = privacy] in owner?.didCommit(committed) }

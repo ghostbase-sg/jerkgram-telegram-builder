@@ -53,27 +53,18 @@ final class StoredMessageConfirmationDeletionReporters {
         }
     }
 
-    func captureBeforeDeletion(_ ids: [MessageId], mediaBox: MediaBox, transaction: Transaction) {
-        guard !ids.isEmpty else { return }
+    func prepareDeletion(_ ids: [MessageId], mediaBox: MediaBox, transaction: Transaction) -> ([MessageId]) -> Void {
+        guard !ids.isEmpty else { return { _ in } }
         self.lock.lock()
-        let callbacks = self.entries.filter { $0.mediaBox === mediaBox }.map { $0.capture }
+        let entries = self.entries.filter { $0.mediaBox === mediaBox }
         self.lock.unlock()
-        for capture in callbacks {
-            capture(ids, transaction)
+        for entry in entries {
+            entry.capture(ids, transaction)
         }
-    }
-
-    /// Hands `ids`, which a deletion made with `mediaBox` removed in `transaction`, to every registration
-    /// for `mediaBox`. Does nothing for an empty `ids`.
-    func report(_ ids: [MessageId], mediaBox: MediaBox, transaction: Transaction) {
-        if ids.isEmpty {
-            return
-        }
-        self.lock.lock()
-        let reports = self.entries.filter({ $0.mediaBox === mediaBox }).map({ $0.report })
-        self.lock.unlock()
-        for report in reports {
-            report(ids, transaction)
+        return { deletedIds in
+            for entry in entries {
+                entry.report(deletedIds, transaction)
+            }
         }
     }
 }
