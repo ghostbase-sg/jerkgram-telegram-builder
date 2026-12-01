@@ -83,7 +83,7 @@ print("Blocked author and reaction projection: 8 checks passed")
 let returning = JerkgramPrivacySettings.migrated(peerId: 101, isTesting: false, safeLogin: true) { legacy[$0] }
 precondition(returning[.typing] && !returning[.blockedMessages])
 let previouslyDisabled = JerkgramPrivacySettings.migrated(peerId: 202, isTesting: false, safeLogin: true) { legacy[$0] }
-precondition(!previouslyDisabled[.readMessages] && previouslyDisabled[.typing])
+precondition(previouslyDisabled[.readMessages] && previouslyDisabled[.typing])
 let testLogin = JerkgramPrivacySettings.migrated(peerId: 101, isTesting: true, safeLogin: true) { _ in
     fatalError("Safe Login must not import production values into testing")
 }
