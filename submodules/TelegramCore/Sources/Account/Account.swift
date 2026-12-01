@@ -378,7 +378,7 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                                             return .unauthorized(UnauthorizedAccount(accountManager: accountManager, networkArguments: networkArguments, id: id, rootPath: rootPath, basePath: path, testingEnvironment: unauthorizedState.isTestingEnvironment, postbox: postbox, network: network, shouldKeepAutoConnection: shouldKeepAutoConnection))
                                         }
                                 case let authorizedState as AuthorizedAccountState:
-                                    return postbox.transaction { transaction -> (String?, Bool, JerkgramPrivacySettings)? in
+                                    return postbox.transaction { transaction -> (String?, Bool, JerkgramPrivacySettings, Bool)? in
                                         guard let current = transaction.getState() as? AuthorizedAccountState,
                                               current.peerId == authorizedState.peerId,
                                               current.isTestingEnvironment == authorizedState.isTestingEnvironment,
@@ -389,13 +389,14 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                                         if privacy.usesArchive {
                                             JerkgramArchivePostbox.bootstrapLegacyRetention(transaction, owner: authorizedState.peerId, testing: authorizedState.isTestingEnvironment, supplementary: supplementary)
                                         }
-                                        return (selfUser?.phone, selfUser?.botInfo != nil, privacy)
+                                        let hidesSponsoredContent = JerkgramSponsoredContentSettings.read(transaction: transaction).hideSponsoredContent
+                                        return (selfUser?.phone, selfUser?.botInfo != nil, privacy, hidesSponsoredContent)
                                     }
                                     |> mapToSignal { bootstrap -> Signal<AccountResult, NoError> in
-                                        guard let (phoneNumber, isBot, privacy) = bootstrap else { return .complete() }
+                                        guard let (phoneNumber, isBot, privacy, hidesSponsoredContent) = bootstrap else { return .complete() }
                                         return initializedNetwork(accountId: id, arguments: networkArguments, supplementary: supplementary, datacenterId: Int(authorizedState.masterDatacenterId), keychain: keychain, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, languageCode: localizationSettings?.primaryComponent.languageCode, proxySettings: proxySettings, networkSettings: networkSettings, networkEngine: networkEngine, phoneNumber: phoneNumber, useRequestTimeoutTimers: useRequestTimeoutTimers, appConfiguration: appConfig)
                                         |> map { network -> AccountResult in
-                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, initialPrivacy: privacy, isJerkgramBot: isBot))
+                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, initialPrivacy: privacy, initialHideSponsoredContent: hidesSponsoredContent, isJerkgramBot: isBot))
                                         }
                                     }
                                 case _:
@@ -1337,8 +1338,8 @@ public class Account {
     public let filteredStorySubscriptionsContext: StorySubscriptionsContext?
     public let hiddenStorySubscriptionsContext: StorySubscriptionsContext?
     
-    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool, initialPrivacy: JerkgramPrivacySettings = JerkgramPrivacySettings(), isJerkgramBot: Bool = false) {
-        self.jerkgramPrivacy = JerkgramAccountPrivacy(settings: initialPrivacy)
+    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool, initialPrivacy: JerkgramPrivacySettings = JerkgramPrivacySettings(), initialHideSponsoredContent: Bool = false, isJerkgramBot: Bool = false) {
+        self.jerkgramPrivacy = JerkgramAccountPrivacy(settings: initialPrivacy, hidesSponsoredContent: initialHideSponsoredContent)
         self.accountManager = accountManager
         self.id = id
         self.basePath = basePath

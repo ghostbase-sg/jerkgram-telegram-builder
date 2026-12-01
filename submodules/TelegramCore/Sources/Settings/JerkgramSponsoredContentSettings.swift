@@ -17,20 +17,16 @@ public func jerkgramHideSponsoredContent(account: Account) -> Signal<Bool, NoErr
     guard !account.supplementary else {
         return .single(false)
     }
-    let key = JerkgramSponsoredContentSettings.key
-    return account.postbox.preferencesView(keys: [key])
-    |> map { view in
-        JerkgramSponsoredContentSettings.decode(view.values[key]).hideSponsoredContent
-    }
-    |> distinctUntilChanged
+    return account.jerkgramPrivacy.sponsoredSignal
 }
 
 public func setJerkgramHideSponsoredContent(account: Account, enabled: Bool) -> Signal<Never, NoError> {
     guard !account.supplementary else {
         return .complete()
     }
+    let privacy = account.jerkgramPrivacy
     return account.postbox.transaction { transaction -> Void in
-        guard let state = transaction.getState() as? AuthorizedAccountState,
+        guard privacy.snapshot != nil, let state = transaction.getState() as? AuthorizedAccountState,
               state.peerId == account.peerId,
               state.isTestingEnvironment == account.testingEnvironment else {
             return
@@ -38,6 +34,7 @@ public func setJerkgramHideSponsoredContent(account: Account, enabled: Bool) -> 
         transaction.updatePreferencesEntry(key: JerkgramSponsoredContentSettings.key, { _ in
             return enabled ? PreferencesEntry(JerkgramSponsoredContentSettings(hideSponsoredContent: true)) : nil
         })
+        transaction.afterCommit { [weak owner = privacy] in owner?.didCommitSponsoredVisibility(enabled) }
     }
     |> ignoreValues
 }

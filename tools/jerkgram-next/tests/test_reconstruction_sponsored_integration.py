@@ -19,17 +19,19 @@ class SponsoredIntegrationTests(unittest.TestCase):
         self.assertNotIn("UserDefaults", code)
         self.assertNotIn("NotificationCenter", code)
 
-    def test_both_chat_projections_use_the_account_transaction(self):
+    def test_history_visibility_uses_the_account_signal(self):
         code = (CORE / "TelegramEngine/Messages/AdMessages.swift").read_text()
-        self.assertEqual(code.count("JerkgramSponsoredContentSettings.read(transaction: transaction)"), 2)
-        self.assertEqual(code.count("settings.includes(isSponsored: message.messageType == .sponsored)"), 2)
+        self.assertIn("self.account.jerkgramPrivacy.sponsoredSignal", code)
+        self.assertIn("$0.adAttribute?.messageType != .sponsored", code)
+        self.assertIn("impl.visibleState.start", code)
         self.assertIn("CachedState.setCached", code)
 
     def test_paid_search_can_avoid_the_request(self):
         code = (CORE / "TelegramEngine/Peers/AdPeers.swift").read_text()
-        guard = code.index("guard !hideSponsored")
-        self.assertLess(guard, code.index("Api.functions.contacts.getSponsoredPeers"))
-        self.assertIn("JerkgramSponsoredContentSettings.read(transaction: transaction)", code)
+        guard = code.index("guard !account.jerkgramPrivacy.hidesSponsoredContent")
+        request = code.index("Api.functions.contacts.getSponsoredPeers")
+        self.assertLess(guard, request)
+        self.assertGreater(code.index("account.postbox.transaction"), request)
 
     def test_native_settings_binds_to_the_selected_context(self):
         code = UI.read_text()

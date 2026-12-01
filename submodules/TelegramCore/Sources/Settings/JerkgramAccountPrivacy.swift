@@ -25,11 +25,15 @@ final class JerkgramAccountPrivacy {
     static let key = applicationSpecificPreferencesKey(0x4a48)
     private let state: Atomic<JerkgramPrivacyLifetime>
     private let changes: ValuePromise<JerkgramPrivacySettings?>
+    private let sponsoredChanges: ValuePromise<Bool>
     private let publishQueue = Queue(name: "JerkgramAccountPrivacy")
 
-    init(settings: JerkgramPrivacySettings) {
-        self.state = Atomic(value: JerkgramPrivacyLifetime(settings: settings))
+    init(settings: JerkgramPrivacySettings, hidesSponsoredContent: Bool = false) {
+        var state = JerkgramPrivacyLifetime(settings: settings)
+        state.hidesSponsoredContent = hidesSponsoredContent
+        self.state = Atomic(value: state)
         self.changes = ValuePromise(settings, ignoreRepeated: true)
+        self.sponsoredChanges = ValuePromise(hidesSponsoredContent, ignoreRepeated: true)
     }
 
     // Main-queue state, allocated on first use and released with the account.
@@ -59,6 +63,26 @@ final class JerkgramAccountPrivacy {
         return self.changes.get()
     }
 
+    var hidesSponsoredContent: Bool {
+        return self.state.with { $0.snapshot != nil && $0.hidesSponsoredContent }
+    }
+
+    var sponsoredSignal: Signal<Bool, NoError> {
+        return self.sponsoredChanges.get()
+    }
+
+    func didCommitSponsoredVisibility(_ hidden: Bool) {
+        _ = self.state.modify { state in
+            var state = state
+            if state.snapshot != nil { state.hidesSponsoredContent = hidden }
+            return state
+        }
+        self.publishQueue.async { [weak self] in
+            guard let self else { return }
+            self.sponsoredChanges.set(self.hidesSponsoredContent)
+        }
+    }
+
     func didCommit(_ settings: JerkgramPrivacySettings) {
         _ = self.state.modify { state in
             var state = state
@@ -79,6 +103,7 @@ final class JerkgramAccountPrivacy {
         }
         self.publishQueue.async { [weak self] in
             self?.changes.set(nil)
+            self?.sponsoredChanges.set(false)
         }
         Queue.mainQueue().async { [weak self] in
             self?.blockedPeersContext = nil
