@@ -1,0 +1,11 @@
+--- a/submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift
++++ b/submodules/ItemListUI/Sources/Items/ItemListSwitchItem.swift
+@@ -390,7 +390,7 @@
+             if let detail = item.detailTextItem {
+                 let detailNode = currentDetailTextNode ?? ItemListTextItemNode()
+                 let detailParams = ListViewItemLayoutParams(width: max(0.0, params.width - trailingControlWidth), leftInset: params.leftInset + (item.icon == nil ? 0.0 : 43.0), rightInset: params.rightInset, availableHeight: params.availableHeight, isStandalone: params.isStandalone)
+-                let (detailLayout, detailApply) = detailNode.asyncLayout()(detail, detailParams, ItemListNeighbors(top: .sameSection(false), bottom: .sameSection(false)))
++                let (detailLayout, detailApply) = detailNode.asyncLayout()(detail, detailParams, ItemListNeighbors(top: .sameSection(alwaysPlain: false), bottom: .sameSection(alwaysPlain: false)))
+                 // Replace this switch row's bottom title inset with the complete
+                 // original footer's own top/bottom insets and measured text.
+                 detailTextOrigin = topInset + 1.0 + titleLayout.size.height
