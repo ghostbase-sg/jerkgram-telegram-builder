@@ -174,3 +174,7 @@ Phase 5A–5D не приняты. Вход — `../FULL_ENGINEERING_REVIEW.md`.
 Выполнены локальные проверки stable IDs, scoped revisions, изменённых архивных и Safe Login сценариев и wiring sponsored. Swift source parser и `git diff --check` прошли. Добавлены XCTest на Postbox-диапазон и account-owned sponsored signal. iOS-компиляция, XCTest, замеры и приёмка на устройстве остаются открытыми. CI, signing workflow, Phase 5E и Settings 2 не менялись.
 
 Открытые риски до приёмки включают media eviction и orphan hardlinks, полностью удалённое окно, нативный импорт Build 183, срок автоотправки при длинном upload и sideload/entitlements. Следующее действие после отдельного разрешения — один release gate с текущим cache, затем проверки на iPhone по таблице.
+
+### Адресное исправление Glass observer
+
+`81580acf83` заменяет блоковые callbacks на selector-based NotificationCenter, с публикацией через main queue и снятием подписки при dispose. Swift 6.2.1 parser прошёл. JG-04 и JG-12 остаются частично открытыми. Сборка `9e8c929f1fb70a4b4b8aab7647dd748ae2f8435b` использует прежний workflow с восстановлением disk cache, `--keep_going` и артефактом компиляции до упаковки. [Run 46646838820](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46646838820)
