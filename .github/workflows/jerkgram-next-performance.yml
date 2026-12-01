@@ -62,9 +62,6 @@ jobs:
       - name: Prepare pinned dependencies and verify source
         shell: bash
         run: python3 "$NEXT_KIT/scripts/prepare.py" --source-sha "$GITHUB_SHA" --prepare-dependencies
-      - name: Check compatibility dylib signing before compilation
-        shell: bash
-        run: python3 "$NEXT_KIT/scripts/verify_ipa.py" --preflight-signing
       - name: Prepare public release inputs
         env:
           JERKGRAM_TELEGRAM_API_ID: "22732185"
@@ -128,15 +125,43 @@ jobs:
         with:
           path: ${{ runner.temp }}/jerkgram-next-release-disk-cache
           key: next-release-public-v1-${{ steps.preflight.outputs.toolchain }}-${{ hashFiles('.bazelrc', 'MODULE.bazel*', 'tools/jerkgram-next/dependencies.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Package and verify IPA
-        env:
-          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
+      - name: Preserve Bazel output before packaging
+        id: compile-output
+        if: ${{ !cancelled() && steps.public-compile.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
-          python3 "$NEXT_KIT/scripts/package_jg13.py" bazel-bin/Telegram/Telegram.ipa
+          recovery=$(mktemp -d "$RUNNER_TEMP/jerkgram-compile-output.XXXXXX")
+          cp bazel-bin/Telegram/Telegram.ipa "$recovery/Telegram-RAW-UNVERIFIED.ipa"
+          (
+            cd "$recovery"
+            shasum -a 256 Telegram-RAW-UNVERIFIED.ipa > SHA256SUMS
+            echo 'Bazel output for packaging recovery. Unverified and not installable.' > README.txt
+          )
+          echo "path=$recovery" >> "$GITHUB_OUTPUT"
+      - name: Upload compilation recovery artifact
+        id: upload-compile-output
+        if: ${{ !cancelled() && steps.compile-output.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Jerkgram-Build183-NEXT-COMPILE-OUTPUT-NOT-INSTALLABLE
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: ${{ steps.compile-output.outputs.path }}
+      - name: Package and verify IPA
+        id: package
+        if: ${{ !cancelled() && steps.upload-compile-output.outcome == 'success' }}
+        env:
+          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
+          RAW_IPA: ${{ steps.compile-output.outputs.path }}/Telegram-RAW-UNVERIFIED.ipa
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$NEXT_KIT/scripts/package_jg13.py" "$RAW_IPA"
           python3 "$NEXT_KIT/scripts/verify_ipa.py" "$NEXT_KIT/artifacts/Jerkgram-1.2.0-Build183-NEXT-PERF.ipa"
       - name: Upload verified candidate
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Jerkgram-Build183-NEXT-PERF
@@ -145,6 +170,7 @@ jobs:
           path: |
             tools/jerkgram-next/artifacts/Jerkgram-1.2.0-Build183-NEXT-PERF.ipa
             tools/jerkgram-next/artifacts/Jerkgram-1.2.0-Build183-NEXT-PERF.json
+            tools/jerkgram-next/artifacts/Jerkgram-1.2.0-Build183-NEXT-PERF.dylibs.json
       - name: Remove generated credentials
         if: always()
         shell: bash

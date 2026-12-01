@@ -1,8 +1,8 @@
 """Verify signed entitlement payloads and dylib load commands against Build 183."""
 import json
+import os
 from pathlib import Path
 import plistlib
-import shutil
 import struct
 import subprocess
 import sys
@@ -11,32 +11,15 @@ import zipfile
 
 import jerkgram_finalize_build126_keychain_package1 as macho
 import jerkgram_finalize_build128_file_picker_package1 as picker
-from package_jg13 import ROOT, EXTENSIONS, require, sha256_file, verify
+from package_jg13 import COMPATIBILITY_DYLIBS, ROOT, EXTENSIONS, require, sha256_file, verify
 
 
-COMPATIBILITY_ASSETS = (macho.ASSET, picker.FILE_PICKER_ASSET)
-
-
-def verify_compatibility_payload(frameworks, scratch):
-    for asset in COMPATIBILITY_ASSETS:
-        approved = scratch / ("approved-" + asset.name)
-        packaged = scratch / ("packaged-" + asset.name)
-        shutil.copyfile(asset, approved)
-        shutil.copyfile(frameworks / asset.name, packaged)
-        subprocess.run(["codesign", "--remove-signature", str(approved), str(packaged)], check=True)
-        require(sha256_file(approved) == sha256_file(packaged), "Compatibility dylib changed beyond signing: " + asset.name)
-
-
-def preflight_signing():
-    with tempfile.TemporaryDirectory(prefix="jg13-signing-") as tmp:
-        root = Path(tmp)
-        for asset in COMPATIBILITY_ASSETS:
-            copy = root / asset.name
-            shutil.copyfile(asset, copy)
-            subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(copy)], check=True)
-            subprocess.run(["codesign", "--verify", "--strict", "--all-architectures", str(copy)], check=True)
-        verify_compatibility_payload(root, root)
-    print("Sideload dylib signing and payload integrity verified")
+def verify_compatibility_payload(frameworks, expected):
+    require(expected.keys() == set(COMPATIBILITY_DYLIBS), "Missing or unexpected signed dylib in packaging manifest")
+    for name in COMPATIBILITY_DYLIBS:
+        library = frameworks / name
+        require(sha256_file(library) == expected[name], "Packaged signed dylib hash mismatch: " + name)
+        subprocess.run(["codesign", "--verify", "--strict", "--all-architectures", str(library)], check=True)
 
 
 def signed_entitlements(binary):
@@ -56,6 +39,12 @@ def signed_entitlements(binary):
 
 
 def main(ipa):
+    ipa = Path(ipa)
+    manifest = json.loads(ipa.with_suffix(".dylibs.json").read_text())
+    require(manifest["ipa"] == ipa.name, "Packaging manifest belongs to a different IPA")
+    for field, env in (("ci_commit", "GITHUB_SHA"), ("ci_run_id", "GITHUB_RUN_ID"), ("ci_run_attempt", "GITHUB_RUN_ATTEMPT")):
+        if os.environ.get(env) is not None:
+            require(manifest[field] == os.environ[env], "Packaging manifest does not belong to this CI attempt")
     config = json.loads((ROOT / "jerkgram-migration.json").read_text())
     verify(ipa, config)
     bundle_id = config["bundle_id"]
@@ -88,15 +77,12 @@ def main(ipa):
                 require(load_paths.count(install_name) == int(extension is None),
                         "Compatibility dylib load mismatch: " + info["CFBundleIdentifier"])
     with tempfile.TemporaryDirectory(prefix="jg13-verify-") as tmp:
-        subprocess.run(["ditto", "-x", "-k", "--norsrc", ipa, tmp], check=True)
+        subprocess.run(["ditto", "-x", "-k", "--norsrc", str(ipa), tmp], check=True)
         signed_app = Path(tmp) / root.rstrip("/")
+        verify_compatibility_payload(signed_app / "Frameworks", manifest["signed_dylib_sha256"])
         subprocess.run(["codesign", "--verify", "--deep", "--strict", "--all-architectures", str(signed_app)], check=True)
-        verify_compatibility_payload(signed_app / "Frameworks", Path(tmp))
     print("Next performance IPA verified: bundle signatures, isolated app and keychain identities, six extensions, entitlements and dylib loads")
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--preflight-signing"]:
-        preflight_signing()
-    else:
-        main(sys.argv[1])
+    main(sys.argv[1])

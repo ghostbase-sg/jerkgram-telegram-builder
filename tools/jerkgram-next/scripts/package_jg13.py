@@ -6,7 +6,6 @@ import json
 import os
 import plistlib
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +16,7 @@ import jerkgram_finalize_build128_file_picker_package1 as picker
 ROOT = Path(__file__).resolve().parents[1]
 PERFORMANCE_BUNDLE_ID = "com.jerkgram.ios.next"
 PACKAGED_API_HASH_KEY = "JerkgramTelegramAPIHash"
+COMPATIBILITY_DYLIBS = (keychain.ASSET.name, picker.FILE_PICKER_NAME)
 EXTENSIONS = {
     "BroadcastUploadExtension.appex": "BroadcastUpload",
     "IntentsExtension.appex": "SiriIntents",
@@ -71,14 +71,6 @@ def verify(ipa, config, expected_api_hash=None):
         require(main.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName") == "JerkgramGlassReveal", "Primary Jerkgram icon lost")
 
 
-def preserve_raw_ipa(compiled, out, artifact_name, config):
-    raw = out / (artifact_name + "-RAW-UNVERIFIED.ipa")
-    shutil.copy2(Path(compiled), raw)
-    raw_report = dict(config, ci_run_id=os.environ.get("GITHUB_RUN_ID"), ci_commit=os.environ.get("GITHUB_SHA"), ipa=raw.name, ipa_sha256=sha256_file(raw), status="RAW COMPILED IPA; PACKAGING AND VERIFICATION NOT PASSED")
-    raw.with_suffix(".json").write_text(json.dumps(raw_report, indent=2) + "\n")
-    return raw
-
-
 def main():
     config = json.loads((ROOT / "jerkgram-migration.json").read_text())
     api_hash = None
@@ -91,9 +83,7 @@ def main():
     if config.get('artifact_suffix'):
         artifact_name += '-' + config['artifact_suffix']
     ipa = out / (artifact_name + ".ipa")
-    # Keep an untouched compiled archive before any packaging mutates the candidate.
-    # Recovery is diagnostic only: it never bypasses verify() or marks a release valid.
-    raw = preserve_raw_ipa(Path(sys.argv[1]), out, artifact_name, config)
+    raw = Path(sys.argv[1])
     with tempfile.TemporaryDirectory(prefix="jg13-package-") as tmp:
         root = Path(tmp)
         subprocess.run(["ditto", "-x", "-k", "--norsrc", str(raw), str(root)], check=True)
@@ -104,7 +94,7 @@ def main():
         frameworks = app / "Frameworks"
         frameworks.mkdir(exist_ok=True)
         approved_dylibs = {
-            frameworks / "sideloadKeychainFix.dylib": keychain.approved_dylib(keychain.ASSET),
+            frameworks / keychain.ASSET.name: keychain.approved_dylib(keychain.ASSET),
             frameworks / picker.FILE_PICKER_NAME: picker.approved_file_picker().data,
         }
         executable = keychain.inject_load_dylib(app_executable.read_bytes(), keychain.INSTALL_NAME)
@@ -113,6 +103,7 @@ def main():
             path.write_bytes(data)
             path.chmod(0o755)
         signing = ["codesign", "--force", "--sign", "-", "--timestamp=none"]
+        signed_dylibs = {}
         for bundle in bundles:
             p = bundle / "Info.plist"
             data = plistlib.loads(p.read_bytes())
@@ -130,6 +121,9 @@ def main():
                 subprocess.run([*signing, str(framework)], check=True)
             for library in sorted(frameworks.glob("*.dylib")):
                 subprocess.run([*signing, str(library)], check=True)
+                if library in approved_dylibs:
+                    subprocess.run(["codesign", "--verify", "--strict", "--all-architectures", str(library)], check=True)
+                    signed_dylibs[library.name] = sha256_file(library)
             entitlements = {
                 "application-identifier": "C67CF9S4VU." + data["CFBundleIdentifier"],
                 "com.apple.security.application-groups": ["group." + config["bundle_id"]],
@@ -143,6 +137,16 @@ def main():
             ep = root / (bundle.name + ".entitlements.plist")
             ep.write_bytes(plistlib.dumps(entitlements))
             subprocess.run([*signing, "--generate-entitlement-der", "--entitlements", str(ep), str(bundle)], check=True)
+        require(signed_dylibs.keys() == set(COMPATIBILITY_DYLIBS), "Missing signed compatibility dylib")
+        # Keep the reference outside the IPA so verification uses the packager's signed inputs.
+        manifest = {
+            "ipa": ipa.name,
+            "ci_commit": os.environ.get("GITHUB_SHA"),
+            "ci_run_id": os.environ.get("GITHUB_RUN_ID"),
+            "ci_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+            "signed_dylib_sha256": signed_dylibs,
+        }
+        ipa.with_suffix(".dylibs.json").write_text(json.dumps(manifest, indent=2) + "\n")
         replacement = ipa.with_suffix(".tmp")
         replacement.unlink(missing_ok=True)
         subprocess.run(["ditto", "-c", "-k", "--keepParent", "--norsrc", str(root / "Payload"), str(replacement)], check=True)
