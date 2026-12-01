@@ -37,6 +37,7 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
     private let callScreen: PrivateCallScreen
     private var glassBackdropAllowed = false
     private var glassBackdropDisposable: Disposable?
+    private let glassSystemDisposable = MetaDisposable()
     private var glassBackdrop: UIImageView?
     private var callScreenState: PrivateCallScreen.State?
     
@@ -122,8 +123,9 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
         |> map { $0?[.mediaGlass] == true }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] enabled in
-            self?.glassBackdropAllowed = enabled
-            self?.update(transition: .immediate)
+            guard let self else { return }
+            self.glassBackdropAllowed = enabled
+            self.updateGlassObservation()
         })
 
         
@@ -305,6 +307,7 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
     
     deinit {
         self.glassBackdropDisposable?.dispose()
+        self.glassSystemDisposable.dispose()
         if let deviceOrientationObserver = self.deviceOrientationObserver {
             NotificationCenter.default.removeObserver(deviceOrientationObserver)
         }
@@ -815,13 +818,25 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
     
     override func didEnterHierarchy() {
         super.didEnterHierarchy()
-        self.update(transition: .immediate)
+        self.updateGlassObservation()
     }
 
     override func didExitHierarchy() {
         super.didExitHierarchy()
+        self.glassSystemDisposable.set(nil)
         self.glassBackdrop?.removeFromSuperview()
         self.glassBackdrop = nil
+    }
+
+    private func updateGlassObservation() {
+        if self.isInHierarchy && self.glassBackdropAllowed {
+            self.glassSystemDisposable.set(jerkgramMediaGlassSystemAvailability().start(next: { [weak self] _ in
+                self?.update(transition: .immediate)
+            }))
+        } else {
+            self.glassSystemDisposable.set(nil)
+            self.update(transition: .immediate)
+        }
     }
 
     private func updateCallGlass(state: PrivateCallScreen.State, size: CGSize) -> Bool {
