@@ -2077,7 +2077,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 guard case let .HistoryView(view, _, _, _, _, _, _) = update else { return nil }
                 var lower: Int32?
                 var upper: Int32?
-                for entry in view.entries where entry.message.id.namespace == Namespaces.Message.Cloud {
+                for entry in view.entries where entry.message.id.peerId == peer && entry.message.id.namespace == Namespaces.Message.Cloud {
                     let id = entry.message.id.id
                     lower = min(lower ?? id, id)
                     upper = max(upper ?? id, id)
