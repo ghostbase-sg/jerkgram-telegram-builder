@@ -89,11 +89,26 @@ func runArchiveMediaChecks() {
     precondition(!JerkgramArchiveMediaLimit.megabytes250.admits(11, retained: (250 * 1_048_576) - 10))
     precondition(JerkgramArchiveMediaLimit.megabytes250.admits(10, retained: (250 * 1_048_576) - 10))
 
-    let record = JerkgramArchivedMessage(namespace: 0, id: 7, thread: 18, sender: 3, kind: .deletion,
-        timestamp: 10, revision: nil, text: "retained", media: nil)
+    var record = JerkgramArchivedMessage(namespace: 0, id: 7, thread: 18, sender: 3, kind: .deletion,
+        timestamp: 10, revision: nil, text: "retained", media: "image/jpeg")
+    record.originalTimestamp = 4
+    record.originalStableId = 92
+    record.retainedFile = "41-0-7.jpg"
+    record.retainedBytes = 17
+    record.textEntities = Data([1, 2, 3])
     let encoded = try! JerkgramLegacyArchive.encode(record, account: 27, peer: 41, id: "synthetic-event")
     let decoded = try! JerkgramLegacyArchive.decode(encoded, account: 27)
     precondition(decoded.count == 1 && decoded[0].peer == 41 && decoded[0].record == record)
+    let edits = Data("""
+    {"schemaVersion":1,"accountPeerId":27,"chatPeerId":41,"eventId":"first","kind":"editedMessage","messageNamespace":0,"messageId":7,"observedAtMs":10001,"payload":{"previousText":"old"}}
+    {"schemaVersion":1,"accountPeerId":27,"chatPeerId":41,"eventId":"second","kind":"editedMessage","messageNamespace":0,"messageId":7,"observedAtMs":10002,"payload":{"previousText":"old"}}
+    """.utf8)
+    let importedEdits = try! JerkgramLegacyArchive.decode(edits, account: 27)
+    precondition(importedEdits.count == 2 && !importedEdits[0].record.matches(importedEdits[1].record))
+    for edit in importedEdits {
+        let roundTrip = try! JerkgramLegacyArchive.encode(edit.record, account: 27, peer: edit.peer, id: "local-key")
+        precondition(try! JerkgramLegacyArchive.decode(roundTrip, account: 27).first?.record == edit.record)
+    }
     let legacyDir = first.appendingPathComponent("ghostbase-deleted-media/41_0_7", isDirectory: true)
     try! fm.createDirectory(at: legacyDir, withIntermediateDirectories: true)
     try! bytes.write(to: legacyDir.appendingPathComponent("picture.jpg"))

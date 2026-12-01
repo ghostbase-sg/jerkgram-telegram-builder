@@ -12,6 +12,7 @@ import TelegramCore
 import TelegramPresentationData
 import TelegramStringFormatting
 import PresentationDataUtils
+import TextFormat
 
 extension ChatControllerImpl {
     func openJerkgramDeletedMessages(peerId: PeerId, before: Data? = nil) {
@@ -106,11 +107,16 @@ extension ChatControllerImpl {
         if self.context.account.jerkgramQuotesDeletedMessages, !record.text.isEmpty {
             actions.append(TextAlertAction(type: .genericAction, title: russian ? "Цитировать" : "Quote in composer", action: { [weak self] in
                 guard let self, self.chatLocation.peerId == peerId, self.context.account.jerkgramQuotesDeletedMessages else { return }
+                let input = self.presentationInterfaceState.interfaceState.effectiveInputState.inputText
+                guard let quote = record.portableReplySuffix(draftUTF16Length: input.length, maximumUTF16: 4096) else {
+                    self.present(textAlertController(context: self.context, title: nil,
+                        text: russian ? "В черновике не осталось места для цитаты." : "The draft has no room for a quote.",
+                        actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root))
+                    return
+                }
                 self.updateChatPresentationInterfaceState(interactive: true, saveInterfaceState: true) { state in
                     let draft = NSMutableAttributedString(attributedString: state.interfaceState.effectiveInputState.inputText)
-                    let quote = (draft.length == 0 ? "" : "\n\n") + "↪ " + String(record.text.prefix(160))
-                    guard draft.length + quote.utf16.count <= 4096 else { return state }
-                    draft.append(NSAttributedString(string: quote))
+                    draft.append(chatInputStateStringWithAppliedEntities(quote.text, entities: quote.entities))
                     return state.updatedInterfaceState { $0.withUpdatedEffectiveInputState(ChatTextInputState(inputText: draft)) }
                 }
             }))
