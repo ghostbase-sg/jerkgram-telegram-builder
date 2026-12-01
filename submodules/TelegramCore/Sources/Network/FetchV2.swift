@@ -841,17 +841,14 @@ private final class FetchImpl {
                              strongSelf.resourceReference = .empty
                              }*/
                             
-                            let isDatacenter: Bool
-                            if case .datacenter = fetchLocation { isDatacenter = true } else { isDatacenter = false }
-                            let partSize = isDatacenter ? self.defaultPartSize : self.cdnPartSize
                             self.state = .fetching(FetchingState(
                                 fetchLocation: fetchLocation,
-                                partSize: partSize,
+                                partSize: self.defaultPartSize,
                                 minPartSize: 4 * 1024,
-                                maxPartSize: partSize,
+                                maxPartSize: self.defaultPartSize,
                                 partAlignment: 4 * 1024,
                                 partDivision: 1 * 1024 * 1024,
-                                maxPendingParts: isDatacenter ? self.masterPendingParts : self.cdnPendingParts,
+                                maxPendingParts: self.masterPendingParts,
                                 decryptionState: nil
                             ))
                             

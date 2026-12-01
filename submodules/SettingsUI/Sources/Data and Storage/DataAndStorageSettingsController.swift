@@ -227,7 +227,7 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
             case let .localBalance(currency, _):
                 return currency == .stars ? 90 : 91
             case let .jerkgramPrivacy(index, _, _, _):
-                return 41 + index
+                return 41 + Int32(index)
         }
     }
     
