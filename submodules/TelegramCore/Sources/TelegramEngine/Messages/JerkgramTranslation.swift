@@ -45,19 +45,31 @@ public extension Account {
         case .native, .unavailable:
             return .fail(.generic)
         }
-        return Signal { subscriber in
-            guard self.jerkgramPrivacy.translationPolicy.1 == revision else {
-                subscriber.putError(.generic)
-                return EmptyDisposable
-            }
-            return result.start(next: { value in
-                if self.jerkgramPrivacy.translationPolicy.1 == revision {
-                    subscriber.putNext(value)
+        return translateWithPolicy(result, account: self, revision: revision)
+    }
+}
+
+private func translateWithPolicy<T>(_ signal: Signal<T, TranslationError>, account: Account, revision: UInt64) -> Signal<T, TranslationError> {
+    return Signal { subscriber in
+        let disposables = DisposableSet()
+        disposables.add((account.jerkgramPrivacySettings
+        |> filter { _ in account.jerkgramPrivacy.translationPolicy.1 != revision }
+        |> take(1)).start(next: { _ in
+            subscriber.putError(.generic)
+            disposables.dispose()
+        }))
+        if account.jerkgramPrivacy.translationPolicy.1 == revision {
+            disposables.add(signal.start(next: { value in
+                if account.jerkgramPrivacy.translationPolicy.1 == revision { subscriber.putNext(value) }
+            }, error: subscriber.putError, completed: {
+                if account.jerkgramPrivacy.translationPolicy.1 == revision {
+                    subscriber.putCompletion()
                 } else {
                     subscriber.putError(.generic)
                 }
-            }, error: subscriber.putError, completed: subscriber.putCompletion)
+            }))
         }
+        return disposables
     }
 }
 
@@ -201,10 +213,11 @@ func _internal_translateJerkgramMessages(account: Account, messageIds: [MessageI
                 guard account.jerkgramPrivacy.translationPolicy.1 == revision else { return .fail(.generic) }
                 guard index < batches.count else { return process(end, complete: complete) }
                 return translateBatch(batches[index])
+                |> `catch` { _ -> Signal<Bool, TranslationError> in .single(false) }
                 |> mapToSignal { committed in send(index + 1, complete: complete && committed) }
             }
             return send(0, complete: complete)
         }
     }
-    return process(0, complete: true)
+    return translateWithPolicy(process(0, complete: true), account: account, revision: revision)
 }
