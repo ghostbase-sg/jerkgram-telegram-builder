@@ -190,7 +190,7 @@ public extension Account {
             guard settings != previous else { return }
             let committed = settings
             JerkgramAccountPrivacy.write(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing, settings: settings)
-            transaction.afterCommit { [weak privacy] in privacy?.didCommit(committed) }
+            transaction.afterCommit { [weak owner = privacy] in owner?.didCommit(committed) }
         }
         |> ignoreValues
     }

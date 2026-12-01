@@ -2192,7 +2192,23 @@ public final class AccountViewTracker {
     public func aroundMessageOfInterestHistoryViewForLocation(_ chatLocation: ChatLocationInput, ignoreMessagesInTimestampRange: ClosedRange<Int32>? = nil, ignoreMessageIds: Set<MessageId> = Set(), count: Int, trackHoles: Bool = true, tag: HistoryViewInputTag? = nil, appendMessagesFromTheSameGroup: Bool = false, orderStatistics: MessageHistoryViewOrderStatistics = [], additionalData: [AdditionalMessageHistoryViewData] = [], useRootInterfaceStateForThread: Bool = false) -> Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError> {
         if let account = self.account {
             if account.isJerkgramBot && chatLocation.threadId == nil {
-                let local = account.postbox.aroundMessageHistoryViewForLocation(chatLocation, ignoreMessagesInTimestampRange: ignoreMessagesInTimestampRange, ignoreMessageIds: ignoreMessageIds, anchor: .upperBound, count: count, trackHoles: false, clipHoles: false, fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [Namespaces.Message.Cloud], tag: tag, appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup, namespaces: .not(Namespaces.Message.allNonRegular), orderStatistics: orderStatistics, additionalData: wrappedHistoryViewAdditionalData(chatLocation: chatLocation, additionalData: additionalData), useRootInterfaceStateForThread: useRootInterfaceStateForThread)
+                let local = account.postbox.aroundMessageHistoryViewForLocation(
+                    chatLocation,
+                    anchor: .upperBound,
+                    ignoreMessagesInTimestampRange: ignoreMessagesInTimestampRange,
+                    ignoreMessageIds: ignoreMessageIds,
+                    count: count,
+                    trackHoles: false,
+                    clipHoles: false,
+                    fixedCombinedReadStates: nil,
+                    topTaggedMessageIdNamespaces: [Namespaces.Message.Cloud],
+                    tag: tag,
+                    appendMessagesFromTheSameGroup: appendMessagesFromTheSameGroup,
+                    namespaces: .not(Namespaces.Message.allNonRegular),
+                    orderStatistics: orderStatistics,
+                    additionalData: wrappedHistoryViewAdditionalData(chatLocation: chatLocation, additionalData: additionalData),
+                    useRootInterfaceStateForThread: useRootInterfaceStateForThread
+                )
                 return wrappedMessageHistorySignal(chatLocation: chatLocation, signal: local, fixedCombinedReadStates: nil, addHoleIfNeeded: false)
             }
             let signal: Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError>
