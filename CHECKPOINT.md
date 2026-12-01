@@ -124,3 +124,13 @@ Run завершился на компиляции Postbox. Удалены се�
 По отдельному разрешению запущен один Performance Gate на `next/reconstruction-performance`. Run `46570793348`, попытка 1, при регистрации `in_progress`. SHA CI `0bb299c27291995c59266dc6dda737d420f7a5bf` — пустой коммит с маркером запуска. Дерево Git совпадает с исправленным `222693bfaf66e3c8cd844e281360a81ae02c7192`. [GitHub Actions](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46570793348)
 
 Оставлены прежние Xcode 27.1, Bazel 9.2.0, ARM64 release `-c opt`, Build 183 и изоляция `com.jerkgram.ios.next`. Дополнительные probes не запускались. Результат компиляции и артефакт ожидаются.
+
+### Исправление TelegramCore и следующий Performance Gate
+
+Полный лог run `46570793348` подтвердил шесть ошибок Swift в `//submodules/TelegramCore:TelegramCore`. Три относятся к типам значений в цепочке авторизации бота, две к владению объектами в отложенных callbacks, одна к порядку аргументов публичного API Postbox. Сборка остановилась до упаковки. [Лог сборки](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46570793348)
+
+Исправления синхронизированы с `next/reconstruction` в `854308eafedbbcf5cb8a66b671648b0ce791a123`. Авторизация продолжает работу с аккаунтом, который вернул импорт, включая перенос в другой DC, и повторно проверяет текущую сессию перед активацией. Публикация privacy и обновление blocklist происходят после commit. Отложенное обновление в main queue пропускается, если владелец освобождён или его сессия закрыта. Вызов истории бота использует порядок аргументов публичного API без изменения обработки дыр.
+
+Swift 6.2.1 на Linux прошёл 8 адресных сценариев на синтетических заменах зависимостей с `-warnings-as-errors` и синтаксический разбор четырёх изменённых файлов. Проверены YAML и Bash workflow. Для сборки добавлен `--keep_going`. Общий compile cache probes не подключён: он рассчитан на debug simulator, а release BuildConfig встраивает Telegram API hash в скомпилированные результаты.
+
+Запущен один Performance Gate на `next/reconstruction-performance` с SHA `881347154e366e521cc5a404d74eca01f04da3a4`. Run `46589918558`, попытка 1, при регистрации `in_progress`. Сохранены release-конфигурация и изоляция приложения. Следующий шаг — проверить итог компиляции и, при наличии IPA, провести сценарий проверки на iPhone. Phase 5E остаётся приостановленной. [GitHub Actions](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46589918558)
