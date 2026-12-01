@@ -16,20 +16,37 @@ import Photos
 import TextFormat
 import WalletContext
 
-public func jerkgramMediaGlassSystemAvailability() -> Signal<Bool, NoError> {
-    return Signal<Bool, NoError> { subscriber in
+private final class MediaGlassSystemObserver: NSObject {
+    private let emit: (Bool) -> Void
+
+    init(emit: @escaping (Bool) -> Void) {
+        self.emit = emit
+        super.init()
         let center = NotificationCenter.default
-        func update() {
-            subscriber.putNext(!ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceTransparencyEnabled)
-        }
-        let power = center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in update() }
-        let transparency = center.addObserver(forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main) { _ in update() }
-        update()
-        return ActionDisposable {
-            center.removeObserver(power)
-            center.removeObserver(transparency)
+        center.addObserver(self, selector: #selector(self.systemSettingsChanged(_:)), name: .NSProcessInfoPowerStateDidChange, object: nil)
+        center.addObserver(self, selector: #selector(self.systemSettingsChanged(_:)), name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+        self.publish()
+    }
+
+    @objc private func systemSettingsChanged(_ notification: Notification) {
+        Queue.mainQueue().async { [weak self] in
+            self?.publish()
         }
     }
+
+    private func publish() {
+        self.emit(!ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceTransparencyEnabled)
+    }
+}
+
+public func jerkgramMediaGlassSystemAvailability() -> Signal<Bool, NoError> {
+    return Signal<Bool, NoError> { subscriber in
+        let observer = MediaGlassSystemObserver(emit: subscriber.putNext)
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+    |> runOn(Queue.mainQueue())
     |> distinctUntilChanged
 }
 
