@@ -38,7 +38,9 @@ final class LocalSavedTagsDelivery {
         if DispatchQueue.getSpecific(key: self.key) != nil { return body() }
         return self.queue.sync(execute: body)
     }
-    func async(_ body: @escaping () -> Void) { self.queue.async(execute: body) }
+    func async(_ body: @escaping () -> Void) {
+        self.queue.async(execute: DispatchWorkItem(block: body))
+    }
 }
 
 // Create only for an active Saved Messages surface. Cold operations run on

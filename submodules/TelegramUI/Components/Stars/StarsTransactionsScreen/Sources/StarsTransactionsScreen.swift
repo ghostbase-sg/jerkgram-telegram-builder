@@ -394,13 +394,18 @@ final class StarsTransactionsScreenComponent: Component {
             let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
             
             if self.stateDisposable == nil {
-                let visualBalances = component.starsContext.ton || component.starsContext !== component.context.starsContext ? Signal<JerkgramVisualBalances, NoError>.single(JerkgramVisualBalances()) : component.context.account.jerkgramVisualBalances
-                self.stateDisposable = combineLatest(queue: .mainQueue(), component.starsContext.state, visualBalances).start(next: { [weak self] state, visual in
+                let visualBalance: Signal<StarsAmount?, NoError>
+                if component.starsContext.ton || component.starsContext !== component.context.starsContext {
+                    visualBalance = .single(nil)
+                } else {
+                    visualBalance = component.context.account.jerkgramVisualBalances |> map { $0.displayedStars }
+                }
+                self.stateDisposable = combineLatest(queue: .mainQueue(), component.starsContext.state, visualBalance).start(next: { [weak self] state, displayedBalance in
                     guard let self else {
                         return
                     }
                     self.starsState = state
-                    self.visualBalance = visual.displayedStars
+                    self.visualBalance = displayedBalance
                     
                     if !self.isUpdating {
                         self.state?.updated()

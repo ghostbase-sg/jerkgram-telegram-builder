@@ -43,7 +43,8 @@ public final class Transaction {
         self.postbox?.addAfterCommitAction(f)
     }
     
-    // BEGIN LOCAL SAVED TAGS TRANSACTION API
+    // TelegramCore authorizes feature access before calling these storage operations.
+    // The table validates the stored owner and message IDs for every operation.
     private func localSavedTagsRead<T>(_ body: (LocalSavedTagsTable) throws -> T) -> Result<T, LocalSavedTagsError> {
         assert(self.queue.isCurrent()); assert(!self.disposed)
         guard let postbox = self.postbox else { return .failure(.unavailable) }
@@ -68,31 +69,24 @@ public final class Transaction {
         }
     }
     public func localSavedTagsCatalogue(selfPeerId: PeerId) -> Result<LocalSavedTagsCatalogue, LocalSavedTagsError> {
-        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
         return localSavedTagsRead { try $0.catalogue(selfPeerId: selfPeerId) }
     }
     public func localSavedTagsForMessage(selfPeerId: PeerId, messageId: MessageId) -> Result<[String], LocalSavedTagsError> {
-        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
         return localSavedTagsRead { try $0.tags(selfPeerId: selfPeerId, messageId: messageId) }
     }
     public func localSavedTagsPage(selfPeerId: PeerId, tagId: String, cursor: LocalSavedTagsCursor?, direction: LocalSavedTagsDirection, limit: Int = 45) -> Result<LocalSavedTagsPage, LocalSavedTagsError> {
-        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
         return localSavedTagsRead { try $0.page(selfPeerId: selfPeerId, tagId: tagId, cursor: cursor, direction: direction, limit: limit) }
     }
     public func createLocalSavedTag(selfPeerId: PeerId, name: String) -> Result<LocalSavedTag, LocalSavedTagsError> {
-        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
         return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.create(selfPeerId: selfPeerId, name: name) }
     }
     public func renameLocalSavedTag(selfPeerId: PeerId, tagId: String, name: String) -> Result<Int64, LocalSavedTagsError> {
-        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
         return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.rename(selfPeerId: selfPeerId, tagId: tagId, name: name) }
     }
     public func deleteLocalSavedTag(selfPeerId: PeerId, tagId: String) -> Result<Int64, LocalSavedTagsError> {
-        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
         return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.delete(selfPeerId: selfPeerId, tagId: tagId) }
     }
     public func setLocalSavedTag(selfPeerId: PeerId, tagId: String, messages: [LocalSavedTagMessage], assigned: Bool) -> Result<Int64, LocalSavedTagsError> {
-        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
         return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.set(selfPeerId: selfPeerId, tagId: tagId, messages: messages, assigned: assigned) }
     }
     public func updateLocalSavedTagsMetadata(selfPeerId: PeerId, messages: [LocalSavedTagMessage]) -> Result<Int64, LocalSavedTagsError> {
@@ -109,7 +103,6 @@ public final class Transaction {
     public func removeLocalSavedTagsRange(selfPeerId: PeerId, scope: LocalSavedTagsDeletionScope) -> Result<Int64, LocalSavedTagsError> {
         localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.removeRange(selfPeerId: selfPeerId, scope: scope) }
     }
-    // END LOCAL SAVED TAGS TRANSACTION API
 
     public func keychainEntryForKey(_ key: String) -> Data? {
         assert(self.queue.isCurrent())
