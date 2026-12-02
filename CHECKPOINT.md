@@ -232,3 +232,11 @@ Runtime `52211eac1241ae06c453ef2d061794a4249d1e93`. Замечания E-01–E-
 Локально прошли 16/16 XCTest с production Postbox codec, Swift parser для 15 файлов и ограниченный SwiftSignalKit type-check SettingsUI с UIKit fixtures. CI, iOS-компиляция и тесты устройства для нового SHA не выполнялись. Контрольная IPA остаётся `450764f783faa2ab8839ebbdbda6a1dbb91e4c26`.
 
 Далее в S09–S11/S17 проверить видео-выходы в нативном playback, локальный emoji status и expiry, включая владение при показе и уходе. Остаются device gate, Visual Parity, app icons и остальные поверхности в [Backlog](BACKLOG.md) и [матрице](FUNCTIONAL_PARITY_MATRIX.md). Settings 2, upstream 13.5 и Time Machine вне текущего среза.
+
+### Phase 5E — E-08–E-13, локальный статус и lifecycle аватара
+
+Runtime `d994e9061305538620e4e57456753a9551fc23b9` и `aa19e4b3cf02caa4e3aa0ce85514b29010662890`. Аватар доставляет пару из одной эмиссии и отменяет прошлый ресурс. Поздние callbacks видео проверяют идентичность владельца. Локальные цвета патчат только выбранные поля и отключаются с сохранением значений. Локальный emoji status с expiry применяется в своём PeerInfo и корневом заголовке списка чатов. Материал cover в Low Power Mode использует подготовленный кадр 128×128.
+
+Локально прошли 18/18 XCTest с production Postbox codec и отдельный XCTest таймера с production SwiftSignalKit. Swift parser прошёл 21 файл, SettingsUI прошёл host type-check с UIKit fixtures. Новый lifecycle-тест ImageNode включён в DisplayTestsLib и ожидает iOS. Device Baseline `450764f783faa2ab8839ebbdbda6a1dbb91e4c26` сохранена. CI и IPA не запускались.
+
+Открыты непрерывное полотно профиля, дополнительные video outputs, остальные поверхности Glass и потребители локального оформления. Следующий видеосрез должен доказать одну decoder session при одновременном показе через post-decode выдачу кадра. [Ревью E-08–E-13](docs/jerkgram-next/phase-5e-profile-continuity.md) · [Backlog](BACKLOG.md) · [Матрица](FUNCTIONAL_PARITY_MATRIX.md).
