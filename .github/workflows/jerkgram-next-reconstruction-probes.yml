@@ -13,7 +13,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       PYTHONDONTWRITEBYTECODE: "1"
-      JERKGRAM_PROBE_TEST_FILTER: JerkgramSponsoredContentTests,JerkgramAccountPrivacyTests
+      JERKGRAM_PROBE_TEST_FILTER: JerkgramSponsoredContentTests,JerkgramAccountPrivacyTests,JerkgramPostboxPersistenceTests
     steps:
       - name: Preflight runner, Xcode SDK and XCTest simulator
         timeout-minutes: 6
@@ -129,7 +129,7 @@ jobs:
           set -euo pipefail
           bazel=(build-input/bazel-9.2.0-darwin-arm64 --nosystem_rc --nohome_rc "--output_user_root=$RUNNER_TEMP/jerkgram-next-probes-bazel")
           "${bazel[@]}" query 'set(//submodules/TelegramCore:TelegramCore //submodules/TelegramCore:TelegramCoreTests //submodules/SettingsUI:SettingsUI //submodules/TelegramUI:TelegramUI)'
-          for filename in JerkgramSponsoredContentTests.swift JerkgramAccountPrivacyTests.swift; do
+          for filename in JerkgramSponsoredContentTests.swift JerkgramAccountPrivacyTests.swift JerkgramPostboxPersistenceTests.swift StateSync/StateSyncFixture.swift; do
             source="//submodules/TelegramCore:Tests/$filename"
             members=$("${bazel[@]}" query "labels(srcs, //submodules/TelegramCore:TelegramCoreTestsLib) intersect $source" --output=label)
             test "$members" = "$source"
@@ -241,7 +241,9 @@ jobs:
             JerkgramSponsoredContentTests/testPaidContentAndRecommendationsAreDifferent \
             JerkgramSponsoredContentTests/testReopeningTypedPreferenceDoesNotChangeAnUnconfiguredAccount \
             JerkgramAccountPrivacyTests/testCommittedSettingsReachOnlyTheirAccount \
-            JerkgramAccountPrivacyTests/testClosedOwnerRejectsDelayedCommitAndNewOwnerStartsFresh; do
+            JerkgramAccountPrivacyTests/testClosedOwnerRejectsDelayedCommitAndNewOwnerStartsFresh \
+            JerkgramPostboxPersistenceTests/testAuthorizedBootstrapCommitsSafeLoginForTheMatchingAccount \
+            JerkgramPostboxPersistenceTests/testLegacyMigrationIsCommittedOnceAndSupplementaryBootstrapDoesNotWrite; do
             suite=${test_case%/*}
             method=${test_case#*/}
             if ! grep -Ei "test case .*${suite}.*${method}.* passed" "$RUNNER_TEMP/jerkgram-next-xctest.log"; then

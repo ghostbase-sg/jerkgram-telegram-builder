@@ -16,23 +16,6 @@ struct JerkgramFolderProposalToken {
     }
 }
 
-struct JerkgramDefaultFolderOrder: Codable, Equatable {
-    // Preserve the Build 183 preference key and Codable representation.
-    static let key: ValueBoxKey = {
-        let key = ValueBoxKey(length: 4)
-        key.setInt32(0, value: 0x4A470001)
-        return key
-    }()
-
-    let ids: [Int32]
-    init(ids: [Int32]) { self.ids = JerkgramFolderOrder.bounded(ids) }
-    private enum CodingKeys: String, CodingKey { case ids }
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let ids = try container.decode([Int32].self, forKey: .ids)
-        self.init(ids: ids)
-    }
-}
 // END JERKGRAM DEFAULT FOLDER FOUNDATION
 
 public struct ChatListFilterPeerCategories: OptionSet, Hashable {
@@ -1203,7 +1186,7 @@ private func jerkgramChatListFilterSnapshot(postbox: Postbox, policy: (enabled: 
     guard active else {
         return JerkgramChatListFilterSnapshot(filters: native, nativeFilters: native, isPremium: premium, limits: limits, allowedIds: [], localReady: !policy.enabled || premium != nil, policyEnabled: policy.enabled, configuredDefaultId: 0, generation: policy.generation, localActive: false, defaultMissing: false, proposal: nil)
     }
-    let saved = preferences.values[JerkgramDefaultFolderOrder.key]?.get(JerkgramDefaultFolderOrder.self)?.ids ?? [0]
+    let saved = JerkgramDefaultFolderOrder.read(preferences.values[JerkgramDefaultFolderOrder.key])?.ids ?? [0]
     let limit = max(0, Int(limits.maxFoldersCount))
     let allowed = Set(native.lazy.filter { $0.id != 0 }.prefix(limit).map { $0.id })
     let nativeIds = native.map { $0.id }
@@ -1242,7 +1225,7 @@ func _internal_updateJerkgramChatListFilterOrder(account: Account, ids: [Int32],
 
 private func jerkgramPruneDefaultFolderOrder(transaction: Transaction, old: [ChatListFilter], new: [ChatListFilter]) {
     guard !Set(old.map { $0.id }).subtracting(new.map { $0.id }).isEmpty,
-          let saved = transaction.getPreferencesEntry(key: JerkgramDefaultFolderOrder.key)?.get(JerkgramDefaultFolderOrder.self) else { return }
+          let saved = JerkgramDefaultFolderOrder.read(transaction.getPreferencesEntry(key: JerkgramDefaultFolderOrder.key)) else { return }
     let ids = JerkgramFolderOrder.pruned(saved: saved.ids, old: old.map { $0.id }, new: new.map { $0.id })
     if ids != saved.ids {
         transaction.updatePreferencesEntry(key: JerkgramDefaultFolderOrder.key, { _ in PreferencesEntry(JerkgramDefaultFolderOrder(ids: ids)) })

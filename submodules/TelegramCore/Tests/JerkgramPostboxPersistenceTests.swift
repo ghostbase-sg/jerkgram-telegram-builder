@@ -44,29 +44,89 @@ final class JerkgramPostboxPersistenceTests: XCTestCase {
     }
 
     func testAuthorizedBootstrapCommitsSafeLoginForTheMatchingAccount() throws {
-        let fixture = try StateSyncFixture(name: "jerkgram-privacy-bootstrap")
-        let recordId = AccountRecordId(rawValue: 31)
+        let first = try StateSyncFixture(name: "jerkgram-privacy-bootstrap")
+        let second = try StateSyncFixture(name: "jerkgram-privacy-other-account")
+        let account = AccountRecordId(rawValue: 31)
+        let otherAccount = AccountRecordId(rawValue: 32)
         let peer = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(72))
-        let bootstrapped = try XCTUnwrap(fixture.transaction { transaction in
-            transaction.updatePreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key, { _ in
-                PreferencesEntry(JerkgramPreAuthorizationPrivacy(recordId: recordId.int64, safeLogin: true, testing: true))
-            })
-            return JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: recordId, peerId: peer, testing: true, supplementary: false)
-        })
-        XCTAssertEqual(bootstrapped, JerkgramPrivacySettings.safeLogin(enabled: true))
+        let otherPeer = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(73))
 
-        let result = try XCTUnwrap(fixture.transaction { transaction in
-            return (
-                JerkgramAccountPrivacy.read(transaction: transaction, recordId: recordId, peerId: peer, testing: true),
-                JerkgramAccountPrivacy.read(transaction: transaction, recordId: AccountRecordId(rawValue: 32), peerId: peer, testing: true),
-                JerkgramAccountPrivacy.read(transaction: transaction, recordId: recordId, peerId: peer, testing: false),
-                transaction.getPreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key)
-            )
+        for enabled in [true, false] {
+            let bootstrapped = try XCTUnwrap(first.transaction { transaction in
+                transaction.updatePreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key, { _ in
+                    PreferencesEntry(JerkgramPreAuthorizationPrivacy(recordId: account.int64, safeLogin: enabled, testing: true))
+                })
+                return JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: account, peerId: peer, testing: true, supplementary: false)
+            })
+            XCTAssertEqual(bootstrapped, JerkgramPrivacySettings.safeLogin(enabled: enabled))
+
+            let switched = try XCTUnwrap(second.transaction { transaction in
+                return JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: otherAccount, peerId: otherPeer, testing: true, supplementary: false)
+            })
+            XCTAssertEqual(switched, JerkgramPrivacySettings())
+
+            let reopened = try XCTUnwrap(first.transaction { transaction in
+                return (
+                    JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: account, peerId: peer, testing: true, supplementary: false),
+                    JerkgramAccountPrivacy.read(transaction: transaction, recordId: otherAccount, peerId: peer, testing: true),
+                    JerkgramAccountPrivacy.read(transaction: transaction, recordId: account, peerId: otherPeer, testing: true),
+                    JerkgramAccountPrivacy.read(transaction: transaction, recordId: account, peerId: peer, testing: false),
+                    transaction.getPreferencesEntry(key: JerkgramPreAuthorizationPrivacy.key)
+                )
+            })
+            XCTAssertEqual(reopened.0, bootstrapped)
+            XCTAssertNil(reopened.1)
+            XCTAssertNil(reopened.2)
+            XCTAssertNil(reopened.3)
+            XCTAssertNil(reopened.4)
+        }
+    }
+
+    func testLegacyMigrationIsCommittedOnceAndSupplementaryBootstrapDoesNotWrite() throws {
+        let fixture = try StateSyncFixture(name: "jerkgram-privacy-migration")
+        let suite = "jerkgram-privacy-migration-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let account = AccountRecordId(rawValue: 31)
+        let peer = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(72))
+        let prefix = "jerkgram.account.\(peer.toInt64()).setting.jerkgram."
+        defaults.set(false, forKey: prefix + JerkgramPrivacySetting.archiveDeleted.rawValue)
+        defaults.set(true, forKey: prefix + JerkgramPrivacySetting.localPremium.rawValue)
+        defaults.set(false, forKey: prefix + JerkgramPrivacySetting.mediaGlass.rawValue)
+        defaults.set("maximum", forKey: prefix + "DownloadBoost.Mode")
+
+        let initial = StoredJerkgramPrivacy(recordId: account.int64, peerId: peer.toInt64(), testing: false,
+            settings: .safeLogin(enabled: true), archivePreferencesMigrated: nil, productPreferencesMigrated: nil, mediaSettingsMigrated: nil)
+        let supplementary = try XCTUnwrap(fixture.transaction { transaction in
+            transaction.updatePreferencesEntry(key: JerkgramAccountPrivacy.key, { _ in PreferencesEntry(initial) })
+            let settings = JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: account, peerId: peer, testing: false, supplementary: true, legacyDefaults: defaults)
+            return (settings, transaction.getPreferencesEntry(key: JerkgramAccountPrivacy.key))
         })
-        XCTAssertEqual(result.0, bootstrapped)
-        XCTAssertNil(result.1)
-        XCTAssertNil(result.2)
-        XCTAssertNil(result.3)
+        XCTAssertEqual(supplementary.0, initial.settings)
+        XCTAssertEqual(supplementary.1, PreferencesEntry(initial))
+
+        let migrated = try XCTUnwrap(fixture.transaction { transaction in
+            JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: account, peerId: peer, testing: false, supplementary: false, legacyDefaults: defaults)
+        })
+        XCTAssertTrue(migrated[.readMessages])
+        XCTAssertFalse(migrated[.archiveDeleted])
+        XCTAssertTrue(migrated[.localPremium])
+        XCTAssertFalse(migrated[.mediaGlass])
+        XCTAssertEqual(migrated.downloadBoost, .maximum)
+        defaults.removePersistentDomain(forName: suite)
+        defaults.set(true, forKey: prefix + JerkgramPrivacySetting.archiveDeleted.rawValue)
+        defaults.set("off", forKey: prefix + "DownloadBoost.Mode")
+
+        let reopened = try XCTUnwrap(fixture.transaction { transaction in
+            let snapshot = JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: account, peerId: peer, testing: false, supplementary: false, legacyDefaults: defaults)
+            let stored = transaction.getPreferencesEntry(key: JerkgramAccountPrivacy.key)?.get(StoredJerkgramPrivacy.self)
+            return (snapshot, stored)
+        })
+        XCTAssertEqual(reopened.0, migrated)
+        XCTAssertEqual(reopened.1?.settings, migrated)
+        XCTAssertEqual(reopened.1?.archivePreferencesMigrated, true)
+        XCTAssertEqual(reopened.1?.productPreferencesMigrated, true)
+        XCTAssertEqual(reopened.1?.mediaSettingsMigrated, true)
     }
 
     func testArchiveRetentionRoundTripsPerChatOverrides() throws {
@@ -105,8 +165,26 @@ final class JerkgramPostboxPersistenceTests: XCTestCase {
     func testDefaultFolderOrderReadsExistingKeyedArray() throws {
         struct OldOrder: Encodable { let ids: [Int32] }
         let entry = try XCTUnwrap(PreferencesEntry(OldOrder(ids: [8, 0, 7, 8])))
-        XCTAssertEqual(entry.get(JerkgramDefaultFolderOrder.self)?.ids, [8, 0, 7])
-        let updated = JerkgramDefaultFolderOrder(ids: [0, 1, 7])
-        XCTAssertEqual(PreferencesEntry(updated)?.get(JerkgramDefaultFolderOrder.self), updated)
+        XCTAssertEqual(JerkgramDefaultFolderOrder.read(entry)?.ids, [8, 0, 7])
+        let updated = JerkgramDefaultFolderOrder(ids: Array(0..<256))
+        XCTAssertEqual(JerkgramDefaultFolderOrder.read(PreferencesEntry(updated)), updated)
+    }
+
+    func testDefaultFolderOrderRejectsCorruptEnvelopesBeforeDecoding() throws {
+        struct OldOrder: Encodable { let ids: [Int32] }
+        let oversized = try XCTUnwrap(PreferencesEntry(OldOrder(ids: Array(0..<257))))
+        XCTAssertNil(JerkgramDefaultFolderOrder.read(oversized))
+        let valid = try XCTUnwrap(PreferencesEntry(OldOrder(ids: [8, 0, 7])))
+        XCTAssertNil(JerkgramDefaultFolderOrder.read(PreferencesEntry(data: Data(valid.data.dropLast()))))
+        for (offset, badBytes) in [
+            (7, [UInt8(0xff), 0xff, 0xff, 0x7f]), // Object length exceeds the backing data.
+            (15, [0x05]), // "ids" has an object tag instead of Int32Array.
+            (16, [0xff, 0xff, 0xff, 0x7f]), // Array count exceeds the backing data.
+            (16, [0xff, 0xff, 0xff, 0xff]) // Negative array count.
+        ] {
+            var bytes = valid.data
+            bytes.replaceSubrange(offset..<offset + badBytes.count, with: badBytes)
+            XCTAssertNil(JerkgramDefaultFolderOrder.read(PreferencesEntry(data: bytes)))
+        }
     }
 }
