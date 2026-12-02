@@ -38,6 +38,79 @@ public struct JerkgramArchivedMessage: Codable, Equatable {
     }
 }
 
+// Keep JSONL's field names and values while using keyed primitives in Postbox.
+extension JerkgramArchivedMessage {
+    private enum CodingKeys: String, CodingKey {
+        case namespace, id, thread, sender, kind, timestamp, revision, text, media, textEntities
+        case contentSignature, retainedFile, retainedBytes, importedMediaReference, legacyEventId
+        case legacyObservedAtMs, originalTimestamp, originalStableId, mediaOmission
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.namespace = try container.decode(Int32.self, forKey: .namespace)
+        self.id = try container.decode(Int32.self, forKey: .id)
+        self.thread = try container.decodeIfPresent(Int64.self, forKey: .thread)
+        self.sender = try container.decodeIfPresent(Int64.self, forKey: .sender)
+        let rawKind = try container.decode(String.self, forKey: .kind)
+        guard let kind = Kind(rawValue: rawKind) else {
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown archive event kind")
+        }
+        self.kind = kind
+        self.timestamp = try container.decode(Int64.self, forKey: .timestamp)
+        self.revision = try container.decodeIfPresent(Int32.self, forKey: .revision)
+        self.text = try container.decode(String.self, forKey: .text)
+        self.media = try container.decodeIfPresent(String.self, forKey: .media)
+        self.textEntities = try container.decodeIfPresent(Data.self, forKey: .textEntities)
+        self.contentSignature = try container.decodeIfPresent(Data.self, forKey: .contentSignature)
+        self.retainedFile = try container.decodeIfPresent(String.self, forKey: .retainedFile)
+        self.retainedBytes = try container.decodeIfPresent(Int64.self, forKey: .retainedBytes)
+        self.importedMediaReference = try container.decodeIfPresent(Bool.self, forKey: .importedMediaReference)
+        self.legacyEventId = try container.decodeIfPresent(String.self, forKey: .legacyEventId)
+        self.legacyObservedAtMs = try container.decodeIfPresent(Int64.self, forKey: .legacyObservedAtMs)
+        self.originalTimestamp = try container.decodeIfPresent(Int32.self, forKey: .originalTimestamp)
+        if let stableId = try container.decodeIfPresent(Int64.self, forKey: .originalStableId) {
+            guard let value = UInt32(exactly: stableId) else {
+                throw DecodingError.dataCorruptedError(forKey: .originalStableId, in: container, debugDescription: "Invalid originalStableId")
+            }
+            self.originalStableId = value
+        }
+        if let rawOmission = try container.decodeIfPresent(String.self, forKey: .mediaOmission) {
+            guard let value = MediaOmission(rawValue: rawOmission) else {
+                throw DecodingError.dataCorruptedError(forKey: .mediaOmission, in: container, debugDescription: "Invalid mediaOmission")
+            }
+            self.mediaOmission = value
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.namespace, forKey: .namespace)
+        try container.encode(self.id, forKey: .id)
+        try container.encodeIfPresent(self.thread, forKey: .thread)
+        try container.encodeIfPresent(self.sender, forKey: .sender)
+        try container.encode(self.kind.rawValue, forKey: .kind)
+        try container.encode(self.timestamp, forKey: .timestamp)
+        try container.encodeIfPresent(self.revision, forKey: .revision)
+        try container.encode(self.text, forKey: .text)
+        try container.encodeIfPresent(self.media, forKey: .media)
+        try container.encodeIfPresent(self.textEntities, forKey: .textEntities)
+        try container.encodeIfPresent(self.contentSignature, forKey: .contentSignature)
+        try container.encodeIfPresent(self.retainedFile, forKey: .retainedFile)
+        try container.encodeIfPresent(self.retainedBytes, forKey: .retainedBytes)
+        try container.encodeIfPresent(self.importedMediaReference, forKey: .importedMediaReference)
+        try container.encodeIfPresent(self.legacyEventId, forKey: .legacyEventId)
+        try container.encodeIfPresent(self.legacyObservedAtMs, forKey: .legacyObservedAtMs)
+        try container.encodeIfPresent(self.originalTimestamp, forKey: .originalTimestamp)
+        try container.encodeIfPresent(self.originalStableId.map(Int64.init), forKey: .originalStableId)
+        try container.encodeIfPresent(self.mediaOmission?.rawValue, forKey: .mediaOmission)
+    }
+}
+
+struct JerkgramArchiveScalar: Codable {
+    let value: Int64
+}
+
 struct JerkgramMessageArchive: Codable, Equatable {
     static let retention: Int64 = 30 * 24 * 60 * 60
     private(set) var records: [JerkgramArchivedMessage] = []

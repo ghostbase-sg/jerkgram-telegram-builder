@@ -2,7 +2,7 @@ import Foundation
 import Postbox
 import SwiftSignalKit
 
-private struct StoredJerkgramPrivacy: Codable {
+struct StoredJerkgramPrivacy: Codable {
     let recordId: Int64
     let peerId: Int64
     let testing: Bool
@@ -12,7 +12,7 @@ private struct StoredJerkgramPrivacy: Codable {
     let mediaSettingsMigrated: Bool?
 }
 
-private struct JerkgramPreAuthorizationPrivacy: Codable {
+struct JerkgramPreAuthorizationPrivacy: Codable {
     static let key = applicationSpecificPreferencesKey(0x4a49)
     let recordId: Int64
     let safeLogin: Bool

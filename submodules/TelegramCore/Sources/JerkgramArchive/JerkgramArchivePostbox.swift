@@ -139,7 +139,7 @@ enum JerkgramArchivePostbox {
         for record in archive.records {
             _ = self.insert(transaction, peer: peer, record: record)
         }
-        if let entry = CodableEntry(true) {
+        if let entry = CodableEntry(JerkgramArchiveScalar(value: 1)) {
             transaction.putItemCacheEntry(id: marker, entry: entry)
         }
     }
@@ -156,8 +156,8 @@ enum JerkgramArchivePostbox {
         transaction.putItemCacheEntry(id: key, entry: value)
         if record.kind == .deletion {
             let revision = self.deletionRevision(peer)
-            let current = transaction.retrieveItemCacheEntry(id: revision)?.get(Int64.self) ?? 0
-            if let next = CodableEntry(current &+ 1) {
+            let current = transaction.retrieveItemCacheEntry(id: revision)?.get(JerkgramArchiveScalar.self)?.value ?? 0
+            if let next = CodableEntry(JerkgramArchiveScalar(value: current &+ 1)) {
                 transaction.putItemCacheEntry(id: revision, entry: next)
             }
         }
@@ -214,7 +214,7 @@ enum JerkgramArchivePostbox {
             removed += 1
         }
         if kind == .deletion, removed > 0,
-           let marker = CodableEntry(Int64.random(in: 0 ... Int64.max)) {
+           let marker = CodableEntry(JerkgramArchiveScalar(value: Int64.random(in: 0 ... Int64.max))) {
             transaction.putItemCacheEntry(id: self.deletionRevision(peer), entry: marker)
         }
         return (removed, rows.count == 64 ? rows.last.map { $0.0.getData(0, length: $0.0.length) } : nil)
@@ -275,14 +275,14 @@ enum JerkgramArchivePostbox {
 
     static func mediaUsage(_ transaction: Transaction, peer: Int64?) -> Int64 {
         let key = ItemCacheEntryId(collectionId: self.metadata, key: ValueBoxKey(peer.map { "media:\($0)" } ?? "media"))
-        return transaction.retrieveItemCacheEntry(id: key)?.get(Int64.self) ?? 0
+        return transaction.retrieveItemCacheEntry(id: key)?.get(JerkgramArchiveScalar.self)?.value ?? 0
     }
 
     static func addMediaUsage(_ transaction: Transaction, peer: Int64, bytes: Int64) {
         for owner in [Int64?.none, Int64?.some(peer)] {
             let key = ItemCacheEntryId(collectionId: self.metadata, key: ValueBoxKey(owner.map { "media:\($0)" } ?? "media"))
             let (total, overflow) = self.mediaUsage(transaction, peer: owner).addingReportingOverflow(bytes)
-            if let value = CodableEntry(overflow ? Int64.max : max(0, total)) {
+            if let value = CodableEntry(JerkgramArchiveScalar(value: overflow ? Int64.max : max(0, total))) {
                 transaction.putItemCacheEntry(id: key, entry: value)
             }
         }
