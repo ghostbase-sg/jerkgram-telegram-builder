@@ -76,7 +76,8 @@ final class PeerInfoEditingAvatarNode: ASDisplayNode {
         }
         videoNode.isHidden = true
         videoNode.seek(self.videoStartTimestamp ?? 0.0)
-        Queue.mainQueue().after(0.15) {
+        Queue.mainQueue().after(0.15) { [weak self, weak videoNode] in
+            guard let self, let videoNode, self.videoNode === videoNode else { return }
             videoNode.isHidden = false
         }
     }

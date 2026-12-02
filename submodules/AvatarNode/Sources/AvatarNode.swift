@@ -668,6 +668,8 @@ public final class AvatarNode: ASDisplayNode {
         
         public var unroundedImage: UIImage?
         var displayedAvatarImageUpdated: ((UIImage?) -> Void)?
+        fileprivate(set) var displayedAvatarImage: UIImage?
+        private var avatarImageGeneration: UInt64 = 0
         private var currentImage: UIImage?
         
         private var params: Params?
@@ -735,7 +737,11 @@ public final class AvatarNode: ASDisplayNode {
                 }
                 
                 self.currentImage = image
-                self.displayedAvatarImageUpdated?(image == nil ? nil : (self.unroundedImage ?? image))
+                if image == nil, self.displayedAvatarImage != nil {
+                    self.displayedAvatarImage = nil
+                    self.unroundedImage = nil
+                    self.displayedAvatarImageUpdated?(nil)
+                }
                 
                 guard let badgeView = self.badgeView, let parameters = self.parameters else {
                     return
@@ -859,6 +865,33 @@ public final class AvatarNode: ASDisplayNode {
             }
         }
         
+        private func resetAvatarImage() {
+            self.avatarImageGeneration &+= 1
+            self.imageNode.cancelImageRequest()
+            self.loadDisposable.set(nil)
+            self.unroundedImage = nil
+            if self.displayedAvatarImage != nil {
+                self.displayedAvatarImage = nil
+                self.displayedAvatarImageUpdated?(nil)
+            }
+        }
+
+        private func bindAvatarImage(_ signal: Signal<(UIImage, UIImage)?, NoError>, exposeFrame: Bool) {
+            let generation = self.avatarImageGeneration
+            self.imageNode.setSignal(signal, image: { $0?.0 }, isCurrent: { [weak self] in
+                return self?.avatarImageGeneration == generation
+            }, didApply: { [weak self] frame in
+                guard let self, self.avatarImageGeneration == generation else { return }
+                let image = frame.flatMap { $0.0.cgImage == nil ? nil : $0.1 }
+                self.unroundedImage = image
+                let displayed = exposeFrame ? image : nil
+                if self.displayedAvatarImage !== displayed {
+                    self.displayedAvatarImage = displayed
+                    self.displayedAvatarImageUpdated?(displayed)
+                }
+            })
+        }
+
         public func setPeer(
             accountPeerId: EnginePeer.Id,
             postbox: Postbox,
@@ -926,6 +959,7 @@ public final class AvatarNode: ASDisplayNode {
             let updatedState: AvatarNodeState = .peerAvatar(peer?.id ?? EnginePeer.Id(0), peer?.nameColor, peer?.displayLetters ?? [], representation, clipStyle, cutoutRect)
             if updatedState != self.state || overrideImage != self.overrideImage || theme !== self.theme {
                 self.state = updatedState
+                self.resetAvatarImage()
                 self.overrideImage = overrideImage
                 self.theme = theme
                 
@@ -935,14 +969,7 @@ public final class AvatarNode: ASDisplayNode {
                     self.contents = nil
                     self.displaySuspended = true
                     self.imageReady.set(self.imageNode.contentReady)
-                    self.imageNode.setSignal(signal |> beforeNext { [weak self] next in
-                        Queue.mainQueue().async {
-                            self?.unroundedImage = next?.1
-                        }
-                    }
-                    |> map { next -> UIImage? in
-                        return next?.0
-                    })
+                    self.bindAvatarImage(signal, exposeFrame: storeUnrounded && emptyColor == nil)
                     
                     if case .editAvatarIcon = icon {
                         if self.editOverlayNode == nil {
@@ -963,7 +990,7 @@ public final class AvatarNode: ASDisplayNode {
                     self.imageReady.set(.single(true))
                     self.displaySuspended = false
                     if self.isNodeLoaded {
-                        self.imageNode.contents = nil
+                        self.imageNode.clearContents()
                     }
                     
                     self.editOverlayNode?.isHidden = true
@@ -1015,6 +1042,7 @@ public final class AvatarNode: ASDisplayNode {
             }
             let previousSize = self.params?.displayDimensions
             self.params = params
+            self.resetAvatarImage()
             
             switch clipStyle {
             case .none:
@@ -1057,8 +1085,9 @@ public final class AvatarNode: ASDisplayNode {
                         self.imageNode.contents = image.cgImage
                     }
                     if let loadSignal = result.loadSignal {
+                        let generation = self.avatarImageGeneration
                         self.loadDisposable.set((loadSignal |> deliverOnMainQueue).start(next: { [weak self] image in
-                            guard let self else {
+                            guard let self, self.avatarImageGeneration == generation else {
                                 return
                             }
                             self.imageNode.contents = image?.cgImage
@@ -1090,6 +1119,7 @@ public final class AvatarNode: ASDisplayNode {
             let updatedState: AvatarNodeState = avatarNodePeerState(peer: peer, representation: representation, clipStyle: clipStyle, cutoutRect: cutoutRect)
             if updatedState != self.state || overrideImage != self.overrideImage || theme !== self.theme {
                 self.state = updatedState
+                self.resetAvatarImage()
                 self.overrideImage = overrideImage
                 self.theme = theme
                 
@@ -1101,14 +1131,7 @@ public final class AvatarNode: ASDisplayNode {
                     self.contents = nil
                     self.displaySuspended = true
                     self.imageReady.set(self.imageNode.contentReady)
-                    self.imageNode.setSignal(signal |> beforeNext { [weak self] next in
-                        Queue.mainQueue().async {
-                            self?.unroundedImage = next?.1
-                        }
-                    }
-                    |> map { next -> UIImage? in
-                        return next?.0
-                    })
+                    self.bindAvatarImage(signal, exposeFrame: storeUnrounded && emptyColor == nil)
                     
                     if case .editAvatarIcon = icon {
                         if self.editOverlayNode == nil {
@@ -1129,7 +1152,7 @@ public final class AvatarNode: ASDisplayNode {
                     self.imageReady.set(.single(true))
                     self.displaySuspended = false
                     if self.isNodeLoaded {
-                        self.imageNode.contents = nil
+                        self.imageNode.clearContents()
                     }
                     
                     self.editOverlayNode?.isHidden = true
@@ -1167,6 +1190,10 @@ public final class AvatarNode: ASDisplayNode {
             let updatedState: AvatarNodeState = .custom(letter: letters, explicitColorIndex: explicitIndex, explicitIcon: icon)
             if updatedState != self.state {
                 self.state = updatedState
+                self.resetAvatarImage()
+                if self.isNodeLoaded {
+                    self.imageNode.clearContents()
+                }
                 
                 let parameters: AvatarNodeParameters
                 if let icon = icon, case .phone = icon {
@@ -1243,6 +1270,11 @@ public final class AvatarNode: ASDisplayNode {
         }
     }
     
+    /// The displayed photo from the paired pipeline, excluding locally generated placeholders.
+    public var displayedAvatarImage: UIImage? {
+        return self.contentNode.displayedAvatarImage
+    }
+
     public var displayedAvatarImageUpdated: ((UIImage?) -> Void)? {
         get { return self.contentNode.displayedAvatarImageUpdated }
         set { self.contentNode.displayedAvatarImageUpdated = newValue }

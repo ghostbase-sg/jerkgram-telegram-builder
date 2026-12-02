@@ -169,11 +169,18 @@ public class ImageNode: ASDisplayNode {
     }
     
     public func setSignal(_ signal: Signal<UIImage?, NoError>) {
+        self.setSignal(signal, image: { $0 }, isCurrent: { true }, didApply: nil)
+    }
+
+    /// Keep another value from the same emission in step with the displayed frame.
+    public func setSignal<Frame>(_ signal: Signal<Frame, NoError>, image: @escaping (Frame) -> UIImage?,
+                                 isCurrent: @escaping () -> Bool, didApply: ((Frame) -> Void)?) {
         var reportedHasImage = false
         var wasSynchronous = true
-        self.disposable.set((signal |> deliverOnMainQueue).start(next: {[weak self] next in
+        self.disposable.set((signal |> deliverOnMainQueue).start(next: {[weak self] frame in
             dispatcher.dispatch {
-                if let strongSelf = self {
+                if let strongSelf = self, isCurrent() {
+                    let next = image(frame)
                     var animate = strongSelf.enableAnimatedTransition
                     if strongSelf.first && next != nil {
                         strongSelf.first = false
@@ -203,6 +210,7 @@ public class ImageNode: ASDisplayNode {
                         strongSelf.contents = nil
                         strongSelf.contentUpdated?(nil)
                     }
+                    didApply?(frame)
                     if !reportedHasImage {
                         if let hasImage = strongSelf.hasImage {
                             reportedHasImage = true
@@ -219,11 +227,15 @@ public class ImageNode: ASDisplayNode {
         wasSynchronous = false
     }
     
+    public func cancelImageRequest() {
+        self.disposable.set(nil)
+    }
+
     public override func clearContents() {
         super.clearContents()
         
         self.contents = nil
-        self.disposable.set(nil)
+        self.cancelImageRequest()
         self.contentUpdated?(nil)
     }
     

@@ -188,12 +188,16 @@ public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, aut
         return imageData
         |> mapToSignal { data -> Signal<(UIImage, UIImage)?, NoError> in
             let generate = deferred { () -> Signal<(UIImage, UIImage)?, NoError> in
-                if emptyColor == nil && data == nil {
+                let photo = data.flatMap { value -> CGImage? in
+                    guard let source = CGImageSourceCreateWithData(value.0 as CFData, nil) else { return nil }
+                    return CGImageSourceCreateImageAtIndex(source, 0, nil)
+                }
+                if emptyColor == nil && photo == nil {
                     return .single(nil)
                 }
                 let roundedImage = generateImage(displayDimensions, contextGenerator: { size, context -> Void in
-                    if let (data, dataType) = data {
-                        if let imageSource = CGImageSourceCreateWithData(data as CFData, nil), var dataImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
+                    if let (_, dataType) = data {
+                        if var dataImage = photo {
                             context.clear(CGRect(origin: CGPoint(), size: displayDimensions))
                             context.setBlendMode(.copy)
                             
@@ -334,8 +338,8 @@ public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, aut
                 let unroundedImage: UIImage?
                 if provideUnrounded {
                     unroundedImage = generateImage(displayDimensions, contextGenerator: { size, context -> Void in
-                        if let (data, _) = data {
-                            if let imageSource = CGImageSourceCreateWithData(data as CFData, nil), let dataImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
+                        if data != nil {
+                            if let dataImage = photo {
                                 context.clear(CGRect(origin: CGPoint(), size: displayDimensions))
                                 context.setBlendMode(.copy)
                                 

@@ -39,6 +39,7 @@ swift_library(
     ]),
     deps = [
         ":Display",
+        "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
     ],
 )
 

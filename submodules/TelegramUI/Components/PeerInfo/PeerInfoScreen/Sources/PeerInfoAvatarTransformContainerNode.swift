@@ -111,6 +111,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                     guard let self, !self.hierarchyTrackingLayer.isInHierarchy else {
                         return
                     }
+                    self.playbackStartDisposable.set(nil)
                     self.videoNode?.removeFromSupernode()
                     self.videoNode = nil
                     self.videoContent = nil
@@ -486,8 +487,11 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                     let videoFileReference = FileMediaReference.avatarList(peer: peerReference, media: TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: 0), partialReference: nil, resource: video.representation.resource, previewRepresentations: representations.map { $0.representation }, videoThumbnails: [], immediateThumbnailData: immediateThumbnailData, mimeType: "video/mp4", size: nil, attributes: [.Animated, .Video(duration: 0, size: video.representation.dimensions, flags: [], preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: []))
                     let videoContent = NativeVideoContent(id: .profileVideo(videoId, nil), userLocation: .other, fileReference: videoFileReference, streamVideo: isMediaStreamable(resource: video.representation.resource) ? .conservative : .none, loopVideo: true, enableSound: false, fetchAutomatically: true, onlyFullSizeThumbnail: false, useLargeThumbnail: true, autoFetchFullSizeThumbnail: true, startTimestamp: video.representation.startTimestamp, continuePlayingWithoutSoundOnLostAudioSession: false, placeholderColor: .clear, captureProtected: peer.isCopyProtectionEnabled, storeAfterDownload: nil)
                     if videoContent.id != self.videoContent?.id {
+                        self.playbackStartDisposable.set(nil)
                         self.videoNode?.removeFromSupernode()
-                        
+                        self.videoNode = nil
+                        self.videoContent = nil
+
                         if self.hierarchyTrackingLayer.isInHierarchy {
                             let mediaManager = self.context.sharedContext.mediaManager
                             let videoNode = UniversalVideoNode(context: self.context, postbox: self.context.account.postbox, audioSession: mediaManager.audioSession, manager: mediaManager.universalVideoManager, decoration: GalleryVideoDecoration(), content: videoContent, priority: .embedded)
@@ -508,11 +512,11 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                                     return playing
                                 }
                                 |> take(1)
-                                |> deliverOnMainQueue).start(completed: { [weak self] in
-                                    if let strongSelf = self {
-                                        Queue.mainQueue().after(0.15) {
-                                            strongSelf.videoNode?.isHidden = false
-                                        }
+                                |> deliverOnMainQueue).start(completed: { [weak self, weak videoNode] in
+                                    Queue.mainQueue().after(0.15) { [weak self = self, weak videoNode = videoNode] in
+                                        guard let self, let videoNode, self.videoNode === videoNode,
+                                              self.hierarchyTrackingLayer.isInHierarchy else { return }
+                                        videoNode.isHidden = false
                                     }
                                 }))
                             } else {
@@ -578,7 +582,8 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                 
                 if isExpanded == videoNode.canAttachContent {
                     self.isExpanded = isExpanded
-                    let update = {
+                    let update = { [weak self, weak videoNode] in
+                        guard let self, let videoNode, self.videoNode === videoNode else { return }
                         videoNode.canAttachContent = !self.isExpanded && self.canAttachVideo
                         if videoNode.canAttachContent {
                             videoNode.play()
