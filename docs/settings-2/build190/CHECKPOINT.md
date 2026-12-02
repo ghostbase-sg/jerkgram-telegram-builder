@@ -37,3 +37,5 @@ Repair source `1da86b6` was published as `da696153e09c17fdbc1d869aa3a6919d778bea
 ## Compatibility audit after second failure
 
 See `COMPATIBILITY-13.5.md` for the whole-overlay source audit, the four findings and the module compilation gate. User explicitly authorized publication and a single staged Candidate build after the fixes, with only initial monitoring. Official pin unchanged. Shared project memory remains outside current writable roots and the existing claim belongs to this session.
+
+Audit source `4aee1fd7dbbcb5ffb2dbf5562c7de196b8af67cb` published at `78e8f062de0f08f48280e1032b14e9bbce4f1399` with identical tree and normal fast-forward from `da69615`. One combined Candidate run `46758551954` / job `143040704202`. Xcode verification passed initially. Module gate collects independent compiler failures and must pass before IPA. Pending result and iPhone acceptance. Next action is to read this run’s module event artifact and log or validate TEST/RAW IPA metadata if produced.
