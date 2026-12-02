@@ -43,17 +43,19 @@ public enum JerkgramTranslationRoute: Equatable {
 
 // Pure policy is shared by presentation, both reorder surfaces and transaction cleanup.
 public enum JerkgramFolderOrder {
+    static let maximumStoredIDs = 256
+
     public static func startupReady(enabled: Bool, premium: Bool?, localRead: Bool) -> Bool {
         return localRead && (!enabled || premium != nil)
     }
     public static func bounded(_ ids: [Int32]) -> [Int32] {
         var result: [Int32] = []
         var seen = Set<Int32>()
-        for id in ids.prefix(256) where id >= 0 {
+        for id in ids.prefix(self.maximumStoredIDs) where id >= 0 {
             if seen.insert(id).inserted { result.append(id) }
         }
         if !seen.contains(0) {
-            if result.count == 256 { result.removeLast() }
+            if result.count == self.maximumStoredIDs { result.removeLast() }
             result.append(0)
         }
         return result
