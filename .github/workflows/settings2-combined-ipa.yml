@@ -4,6 +4,16 @@ on:
   push:
     branches: [dev/settings-2-13.2]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      compiler-cache-key:
+        type: string
+        required: true
+    secrets:
+      JERKGRAM_TELEGRAM_API_ID:
+        required: true
+      JERKGRAM_TELEGRAM_API_HASH:
+        required: true
 
 permissions:
   contents: read
@@ -14,14 +24,13 @@ concurrency:
 
 jobs:
   combined:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[settings2-full-compile]') || contains(github.event.head_commit.message, '[settings2-module-audit]') }}
+    if: ${{ inputs.compiler-cache-key != '' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[settings2-full-compile]') }}
     runs-on: xcode-27
     timeout-minutes: 180
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: 9.2.0
       BAZEL_BIN: bazelisk
-      SETTINGS2_MODULE_AUDIT: ${{ contains(github.event.head_commit.message, '[settings2-module-audit]') }}
       JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
       JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
     steps:
@@ -34,7 +43,33 @@ jobs:
           if ! command -v bazelisk >/dev/null 2>&1; then brew install bazelisk; fi
       - name: Prepare official pinned source once
         run: bash scripts/prepare_source_settings2_135.sh
+      - name: Fingerprint the public compiler cache
+        id: fingerprint
+        run: |
+          set -euo pipefail
+          fingerprint=$(bash scripts/settings2_135_cache_key.sh work/swiftgram-src)
+          echo "key=settings2-135-synthetic-$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore only the synthetic Bazel cache
+        id: restore
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/settings2-135-synthetic-bazel-cache
+          key: ${{ inputs.compiler-cache-key || format('{0}-product-{1}', steps.fingerprint.outputs.key, github.run_id) }}
+          restore-keys: ${{ steps.fingerprint.outputs.key }}-
+          fail-on-cache-miss: ${{ inputs.compiler-cache-key != '' }}
+      - name: Verify the compiler run's actions were restored
+        if: ${{ inputs.compiler-cache-key != '' }}
+        env:
+          EXACT_CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$EXACT_CACHE_HIT" = true
+          cache="$RUNNER_TEMP/settings2-135-synthetic-bazel-cache"
+          test -n "$(find "$cache/ac" -type f -print -quit)"
+          test -n "$(find "$cache/cas" -type f -print -quit)"
       - name: Materialize combined candidate, run native regressions and compile full app
+        env:
+          SETTINGS2_BAZEL_DISK_CACHE: ${{ runner.temp }}/settings2-135-synthetic-bazel-cache
         run: |
           set -euo pipefail
           mkdir -p artifacts
@@ -75,7 +110,6 @@ jobs:
           name: settings2-compile-evidence
           path: |
             artifacts/settings2-build.log
-            artifacts/settings2-module-events.jsonl
             patches/settings2-13.5/manifest.json
             patches/settings2-*.sha256.json
             patches/jg00*.sha256.json

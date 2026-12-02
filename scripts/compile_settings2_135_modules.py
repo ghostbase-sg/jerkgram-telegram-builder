@@ -5,6 +5,7 @@ from pathlib import Path
 import platform
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 
 from materialize_settings2_135 import BASE, verify
 from settings2_release import configuration
@@ -15,17 +16,23 @@ SOURCES = {'.swift', '.h', '.m', '.mm', '.c', '.cc', '.cpp'}
 
 def owner_packages(source, owners):
     packages = set()
+    sources = set()
     for name in owners:
         path = Path(name)
+        if path.name in ('BUILD', 'BUILD.bazel'):
+            packages.add(str(path.parent) if path.parent != Path('.') else '')
+            continue
         if path.suffix not in SOURCES:
             continue
         for parent in path.parents:
             if any((source / parent / build).is_file() for build in ('BUILD', 'BUILD.bazel')):
-                packages.add(str(parent) if parent != Path('.') else '')
+                package = str(parent) if parent != Path('.') else ''
+                packages.add(package)
+                sources.add(f'//{package}:{path.relative_to(parent)}')
                 break
         else:
             raise RuntimeError(f'No Bazel package for changed source {name}')
-    return packages
+    return packages, sources
 
 
 def select_targets(query, packages):
@@ -44,24 +51,60 @@ def select_targets(query, packages):
     return sorted(targets)
 
 
+def product_graph_targets(source, bazel, owners):
+    def query(expression, output):
+        return subprocess.check_output(
+            [bazel, 'query', f'--output={output}', expression], cwd=source, text=True,
+        )
+
+    packages, source_labels = owner_packages(source, owners)
+    product_graph = 'deps(//Telegram:Telegram)'
+    owners_targets = select_targets(query(product_graph, 'label_kind'), packages)
+    target_set = 'set(' + ' '.join(owners_targets) + ')'
+    consumers = ET.fromstring(query(f'rdeps({product_graph}, {target_set})', 'xml'))
+    by_label = {node.attrib['name']: node for node in consumers if 'name' in node.attrib}
+    libraries = set(owners_targets) | {
+        label for label, node in by_label.items()
+        if label.startswith('//') and node.tag == 'rule' and node.attrib['class'] in LIBRARIES
+    }
+    # The unconfigured query includes this select branch even in an optimized build.
+    libraries.discard('//Telegram:_LocalDebugOptions')
+    rules = {label: [dep.attrib['name'] for dep in node.findall('rule-input')]
+             for label, node in by_label.items()}
+    # Building a downstream library already builds its dependencies. Use the outermost
+    # library targets, so shared inputs are not also requested as standalone builds.
+    reachable = set()
+    pending = [dep for label in libraries for dep in rules.get(label, ())]
+    while pending:
+        label = pending.pop()
+        if label not in reachable:
+            reachable.add(label)
+            pending.extend(rules.get(label, ()))
+    targets = sorted(libraries - reachable)
+    target_inputs = set(query('deps(set(' + ' '.join(targets) + '))', 'label').splitlines())
+    missing = (source_labels | libraries) - target_inputs
+    if missing:
+        raise RuntimeError(f'No input target coverage for {sorted(missing)}')
+    print(f'{len(source_labels)} changed code inputs covered in the product graph', flush=True)
+    print(f'Compiling {len(targets)} root targets covering {len(libraries)} affected libraries, including {len(owners_targets)} libraries in {len(packages)} changed packages', flush=True)
+    return targets
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-root', type=Path, required=True)
     parser.add_argument('--events', type=Path, required=True)
     parser.add_argument('--bazel', default='bazelisk')
+    parser.add_argument('--disk-cache', type=Path)
+    parser.add_argument('--targets-file', type=Path, required=True)
     args = parser.parse_args()
     if platform.system() != 'Darwin':
         raise RuntimeError('iOS module verification requires macOS and Xcode 27.1')
     source = args.source_root.resolve()
     verify(source, True)
     owners = json.loads((BASE / 'manifest.json').read_text())['owners']
-    packages = owner_packages(source, owners)
-    graph = subprocess.check_output(
-        [args.bazel, 'query', '--output=label_kind', 'deps(//Telegram:Telegram)'],
-        cwd=source, text=True,
-    )
-    targets = select_targets(graph, packages)
-    print(f'Compiling {len(targets)} libraries from {len(packages)} changed Bazel packages', flush=True)
+    targets = product_graph_targets(source, args.bazel, owners)
+    args.targets_file.write_text('\n'.join(targets) + '\n')
     build_number = configuration()['build_number']
     flags = [
         '-c', 'opt', '--ios_minimum_os=15.0', '--xcode_version=27.1',
@@ -74,8 +117,12 @@ def main():
     # Detect visibility and other analysis errors before scheduling compiler actions.
     subprocess.run([args.bazel, 'build', *flags, '--nobuild', '--nokeep_going', *targets], cwd=source, check=True)
     print('Affected target analysis passed. Starting compilation.', flush=True)
+    cache_flags = []
+    if args.disk_cache is not None:
+        cache_flags = [f'--disk_cache={args.disk_cache.resolve()}', '--experimental_disk_cache_gc_max_size=5G',
+                       '--experimental_disk_cache_gc_idle_delay=10s']
     subprocess.run([
-        args.bazel, 'build', *flags, '--keep_going',
+        args.bazel, 'build', *flags, *cache_flags, '--keep_going',
         f'--build_event_json_file={args.events.resolve()}', *targets,
     ], cwd=source, check=True)
 

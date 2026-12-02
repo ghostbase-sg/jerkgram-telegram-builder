@@ -1,0 +1,137 @@
+name: Settings 2 · Telegram 13.5 module compatibility
+
+on:
+  push:
+    branches: [dev/settings-2-13.2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: settings2-135-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[settings2-compatibility]') }}
+    runs-on: xcode-27
+    timeout-minutes: 230
+    outputs:
+      cache-key: ${{ steps.cache-size.outputs.key }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      USE_BAZEL_VERSION: 9.2.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Xcode and prepare pinned source
+        run: |
+          set -euo pipefail
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 27.1'
+          if ! command -v bazelisk >/dev/null 2>&1; then brew install bazelisk; fi
+          bash scripts/prepare_source_settings2_135.sh
+          python3 scripts/materialize_settings2_135.py --synthetic
+          git -C work/swiftgram-src submodule sync --recursive
+          git -C work/swiftgram-src submodule update --init --recursive --depth 1
+          python3 scripts/prepare_jg13_build_rules.py
+      - name: Fingerprint compiler and synthetic inputs
+        id: fingerprint
+        run: |
+          set -euo pipefail
+          source_dir=work/swiftgram-src
+          variables="$source_dir/build-input/configuration-repository/variables.bzl"
+          grep -Fx 'telegram_api_id = "0"' "$variables"
+          grep -Fx 'telegram_api_hash = "00000000000000000000000000000000"' "$variables"
+          grep -Fx 'telegram_team_id = "0000000000"' "$variables"
+          fingerprint=$(bash scripts/settings2_135_cache_key.sh "$source_dir")
+          echo "key=settings2-135-synthetic-$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore successful Bazel actions from prior compiler runs
+        id: restore
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/settings2-135-synthetic-bazel-cache
+          key: ${{ steps.fingerprint.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.fingerprint.outputs.key }}-
+      - name: Compile device libraries and transitive consumers
+        id: compile
+        timeout-minutes: 205
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          python3 scripts/compile_settings2_135_modules.py --source-root work/swiftgram-src \
+            --targets-file artifacts/settings2-compile-targets.txt \
+            --events artifacts/settings2-module-events.jsonl \
+            --disk-cache "$RUNNER_TEMP/settings2-135-synthetic-bazel-cache" \
+            2>&1 | tee artifacts/settings2-compile.log
+      - name: Check reusable cache size
+        id: cache-size
+        if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
+        env:
+          CACHE_KEY: ${{ steps.fingerprint.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/settings2-135-synthetic-bazel-cache"
+          if [ -d "$cache/ac" ] && [ -n "$(find "$cache/ac" -type f -print -quit)" ]; then
+            target_kb=$((5 * 1024 * 1024))
+            kb=$(du -sk "$cache" | cut -f1)
+            # Bazel trims its disk cache in the background only while idle.
+            for attempt in 1 2 3 4 5 6 7 8; do
+              if (( kb <= target_kb )); then break; fi
+              sleep 15
+              kb=$(du -sk "$cache" | cut -f1)
+            done
+            echo "Cache: $kb KiB"
+            echo "key=$CACHE_KEY" >> "$GITHUB_OUTPUT"
+          elif [ '${{ steps.compile.outcome }}' = success ]; then
+            echo '::error::Bazel compilation passed but left no reusable actions'
+            exit 1
+          else
+            echo 'Compilation produced no successful cacheable actions to save.'
+          fi
+      - name: Save reusable actions including after a compiler failure
+        if: ${{ !cancelled() && steps.cache-size.outputs.key != '' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/settings2-135-synthetic-bazel-cache
+          key: ${{ steps.cache-size.outputs.key }}
+      - name: Upload compiler results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: settings2-135-library-compiler-evidence
+          path: |
+            artifacts/settings2-compile.log
+            artifacts/settings2-compile-targets.txt
+            artifacts/settings2-module-events.jsonl
+            patches/settings2-13.5/manifest.json
+          if-no-files-found: warn
+
+  verify-cache-after-failure:
+    needs: compile
+    if: ${{ !cancelled() && needs.compile.result == 'failure' && needs.compile.outputs.cache-key != '' }}
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - name: Restore the failed attempt's cache in a clean runner
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/settings2-135-synthetic-bazel-cache
+          key: ${{ needs.compile.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - name: Verify the restored Bazel cache contains actions and outputs
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/settings2-135-synthetic-bazel-cache"
+          test -n "$(find "$cache/ac" -type f -print -quit)"
+          test -n "$(find "$cache/cas" -type f -print -quit)"
+
+  ipa:
+    needs: compile
+    uses: ./.github/workflows/settings2-combined-ipa.yml
+    with:
+      compiler-cache-key: ${{ needs.compile.outputs.cache-key }}
+    secrets:
+      JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+      JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}

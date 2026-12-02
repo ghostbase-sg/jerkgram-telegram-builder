@@ -39024,10 +39024,10 @@ index 0000000..f46fdbc
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift
 new file mode 100644
-index 0000000..e23e627
+index 0000000..fcf4262
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,323 @@
 +import Foundation
 +import UIKit
 +import AsyncDisplayKit
@@ -39190,7 +39190,7 @@ index 0000000..e23e627
 +        statePromise.set(stateValue.modify(f))
 +    }
 +    var presentImpl: ((ViewController, ViewControllerPresentationArguments?) -> Void)?
-+    var pushImpl: ((ViewController) -> Void)?
++    var openProfileImpl: ((EnginePeer) -> Void)?
 +    let disposables = DisposableSet()
 +    let pickerDisposable = MetaDisposable()
 +    disposables.add(pickerDisposable)
@@ -39223,11 +39223,7 @@ index 0000000..e23e627
 +        }))
 +        presentImpl?(picker, ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
 +    }, open: { peer in
-+        if let controller = context.sharedContext.makePeerInfoController(context: context,
-+            updatedPresentationData: nil, peer: peer, mode: .generic,
-+            avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) {
-+            pushImpl?(controller)
-+        }
++        openProfileImpl?(peer)
 +    }, expand: { id in
 +        updateState { current in
 +            var state = current
@@ -39345,8 +39341,13 @@ index 0000000..e23e627
 +    presentImpl = { [weak controller] child, arguments in
 +        controller?.present(child, in: .window(.root), with: arguments)
 +    }
-+    pushImpl = { [weak controller] child in
-+        (controller?.navigationController as? NavigationController)?.pushViewController(child)
++    openProfileImpl = { [weak controller] peer in
++        Task { @MainActor [weak controller] in
++            guard let controller, controller.navigationController != nil else { return }
++            context.sharedContext.pushPeerInfoController(context: context, peer: peer, source: controller, push: { [weak controller] child in
++                (controller?.navigationController as? NavigationController)?.pushViewController(child)
++            })
++        }
 +    }
 +    return controller
 +}
@@ -75791,19 +75792,6 @@ index 4a5eabe..2c48b3c 100644
          let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
          
          guard let appGroupUrl = maybeAppGroupUrl else {
-diff --git a/submodules/openssl/BUILD b/submodules/openssl/BUILD
-index ba12dbb..aa538c0 100644
---- a/submodules/openssl/BUILD
-+++ b/submodules/openssl/BUILD
-@@ -165,7 +165,7 @@ genrule(
- cc_library(
-     name = "openssl_lib",
-     srcs = [":" + x for x in openssl_libs],
--    cxxopts = [
-+    copts = [
-         "-std=c++17",
-     ],
- )
 diff --git a/third-party/ZipArchive/PublicHeaders/ZipArchive/JerkgramBoundedZip.h b/third-party/ZipArchive/PublicHeaders/ZipArchive/JerkgramBoundedZip.h
 new file mode 100644
 index 0000000..afcb094

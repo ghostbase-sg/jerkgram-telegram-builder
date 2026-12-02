@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "899940920cb5eab3f8403fb13f95f7a550574eae0dcc1ebdb9816dd52ef933da",
+  "patch_sha256": "1445d7d37cfeb67ce1b9d5f3cb1e1f45cfbd9405c2551d8a41fdb4b96306d2c0",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -735,7 +735,7 @@
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift": {
       "before_sha256": null,
-      "after_sha256": "0a6af24573304a311ebac78ac42020bbf3951288fa9f9528f14f8bf85247a971",
+      "after_sha256": "e9675c314e39a6047e561b69adba70645c73c24fc1e8274eeedd9633d8700778",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramGramEditorController.swift": {
@@ -1952,11 +1952,6 @@
       "before_sha256": "8aa5bfd8ca553f273fc5592af7dad1b0515c3f777199133f40d0f39b77e33465",
       "after_sha256": "28e65795f4855023550a91635dd21f9215e88b3992b0fed8bb359ba9f4a55a0f",
       "upstream_blob": "4a5eabe02498beff28756a0a71901fc5453c1f86"
-    },
-    "submodules/openssl/BUILD": {
-      "before_sha256": "743290ba8974f8bacb6f30ab8816b1075a3998ea6f9d9d613d174e3e1b98b897",
-      "after_sha256": "8ffaadcac24327810fe5d862ee40f5ec73c72a06e7b3283afed5a683707a68ba",
-      "upstream_blob": "ba12dbb804315aac42919d6bfc4e9c42aa67c1b0"
     },
     "third-party/ZipArchive/PublicHeaders/ZipArchive/JerkgramBoundedZip.h": {
       "before_sha256": null,

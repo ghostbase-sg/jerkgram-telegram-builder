@@ -4,6 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import re
+import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'patches/settings2-13.5'
@@ -39,12 +41,34 @@ def verify(source, final):
     print(f'Build190 official 13.5 {"final" if final else "parent"} source owners verified: {len(manifest["owners"])}', flush=True)
 
 
-def materialize(source):
+def configure_synthetic_inputs(source):
+    destination = source / 'build-input/configuration-repository'
+    shutil.copytree(source / 'build-system/example-configuration', destination)
+    (destination / 'MODULE.bazel').write_text('module(name = "build_configuration", version = "0.0.0")\n')
+    variables = destination / 'variables.bzl'
+    text = variables.read_text()
+    for key, value in {
+        'telegram_bundle_id': 'org.example.jerkgram.compatibility',
+        'telegram_api_id': '0',
+        'telegram_api_hash': '0' * 32,
+        'telegram_team_id': '0' * 10,
+    }.items():
+        text, count = re.subn(rf'(?m)^{key}\s*=\s*"[^"\n]*"$', f'{key} = "{value}"', text)
+        if count != 1:
+            raise RuntimeError(f'Unexpected synthetic configuration owner {key}')
+    text += '\ntelegram_bazel_path = "."\ntelegram_use_xcode_managed_codesigning = False\n'
+    variables.write_text(text)
+
+
+def materialize(source, *, synthetic=False):
     verify(source, False)
     patch = BASE / 'candidate.patch'
     subprocess.run(['git', 'apply', '--check', str(patch)], cwd=source, check=True)
     subprocess.run(['git', 'apply', '--whitespace=nowarn', str(patch)], cwd=source, check=True)
     verify(source, True)
+    if synthetic:
+        configure_synthetic_inputs(source)
+        return
     from configure_jg13 import configure_build_inputs
     from settings2_release import configuration
     configure_build_inputs(source, configuration())
@@ -54,8 +78,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-root', type=Path, default=ROOT / 'work/swiftgram-src')
     parser.add_argument('--verify', action='store_true')
+    parser.add_argument('--synthetic', action='store_true', help='Use public dummy inputs for the compiler-only job')
     args = parser.parse_args()
     if args.verify:
         verify(args.source_root, True)
     else:
-        materialize(args.source_root)
+        materialize(args.source_root, synthetic=args.synthetic)
