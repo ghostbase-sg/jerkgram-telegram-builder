@@ -1,5 +1,5 @@
 diff --git a/Telegram/BUILD b/Telegram/BUILD
-index 5092781..7b03c41 100644
+index 5092781..b18c7ef 100644
 --- a/Telegram/BUILD
 +++ b/Telegram/BUILD
 @@ -329,6 +329,14 @@ filegroup(
@@ -62,15 +62,6 @@ index 5092781..7b03c41 100644
  """
  carplay_fragment = official_carplay_fragment if telegram_bundle_id in official_bundle_ids else ""
  
-@@ -618,7 +635,7 @@ genrule(
- <plist version="1.0">
- <dict>
-     <key>CFBundleShortVersionString</key>
--    <string>$$version</string>
-+    <string>13.2</string>
- </dict>
- </plist>
- PLIST
 @@ -1968,7 +1985,7 @@ plist_fragment(
                  <string>BlueIcon@3x.png</string>
              </array>

@@ -1,11 +1,11 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "18bf3e31816fcc3da84bb4e486a8d384abd6b9229424ebcf91448fbe5faa2abf",
+  "patch_sha256": "54b2f3b6638e2c7eb014c587c8bc2b41ec83c0833406399c6e11aa8d3410de80",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
-      "after_sha256": "1dabb2657ee3a5a487cf5c92f32a143f6dab763ee66ade1e0c0f4896f9a963f5",
+      "after_sha256": "9874dde2494dd26f42bdbe9f97ec1f95a81c8a906383fc917e55b0a5fb30e1de",
       "upstream_blob": "50927814454f6810abba9560605e1b5c8f37e442"
     },
     "Telegram/BroadcastUpload/BroadcastUploadExtension.swift": {
