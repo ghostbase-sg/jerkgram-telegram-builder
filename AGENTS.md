@@ -24,7 +24,7 @@ Prefer Telegram's native owners, CoreList with its server kill switch, media eng
 
 ## Device performance gate
 
-Phase 5E and further broad reconstruction are paused until the optimized Phase 5A–5D candidate is compared on a physical iPhone. The cause of Build 183's lag and the candidate's effect remain open. Use the [device comparison protocol](docs/jerkgram-next/device-performance-gate.md). If Next also stutters, compare against clean Telegram at the pinned commit with comparable release settings before expanding the runtime.
+The preliminary iPhone 14 Pro Low Power Mode comparison passed at `450764f783faa2ab8839ebbdbda6a1dbb91e4c26` and Phase 5E may continue. Retain the tested commit as a performance baseline. Keep subjective observations, functional acceptance and measured performance separate. Use the [device comparison protocol](docs/jerkgram-next/device-performance-gate.md) for subsequent device checks. If Next exhibits sustained stutter, compare against clean Telegram at the pinned commit with comparable release settings.
 
 ## Visual features and animations: judge them from recorded frames
 

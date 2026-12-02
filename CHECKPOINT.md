@@ -208,3 +208,11 @@ Performance Gate [46874742598](https://github.com/ghostbase-sg/jerkgram-telegram
 Bazel query подтвердил включение обоих production-файлов в TelegramCore и теста вместе с StateSyncFixture в TelegramCoreTestsLib, которую включает iOS test bundle. Host-транзакции держат только сериализованные байты в памяти. Сборка и выполнение транзакционного XCTest с SQLite на iOS и повторная авторизация на iPhone остаются открытыми.
 
 Опубликован `450764f783faa2ab8839ebbdbda6a1dbb91e4c26` на next/reconstruction-performance. Запущен один [Performance Gate 46885396925](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46885396925), при регистрации `in_progress`. Workflow IPA, compatibility dylib, диск-кэш, `--keep_going` и экспериментальная bundle identity сохранены. Повторный запуск требует отдельного решения по результату.
+
+### Device Performance Gate и возобновление Phase 5E
+
+Контрольная точка runtime — `450764f783faa2ab8839ebbdbda6a1dbb91e4c26`, локальный тег `next/phase-5ad-device-baseline`. [Performance Gate 46885396925](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46885396925) завершился успешно. Владелец установил IPA, подтвердил авторизацию и обнаружил временные настройки Next в Data and Storage. Доступные функции предварительно работают по его наблюдениям.
+
+На iPhone 14 Pro в Low Power Mode владелец отметил плавность быстрой прокрутки списка, длинной переписки с медиа, клавиатуры, переходов между чатами и профилями и прокрутки при загрузке медиа. Плавность сохранялась через 15–20 минут. Субъективно близко к Official Telegram. Смена аккаунта, обычный режим, объективные замеры и полная функциональная/визуальная приёмка остаются открытыми.
+
+Предварительный gate разрешает Phase 5E. [Матрица 22 зон](FUNCTIONAL_PARITY_MATRIX.md) сверена до внесения runtime-изменений Phase 5E. Settings 2, Time Machine и перенос upstream 13.5 вне текущего этапа.
