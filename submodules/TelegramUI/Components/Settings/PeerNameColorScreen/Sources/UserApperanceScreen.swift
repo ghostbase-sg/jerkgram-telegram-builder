@@ -80,17 +80,20 @@ final class UserAppearanceScreenComponent: Component {
         let gifts: [StarGift.UniqueGift]
         let starGifts: [StarGift]
         let localAppearance: JerkgramLocalAppearanceSettings?
+        let serverEmojiStatus: PeerEmojiStatus?
         
         init(
             peer: EnginePeer?,
             gifts: [StarGift.UniqueGift],
             starGifts: [StarGift],
-            localAppearance: JerkgramLocalAppearanceSettings? = nil
+            localAppearance: JerkgramLocalAppearanceSettings? = nil,
+            serverEmojiStatus: PeerEmojiStatus? = nil
         ) {
             self.peer = peer
             self.gifts = gifts
             self.starGifts = starGifts
             self.localAppearance = localAppearance
+            self.serverEmojiStatus = serverEmojiStatus
         }
         
         static func get(context: AccountContext, editingLocalColors: Bool) -> Signal<ContentsData, NoError> {
@@ -102,13 +105,19 @@ final class UserAppearanceScreenComponent: Component {
                 return visibleOwner
                 |> mapToSignal { active -> Signal<ContentsData, NoError> in
                     guard active else { return .single(ContentsData(peer: nil, gifts: [], starGifts: [])) }
-                    return combineLatest(account.jerkgramLocalAppearanceSettings,
-                        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId)))
-                    |> map { appearance, peer -> ContentsData in
+                    let appearance = account.jerkgramLocalAppearanceSettings
+                    |> mapToSignal { settings -> Signal<(JerkgramLocalAppearanceSettings?, JerkgramLocalEmojiStatus?), NoError> in
+                        return jerkgramVisibleEmojiStatus(settings?.localEmojiStatus)
+                        |> map { (settings, $0) }
+                    }
+                    return combineLatest(appearance, context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId)))
+                    |> map { projection, peer -> ContentsData in
+                        let (appearance, localStatus) = projection
                         guard let appearance, case let .user(user)? = peer, user.botInfo == nil, user.id == account.peerId else {
                             return ContentsData(peer: nil, gifts: [], starGifts: [])
                         }
-                        return ContentsData(peer: appearance.projectedProfilePeer(.user(user)), gifts: [], starGifts: [], localAppearance: appearance)
+                        return ContentsData(peer: appearance.projectedProfilePeer(.user(user), emojiStatus: localStatus, previewColors: true),
+                            gifts: [], starGifts: [], localAppearance: appearance, serverEmojiStatus: user.emojiStatus)
                     }
                 }
             }
@@ -256,6 +265,8 @@ final class UserAppearanceScreenComponent: Component {
         private var applyDisposable: Disposable?
         private var expectedLocalAppearance: JerkgramLocalAppearanceSettings?
         private var localAppearanceInvalidated = false
+        private var updatedLocalEmojiStatus: JerkgramAppearanceEdit<JerkgramLocalEmojiStatus> = .unchanged
+        private let localAppearanceSection = ComponentView<Empty>()
 
         
         private var buyDisposable: Disposable?
@@ -323,6 +334,14 @@ final class UserAppearanceScreenComponent: Component {
             self.scrollView.setContentOffset(CGPoint(), animated: true)
         }
         
+        private var hasLocalAppearanceEdits: Bool {
+            if case .unchanged = self.updatedLocalEmojiStatus {
+                return self.updatedPeerNameColor != nil || self.updatedPeerProfileColor != nil
+                    || self.updatedPeerNameEmoji != nil || self.updatedPeerProfileEmoji != nil
+            }
+            return true
+        }
+
         func attemptNavigation(complete: @escaping () -> Void) -> Bool {
             guard let component = self.component, let resolvedState = self.resolveState() else {
                 return true
@@ -331,7 +350,8 @@ final class UserAppearanceScreenComponent: Component {
                 return false
             }
             
-            if !resolvedState.changes.isEmpty {
+            let hasChanges = component.editingLocalColors ? self.hasLocalAppearanceEdits : !resolvedState.changes.isEmpty
+            if hasChanges {
                 let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
                 
                 let alertController = textAlertController(
@@ -739,28 +759,31 @@ final class UserAppearanceScreenComponent: Component {
             }
         }
         
-        private func applyLocalColors(component: UserAppearanceScreenComponent, resolvedState: ResolvedState) {
+        private func applyLocalAppearance(component: UserAppearanceScreenComponent) {
             guard !self.localAppearanceInvalidated, let expected = self.expectedLocalAppearance else { return }
-            if self.updatedPeerNameColor == nil && self.updatedPeerProfileColor == nil
-                && self.updatedPeerNameEmoji == nil && self.updatedPeerProfileEmoji == nil {
+            guard self.hasLocalAppearanceEdits else {
                 self.environment?.controller()?.dismiss()
                 return
             }
-            let nameColor: Int32?
+            let nameColor: JerkgramAppearanceEdit<Int32>
             if case let .preset(color)? = self.updatedPeerNameColor {
-                nameColor = color.rawValue
+                nameColor = .set(color.rawValue)
             } else {
-                nameColor = expected.colorsEnabled ? expected.nameColor : nil
+                nameColor = .unchanged
             }
+            let profileColor: JerkgramAppearanceEdit<Int32> = self.updatedPeerProfileColor.map { .set($0?.rawValue) } ?? .unchanged
+            let replyEmoji: JerkgramAppearanceEdit<Int64> = self.updatedPeerNameEmoji.map { .set($0) } ?? .unchanged
+            let profileEmoji: JerkgramAppearanceEdit<Int64> = self.updatedPeerProfileEmoji.map { .set($0) } ?? .unchanged
             self.isApplyingSettings = true
             self.state?.updated(transition: .immediate)
             self.applyDisposable?.dispose()
-            self.applyDisposable = (component.context.account.saveJerkgramLocalAppearanceColors(expected: expected,
-                nameColor: nameColor, profileColor: resolvedState.profileColor?.rawValue,
-                replyEmoji: resolvedState.replyFileId, profileEmoji: resolvedState.backgroundFileId)
+            self.applyDisposable = (component.context.account.saveJerkgramLocalAppearance(expected: expected,
+                nameColor: nameColor, profileColor: profileColor, replyEmoji: replyEmoji, profileEmoji: profileEmoji,
+                emojiStatus: self.updatedLocalEmojiStatus)
             |> deliverOnMainQueue).start(next: { [weak self] saved in
                 guard let self else { return }
                 self.isApplyingSettings = false
+                guard !self.localAppearanceInvalidated else { return }
                 if saved {
                     self.environment?.controller()?.dismiss()
                 } else {
@@ -784,7 +807,7 @@ final class UserAppearanceScreenComponent: Component {
                 return
             }
             if component.editingLocalColors {
-                self.applyLocalColors(component: component, resolvedState: resolvedState)
+                self.applyLocalAppearance(component: component)
                 return
             }
             if resolvedState.changes.isEmpty {
@@ -968,7 +991,7 @@ final class UserAppearanceScreenComponent: Component {
             case .reply, .profile:
                 mappedSubject = .backgroundIcon
             case .status:
-                mappedSubject = .channelStatus
+                mappedSubject = component.editingLocalColors ? .status : .channelStatus
             }
             
             let mappedMode: EmojiStatusSelectionController.Mode
@@ -982,6 +1005,9 @@ final class UserAppearanceScreenComponent: Component {
                         self.cachedIconFiles[result.fileId.id] = result
                     }
            
+                    if component.editingLocalColors {
+                        self.updatedLocalEmojiStatus = result.map { .set(JerkgramLocalEmojiStatus(fileId: $0.fileId.id, expirationDate: timestamp)) } ?? .inherit
+                    }
                     if let result {
                         self.updatedPeerStatus = PeerEmojiStatus(content: .emoji(fileId: result.fileId.id), expirationDate: timestamp)
                     } else {
@@ -999,7 +1025,7 @@ final class UserAppearanceScreenComponent: Component {
                     }
                     switch subject {
                     case .reply:
-                        if case .collectible = resolvedState.nameColor {
+                        if !component.editingLocalColors, case .collectible = resolvedState.nameColor {
                             self.updatedPeerNameColor = .preset(.blue)
                         }
                         self.selectedNameGift = nil
@@ -1011,12 +1037,12 @@ final class UserAppearanceScreenComponent: Component {
                     case .profile:
                         if let result {
                             self.updatedPeerProfileEmoji = result.fileId.id
-                            if case .starGift = resolvedState.emojiStatus?.content {
+                            if !component.editingLocalColors, case .starGift = resolvedState.emojiStatus?.content {
                                 self.updatedPeerStatus = .some(nil)
                             }
                         } else {
                             self.updatedPeerProfileEmoji = .some(nil)
-                            if case .starGift = resolvedState.emojiStatus?.content {
+                            if !component.editingLocalColors, case .starGift = resolvedState.emojiStatus?.content {
                                 self.updatedPeerStatus = .some(nil)
                             }
                         }
@@ -1044,10 +1070,13 @@ final class UserAppearanceScreenComponent: Component {
                     chatPeerId: component.context.account.peerId,
                     selectedItems: selectedItems,
                     topStatusTitle: nil,
-                    backgroundIconColor: color
+                    backgroundIconColor: color,
+                    forceHasPremium: component.editingLocalColors,
+                    includeStatusGifts: !component.editingLocalColors
                 ),
                 currentSelection: currentFileId,
                 color: color,
+                allowsLocalPremiumEmoji: component.editingLocalColors,
                 destinationItemView: { [weak sourceView] in
                     guard let sourceView else {
                         return nil
@@ -1408,7 +1437,7 @@ final class UserAppearanceScreenComponent: Component {
                                         }
                                         self.selectedProfileGift = nil
                                         self.updatedPeerProfileColor = value
-                                        if case .starGift = resolvedState.emojiStatus?.content {
+                                        if !component.editingLocalColors, case .starGift = resolvedState.emojiStatus?.content {
                                             self.updatedPeerStatus = .some(nil)
                                         }
                                         self.state?.updated(transition: .spring(duration: 0.4))
@@ -1485,8 +1514,10 @@ final class UserAppearanceScreenComponent: Component {
                                     }
                                     self.selectedProfileGift = nil
                                     self.updatedPeerProfileColor = .some(nil)
-                                    self.updatedPeerProfileEmoji = .some(nil)
-                                    if case .starGift = resolvedState.emojiStatus?.content {
+                                    if !component.editingLocalColors {
+                                        self.updatedPeerProfileEmoji = .some(nil)
+                                    }
+                                    if !component.editingLocalColors, case .starGift = resolvedState.emojiStatus?.content {
                                         self.updatedPeerStatus = .some(nil)
                                     }
                                     self.state?.updated(transition: .spring(duration: 0.4))
@@ -1501,7 +1532,7 @@ final class UserAppearanceScreenComponent: Component {
                 )
                 
                 var displayResetProfileColor = resolvedState.profileColor != nil || resolvedState.backgroundFileId != nil
-                if case .starGift = resolvedState.emojiStatus?.content {
+                if !component.editingLocalColors, case .starGift = resolvedState.emojiStatus?.content {
                     displayResetProfileColor = true
                 }
                 
@@ -1745,7 +1776,7 @@ final class UserAppearanceScreenComponent: Component {
                                         guard let self, let resolvedState = self.resolveState(), let value else {
                                             return
                                         }
-                                        if case .collectible = resolvedState.nameColor {
+                                        if !component.editingLocalColors, case .collectible = resolvedState.nameColor {
                                             self.updatedPeerNameEmoji = .some(nil)
                                         }
                                         self.updatedPeerNameColor = .preset(value)
@@ -1879,6 +1910,47 @@ final class UserAppearanceScreenComponent: Component {
                 }
             }
                     
+            if component.editingLocalColors {
+                let russian = environment.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+                let titles = russian ? ["Локальный эмодзи-статус", "Использовать статус Telegram"] : ["Local Emoji Status", "Use Telegram Status"]
+                let rows: [AnyComponentWithIdentity<Empty>] = titles.enumerated().map { index, title in
+                    AnyComponentWithIdentity(id: index, component: AnyComponent(ListActionItemComponent(
+                        theme: environment.theme,
+                        style: .glass,
+                        title: AnyComponent(MultilineTextComponent(
+                            text: .plain(NSAttributedString(string: title, font: Font.regular(presentationData.listsFontSize.baseDisplaySize),
+                                textColor: environment.theme.list.itemAccentColor)),
+                            maximumNumberOfLines: 0
+                        )),
+                        icon: nil,
+                        accessory: nil,
+                        action: { [weak self] view in
+                            guard let self, !self.localAppearanceInvalidated else { return }
+                            if index == 0 {
+                                self.openEmojiSetup(sourceView: view, currentFileId: self.resolveState()?.emojiStatus?.fileId, color: nil, subject: .status)
+                            } else {
+                                self.updatedLocalEmojiStatus = .inherit
+                                self.updatedPeerStatus = .some(self.contentsData?.serverEmojiStatus)
+                                self.state?.updated(transition: .immediate)
+                            }
+                        },
+                        tag: nil
+                    )))
+                }
+                let sectionSize = self.localAppearanceSection.update(
+                    transition: transition,
+                    component: AnyComponent(ListSectionComponent(theme: environment.theme, style: .glass, header: nil,
+                        footer: nil, items: rows, displaySeparators: true)),
+                    environment: {},
+                    containerSize: CGSize(width: availableSize.width - sideInset - rightSideInset, height: 1000.0)
+                )
+                if let sectionView = self.localAppearanceSection.view {
+                    if sectionView.superview == nil { self.scrollView.addSubview(sectionView) }
+                    transition.setFrame(view: sectionView, frame: CGRect(origin: CGPoint(x: sideInset, y: contentHeight), size: sectionSize))
+                }
+                contentHeight += sectionSize.height + sectionSpacing
+            }
+
             contentHeight += bottomContentInset
             
             // The button sits at the bottom, away from iPhone Duo's camera corner, so it spans a side strip there: a

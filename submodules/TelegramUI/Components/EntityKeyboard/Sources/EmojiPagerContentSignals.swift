@@ -64,6 +64,7 @@ public extension EmojiPagerContentComponent {
         hasSearch: Bool = true,
         hasRecent: Bool = true,
         forceHasPremium: Bool = false,
+        includeStatusGifts: Bool = true,
         premiumIfSavedMessages: Bool = true,
         hideBackground: Bool = false,
         maskEdge: EmojiPagerContentComponent.MaskEdgeMode = .none
@@ -129,7 +130,9 @@ public extension EmojiPagerContentComponent {
         if case .status = subject {
             orderedItemListCollectionIds.append(Namespaces.OrderedItemList.CloudFeaturedStatusEmoji)
             orderedItemListCollectionIds.append(Namespaces.OrderedItemList.CloudRecentStatusEmoji)
-            orderedItemListCollectionIds.append(Namespaces.OrderedItemList.CloudUniqueStarGifts)
+            if includeStatusGifts {
+                orderedItemListCollectionIds.append(Namespaces.OrderedItemList.CloudUniqueStarGifts)
+            }
             
             iconStatusEmoji = context.engine.stickers.loadedStickerPack(reference: .iconStatusEmoji, forceActualized: false)
             |> map { result -> [TelegramMediaFile] in

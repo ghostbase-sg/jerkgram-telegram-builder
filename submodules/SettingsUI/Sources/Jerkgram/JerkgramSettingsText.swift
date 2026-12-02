@@ -47,6 +47,7 @@ enum JerkgramSettingsText {
     case unlockLocalPremium
     case localPremiumMedia
     case localProfileColors
+    case localColorsEnabled
     case enhancedTranslation
     case onDeviceTranslation
     case moveAllChats
@@ -105,7 +106,8 @@ enum JerkgramSettingsText {
         case .dataAndBackup: return russian ? "Данные и резервная копия" : "Data and Backup"
         case .localPremium: return russian ? "Локальный Premium" : "Local Premium"
         case .unlockLocalPremium: return russian ? "Разблокировать локальный Premium" : "Unlock Local Premium"
-        case .localProfileColors: return russian ? "Локальные цвета профиля" : "Local Profile Colors"
+        case .localProfileColors: return russian ? "Локальное оформление профиля" : "Local Profile Appearance"
+        case .localColorsEnabled: return russian ? "Использовать локальные цвета" : "Use Local Colors"
         case .localPremiumMedia: return russian ? "Медиа" : "Media"
         case .enhancedTranslation: return russian ? "Перевод" : "Translation"
         case .onDeviceTranslation: return russian ? "Переводить только на устройстве" : "Translate only on this device"

@@ -269,10 +269,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     private var jerkgramBackdropPolicy = JerkgramProfileBackdropPolicy(nil)
     private let jerkgramBackdropDisposable = MetaDisposable()
     private var jerkgramBackdropGeneration: UInt64 = 0
-    private var jerkgramBackdropSystemAllowed = false
+    private var jerkgramBackdropEnvironment: JerkgramMaterialEnvironment?
     private var jerkgramBackdrop: JerkgramProfileBackdrop?
     private let jerkgramOwnAppearanceDisposable = MetaDisposable()
     private var jerkgramOwnAppearance: JerkgramLocalAppearanceSettings?
+    private var jerkgramOwnEmojiStatus: JerkgramLocalEmojiStatus?
     private var jerkgramProjectedProfilePeer: EnginePeer?
 
 
@@ -2831,6 +2832,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.jerkgramOwnAppearanceDisposable.set(nil)
         if !observe {
             self.jerkgramOwnAppearance = nil
+            self.jerkgramOwnEmojiStatus = nil
             let projectionChanged = self.updateJerkgramProjectedProfilePeer()
             self.setJerkgramBackdropPolicy(JerkgramProfileBackdropPolicy(nil))
             if projectionChanged { self.requestLayout() }
@@ -2843,14 +2845,22 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         |> distinctUntilChanged
         |> deliverOnMainQueue
         if self.peerId == account.peerId {
-            let appearance = active
-            |> mapToSignal { primary -> Signal<JerkgramLocalAppearanceSettings?, NoError> in
-                return primary ? account.jerkgramLocalAppearanceSettings : .single(nil)
+            let foregroundOwner = combineLatest(active, self.context.sharedContext.applicationBindings.applicationIsActive)
+            |> map { primary, foreground in primary && foreground }
+            |> distinctUntilChanged
+            let appearance = foregroundOwner
+            |> mapToSignal { active -> Signal<JerkgramLocalAppearanceSettings?, NoError> in
+                return active ? account.jerkgramLocalAppearanceSettings : .single(nil)
+            }
+            |> mapToSignal { value -> Signal<(JerkgramLocalAppearanceSettings?, JerkgramLocalEmojiStatus?), NoError> in
+                guard let value else { return .single((nil, nil)) }
+                return jerkgramVisibleEmojiStatus(value.localEmojiStatus) |> map { (value, $0) }
             }
             |> deliverOnMainQueue
-            let disposable = appearance.start(next: { [weak self] value in
+            let disposable = appearance.start(next: { [weak self] value, emojiStatus in
                 guard let self, self.jerkgramProfileObservationGeneration == generation else { return }
                 self.jerkgramOwnAppearance = value
+                self.jerkgramOwnEmojiStatus = emojiStatus
                 if self.updateJerkgramProjectedProfilePeer() {
                     self.updateJerkgramBackdrop()
                     self.requestLayout()
@@ -2893,20 +2903,20 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.jerkgramBackdropPolicy = policy
         self.jerkgramBackdropGeneration &+= 1
         self.jerkgramBackdropDisposable.set(nil)
-        self.jerkgramBackdropSystemAllowed = false
+        self.jerkgramBackdropEnvironment = nil
         self.updateJerkgramBackdrop()
         guard policy.wantsAvatarMaterial else { return }
         let generation = self.jerkgramBackdropGeneration
         let system = self.context.sharedContext.applicationBindings.applicationIsActive
         |> distinctUntilChanged
-        |> mapToSignal { active -> Signal<Bool, NoError> in
-            return active ? jerkgramMediaGlassSystemAvailability() : .single(false)
+        |> mapToSignal { active -> Signal<JerkgramMaterialEnvironment?, NoError> in
+            return active ? jerkgramMediaGlassSystemEnvironment() |> map(Optional.init) : .single(nil)
         }
         |> distinctUntilChanged
         |> deliverOnMainQueue
-        self.jerkgramBackdropDisposable.set(system.start(next: { [weak self] allowed in
+        self.jerkgramBackdropDisposable.set(system.start(next: { [weak self] environment in
             guard let self, self.jerkgramBackdropGeneration == generation else { return }
-            self.jerkgramBackdropSystemAllowed = allowed
+            self.jerkgramBackdropEnvironment = environment
             self.updateJerkgramBackdrop()
         }))
     }
@@ -2914,9 +2924,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     @discardableResult
     private func updateJerkgramProjectedProfilePeer() -> Bool {
         let projected: EnginePeer?
-        if let appearance = self.jerkgramOwnAppearance, appearance.colorsEnabled,
+        if let appearance = self.jerkgramOwnAppearance, appearance.colorsEnabled || self.jerkgramOwnEmojiStatus != nil,
            let peer = self.data?.savedMessagesPeer ?? self.data?.peer, peer.id == self.context.account.peerId {
-            projected = appearance.projectedProfilePeer(peer)
+            projected = appearance.projectedProfilePeer(peer, emojiStatus: self.jerkgramOwnEmojiStatus)
         } else {
             projected = nil
         }
@@ -2927,7 +2937,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
 
     private func updateJerkgramBackdrop() {
         guard self.jerkgramBackdropPolicy.wantsAvatarMaterial,
-              self.jerkgramProfileObserving, self.jerkgramBackdropSystemAllowed,
+              self.jerkgramProfileObserving, self.jerkgramBackdropEnvironment != nil,
               let data = self.data, let peer = self.jerkgramProjectedProfilePeer ?? data.peer else {
             self.jerkgramBackdrop = nil
             return
@@ -2940,17 +2950,17 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             hasCollectible = false
         }
         let nativeCover = hasWallpaper || hasCollectible || peer.effectiveProfileColor != nil
-        guard !peer.profileImageRepresentations.isEmpty, self.jerkgramBackdropPolicy.materialIsAllowed(screenActive: self.jerkgramProfileObserving,
-            systemAllowsMaterial: self.jerkgramBackdropSystemAllowed, nativeCover: nativeCover) else {
+        guard !peer.profileImageRepresentations.isEmpty, let mode = self.jerkgramBackdropPolicy.materialMode(screenActive: self.jerkgramProfileObserving,
+            environment: self.jerkgramBackdropEnvironment, nativeCover: nativeCover) else {
             self.jerkgramBackdrop = nil
             return
         }
         let dark = self.presentationData.theme.overallDarkAppearance
         if let backdrop = self.jerkgramBackdrop {
-            backdrop.updateAppearance(dark: dark)
+            backdrop.updateAppearance(dark: dark, mode: mode)
         } else {
             self.jerkgramBackdrop = JerkgramProfileBackdrop(avatar: self.headerNode.avatarListNode.avatarContainerNode.avatarNode,
-                header: self.headerNode, dark: dark)
+                header: self.headerNode, dark: dark, mode: mode)
         }
     }
 

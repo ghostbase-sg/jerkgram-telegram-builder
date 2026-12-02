@@ -1,3 +1,4 @@
+import Foundation
 import Postbox
 import SwiftSignalKit
 
@@ -7,26 +8,46 @@ private let jerkgramLocalAppearanceKey: ValueBoxKey = {
     return key
 }()
 
+public extension JerkgramLocalEmojiStatus {
+    var peerEmojiStatus: PeerEmojiStatus {
+        return PeerEmojiStatus(content: .emoji(fileId: self.fileId), expirationDate: self.expirationDate)
+    }
+
+    func whileCurrent() -> Signal<JerkgramLocalEmojiStatus?, NoError> {
+        return deferred {
+            let now = Date().timeIntervalSince1970
+            guard self.isActive(at: now) else { return .single(nil) }
+            let current: Signal<JerkgramLocalEmojiStatus?, NoError> = .single(self)
+            guard let expirationDate = self.expirationDate else { return current }
+            let expired: Signal<JerkgramLocalEmojiStatus?, NoError> = .single(nil)
+            return current |> then(expired |> delay(Double(expirationDate) - now, queue: .mainQueue()))
+        }
+    }
+}
+
 public extension JerkgramLocalAppearanceSettings {
     /// Call only from a consumer for its own account's display peer.
-    func projectedProfilePeer(_ peer: EnginePeer) -> EnginePeer {
-        guard self.colorsEnabled, case let .user(user) = peer, user.botInfo == nil, user.id.toInt64() == self.peer else {
-            return peer
-        }
-        let nameColor = self.nameColor.map { PeerColor.preset(PeerNameColor(rawValue: $0)) }
-        let profileColor = self.profileColor.map(PeerNameColor.init(rawValue:))
+    func projectedProfilePeer(_ peer: EnginePeer, emojiStatus: JerkgramLocalEmojiStatus? = nil, previewColors: Bool = false) -> EnginePeer {
+        guard case let .user(user) = peer, user.botInfo == nil, user.id.toInt64() == self.peer else { return peer }
         var projected = user
-        if let nameColor, projected.nameColor != nameColor {
-            projected = projected.withUpdatedNameColor(nameColor)
+        if self.colorsEnabled || previewColors {
+            if self.overrides(.name) {
+                let nameColor = self.nameColor.map { PeerColor.preset(PeerNameColor(rawValue: $0)) }
+                if projected.nameColor != nameColor { projected = projected.withUpdatedNameColor(nameColor) }
+            }
+            if self.overrides(.profile) {
+                let profileColor = self.profileColor.map(PeerNameColor.init(rawValue:))
+                if projected.profileColor != profileColor { projected = projected.withUpdatedProfileColor(profileColor) }
+            }
+            if self.overrides(.replyEmoji) && projected.backgroundEmojiId != self.replyEmoji {
+                projected = projected.withUpdatedBackgroundEmojiId(self.replyEmoji)
+            }
+            if self.overrides(.profileEmoji) && projected.profileBackgroundEmojiId != self.profileEmoji {
+                projected = projected.withUpdatedProfileBackgroundEmojiId(self.profileEmoji)
+            }
         }
-        if projected.profileColor != profileColor {
-            projected = projected.withUpdatedProfileColor(profileColor)
-        }
-        if projected.backgroundEmojiId != self.replyEmoji {
-            projected = projected.withUpdatedBackgroundEmojiId(self.replyEmoji)
-        }
-        if projected.profileBackgroundEmojiId != self.profileEmoji {
-            projected = projected.withUpdatedProfileBackgroundEmojiId(self.profileEmoji)
+        if let status = emojiStatus?.peerEmojiStatus, projected.emojiStatus != status {
+            projected = projected.withUpdatedEmojiStatus(status)
         }
         return .user(projected)
     }
@@ -53,8 +74,18 @@ public extension Account {
         |> distinctUntilChanged
     }
 
-    func saveJerkgramLocalAppearanceColors(expected: JerkgramLocalAppearanceSettings, nameColor: Int32?, profileColor: Int32?,
-                                           replyEmoji: Int64?, profileEmoji: Int64?) -> Signal<Bool, NoError> {
+    var jerkgramLocalEmojiStatus: Signal<JerkgramLocalEmojiStatus?, NoError> {
+        return self.jerkgramLocalAppearanceSettings
+        |> map { $0?.localEmojiStatus }
+        |> distinctUntilChanged
+    }
+
+    func saveJerkgramLocalAppearance(expected: JerkgramLocalAppearanceSettings, colorsEnabled: Bool? = nil,
+                                    nameColor: JerkgramAppearanceEdit<Int32> = .unchanged,
+                                    profileColor: JerkgramAppearanceEdit<Int32> = .unchanged,
+                                    replyEmoji: JerkgramAppearanceEdit<Int64> = .unchanged,
+                                    profileEmoji: JerkgramAppearanceEdit<Int64> = .unchanged,
+                                    emojiStatus: JerkgramAppearanceEdit<JerkgramLocalEmojiStatus> = .unchanged) -> Signal<Bool, NoError> {
         guard !self.supplementary, !self.isJerkgramBot else { return .single(false) }
         let recordId = self.id
         let peerId = self.peerId
@@ -75,8 +106,8 @@ public extension Account {
                 stored = JerkgramLocalAppearanceSettings(owner: recordId.int64, peer: peerId.toInt64(), testing: testing)
             }
             guard stored == expected,
-                  let updated = stored.updatingColors(nameColor: nameColor, profileColor: profileColor,
-                      replyEmoji: replyEmoji, profileEmoji: profileEmoji) else { return false }
+                  let updated = stored.updating(colorsEnabled: colorsEnabled, nameColor: nameColor, profileColor: profileColor,
+                      replyEmoji: replyEmoji, profileEmoji: profileEmoji, emojiStatus: emojiStatus) else { return false }
             guard stored != updated else { return true }
             transaction.updatePreferencesEntry(key: jerkgramLocalAppearanceKey, { _ in PreferencesEntry(updated) })
             return true

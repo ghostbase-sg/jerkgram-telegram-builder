@@ -17,9 +17,9 @@ import TextFormat
 import WalletContext
 
 private final class MediaGlassSystemObserver: NSObject {
-    private let emit: (Bool) -> Void
+    private let emit: (JerkgramMaterialEnvironment) -> Void
 
-    init(emit: @escaping (Bool) -> Void) {
+    init(emit: @escaping (JerkgramMaterialEnvironment) -> Void) {
         self.emit = emit
         super.init()
         let center = NotificationCenter.default
@@ -35,18 +35,55 @@ private final class MediaGlassSystemObserver: NSObject {
     }
 
     private func publish() {
-        self.emit(!ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceTransparencyEnabled)
+        self.emit(JerkgramMaterialEnvironment(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            reduceTransparency: UIAccessibility.isReduceTransparencyEnabled))
     }
 }
 
-public func jerkgramMediaGlassSystemAvailability() -> Signal<Bool, NoError> {
-    return Signal<Bool, NoError> { subscriber in
+public func jerkgramMediaGlassSystemEnvironment() -> Signal<JerkgramMaterialEnvironment, NoError> {
+    return Signal<JerkgramMaterialEnvironment, NoError> { subscriber in
         let observer = MediaGlassSystemObserver(emit: subscriber.putNext)
         return ActionDisposable {
             NotificationCenter.default.removeObserver(observer)
         }
     }
     |> runOn(Queue.mainQueue())
+    |> distinctUntilChanged
+}
+
+public func jerkgramMediaGlassSystemAvailability() -> Signal<Bool, NoError> {
+    return jerkgramMediaGlassSystemEnvironment()
+    |> map { !$0.lowPower && !$0.reduceTransparency }
+    |> distinctUntilChanged
+}
+
+private final class JerkgramEmojiClockObserver: NSObject {
+    private let changed: () -> Void
+
+    init(changed: @escaping () -> Void) {
+        self.changed = changed
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(self.systemClockChanged(_:)),
+            name: UIApplication.significantTimeChangeNotification, object: nil)
+    }
+
+    @objc private func systemClockChanged(_ notification: Notification) {
+        Queue.mainQueue().async { [weak self] in self?.changed() }
+    }
+}
+
+/// A visible consumer owns this subscription. Permanent and absent statuses need no clock observer.
+public func jerkgramVisibleEmojiStatus(_ status: JerkgramLocalEmojiStatus?) -> Signal<JerkgramLocalEmojiStatus?, NoError> {
+    guard let status else { return .single(nil) }
+    guard status.expirationDate != nil else { return .single(status) }
+    let clock = Signal<Void, NoError> { subscriber in
+        let observer = JerkgramEmojiClockObserver(changed: { subscriber.putNext(()) })
+        subscriber.putNext(())
+        return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
+    }
+    return clock
+    |> runOn(Queue.mainQueue())
+    |> mapToSignal { status.whileCurrent() }
     |> distinctUntilChanged
 }
 

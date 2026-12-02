@@ -548,14 +548,17 @@ public final class EmojiStatusSelectionController: ViewController {
                                     }
                                 }
 
-                                let hasPremium = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
-                                |> map { peer -> Bool in
-                                    guard case let .user(user) = peer else {
-                                        return false
+                                let hasPremium: Signal<Bool, NoError>
+                                if self.controller?.allowsLocalPremiumEmoji == true {
+                                    hasPremium = .single(true)
+                                } else {
+                                    hasPremium = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+                                    |> map { peer -> Bool in
+                                        guard case let .user(user) = peer else { return false }
+                                        return user.isPremium
                                     }
-                                    return user.isPremium
+                                    |> distinctUntilChanged
                                 }
-                                |> distinctUntilChanged
 
                                 let resultSignal = combineLatest(
                                     signal,
@@ -1293,6 +1296,11 @@ public final class EmojiStatusSelectionController: ViewController {
                             
                             if let result, let previewItem = strongSelf.previewItem {
                                 let expirationDate: Int32? = result.timestamp
+                                if let controller = strongSelf.controller, case let .customStatusSelection(completion) = controller.mode {
+                                    completion(previewItem.item.itemFile?._parse(), expirationDate)
+                                    controller.dismiss()
+                                    return
+                                }
                                 if let itemGift = previewItem.item.itemGift {
                                     let _ = (strongSelf.context.engine.accountData.setStarGiftStatus(starGift: itemGift, expirationDate: expirationDate)
                                     |> deliverOnMainQueue).start()
@@ -1549,6 +1557,7 @@ public final class EmojiStatusSelectionController: ViewController {
     private let currentSelection: Int64?
     private let color: UIColor?
     private let mode: Mode
+    private let allowsLocalPremiumEmoji: Bool
     private let destinationItemView: () -> UIView?
         
     fileprivate let _ready = Promise<Bool>()
@@ -1562,9 +1571,15 @@ public final class EmojiStatusSelectionController: ViewController {
     
     public var pushController: ((ViewController) -> Void)?
     
-    public init(context: AccountContext, mode: Mode, sourceView: UIView, emojiContent: Signal<EmojiPagerContentComponent, NoError>, currentSelection: Int64?, color: UIColor? = nil, destinationItemView: @escaping () -> UIView?) {
+    public init(context: AccountContext, mode: Mode, sourceView: UIView, emojiContent: Signal<EmojiPagerContentComponent, NoError>, currentSelection: Int64?, color: UIColor? = nil, allowsLocalPremiumEmoji: Bool = false, destinationItemView: @escaping () -> UIView?) {
         self.context = context
         self.mode = mode
+        switch mode {
+        case .customStatusSelection, .backgroundSelection:
+            self.allowsLocalPremiumEmoji = allowsLocalPremiumEmoji
+        default:
+            self.allowsLocalPremiumEmoji = false
+        }
         self.sourceView = sourceView
         self.emojiContent = emojiContent
         self.currentSelection = currentSelection

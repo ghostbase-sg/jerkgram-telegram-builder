@@ -903,6 +903,8 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     }
     
     private var previousEmojiSetupTimestamp: Double?
+    private let jerkgramOwnStatusVisible = ValuePromise(false, ignoreRepeated: true)
+    private var nativeEmojiStatusForSelection: PeerEmojiStatus?
     func openStatusSetup(sourceView: UIView) {
         let currentTimestamp = CACurrentMediaTime()
         if let previousTimestamp = self.previousEmojiSetupTimestamp, currentTimestamp < previousTimestamp + 1.0 {
@@ -914,7 +916,13 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         var selectedItems = Set<MediaId>()
         var topStatusTitle = self.presentationData.strings.PeerStatusSetup_NoTimerTitle
         var currentSelection: Int64?
-        if let emojiStatus = self.chatListHeaderView()?.emojiStatus() {
+        let nativeStatus: PeerEmojiStatus?
+        if case .chatList(.root) = self.location {
+            nativeStatus = self.nativeEmojiStatusForSelection
+        } else {
+            nativeStatus = self.chatListHeaderView()?.emojiStatus()
+        }
+        if let emojiStatus = nativeStatus {
             selectedItems.insert(MediaId(namespace: Namespaces.Media.CloudFile, id: emojiStatus.fileId))
             currentSelection = emojiStatus.fileId
             
@@ -2448,6 +2456,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.jerkgramOwnStatusVisible.set(true)
                 
         if self.powerSavingMonitoringDisposable == nil {
             self.powerSavingMonitoringDisposable = (self.context.sharedContext.automaticMediaDownloadSettings
@@ -2930,6 +2939,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        self.jerkgramOwnStatusVisible.set(false)
         
         self.chatListDisplayNode.mainContainerNode.updateEnableAdjacentFilterLoading(false)
         
@@ -6952,12 +6962,25 @@ private final class ChatListLocationContext {
         let peerStatus: Signal<NetworkStatusTitle.Status?, NoError>
         switch self.location {
         case .chatList(.root):
-            peerStatus = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
-            |> map { peer -> NetworkStatusTitle.Status? in
-                guard case let .user(user) = peer else {
-                    return nil
-                }
-                if let emojiStatus = user.emojiStatus {
+            let account = context.account
+            let nativePeer = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId))
+            |> deliverOnMainQueue
+            |> beforeNext { [weak self] peer in self?.nativeEmojiStatusForSelection = peer?.emojiStatus }
+            let primary = context.sharedContext.activeAccountContexts
+            |> map { $0.primary?.account === account }
+            |> distinctUntilChanged
+            let showStatus = combineLatest(self.jerkgramOwnStatusVisible.get(), context.sharedContext.applicationBindings.applicationIsActive, primary)
+            |> map { visible, foreground, primary in visible && foreground && primary }
+            |> distinctUntilChanged
+            let localStatus = showStatus
+            |> mapToSignal { active -> Signal<JerkgramLocalEmojiStatus?, NoError> in
+                return active ? account.jerkgramLocalEmojiStatus |> mapToSignal(jerkgramVisibleEmojiStatus) : .single(nil)
+            }
+            let initialLocalStatus: Signal<JerkgramLocalEmojiStatus?, NoError> = .single(nil)
+            peerStatus = combineLatest(nativePeer, initialLocalStatus |> then(localStatus))
+            |> map { peer, localStatus -> NetworkStatusTitle.Status? in
+                guard case let .user(user) = peer else { return nil }
+                if let emojiStatus = (user.botInfo == nil ? localStatus?.peerEmojiStatus : nil) ?? user.emojiStatus {
                     return .emoji(emojiStatus)
                 } else if user.isPremium {
                     return .premium

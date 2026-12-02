@@ -67,6 +67,7 @@ private enum JerkgramSettingsAction: Equatable {
     case archiveMedia(JerkgramArchiveMediaLimit)
     case botInbox
     case localProfileColors
+    case localColorsEnabled(JerkgramLocalAppearanceSettings)
 }
 
 private struct JerkgramSettingsRow: ItemListNodeEntry {
@@ -133,7 +134,7 @@ private func jerkgramMediaTitle(_ limit: JerkgramArchiveMediaLimit, russian: Boo
 }
 
 private func jerkgramSettingsRows(page: JerkgramSettingsPage, privacy: JerkgramPrivacySettings?, sponsored: Bool,
-                                 balances: JerkgramVisualBalances?, retention: JerkgramArchiveRetention.Policy?,
+                                 balances: JerkgramVisualBalances?, retention: JerkgramArchiveRetention.Policy?, appearance: JerkgramLocalAppearanceSettings?,
                                  isBot: Bool, russian: Bool) -> [JerkgramSettingsRow] {
     guard let privacy else { return [] }
     var rows: [JerkgramSettingsRow] = []
@@ -198,7 +199,10 @@ private func jerkgramSettingsRows(page: JerkgramSettingsPage, privacy: JerkgramP
         let enabled = privacy[.localPremium]
         if !isBot {
             append(1, 0, .header(text(.appearance)))
-            append(1, 1, .disclosure(text(.localProfileColors), "", icon: nil, enabled: enabled, .localProfileColors))
+            if let appearance {
+                append(1, 1, .toggle(text(.localColorsEnabled), appearance.colorsEnabled, enabled: enabled, .localColorsEnabled(appearance)))
+            }
+            append(1, 2, .disclosure(text(.localProfileColors), "", icon: nil, enabled: enabled, .localProfileColors))
         }
         append(2, 0, .header(text(.localPremiumMedia)))
         append(2, 1, .disclosure(text(.downloadBoost), jerkgramBoostTitle(privacy.downloadBoost, russian: russian),
@@ -266,6 +270,15 @@ public func jerkgramSettingsController(context: AccountContext, page: JerkgramSe
             })
         case .localProfileColors:
             push?(UserAppearanceScreen(context: context, editingLocalColors: true))
+        case let .localColorsEnabled(expected):
+            guard let enabled else { return }
+            let _ = (account.saveJerkgramLocalAppearance(expected: expected, colorsEnabled: enabled)
+            |> deliverOnMainQueue).startStandalone(next: { saved in
+                guard !saved else { return }
+                let message = russian ? "Настройки внешности изменились. Повторите действие." : "Appearance settings changed. Try again."
+                present?(textAlertController(context: context, title: nil, text: message,
+                    actions: [TextAlertAction(type: .defaultAction, title: presentation.strings.Common_OK, action: {})]))
+            })
         case .botInbox:
             guard let recovery, !recovering else { return }
             recovering = true
@@ -294,14 +307,25 @@ public func jerkgramSettingsController(context: AccountContext, page: JerkgramSe
     let privacy = account.jerkgramPrivacySettings
     |> map { page.privacyProjection($0) }
     |> distinctUntilChanged
-    let input = combineLatest(context.sharedContext.presentationData, privacy, sponsored, balances, retention)
+    let appearance: Signal<JerkgramLocalAppearanceSettings?, NoError>
+    if page == .localPremium && !account.isJerkgramBot {
+        appearance = context.sharedContext.activeAccountContexts
+        |> map { $0.primary?.account === account }
+        |> distinctUntilChanged
+        |> mapToSignal { active -> Signal<JerkgramLocalAppearanceSettings?, NoError> in
+            return active ? account.jerkgramLocalAppearanceSettings : .single(nil)
+        }
+    } else {
+        appearance = .single(nil)
+    }
+    let input = combineLatest(context.sharedContext.presentationData, privacy, sponsored, balances, retention, appearance)
     let state: Signal<(ItemListControllerState, (ItemListNodeState, Any)), NoError> = input
     |> deliverOnMainQueue
-    |> map { presentation, privacy, sponsored, balances, retention in
+    |> map { presentation, privacy, sponsored, balances, retention, appearance in
         let language = presentation.strings.baseLanguageCode
         let presentationData = ItemListPresentationData(presentation)
         let rows = jerkgramSettingsRows(page: page, privacy: privacy, sponsored: sponsored, balances: balances,
-            retention: retention, isBot: account.isJerkgramBot, russian: language.lowercased().hasPrefix("ru"))
+            retention: retention, appearance: appearance, isBot: account.isJerkgramBot, russian: language.lowercased().hasPrefix("ru"))
         let controller = ItemListControllerState(presentationData: presentationData, title: .text(page.title(languageCode: language)),
             leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentation.strings.Common_Back), animateChanges: false)
         let list = ItemListNodeState(presentationData: presentationData, entries: rows, style: .blocks, animateChanges: false)
