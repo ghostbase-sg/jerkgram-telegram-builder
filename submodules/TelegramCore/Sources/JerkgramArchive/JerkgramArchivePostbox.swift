@@ -419,6 +419,22 @@ public extension Account {
         return self.postbox.transaction { transaction in JerkgramArchivePostbox.retention(transaction) }
     }
 
+    var jerkgramAccountArchivePolicy: Signal<JerkgramArchiveRetention.Policy?, NoError> {
+        guard !self.supplementary else { return .single(nil) }
+        return self.jerkgramPrivacySettings
+        |> map { $0 != nil }
+        |> distinctUntilChanged
+        |> mapToSignal { active -> Signal<JerkgramArchiveRetention.Policy?, NoError> in
+            guard active else { return .single(nil) }
+            let key = JerkgramArchivePostbox.retentionKey
+            return self.postbox.preferencesView(keys: [key])
+            |> map { view -> JerkgramArchiveRetention.Policy? in
+                return view.values[key]?.get(JerkgramArchiveRetention.self)?.account ?? JerkgramArchiveRetention().account
+            }
+        }
+        |> distinctUntilChanged
+    }
+
     func updateJerkgramArchiveRetention(_ edit: @escaping (inout JerkgramArchiveRetention) -> Void) -> Signal<Never, NoError> {
         guard !self.supplementary else { return .complete() }
         return self.postbox.transaction { transaction -> Void in

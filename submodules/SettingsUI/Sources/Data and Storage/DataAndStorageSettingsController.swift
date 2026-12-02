@@ -34,11 +34,6 @@ private final class DataAndStorageControllerArguments {
     let toggleDownloadInBackground: (Bool) -> Void
     let openIntents: () -> Void
     let toggleSensitiveContent: (Bool) -> Void
-    let toggleHideSponsoredContent: (Bool) -> Void
-    let recoverBotInbox: () -> Void
-    let openDownloadBoost: (String, JerkgramDownloadBoostMode) -> Void
-    let openLocalBalance: (JerkgramVisualCurrency) -> Void
-    let updatePrivacy: (JerkgramPrivacySetting, Bool) -> Void
 
     init(
         openStorageUsage: @escaping () -> Void,
@@ -53,12 +48,7 @@ private final class DataAndStorageControllerArguments {
         toggleRaiseToListen: @escaping (Bool) -> Void,
         toggleDownloadInBackground: @escaping (Bool) -> Void,
         openIntents: @escaping () -> Void,
-        toggleSensitiveContent: @escaping (Bool) -> Void,
-        toggleHideSponsoredContent: @escaping (Bool) -> Void,
-        recoverBotInbox: @escaping () -> Void,
-        openDownloadBoost: @escaping (String, JerkgramDownloadBoostMode) -> Void,
-        openLocalBalance: @escaping (JerkgramVisualCurrency) -> Void,
-        updatePrivacy: @escaping (JerkgramPrivacySetting, Bool) -> Void
+        toggleSensitiveContent: @escaping (Bool) -> Void
     ) {
         self.openStorageUsage = openStorageUsage
         self.openNetworkUsage = openNetworkUsage
@@ -73,11 +63,6 @@ private final class DataAndStorageControllerArguments {
         self.toggleDownloadInBackground = toggleDownloadInBackground
         self.openIntents = openIntents
         self.toggleSensitiveContent = toggleSensitiveContent
-        self.toggleHideSponsoredContent = toggleHideSponsoredContent
-        self.recoverBotInbox = recoverBotInbox
-        self.openDownloadBoost = openDownloadBoost
-        self.openLocalBalance = openLocalBalance
-        self.updatePrivacy = updatePrivacy
     }
 }
 
@@ -90,7 +75,6 @@ private enum DataAndStorageSection: Int32 {
     case other
     case connection
     case sensitiveContent
-    case jerkgramContent
 }
 
 public enum DataAndStorageEntryTag: ItemListItemTag, Equatable {
@@ -141,11 +125,6 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
     
     case connectionHeader(PresentationTheme, String)
     case connectionProxy(PresentationTheme, String, String)
-    case recoverBotInbox(String)
-    case downloadBoost(String, String, JerkgramDownloadBoostMode)
-    case localBalance(JerkgramVisualCurrency, String)
-    case hideSponsoredContent(String, Bool)
-    case jerkgramPrivacy(Int, JerkgramPrivacySetting, String, Bool)
     
     var section: ItemListSectionId {
         switch self {
@@ -165,8 +144,6 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 return DataAndStorageSection.sensitiveContent.rawValue
             case .connectionHeader, .connectionProxy:
                 return DataAndStorageSection.connection.rawValue
-            case .hideSponsoredContent, .jerkgramPrivacy, .localBalance, .downloadBoost, .recoverBotInbox:
-                return DataAndStorageSection.jerkgramContent.rawValue
         }
     }
     
@@ -218,16 +195,6 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 return 38
             case .connectionProxy:
                 return 39
-            case .hideSponsoredContent:
-                return 40
-            case .recoverBotInbox:
-                return 93
-            case .downloadBoost:
-                return 92
-            case let .localBalance(currency, _):
-                return currency == .stars ? 90 : 91
-            case let .jerkgramPrivacy(index, _, _, _):
-                return 41 + Int32(index)
         }
     }
     
@@ -365,29 +332,6 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 } else {
                     return false
                 }
-            case let .recoverBotInbox(title):
-                if case let .recoverBotInbox(otherTitle) = rhs { return title == otherTitle }
-                return false
-            case let .downloadBoost(title, label, mode):
-                if case let .downloadBoost(otherTitle, otherLabel, otherMode) = rhs {
-                    return title == otherTitle && label == otherLabel && mode == otherMode
-                }
-                return false
-            case let .localBalance(currency, title):
-                if case let .localBalance(other, otherTitle) = rhs {
-                    return currency == other && title == otherTitle
-                }
-                return false
-            case let .jerkgramPrivacy(lhsIndex, lhsSetting, lhsText, lhsValue):
-                if case let .jerkgramPrivacy(rhsIndex, rhsSetting, rhsText, rhsValue) = rhs {
-                    return lhsIndex == rhsIndex && lhsSetting == rhsSetting && lhsText == rhsText && lhsValue == rhsValue
-                }
-                return false
-            case let .hideSponsoredContent(lhsText, lhsValue):
-                if case let .hideSponsoredContent(rhsText, rhsValue) = rhs {
-                    return lhsText == rhsText && lhsValue == rhsValue
-                }
-                return false
             case let .connectionProxy(lhsTheme, lhsText, lhsValue):
                 if case let .connectionProxy(rhsTheme, rhsText, rhsValue) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue {
                     return true
@@ -489,23 +433,6 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
                 return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
             case let .connectionHeader(_, text):
                 return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-            case let .recoverBotInbox(title):
-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "",
-                    sectionId: self.section, style: .blocks, action: arguments.recoverBotInbox)
-            case let .downloadBoost(title, label, mode):
-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label,
-                    sectionId: self.section, style: .blocks, action: { arguments.openDownloadBoost(title, mode) })
-            case let .localBalance(currency, title):
-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "",
-                    sectionId: self.section, style: .blocks, action: { arguments.openLocalBalance(currency) })
-            case let .jerkgramPrivacy(_, setting, text, value):
-                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, enableInteractiveChanges: false, sectionId: self.section, style: .blocks, updated: { value in
-                    arguments.updatePrivacy(setting, value)
-                })
-            case let .hideSponsoredContent(text, value):
-                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: text, value: value, enableInteractiveChanges: false, sectionId: self.section, style: .blocks, updated: { value in
-                    arguments.toggleHideSponsoredContent(value)
-                })
             case let .connectionProxy(_, text, value):
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: text, label: value, sectionId: self.section, style: .blocks, action: {
                     arguments.openProxy()
@@ -676,7 +603,7 @@ private func autosaveLabelAndValue(presentationData: PresentationData, settings:
     return (label, value)
 }
 
-private func dataAndStorageControllerEntries(context: AccountContext, state: DataAndStorageControllerState, data: DataAndStorageData, presentationData: PresentationData, contentSettingsConfiguration: ContentSettingsConfiguration?, networkUsage: Int64, storageUsage: Int64, mediaAutoSaveSettings: MediaAutoSaveSettings, autosaveExceptionPeers: [EnginePeer.Id: EnginePeer?], mediaSettings: MediaDisplaySettings, showSensitiveContentSetting: Bool, hideSponsoredContent: Bool, privacy: JerkgramPrivacySettings?) -> [DataAndStorageEntry] {
+private func dataAndStorageControllerEntries(context: AccountContext, state: DataAndStorageControllerState, data: DataAndStorageData, presentationData: PresentationData, contentSettingsConfiguration: ContentSettingsConfiguration?, networkUsage: Int64, storageUsage: Int64, mediaAutoSaveSettings: MediaAutoSaveSettings, autosaveExceptionPeers: [EnginePeer.Id: EnginePeer?], mediaSettings: MediaDisplaySettings, showSensitiveContentSetting: Bool) -> [DataAndStorageEntry] {
     var entries: [DataAndStorageEntry] = []
     
     entries.append(.storageUsage(presentationData.theme, presentationData.strings.ChatSettings_Cache, dataSizeString(storageUsage, compact: true, formatting: DataSizeStringFormatting(presentationData: presentationData))))
@@ -734,59 +661,7 @@ private func dataAndStorageControllerEntries(context: AccountContext, state: Dat
     }
     entries.append(.connectionHeader(presentationData.theme, presentationData.strings.ChatSettings_ConnectionType_Title.uppercased()))
     entries.append(.connectionProxy(presentationData.theme, presentationData.strings.SocksProxySetup_Title, proxyValue))
-    if !context.account.supplementary {
-        let title = presentationData.strings.baseLanguageCode == "ru" ? "Скрывать рекламу" : "Hide sponsored content"
-        entries.append(.hideSponsoredContent(title, hideSponsoredContent))
-        if let privacy {
-            let isRussian = presentationData.strings.baseLanguageCode == "ru"
-            let options: [(JerkgramPrivacySetting, String, String)] = [
-                (.readMessages, "Hide read receipts", "Скрывать прочтение"),
-                (.typing, "Hide typing", "Скрывать набор текста"),
-                (.recording, "Hide recording", "Скрывать запись"),
-                (.uploading, "Hide uploading", "Скрывать отправку файлов"),
-                (.stickers, "Hide sticker activity", "Скрывать выбор стикера"),
-                (.games, "Hide game activity", "Скрывать запуск игры"),
-                (.emoji, "Hide emoji activity", "Скрывать активность эмодзи"),
-                (.online, "Hide online status", "Скрывать статус онлайн"),
-                (.scheduledSend, "Delay outgoing messages", "Отложенная отправка"),
-                (.blockedMessages, "Hide blocked users’ messages", "Скрывать сообщения заблокированных"),
-                (.blockedReactions, "Hide blocked users’ reactions", "Скрывать реакции заблокированных"),
-                (.archiveDeleted, "Save deleted messages", "Сохранять удалённые сообщения"),
-                (.showArchivedDeleted, "Show deleted messages", "Показывать удалённые сообщения"),
-                (.archiveEdits, "Save edit history", "Сохранять историю редактирования"),
-                (.showArchivedEdits, "Show edit history", "Показывать историю редактирования"),
-                (.portableReply, "Quote archived replies", "Цитировать удалённые сообщения в ответах"),
-                (.localPremium, "Local Premium", "Локальный Premium"),
-                (.savedTags, "Local Saved Messages tags", "Локальные теги Избранного"),
-                (.enhancedTranslation, "Enhanced translation", "Расширенный перевод"),
-                (.onDeviceTranslation, "Translate only on this device", "Переводить только на устройстве"),
-                (.movableAllChats, "Move the All Chats folder", "Перемещать папку «Все»"),
-                (.mediaGlass, "Glass in audio and calls", "Glass в аудио и звонках")
-            ]
-            for (index, option) in options.enumerated() {
-                entries.append(.jerkgramPrivacy(index, option.0, isRussian ? option.2 : option.1, privacy[option.0]))
-            }
-            if privacy[.localPremium] {
-                let mode = privacy.downloadBoost
-                entries.append(.downloadBoost(isRussian ? "Ускорение загрузок" : "Download Boost", downloadBoostTitle(mode, russian: isRussian), mode))
-            }
-            if context.account.isJerkgramBot {
-                entries.append(.recoverBotInbox(isRussian ? "Восстановить историю бота" : "Recover Bot Inbox history"))
-            }
-            entries.append(.localBalance(.stars, isRussian ? "Локальный баланс Stars" : "Local Stars balance"))
-            entries.append(.localBalance(.gram, isRussian ? "Локальный баланс GRAM" : "Local GRAM balance"))
-        }
-    }
-        
     return entries
-}
-
-private func downloadBoostTitle(_ mode: JerkgramDownloadBoostMode, russian: Bool) -> String {
-    switch mode {
-    case .off: return russian ? "Выкл." : "Off"
-    case .medium: return russian ? "Умеренное" : "Medium"
-    case .maximum: return russian ? "Максимальное" : "Maximum"
-    }
 }
 
 public func dataAndStorageController(context: AccountContext, focusOnItemTag: DataAndStorageEntryTag? = nil) -> ViewController {
@@ -798,9 +673,6 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
     var presentAgeVerificationImpl: ((@escaping () -> Void) -> Void)?
     
     let actionsDisposable = DisposableSet()
-    let botRecoveryDisposable = MetaDisposable()
-    actionsDisposable.add(botRecoveryDisposable)
-    let botRecoveryRunning = Atomic(value: false)
     
     //let cacheUsagePromise = Promise<CacheUsageStatsResult?>()
     //cacheUsagePromise.set(cacheUsageStats(context: context))
@@ -1039,45 +911,6 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
         } else {
             update()
         }
-    }, toggleHideSponsoredContent: { value in
-        // A tap belongs to this controller's account. The transaction can
-        // finish after dismissal without being redirected to another account.
-        let _ = setJerkgramHideSponsoredContent(account: context.account, enabled: value).start()
-    }, recoverBotInbox: {
-        guard !botRecoveryRunning.swap(true) else { return }
-        let presentation = context.sharedContext.currentPresentationData.with { $0 }
-        let ru = presentation.strings.baseLanguageCode.hasPrefix("ru")
-        let title = ru ? "История бота" : "Bot Inbox history"
-        let done = TextAlertAction(type: .defaultAction, title: presentation.strings.Common_OK, action: {})
-        botRecoveryDisposable.set((context.account.recoverJerkgramBotInboxPage()
-        |> deliverOnMainQueue).start(next: { result in
-            let count = result.inserted
-            let detail = result.finished
-                ? (ru ? "Восстановление завершено. Добавлено: \(count)." : "Recovery finished. Added: \(count).")
-                : (ru ? "Добавлено: \(count). Повторите действие для следующей страницы." : "Added: \(count). Select this option again for the next page.")
-            presentControllerImpl?(textAlertController(context: context, title: title, text: detail, actions: [done]), nil)
-        }, error: { _ in
-            _ = botRecoveryRunning.swap(false)
-            let detail = ru ? "Telegram не предоставил эту страницу. Повторите попытку позже." : "Telegram did not provide this page. Try again later."
-            presentControllerImpl?(textAlertController(context: context, title: title, text: detail, actions: [done]), nil)
-        }, completed: {
-            _ = botRecoveryRunning.swap(false)
-        }))
-    }, openDownloadBoost: { title, selected in
-        let presentation = context.sharedContext.currentPresentationData.with { $0 }
-        let ru = presentation.strings.baseLanguageCode.hasPrefix("ru")
-        let actions = JerkgramDownloadBoostMode.allCases.map { mode in
-            TextAlertAction(type: mode == selected ? .defaultAction : .genericAction, title: downloadBoostTitle(mode, russian: ru), action: {
-                let _ = context.account.setJerkgramDownloadBoost(mode).startStandalone()
-            })
-        }
-        presentControllerImpl?(textAlertController(context: context, title: title, text: ru ? "Режим применяется к новым загрузкам." : "Applies to new downloads.", actions: actions, actionLayout: .vertical), nil)
-    }, openLocalBalance: { currency in
-        let _ = (context.account.jerkgramVisualBalances |> take(1) |> deliverOnMainQueue).startStandalone(next: { settings in
-            pushControllerImpl?(jerkgramVisualBalanceEditor(context: context, currency: currency, stored: settings[currency]))
-        })
-    }, updatePrivacy: { setting, value in
-        let _ = context.account.setJerkgramPrivacy(setting, enabled: value).start()
     })
     
     let preferences = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: ApplicationSpecificPreferencesKeys.mediaAutoSaveSettings))
@@ -1104,11 +937,9 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
         contentSettingsConfiguration.get(),
         preferences,
         usageSignal,
-        autosaveExceptionPeers,
-        jerkgramHideSponsoredContent(account: context.account),
-        context.account.jerkgramPrivacySettings
+        autosaveExceptionPeers
     )
-    |> map { presentationData, state, dataAndStorageData, sharedData, contentSettingsConfiguration, mediaAutoSaveSettings, usageSignal, autosaveExceptionPeers, hideSponsoredContent, privacy -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, state, dataAndStorageData, sharedData, contentSettingsConfiguration, mediaAutoSaveSettings, usageSignal, autosaveExceptionPeers -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
         
         let previousSensitiveContent = sensitiveContent.swap(contentSettingsConfiguration?.sensitiveContentEnabled)
@@ -1123,7 +954,7 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
         let showSensitiveContentSetting = canAdjustSensitiveContent.with { $0 } ?? false
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.ChatSettings_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back), animateChanges: false)
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: dataAndStorageControllerEntries(context: context, state: state, data: dataAndStorageData, presentationData: presentationData, contentSettingsConfiguration: contentSettingsConfiguration, networkUsage: usageSignal.network, storageUsage: usageSignal.storage, mediaAutoSaveSettings: mediaAutoSaveSettings, autosaveExceptionPeers: autosaveExceptionPeers, mediaSettings: mediaSettings, showSensitiveContentSetting: showSensitiveContentSetting, hideSponsoredContent: hideSponsoredContent, privacy: privacy), style: .blocks, ensureVisibleItemTag: focusOnItemTag, emptyStateItem: nil, animateChanges: animateChanges)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: dataAndStorageControllerEntries(context: context, state: state, data: dataAndStorageData, presentationData: presentationData, contentSettingsConfiguration: contentSettingsConfiguration, networkUsage: usageSignal.network, storageUsage: usageSignal.storage, mediaAutoSaveSettings: mediaAutoSaveSettings, autosaveExceptionPeers: autosaveExceptionPeers, mediaSettings: mediaSettings, showSensitiveContentSetting: showSensitiveContentSetting), style: .blocks, ensureVisibleItemTag: focusOnItemTag, emptyStateItem: nil, animateChanges: animateChanges)
         
         return (controllerState, (listState, arguments))
     } |> afterDisposed {

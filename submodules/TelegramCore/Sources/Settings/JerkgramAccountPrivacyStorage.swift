@@ -9,6 +9,7 @@ struct StoredJerkgramPrivacy: Codable {
     let archivePreferencesMigrated: Bool?
     let productPreferencesMigrated: Bool?
     let mediaSettingsMigrated: Bool?
+    var profilePreferencesMigrated: Bool? = nil
 }
 
 struct JerkgramPreAuthorizationPrivacy: Codable {
@@ -34,7 +35,7 @@ extension JerkgramAccountPrivacy {
     }
 
     static func write(transaction: Transaction, recordId: AccountRecordId, peerId: PeerId, testing: Bool, settings: JerkgramPrivacySettings) {
-        let entry = StoredJerkgramPrivacy(recordId: recordId.int64, peerId: peerId.toInt64(), testing: testing, settings: settings, archivePreferencesMigrated: true, productPreferencesMigrated: true, mediaSettingsMigrated: true)
+        let entry = StoredJerkgramPrivacy(recordId: recordId.int64, peerId: peerId.toInt64(), testing: testing, settings: settings, archivePreferencesMigrated: true, productPreferencesMigrated: true, mediaSettingsMigrated: true, profilePreferencesMigrated: true)
         transaction.updatePreferencesEntry(key: self.key, { _ in PreferencesEntry(entry) })
     }
 
@@ -58,7 +59,7 @@ extension JerkgramAccountPrivacy {
         if let entry = self.stored(transaction: transaction, recordId: recordId, peerId: peerId, testing: testing) {
             var settings = entry.settings
             var migrated = false
-            if !supplementary, entry.archivePreferencesMigrated != true || entry.productPreferencesMigrated != true || entry.mediaSettingsMigrated != true {
+            if !supplementary, entry.archivePreferencesMigrated != true || entry.productPreferencesMigrated != true || entry.mediaSettingsMigrated != true || entry.profilePreferencesMigrated != true {
                 let readLegacy: (String) -> Bool? = { legacyDefaults.object(forKey: $0) as? Bool }
                 if entry.archivePreferencesMigrated != true {
                     settings.importLegacyArchive(peerId: peerId.toInt64(), isTesting: testing, readLegacy: readLegacy)
@@ -68,6 +69,9 @@ extension JerkgramAccountPrivacy {
                 }
                 if entry.mediaSettingsMigrated != true {
                     self.importMediaSettings(into: &settings, peerId: peerId, testing: testing, legacyDefaults: legacyDefaults)
+                }
+                if entry.profilePreferencesMigrated != true {
+                    settings.importLegacyProfile(peerId: peerId.toInt64(), isTesting: testing, readLegacy: readLegacy)
                 }
                 migrated = true
             }

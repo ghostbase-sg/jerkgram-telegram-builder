@@ -106,12 +106,18 @@ extension PeerInfoScreenNode {
                     }))
                 })
             }
-        case let .phone(phone):
+        case let .phone(value), let .copyValue(value):
             let contextMenuController = makeContextMenuController(actions: [ContextMenuAction(content: .text(title: self.presentationData.strings.Conversation_ContextMenuCopy, accessibilityLabel: self.presentationData.strings.Conversation_ContextMenuCopy), action: { [weak self] in
-                UIPasteboard.general.string = phone
+                UIPasteboard.general.string = value
                 
                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                self?.controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_PhoneCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+                let message: String
+                if case .phone = subject {
+                    message = presentationData.strings.Conversation_PhoneCopied
+                } else {
+                    message = presentationData.strings.Conversation_TextCopied
+                }
+                self?.controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: message), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
             })])
             controller.present(contextMenuController, in: .window(.root), with: ContextMenuControllerPresentationArguments(sourceNodeAndRect: { [weak self, weak sourceNode] in
                 if let controller = self?.controller, let sourceNode = sourceNode {

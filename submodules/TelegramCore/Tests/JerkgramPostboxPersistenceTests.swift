@@ -94,6 +94,8 @@ final class JerkgramPostboxPersistenceTests: XCTestCase {
         defaults.set(true, forKey: prefix + JerkgramPrivacySetting.localPremium.rawValue)
         defaults.set(false, forKey: prefix + JerkgramPrivacySetting.mediaGlass.rawValue)
         defaults.set("maximum", forKey: prefix + "DownloadBoost.Mode")
+        defaults.set(true, forKey: prefix + JerkgramPrivacySetting.hideOwnPhone.rawValue)
+        defaults.set(false, forKey: prefix + JerkgramPrivacySetting.showProfileDatacenter.rawValue)
 
         let initial = StoredJerkgramPrivacy(recordId: account.int64, peerId: peer.toInt64(), testing: false,
             settings: .safeLogin(enabled: true), archivePreferencesMigrated: nil, productPreferencesMigrated: nil, mediaSettingsMigrated: nil)
@@ -113,6 +115,8 @@ final class JerkgramPostboxPersistenceTests: XCTestCase {
         XCTAssertTrue(migrated[.localPremium])
         XCTAssertFalse(migrated[.mediaGlass])
         XCTAssertEqual(migrated.downloadBoost, .maximum)
+        XCTAssertTrue(migrated[.hideOwnPhone])
+        XCTAssertFalse(migrated[.showProfileDatacenter])
         defaults.removePersistentDomain(forName: suite)
         defaults.set(true, forKey: prefix + JerkgramPrivacySetting.archiveDeleted.rawValue)
         defaults.set("off", forKey: prefix + "DownloadBoost.Mode")
@@ -127,6 +131,36 @@ final class JerkgramPostboxPersistenceTests: XCTestCase {
         XCTAssertEqual(reopened.1?.archivePreferencesMigrated, true)
         XCTAssertEqual(reopened.1?.productPreferencesMigrated, true)
         XCTAssertEqual(reopened.1?.mediaSettingsMigrated, true)
+        XCTAssertEqual(reopened.1?.profilePreferencesMigrated, true)
+    }
+
+    func testProfileSettingsProjectOnlyEffectiveChangesAndRegistrationIsBounded() throws {
+        var settings = JerkgramPrivacySettings()
+        let defaults = JerkgramProfileDisplaySettings(settings)
+        XCTAssertTrue(defaults.showIdentifiers)
+        XCTAssertTrue(defaults.showDatacenter)
+        XCTAssertTrue(defaults.showRegistration)
+        XCTAssertFalse(defaults.hideOwnPhone)
+        XCTAssertFalse(JerkgramProfileDisplaySettings(nil).showInformation)
+
+        settings[.showProfileInformation] = false
+        let disabled = JerkgramProfileDisplaySettings(settings)
+        settings[.showProfileIdentifiers] = false
+        settings[.readMessages] = true
+        XCTAssertEqual(JerkgramProfileDisplaySettings(settings), disabled)
+        settings[.hideOwnPhone] = true
+        XCTAssertTrue(JerkgramProfileDisplaySettings(settings).hideOwnPhone)
+        XCTAssertFalse(JerkgramProfileDisplaySettings(settings).showIdentifiers)
+
+        let reported = JerkgramProfileMetadata.reportedMonth("07.2021", currentYear: 2026)
+        XCTAssertEqual(reported?.month, 7)
+        XCTAssertEqual(reported?.year, 2021)
+        XCTAssertNil(JerkgramProfileMetadata.reportedMonth("13.2021", currentYear: 2026))
+        XCTAssertNil(JerkgramProfileMetadata.reportedMonth("07.2027", currentYear: 2026))
+        XCTAssertNil(JerkgramProfileMetadata.estimatedYears(peerId: 2_768_408))
+        XCTAssertNil(JerkgramProfileMetadata.estimatedYears(peerId: 5_520_018_290))
+        XCTAssertEqual(JerkgramProfileMetadata.estimatedYears(peerId: 1_974_255_900), 2021...2021)
+        XCTAssertEqual(JerkgramProfileMetadata.estimatedYears(peerId: 155_000_000), 2015...2016)
     }
 
     func testArchiveRetentionRoundTripsPerChatOverrides() throws {

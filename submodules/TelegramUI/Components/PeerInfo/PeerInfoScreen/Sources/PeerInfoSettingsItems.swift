@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Display
 import AccountContext
+import SettingsUI
 import TelegramPresentationData
 import TelegramCore
 import PhoneNumberFormat
@@ -20,6 +21,7 @@ enum SettingsSection: Int, CaseIterable {
     case accounts
     case myProfile
     case wallet
+    case jerkgram
     case proxy
     case apps
     case shortcuts
@@ -28,6 +30,14 @@ enum SettingsSection: Int, CaseIterable {
     case extra
     case support
 }
+
+// Build 183 icon glyphs and colors, rendered once by the native Settings renderer.
+private let jerkgramSettingsRootItems: [(id: Int, page: JerkgramSettingsPage, icon: UIImage?)] = [
+    (0, .basic, renderSettingsIcon(name: "Jerkgram/Settings/Airplane", backgroundColors: [UIColor(rgb: 0x53606A)])),
+    (1, .ghostMode, renderSettingsIcon(name: "Chat/Context Menu/Eye", backgroundColors: [UIColor(rgb: 0x4B5064)])),
+    (2, .messages, renderSettingsIcon(name: "Chat/Context Menu/MessageBubble", backgroundColors: [UIColor(rgb: 0x4B6F83)])),
+    (5, .appearance, renderSettingsIcon(name: "Chat/Context Menu/ApplyTheme", backgroundColors: [UIColor(rgb: 0x676C43)]))
+]
 
 func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentationData: PresentationData, interaction: PeerInfoInteraction, isExpanded: Bool) -> [(AnyHashable, [PeerInfoScreenItem])] {
     guard let data = data else {
@@ -195,6 +205,21 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         }
     }
     
+    if !context.account.supplementary {
+        let isBotAccount: Bool
+        if case let .user(user) = data.peer {
+            isBotAccount = context.account.isJerkgramBot || user.botInfo != nil
+        } else {
+            isBotAccount = context.account.isJerkgramBot
+        }
+        let rows = jerkgramSettingsRootItems.compactMap { row -> PeerInfoScreenItem? in
+            guard row.page != .ghostMode || !isBotAccount else { return nil }
+            return PeerInfoScreenDisclosureItem(id: row.id, text: row.page.title(languageCode: presentationData.strings.baseLanguageCode, inSettings: true),
+                icon: row.icon, action: { interaction.openSettings(.jerkgram(row.page)) })
+        }
+        items[.jerkgram] = rows
+    }
+
     var appIndex = 1000
     if let settings = data.globalSettings {
         for bot in settings.bots {
@@ -366,7 +391,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     return result
 }
 
-func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, context: AccountContext, presentationData: PresentationData, interaction: PeerInfoInteraction, isMyProfile: Bool) -> [(AnyHashable, [PeerInfoScreenItem])] {
+func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, context: AccountContext, presentationData: PresentationData, interaction: PeerInfoInteraction, isMyProfile: Bool, hideOwnPhone: Bool) -> [(AnyHashable, [PeerInfoScreenItem])] {
     guard let data = data else {
         return []
     }
@@ -475,7 +500,7 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
     }
     
     if case let .user(user) = data.peer {
-        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPhoneNumber, label: .text(user.phone.flatMap({ formatPhoneNumber(context: context, number: $0) }) ?? ""), text: presentationData.strings.Settings_PhoneNumber, icon: PresentationResourcesSettings.recentCalls, action: {
+        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPhoneNumber, label: .text(hideOwnPhone ? "" : (user.phone.flatMap({ formatPhoneNumber(context: context, number: $0) }) ?? "")), text: presentationData.strings.Settings_PhoneNumber, icon: PresentationResourcesSettings.recentCalls, action: {
             interaction.openSettings(.phoneNumber)
         }))
     }

@@ -65,7 +65,8 @@ func infoItems(
     callMessages: [EngineMessage],
     chatLocation: ChatLocation,
     isOpenedFromChat: Bool,
-    isMyProfile: Bool
+    isMyProfile: Bool,
+    jerkgramDisplay: JerkgramProfileDisplaySettings
 ) -> [(AnyHashable, [PeerInfoScreenItem])] {
     guard let data = data else {
         return []
@@ -78,6 +79,11 @@ func infoItems(
         items[section] = []
     }
     
+    if jerkgramDisplay.showInformation, let peer = data.peer {
+        items[.peerInfo]?.append(contentsOf: jerkgramProfileMetadataItems(peer: peer, cachedData: data.cachedData,
+            context: context, presentationData: presentationData, interaction: interaction, settings: jerkgramDisplay))
+    }
+
     let bioContextAction: (ASDisplayNode, ContextGesture?, CGPoint?) -> Void = { node, gesture, _ in
         interaction.openBioContextMenu(node, gesture)
     }
@@ -177,7 +183,7 @@ func infoItems(
             ))
         }
         
-        if let phone = user.phone {
+        if let phone = user.phone, user.id != context.account.peerId || !jerkgramDisplay.hideOwnPhone {
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
             let label: String
             if formattedPhone.hasPrefix("+888 ") {

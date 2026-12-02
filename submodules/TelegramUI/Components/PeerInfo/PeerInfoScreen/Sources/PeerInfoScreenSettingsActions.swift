@@ -52,6 +52,8 @@ extension PeerInfoScreenNode {
             }
         }
         switch section {
+        case let .jerkgram(page):
+            push(jerkgramSettingsController(context: self.context, page: page))
         case .avatar:
             self.controller?.openAvatarForEditing()
         case .edit:

@@ -154,6 +154,7 @@ enum PeerInfoMemberAction {
 
 enum PeerInfoContextSubject {
     case bio
+    case copyValue(String)
     case phone(String)
     case link(customLink: String?)
     case businessHours(String)
@@ -162,6 +163,7 @@ enum PeerInfoContextSubject {
 }
 
 enum PeerInfoSettingsSection {
+    case jerkgram(JerkgramSettingsPage)
     case avatar
     case edit
     case proxy
@@ -258,6 +260,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     var initialExpandPanes: Bool
     
     private(set) var presentationData: PresentationData
+    private lazy var jerkgramProfileDisplay = self.context.account.jerkgramProfileDisplaySettings
+    private let jerkgramProfileDisplayDisposable = MetaDisposable()
+
     
     let cachedDataPromise = Promise<EngineCachedPeerData?>()
     
@@ -2746,6 +2751,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     }
     
     deinit {
+        self.jerkgramProfileDisplayDisposable.dispose()
         self.dataDisposable?.dispose()
         self.walletStickersPreloadDisposable.dispose()
         self.hiddenMediaDisposable?.dispose()
@@ -2781,6 +2787,27 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.autoTranslateDisposable?.dispose()
     }
     
+    override func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        guard !self.isMediaOnly, !self.context.account.supplementary else { return }
+        let account = self.context.account
+        let display = account.jerkgramPrivacySettings
+        |> map { _ in account.jerkgramProfileDisplaySettings }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue
+        self.jerkgramProfileDisplayDisposable.set(display.start(next: { [weak self] value in
+            guard let self, self.jerkgramProfileDisplay != value else { return }
+            let needsLayout = !self.isSettings || self.jerkgramProfileDisplay.hideOwnPhone != value.hideOwnPhone
+            self.jerkgramProfileDisplay = value
+            if needsLayout { self.requestLayout() }
+        }))
+    }
+
+    override func didExitHierarchy() {
+        self.jerkgramProfileDisplayDisposable.set(nil)
+        super.didExitHierarchy()
+    }
+
     override func didLoad() {
         super.didLoad()
                 
@@ -5735,7 +5762,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             insets.left += sideInsets.sectionLeft
             insets.right += sideInsets.sectionRight
             
-            let items = self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile)
+            let items = self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile, jerkgramDisplay: self.jerkgramProfileDisplay)
             
             contentHeight += headerHeight
             if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {
@@ -5810,7 +5837,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
             
             var validEditingSections: [AnyHashable] = []
-            let editItems = (self.isSettings || self.isMyProfile) ? settingsEditingItems(data: self.data, state: self.state, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isMyProfile: self.isMyProfile) : editingItems(data: self.data, boostStatus: self.boostStatus, state: self.state, chatLocation: self.chatLocation, context: self.context, presentationData: self.presentationData, interaction: self.interaction)
+            let editItems = (self.isSettings || self.isMyProfile) ? settingsEditingItems(data: self.data, state: self.state, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isMyProfile: self.isMyProfile, hideOwnPhone: self.jerkgramProfileDisplay.hideOwnPhone) : editingItems(data: self.data, boostStatus: self.boostStatus, state: self.state, chatLocation: self.chatLocation, context: self.context, presentationData: self.presentationData, interaction: self.interaction)
 
             for (sectionId, sectionItems) in editItems {
                 var insets = UIEdgeInsets()

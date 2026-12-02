@@ -101,6 +101,10 @@ public extension Account {
         return self.jerkgramPrivacy.savedTagsRevision
     }
 
+    var jerkgramProfileDisplaySettings: JerkgramProfileDisplaySettings {
+        return JerkgramProfileDisplaySettings(self.supplementary ? nil : self.jerkgramPrivacy.snapshot)
+    }
+
     var jerkgramPrivacySettings: Signal<JerkgramPrivacySettings?, NoError> {
         return self.jerkgramPrivacy.signal
     }

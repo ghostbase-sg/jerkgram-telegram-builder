@@ -98,7 +98,7 @@ swift=(swiftc -O -whole-module-optimization -warnings-as-errors -I "$work" -L "$
 "${swift[@]}" -lPostbox -enable-testing -emit-module -emit-library -module-name TelegramCore \
     -emit-module-path "$work/TelegramCore.swiftmodule" -o "$work/libTelegramCore.$library_extension" \
     "$work/CoreTypes.swift" "$host/HostTelegramCore.swift" \
-    "$core"/Settings/{JerkgramAccountPrivacyStorage,JerkgramPrivacyPolicy,JerkgramDefaultFolderOrder,JerkgramDownloadBoostPolicy,JerkgramSponsoredContentPolicy,JerkgramProductPolicies,JerkgramBotHistoryCursor}.swift \
+    "$core"/Settings/{JerkgramAccountPrivacyStorage,JerkgramPrivacyPolicy,JerkgramProfileMetadata,JerkgramDefaultFolderOrder,JerkgramDownloadBoostPolicy,JerkgramSponsoredContentPolicy,JerkgramProductPolicies,JerkgramBotHistoryCursor}.swift \
     "$core"/JerkgramArchive/{JerkgramArchiveRetention,JerkgramMessageArchive}.swift
 "${swift[@]}" -lPostbox -lTelegramCore -Xlinker -rpath -Xlinker "$work" \
     "$tests" "$host/HostTests.swift" "$work/main.swift" -o "$work/persistence-tests"
