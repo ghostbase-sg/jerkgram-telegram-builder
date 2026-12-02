@@ -126,7 +126,8 @@ public struct JerkgramLocalAppearanceSettings: Codable, Equatable {
         apply(profileColor, field: .profile, value: &result.profileColor)
         apply(replyEmoji, field: .replyEmoji, value: &result.replyEmoji)
         apply(profileEmoji, field: .profileEmoji, value: &result.profileEmoji)
-        if mask != self.effectiveColorOverrides {
+        // Legacy inference can change when a field is cleared even if the intended mask is unchanged.
+        if mask != result.effectiveColorOverrides {
             result.colorOverrides = mask
         }
         if let colorsEnabled {

@@ -81,19 +81,22 @@ final class UserAppearanceScreenComponent: Component {
         let starGifts: [StarGift]
         let localAppearance: JerkgramLocalAppearanceSettings?
         let serverPeer: EnginePeer?
+        let effectiveEmojiProjection: JerkgramLocalEmojiProjection
         
         init(
             peer: EnginePeer?,
             gifts: [StarGift.UniqueGift],
             starGifts: [StarGift],
             localAppearance: JerkgramLocalAppearanceSettings? = nil,
-            serverPeer: EnginePeer? = nil
+            serverPeer: EnginePeer? = nil,
+            effectiveEmojiProjection: JerkgramLocalEmojiProjection = .inherit
         ) {
             self.peer = peer
             self.gifts = gifts
             self.starGifts = starGifts
             self.localAppearance = localAppearance
             self.serverPeer = serverPeer
+            self.effectiveEmojiProjection = effectiveEmojiProjection
         }
         
         static func get(context: AccountContext, editingLocalColors: Bool) -> Signal<ContentsData, NoError> {
@@ -117,7 +120,8 @@ final class UserAppearanceScreenComponent: Component {
                             return ContentsData(peer: nil, gifts: [], starGifts: [])
                         }
                         return ContentsData(peer: appearance.projectedProfilePeer(.user(user), emoji: localStatus, previewColors: true),
-                            gifts: [], starGifts: [], localAppearance: appearance, serverPeer: .user(user))
+                            gifts: [], starGifts: [], localAppearance: appearance, serverPeer: .user(user),
+                            effectiveEmojiProjection: localStatus)
                     }
                 }
             }
@@ -266,6 +270,8 @@ final class UserAppearanceScreenComponent: Component {
         private var expectedLocalAppearance: JerkgramLocalAppearanceSettings?
         private var localAppearanceInvalidated = false
         private var updatedLocalEmojiStatus: JerkgramAppearanceEdit<JerkgramLocalEmojiStatus> = .unchanged
+        private var effectiveEmojiDraft: JerkgramLocalEmojiProjection?
+        private let localEmojiDraftDisposable = MetaDisposable()
         private let localAppearanceSection = ComponentView<Empty>()
         private typealias LocalField = JerkgramLocalAppearanceSettings.ColorField
         private var localFieldModes: [LocalField: JerkgramAppearanceFieldMode] = [:]
@@ -327,6 +333,7 @@ final class UserAppearanceScreenComponent: Component {
             self.contentsDataDisposable?.dispose()
             self.starGiftsDisposable?.dispose()
             self.applyDisposable?.dispose()
+            self.localEmojiDraftDisposable.dispose()
             self.buyDisposable?.dispose()
             self.starsTopUpOptionsDisposable?.dispose()
             self.resolvingCurrentTheme?.disposable.dispose()
@@ -534,7 +541,9 @@ final class UserAppearanceScreenComponent: Component {
             }
             
             let emojiStatus: PeerEmojiStatus?
-            if case let .some(value) = self.updatedPeerStatus {
+            if let effectiveEmojiDraft = self.effectiveEmojiDraft {
+                emojiStatus = effectiveEmojiDraft.projectedStatus(contentsData.serverPeer?.emojiStatus)
+            } else if case let .some(value) = self.updatedPeerStatus {
                 emojiStatus = value
             } else {
                 emojiStatus = peer.emojiStatus
@@ -1012,7 +1021,10 @@ final class UserAppearanceScreenComponent: Component {
                 let mode = self.localAppearanceMode(field)
                 let detail: String
                 switch mode {
-                case .inherit: detail = "Telegram"
+                case .inherit:
+                    detail = field == nil && self.hasExpiredLocalEmoji
+                        ? (russian ? "Срок истёк · Telegram" : "Expired · Telegram")
+                        : "Telegram"
                 case .override: detail = customTitle
                 case .clear: detail = clearedTitle
                 }
@@ -1057,31 +1069,50 @@ final class UserAppearanceScreenComponent: Component {
                 }
                 return self.contentsData?.localAppearance?.mode(for: field) ?? .inherit
             }
-            switch self.updatedLocalEmojiStatus {
+            switch self.effectiveEmojiDraft ?? self.contentsData?.effectiveEmojiProjection ?? .inherit {
             case .inherit: return .inherit
-            case .set(nil): return .clear
-            case .set: return .override
-            case .unchanged:
-                switch self.contentsData?.localAppearance?.emojiProjection ?? .inherit {
-                case .inherit: return .inherit
-                case .clear: return .clear
-                case .status: return .override
-                }
+            case .clear: return .clear
+            case .status: return .override
             }
+        }
+
+        private var hasExpiredLocalEmoji: Bool {
+            switch self.updatedLocalEmojiStatus {
+            case .unchanged:
+                if case .status? = self.contentsData?.localAppearance?.emojiProjection {
+                    return self.contentsData?.effectiveEmojiProjection == .inherit
+                }
+                return false
+            case .set(_?):
+                return self.effectiveEmojiDraft == .inherit
+            case .inherit, .set(nil):
+                return false
+            }
+        }
+
+        private func setLocalEmojiDraft(_ projection: JerkgramLocalEmojiProjection, transition: ComponentTransition) {
+            guard !self.localAppearanceInvalidated else { return }
+            switch projection {
+            case .inherit: self.updatedLocalEmojiStatus = .inherit
+            case .clear: self.updatedLocalEmojiStatus = .set(nil)
+            case let .status(status): self.updatedLocalEmojiStatus = .set(status)
+            }
+            self.localEmojiDraftDisposable.set((jerkgramVisibleEmojiProjection(projection)
+            |> deliverOnMainQueue).start(next: { [weak self] value in
+                guard let self, !self.localAppearanceInvalidated else { return }
+                self.effectiveEmojiDraft = value
+                self.state?.updated(transition: transition)
+            }))
         }
 
         private func setLocalAppearanceMode(_ mode: JerkgramAppearanceFieldMode, field: LocalField?) {
             guard !self.localAppearanceInvalidated else { return }
             if let field {
                 self.localFieldModes[field] = mode
-            } else if mode == .inherit {
-                self.updatedLocalEmojiStatus = .inherit
-                self.updatedPeerStatus = .some(self.contentsData?.serverPeer?.emojiStatus)
+                self.state?.updated(transition: .immediate)
             } else {
-                self.updatedLocalEmojiStatus = .set(nil)
-                self.updatedPeerStatus = .some(nil)
+                self.setLocalEmojiDraft(mode == .inherit ? .inherit : .clear, transition: .immediate)
             }
-            self.state?.updated(transition: .immediate)
         }
 
         private func chooseLocalAppearanceValue(_ field: LocalField?, from view: UIView) {
@@ -1140,7 +1171,10 @@ final class UserAppearanceScreenComponent: Component {
                     }
            
                     if component.editingLocalColors {
-                        self.updatedLocalEmojiStatus = result.map { .set(JerkgramLocalEmojiStatus(fileId: $0.fileId.id, expirationDate: timestamp)) } ?? .inherit
+                        let projection = result.map { JerkgramLocalEmojiProjection.status(
+                            JerkgramLocalEmojiStatus(fileId: $0.fileId.id, expirationDate: timestamp)) } ?? .clear
+                        self.setLocalEmojiDraft(projection, transition: .spring(duration: 0.4))
+                        return
                     }
                     if let result {
                         self.updatedPeerStatus = PeerEmojiStatus(content: .emoji(fileId: result.fileId.id), expirationDate: timestamp)
@@ -1324,6 +1358,7 @@ final class UserAppearanceScreenComponent: Component {
                             self.expectedLocalAppearance = contentsData.localAppearance
                         } else if contentsData.localAppearance == nil {
                             self.localAppearanceInvalidated = true
+                            self.localEmojiDraftDisposable.set(nil)
                         }
                     }
                     self.contentsData = contentsData

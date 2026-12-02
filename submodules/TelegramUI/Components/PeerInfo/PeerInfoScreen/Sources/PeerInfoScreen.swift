@@ -2947,8 +2947,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         guard self.jerkgramBackdropPolicy.wantsAvatarMaterial,
               self.jerkgramProfileObserving, self.jerkgramBackdropEnvironment != nil,
               let data = self.data, let peer = self.jerkgramProjectedProfilePeer ?? data.peer else {
-            self.jerkgramBackdrop = nil
-            self.updateJerkgramMaterialReadiness(false)
+            self.clearJerkgramBackdrop()
             return
         }
         let hasWallpaper = (data.cachedData as? CachedUserData)?.wallpaper != nil || (data.cachedData as? CachedChannelData)?.wallpaper != nil
@@ -2961,8 +2960,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         let nativeCover = hasWallpaper || hasCollectible || peer.effectiveProfileColor != nil
         guard !peer.profileImageRepresentations.isEmpty, self.jerkgramBackdropPolicy.materialIsAllowed(screenActive: self.jerkgramProfileObserving,
             environment: self.jerkgramBackdropEnvironment, nativeCover: nativeCover) else {
-            self.jerkgramBackdrop = nil
-            self.updateJerkgramMaterialReadiness(false)
+            self.clearJerkgramBackdrop()
             return
         }
         let dark = self.presentationData.theme.overallDarkAppearance
@@ -2974,16 +2972,28 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     self?.updateJerkgramMaterialReadiness(ready)
                 })
             self.jerkgramBackdrop = backdrop
+            self.scheduleJerkgramMaterialLayout()
             if let (layout, _) = self.validLayout {
                 backdrop.updateViewport(size: layout.size)
             }
         }
     }
 
+    private func clearJerkgramBackdrop() {
+        guard self.jerkgramBackdrop != nil else { return }
+        self.jerkgramBackdrop = nil
+        self.updateJerkgramMaterialReadiness(false)
+        self.scheduleJerkgramMaterialLayout()
+    }
+
     private func updateJerkgramMaterialReadiness(_ ready: Bool) {
         guard self.jerkgramProfileMaterialReady != ready else { return }
         self.jerkgramProfileMaterialReady = ready
         self.paneContainerNode.usesProfileMaterial = ready
+        self.scheduleJerkgramMaterialLayout()
+    }
+
+    private func scheduleJerkgramMaterialLayout() {
         // Avatar can synchronously publish while Header is applying a layout.
         guard !self.jerkgramProfileMaterialLayoutPending else { return }
         self.jerkgramProfileMaterialLayoutPending = true

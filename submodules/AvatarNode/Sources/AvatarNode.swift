@@ -1130,8 +1130,10 @@ public final class AvatarNode: ASDisplayNode {
             let representation = resolved.representation
             let icon = resolved.icon
             
+            let exposesPhoto = self.displayedAvatarImageUpdated != nil && clipStyle == .none
+                && storeUnrounded && emptyColor == nil && peer != nil && representation != nil
             let updatedState: AvatarNodeState = avatarNodePeerState(peer: peer, representation: representation, clipStyle: clipStyle, cutoutRect: cutoutRect)
-            if updatedState != self.state || overrideImage != self.overrideImage || theme !== self.theme {
+            if updatedState != self.state || overrideImage != self.overrideImage || theme !== self.theme || exposesPhoto != self.usesTrackedPhoto {
                 self.state = updatedState
                 self.resetAvatarImage()
                 self.overrideImage = overrideImage
@@ -1140,7 +1142,6 @@ public final class AvatarNode: ASDisplayNode {
                 let parameters: AvatarNodeParameters
                 
                 let account = account ?? genericContext.account
-                let exposesPhoto = (clipStyle == .none && storeUnrounded && emptyColor == nil)
                 
                 if let peer = peer, let signal = peerAvatarImage(account: account, peerReference: PeerReference(peer), authorOfMessage: authorOfMessage, representation: representation, displayDimensions: displayDimensions, clipStyle: clipStyle, emptyColor: emptyColor, synchronousLoad: synchronousLoad, provideUnrounded: storeUnrounded, cutoutRect: cutoutRect, requiresDecodedPhoto: exposesPhoto) {
                     self.contents = nil

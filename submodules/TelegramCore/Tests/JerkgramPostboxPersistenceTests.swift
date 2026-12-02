@@ -239,6 +239,40 @@ final class JerkgramPostboxPersistenceTests: XCTestCase {
         XCTAssertEqual(edited.updating(nameColor: .set(4)), edited)
     }
 
+    func testLegacyNameColorCanBeClearedWithoutChangingTheOtherOverrides() throws {
+        let wire = PostboxEncoder()
+        let schema = JerkgramLocalAppearanceSettings(owner: 31, peer: 72, testing: false)
+        wire.encodeObjectWithEncoder(schema, encoder: { fields in
+            fields.encodeInt32(1, forKey: "schema")
+            fields.encodeInt64(31, forKey: "owner")
+            fields.encodeInt64(72, forKey: "peer")
+            fields.encodeBool(false, forKey: "testing")
+            fields.encodeInt64(12, forKey: "revision")
+            fields.encodeBool(false, forKey: "enabled")
+            fields.encodeBool(false, forKey: "emojiEnabled")
+            fields.encodeBool(true, forKey: "colorsEnabled")
+            fields.encodeInt32(4, forKey: "nameColor")
+            fields.encodeInt64(55, forKey: "profileEmoji")
+        }, forKey: "_")
+        let legacy = try XCTUnwrap(PreferencesEntry(data: wire.makeData()).get(JerkgramLocalAppearanceSettings.self))
+        XCTAssertNil(legacy.colorOverrides)
+        XCTAssertEqual(legacy.mode(for: .name), .override)
+
+        var current = legacy
+        let edits: [(JerkgramAppearanceEdit<Int32>, JerkgramAppearanceFieldMode, Int32?)] = [
+            (.set(nil), .clear, nil), (.inherit, .inherit, nil), (.set(9), .override, 9), (.set(nil), .clear, nil)
+        ]
+        for (edit, mode, value) in edits {
+            let edited = try XCTUnwrap(current.updating(nameColor: edit))
+            current = try XCTUnwrap(PreferencesEntry(edited)?.get(JerkgramLocalAppearanceSettings.self))
+            XCTAssertEqual(current.mode(for: .name), mode)
+            XCTAssertEqual(current.nameColor, value)
+            XCTAssertEqual(current.mode(for: .profile), .clear)
+            XCTAssertEqual(current.mode(for: .replyEmoji), .clear)
+            XCTAssertEqual(current.profileEmoji, 55)
+        }
+    }
+
     func testLocalAppearanceRoundTripsInheritedClearedAndDisabledColors() throws {
         let initial = JerkgramLocalAppearanceSettings(owner: 31, peer: 72, testing: false)
         let first = try XCTUnwrap(initial.updating(colorsEnabled: true, profileEmoji: .set(55)))
