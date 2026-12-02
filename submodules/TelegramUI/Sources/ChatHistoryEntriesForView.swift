@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Postbox
+import SwiftSignalKit
 import TelegramCore
 import TemporaryCachedPeerDataManager
 import Emoji
@@ -101,7 +102,7 @@ struct JerkgramBlockedHistoryProjection: Equatable {
 
 func jerkgramBlockedHistoryProjection(context: AccountContext, peerId: PeerId) -> Signal<JerkgramBlockedHistoryProjection?, NoError> {
     guard !context.account.supplementary else { return .single(nil) }
-    let flags = context.account.jerkgramPrivacySettings
+    let flags: Signal<JerkgramPrivacySettings?, NoError> = context.account.jerkgramPrivacySettings
     |> map { settings -> JerkgramPrivacySettings? in
         guard let settings, settings[.blockedMessages] || settings[.blockedReactions] else { return nil }
         var relevant = JerkgramPrivacySettings()
@@ -112,7 +113,7 @@ func jerkgramBlockedHistoryProjection(context: AccountContext, peerId: PeerId) -
     |> distinctUntilChanged
     |> deliverOnMainQueue
 
-    let peers = flags
+    let peers: Signal<Set<Int64>, NoError> = flags
     |> map { $0 != nil }
     |> distinctUntilChanged
     |> mapToSignal { enabled -> Signal<Set<Int64>, NoError> in
@@ -134,11 +135,12 @@ func jerkgramBlockedHistoryProjection(context: AccountContext, peerId: PeerId) -
             return context.account.jerkgramBlockedPeersContext().historyBlockedPeerIds
         }
     }
-    return .single(nil)
-    |> then(combineLatest(flags, peers)
-    |> map { settings, peers in
-        settings.map { JerkgramBlockedHistoryProjection(settings: $0, blockedAuthors: peers) }
-    })
+    let projection: Signal<JerkgramBlockedHistoryProjection?, NoError> = combineLatest(flags, peers)
+    |> map { settings, blockedAuthors in
+        settings.map { JerkgramBlockedHistoryProjection(settings: $0, blockedAuthors: blockedAuthors) }
+    }
+    return Signal.single(nil)
+    |> then(projection)
     |> distinctUntilChanged
 }
 

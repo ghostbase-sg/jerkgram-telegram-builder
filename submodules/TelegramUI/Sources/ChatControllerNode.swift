@@ -3392,7 +3392,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                 }
                                 
                                 self.controller?.updateChatPresentationInterfaceState(animated: false, interactive: false, { state in
-                                    guard var filter = state.historyFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: filter.customTag) else {
+                                    guard var filter = state.historyFilter, let customTag = filter.customTag, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: customTag) else {
                                         return state
                                     }
                                     filter.isActive = false

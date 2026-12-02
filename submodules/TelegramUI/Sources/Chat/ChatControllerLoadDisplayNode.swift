@@ -677,6 +677,106 @@ extension ChatControllerImpl {
         })
     }
     
+    private func toggleMessageStickerStarred(_ messageId: EngineMessage.Id) {
+        guard let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?._asMessage() else {
+            return
+        }
+        var stickerFile: TelegramMediaFile?
+        for media in message.media {
+            if let file = media as? TelegramMediaFile, file.isSticker {
+                stickerFile = file
+            }
+        }
+        guard let stickerFile else {
+            return
+        }
+
+        let context = self.context
+        let update: Signal<(SavedStickerResult, Bool), AddSavedStickerError> = context.engine.stickers.isStickerSaved(id: stickerFile.fileId)
+        |> castError(AddSavedStickerError.self)
+        |> mapToSignal { isSaved -> Signal<(SavedStickerResult, Bool), AddSavedStickerError> in
+            return context.engine.stickers.toggleStickerSaved(file: stickerFile, saved: !isSaved)
+            |> map { result -> (SavedStickerResult, Bool) in
+                return (result, !isSaved)
+            }
+        }
+        |> deliverOnMainQueue
+
+        let _ = update.startStandalone(next: { [weak self] update in
+            guard let self else {
+                return
+            }
+            let (result, added) = update
+            let strings = self.presentationData.strings
+            let content: UndoOverlayContent
+            let action: (UndoOverlayAction) -> Bool
+            switch result {
+            case .generic:
+                let text = added ? strings.Conversation_StickerAddedToFavorites : strings.Conversation_StickerRemovedFromFavorites
+                content = .sticker(context: context, file: stickerFile, loop: true, title: nil, text: text, undoText: nil, customAction: nil)
+                action = { _ in return false }
+            case let .limitExceeded(limit, premiumLimit):
+                let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+                let text: String
+                if limit == premiumLimit || premiumConfiguration.isPremiumDisabled {
+                    text = strings.Premium_MaxFavedStickersFinalText
+                } else {
+                    text = strings.Premium_MaxFavedStickersText("\(premiumLimit)").string
+                }
+                let title = strings.Premium_MaxFavedStickersTitle("\(limit)").string
+                content = .sticker(context: context, file: stickerFile, loop: true, title: title, text: text, undoText: nil, customAction: nil)
+                action = { [weak controller = self] action in
+                    guard let controller, case .info = action else {
+                        return false
+                    }
+                    controller.push(PremiumIntroScreen(context: controller.context, source: .savedStickers))
+                    return true
+                }
+            }
+            let overlay = UndoOverlayController(presentationData: self.presentationData, content: content, elevatedLayout: true, action: action)
+            self.presentInGlobalOverlay(overlay, with: nil)
+        })
+    }
+
+    private func updateChatPanelHistoryFilter(_ update: (ChatPresentationInterfaceState.HistoryFilter?) -> ChatPresentationInterfaceState.HistoryFilter?) {
+        let updatedFilter = update(self.presentationInterfaceState.historyFilter)
+        let tag = updatedFilter?.customTag
+        let reaction = tag.flatMap { ReactionsMessageAttribute.reactionFromMessageTag(tag: $0) }
+        let apply: () -> Void = { [weak self] in
+            guard let self else {
+                return
+            }
+            self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
+                var state = state.updatedHistoryFilter(updatedFilter)
+                if let reaction, state.search?.domain != .tag(reaction) {
+                    state = state.updatedSearch(ChatSearchData())
+                }
+                return state
+            })
+        }
+
+        guard let tag, let reaction else {
+            apply()
+            return
+        }
+
+        let count: Signal<Int?, NoError> = self.context.engine.data.get(
+            TelegramEngine.EngineData.Item.Messages.ReactionTagMessageCount(peerId: self.context.account.peerId, threadId: self.chatLocation.threadId, reaction: reaction)
+        )
+        |> deliverOnMainQueue
+        let _ = count.start(next: { [weak self] count in
+            guard let self else {
+                return
+            }
+            let panel = (self.chatDisplayNode.inputPanelNode as? ChatTagSearchInputPanelNode)
+                ?? (self.chatDisplayNode.secondaryInputPanelNode as? ChatTagSearchInputPanelNode)
+            if let panel, let count {
+                panel.prepareSwitchToFilter(tag: tag, count: count)
+            }
+            apply()
+        })
+    }
+
     func loadDisplayNodeImpl() {
         self.navigationBar?.backPressed = { [weak self] in
             guard let self else {
@@ -3513,51 +3613,7 @@ extension ChatControllerImpl {
                 strongSelf.controllerInteraction?.callPeer(peerId, isVideo)
             }
         }, toggleMessageStickerStarred: { [weak self] messageId in
-            if let strongSelf = self, let message = strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?._asMessage() {
-                var stickerFile: TelegramMediaFile?
-                for media in message.media {
-                    if let file = media as? TelegramMediaFile, file.isSticker {
-                        stickerFile = file
-                    }
-                }
-                if let stickerFile = stickerFile {
-                    let context = strongSelf.context
-                    let _ = (context.engine.stickers.isStickerSaved(id: stickerFile.fileId)
-                    |> castError(AddSavedStickerError.self)
-                    |> mapToSignal { isSaved -> Signal<(SavedStickerResult, Bool), AddSavedStickerError> in
-                        return context.engine.stickers.toggleStickerSaved(file: stickerFile, saved: !isSaved)
-                        |> map { result -> (SavedStickerResult, Bool) in
-                            return (result, !isSaved)
-                        }
-                    }
-                    |> deliverOnMainQueue).startStandalone(next: { [weak self] result, added in
-                        if let strongSelf = self {
-                            switch result {
-                                case .generic:
-                                    strongSelf.presentInGlobalOverlay(UndoOverlayController(presentationData: strongSelf.presentationData, content: .sticker(context: strongSelf.context, file: stickerFile, loop: true, title: nil, text: added ? strongSelf.presentationData.strings.Conversation_StickerAddedToFavorites : strongSelf.presentationData.strings.Conversation_StickerRemovedFromFavorites, undoText: nil, customAction: nil), elevatedLayout: true, action: { _ in return false }), with: nil)
-                                case let .limitExceeded(limit, premiumLimit):
-                                    let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
-                                    let text: String
-                                    if limit == premiumLimit || premiumConfiguration.isPremiumDisabled {
-                                        text = strongSelf.presentationData.strings.Premium_MaxFavedStickersFinalText
-                                    } else {
-                                        text = strongSelf.presentationData.strings.Premium_MaxFavedStickersText("\(premiumLimit)").string
-                                    }
-                                    strongSelf.presentInGlobalOverlay(UndoOverlayController(presentationData: strongSelf.presentationData, content: .sticker(context: strongSelf.context, file: stickerFile, loop: true, title: strongSelf.presentationData.strings.Premium_MaxFavedStickersTitle("\(limit)").string, text: text, undoText: nil, customAction: nil), elevatedLayout: true, action: { [weak self] action in
-                                        if let strongSelf = self {
-                                            if case .info = action {
-                                                let controller = PremiumIntroScreen(context: strongSelf.context, source: .savedStickers)
-                                                strongSelf.push(controller)
-                                                return true
-                                            }
-                                        }
-                                        return false
-                                    }), with: nil)
-                            }
-                        }
-                    })
-                }
-            }
+            self?.toggleMessageStickerStarred(messageId)
         }, presentController: { [weak self] controller, arguments in
             self?.present(controller, in: .window(.root), with: arguments)
         }, presentControllerInCurrent: { [weak self] controller, arguments in
@@ -4684,57 +4740,7 @@ extension ChatControllerImpl {
                 }
             )
         }, updateHistoryFilter: { [weak self] update in
-            guard let self else {
-                return
-            }
-            
-            let updatedFilter = update(self.presentationInterfaceState.historyFilter)
-            
-            let apply: () -> Void = { [weak self] in
-                guard let self else {
-                    return
-                }
-                
-                self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
-                    var state = state.updatedHistoryFilter(updatedFilter)
-                    if let updatedFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: updatedFilter.customTag) {
-                        if let search = state.search, search.domain != .tag(reaction) {
-                            state = state.updatedSearch(ChatSearchData())
-                        } else if state.search == nil {
-                            state = state.updatedSearch(ChatSearchData())
-                        }
-                    }
-                    return state
-                })
-            }
-            
-            if let updatedFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: updatedFilter.customTag) {
-                let tag = updatedFilter.customTag
-                
-                let _ = (self.context.engine.data.get(
-                    TelegramEngine.EngineData.Item.Messages.ReactionTagMessageCount(peerId: self.context.account.peerId, threadId: self.chatLocation.threadId, reaction: reaction)
-                )
-                |> deliverOnMainQueue).start(next: { [weak self] count in
-                    guard let self else {
-                        return
-                    }
-                    
-                    var tagSearchInputPanelNode: ChatTagSearchInputPanelNode?
-                    if let panelNode = self.chatDisplayNode.inputPanelNode as? ChatTagSearchInputPanelNode {
-                        tagSearchInputPanelNode = panelNode
-                    } else if let panelNode = self.chatDisplayNode.secondaryInputPanelNode as? ChatTagSearchInputPanelNode {
-                        tagSearchInputPanelNode = panelNode
-                    }
-                    
-                    if let tagSearchInputPanelNode, let count {
-                        tagSearchInputPanelNode.prepareSwitchToFilter(tag: tag, count: count)
-                    }
-                    
-                    apply()
-                })
-            } else {
-                apply()
-            }
+            self?.updateChatPanelHistoryFilter(update)
         }, updateChatLocationThread: { [weak self] threadId, animationDirection in
             guard let self else {
                 return
