@@ -32331,14 +32331,13 @@ index 375da77..29b7506 100644
      _alternativeLanguageButton.frame = CGRectMake(floor((self.view.bounds.size.width - _alternativeLanguageButton.frame.size.width) / 2.0f), CGRectGetMaxY(startButton.frame) + languageButtonOffset, _alternativeLanguageButton.frame.size.width, _alternativeLanguageButton.frame.size.height);
      
 diff --git a/submodules/SettingsUI/BUILD b/submodules/SettingsUI/BUILD
-index 026ef03..fdadb0e 100644
+index 026ef03..cf17742 100644
 --- a/submodules/SettingsUI/BUILD
 +++ b/submodules/SettingsUI/BUILD
-@@ -12,6 +12,16 @@ swift_library(
+@@ -12,6 +12,15 @@ swift_library(
          "-warnings-as-errors",
      ],
      deps = [
-+        "//submodules/Postbox:Postbox",
 +        "//submodules/TelegramUI/Components/Stars/StarsTransactionsScreen",
 +        "//submodules/TelegramUI/Components/GlassBarButtonComponent",
 +        "//submodules/SegmentedControlNode",
@@ -59561,18 +59560,6 @@ index fcb471d..ed9cf2e 100644
      var navigationContentNode: PeerInfoPanelNodeNavigationContentNode? {
          return nil
      }
-diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/BUILD b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/BUILD
-index 2263aab..fc9f95d 100644
---- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/BUILD
-+++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/BUILD
-@@ -10,6 +10,7 @@ swift_library(
-         "-warnings-as-errors",
-     ],
-     deps = [
-+        "//submodules/Postbox:Postbox",
-         "//submodules/AccountContext",
-         "//submodules/AsyncDisplayKit",
-         "//submodules/TelegramUI/Components/BatchVideoRendering",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/Panes/GhostBaseProfileReportPaneNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/Panes/GhostBaseProfileReportPaneNode.swift
 new file mode 100644
 index 0000000..950aa0c
@@ -61560,18 +61547,6 @@ index 0abed92..a194937 100644
              pane.pane.update(size: paneFrame.size, topInset: effectiveTabsHeight + topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: true, transition: paneTransition)
          }
          
-diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
-index 422acfb..b0f18e0 100644
---- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
-+++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
-@@ -10,6 +10,7 @@ swift_library(
-         "-warnings-as-errors",
-     ],
-     deps = [
-+        "//submodules/Postbox:Postbox",
-         "//submodules/UrlWhitelist",
-         "//submodules/TelegramUI/Components/NavigationBarNode",
-         "//submodules/TelegramUI/Components/NavigationBarComponent",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
 new file mode 100644
 index 0000000..abc3711

@@ -63,13 +63,19 @@ def main():
     targets = select_targets(graph, packages)
     print(f'Compiling {len(targets)} libraries from {len(packages)} changed Bazel packages', flush=True)
     build_number = configuration()['build_number']
-    subprocess.run([
-        args.bazel, 'build', '-c', 'opt', '--keep_going', '--ios_minimum_os=15.0',
-        '--xcode_version=27.1', '--cpu=ios_arm64', '--ios_multi_cpus=arm64',
+    flags = [
+        '-c', 'opt', '--ios_minimum_os=15.0', '--xcode_version=27.1',
+        '--cpu=ios_arm64', '--ios_multi_cpus=arm64',
         '--platforms=@build_bazel_apple_support//platforms:ios_arm64',
         '--check_direct_dependencies=off', '--features=disable_legacy_signing',
         '--//Telegram:disableExtensions=false', '--//Telegram:disableProvisioningProfiles=true',
         f'--define=buildNumber={build_number}',
+    ]
+    # Detect visibility and other analysis errors before scheduling compiler actions.
+    subprocess.run([args.bazel, 'build', *flags, '--nobuild', '--nokeep_going', *targets], cwd=source, check=True)
+    print('Affected target analysis passed. Starting compilation.', flush=True)
+    subprocess.run([
+        args.bazel, 'build', *flags, '--keep_going',
         f'--build_event_json_file={args.events.resolve()}', *targets,
     ], cwd=source, check=True)
 

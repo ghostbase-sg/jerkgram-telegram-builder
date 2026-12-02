@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "8751025aae752fe09945e33d8962e77d568960a672d33e691a405761ea8c8cd0",
+  "patch_sha256": "899940920cb5eab3f8403fb13f95f7a550574eae0dcc1ebdb9816dd52ef933da",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -695,7 +695,7 @@
     },
     "submodules/SettingsUI/BUILD": {
       "before_sha256": "a4dec9e8aa454e854933c1004ab9ef3a4af93aa3a6200838c16b26714a4a336b",
-      "after_sha256": "403e8d059824e90affe5f1051e65b193e20f0e9d39d1863471d109a00733e62e",
+      "after_sha256": "f6d8d8717b4f9189ea35e9086b79b7f9f1d5e1b5d67e4f738757fa2c97973efb",
       "upstream_blob": "026ef03be29b0bf54a3222f893fc7c2431dff044"
     },
     "submodules/SettingsUI/Sources/DeleteAccountOptionsController.swift": {
@@ -2002,16 +2002,6 @@
       "before_sha256": "4807a221cd7ae9b87bcf4fc2d9440796c996f100695e5aa9e288fc90532cbd39",
       "after_sha256": "08c25635e9259947b2bfd77a5b620c8827f4e9d56ade91bdd4e3f74569ddae56",
       "upstream_blob": "a42ce0fb5ea02497f9937e9c6c0d28c7e2a577b8"
-    },
-    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD": {
-      "before_sha256": "c5fff905e0325e0ee22b076b6a67fd405021f49bd9079230d4d259a6750122fb",
-      "after_sha256": "1ae9e5275437f96a47471cc76f09b48d63b24d2f97a45077d46702832e0b4a83",
-      "upstream_blob": "422acfb1b0498c0ed03abcd0742921e3f8abc43a"
-    },
-    "submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/BUILD": {
-      "before_sha256": "02637fbaba692a719d14b611561f6ccfcc096e3f49ba618f87df5ba65a645a67",
-      "after_sha256": "2d2f131f6ce6c15081c6e324b53bc9f2d947b2c636eac19d86810fcd74618f72",
-      "upstream_blob": "2263aabc973b579271720bdc2c2e00346d78f6ff"
     },
     "submodules/TelegramCore/Sources/State/Core/SyncCoreHistoryExecutors.swift": {
       "before_sha256": "a865fc5e358459e763353ad9cafe41cefa4a9c5b4e121e357268f6f2c9c33c17",
