@@ -184,3 +184,11 @@ Phase 5A–5D не приняты. Вход — `../FULL_ENGINEERING_REVIEW.md`.
 Оба compile blocker исправлены в `00583481dc`. Подготовленный локальный SHA для следующей IPA — `fdf7059ef1e6cdb496fd131a8a824bc116b9a265`. Существующий workflow сохраняет Bazel disk cache, `--keep_going` и артефакт компиляции до упаковки. После восстановления штатного запроса расширенного сетевого доступа коммит опубликован fast-forward. Удалённый HEAD подтверждён: `fdf7059ef1e6cdb496fd131a8a824bc116b9a265`. Push запустил один [run 46847898073](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46847898073), при регистрации `queued`.
 
 Ожидается Jerkgram Stable на Telegram 13.5. Перенос Next на upstream 13.5 запланирован отдельной задачей. Работы по переносу пока не начаты. Главная цель Next — существенное улучшение реальной производительности клиента. После первой рабочей IPA продолжатся независимые архитектурное ревью и оценка производительности.
+
+### TelegramUI compile blockers
+
+[Run 46847898073, attempt 2](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46847898073/attempts/2) дошёл до TelegramUI. Bazel выполнил 9838/9909 действий, включая 7503 попадания в disk cache. Elapsed 3263.155 с.
+
+Коммит `16695128a8a3f24895fc945255e76bdfc0011547` добавляет импорт SwiftSignalKit и типы проекции блокировок, распаковывает optional-теги и выносит обработчики избранных стикеров и фильтра истории из большого инициализатора. В обработчике фильтра найдены ещё два вызова с `MemoryBuffer?` вместо `MemoryBuffer`. Проверка сигнатур и Swift 6.2.1 type-check выделенных фрагментов с операторами SwiftSignalKit и fixtures для iOS API прошли. Полная компиляция iOS ожидает результата CI.
+
+Экспериментальная ветка опубликована с SHA `f08522fae8b8344fb27c80042bf893732b822f51`. Запущен один [Performance Gate 46874742598](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46874742598) с прежним Bazel disk cache и `--keep_going`. JG-04 и JG-12 остаются открытыми.
