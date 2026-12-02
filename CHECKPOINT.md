@@ -200,3 +200,11 @@ Performance Gate [46874742598](https://github.com/ghostbase-sg/jerkgram-telegram
 Исправления находятся в `fc7f6460258516ffcbe9aca76546aae1784a0e94` (reconstruction) и `78992215fa0706ce2c103f3adebeb62090ea0537` (reconstruction-performance). Production-кодек Postbox на Linux воспроизвёл прежние trap privacy, retention, archive, скаляров ItemCache и чтения порядка папок. Round-trip исправленных схем и пять новых XCTest прошли. Открыты XCTest bootstrap в настоящей транзакции на iOS и повторная проверка авторизации на iPhone. Глобальный кодек и IPA pipeline сохранены.
 
 В оригинальном IPA по одной compatibility dylib в Frameworks, с одиночной командой загрузки на файл и теми же arm64 секциями, что у Stable Build 183. Копии в корне видны в установленной версии. [Доказательства, аудит и ограничения](docs/jerkgram-next/device-postbox-crash.md). Ветки синхронизированы локально. Новый CI и публикация ожидают отдельного разрешения.
+
+### Persistence compatibility gate перед повторным IPA
+
+В `daf80f2d146d923b0ffffad54dd1761d788dcba2` добавлен локальный gate на production Postbox encoder/decoder и текущих моделях. Swift 6.2.1 Linux выполнил 11 XCTest. Проверены обе ветки Safe Login, перенос legacy overrides, повторный bootstrap, изоляция при переключении аккаунтов, сохранение байтов между чтениями и повреждённые записи порядка папок. Для папок проверяется структура до декодирования и сохранён предел 256 ID. [Команда, покрытие и ограничения](docs/jerkgram-next/postbox-persistence-gate.md).
+
+Bazel query подтвердил включение обоих production-файлов в TelegramCore и теста вместе с StateSyncFixture в TelegramCoreTestsLib, которую включает iOS test bundle. Host-транзакции держат только сериализованные байты в памяти. Сборка и выполнение транзакционного XCTest с SQLite на iOS и повторная авторизация на iPhone остаются открытыми.
+
+Опубликован `450764f783faa2ab8839ebbdbda6a1dbb91e4c26` на next/reconstruction-performance. Запущен один [Performance Gate 46885396925](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46885396925), при регистрации `in_progress`. Workflow IPA, compatibility dylib, диск-кэш, `--keep_going` и экспериментальная bundle identity сохранены. Повторный запуск требует отдельного решения по результату.
