@@ -3,6 +3,7 @@ import UIKit
 import AccountContext
 import Display
 import ItemListUI
+import PeerNameColorScreen
 import PresentationDataUtils
 import SwiftSignalKit
 import TelegramCore
@@ -27,6 +28,29 @@ public enum JerkgramSettingsPage: Hashable {
         }
     }
 
+    private var observedFlags: [JerkgramPrivacySetting] {
+        switch self {
+        case .basic: return [.showProfileInformation, .showProfileIdentifiers, .showProfileDatacenter, .showProfileRegistration]
+        case .ghostMode: return [.readMessages, .typing, .recording, .uploading, .stickers, .games, .emoji, .online, .scheduledSend]
+        case .messages: return [.archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply, .blockedMessages, .blockedReactions]
+        case .appearance: return [.mediaGlass, .profileAvatarBackdrop, .hideOwnPhone]
+        case .localPremium: return [.localPremium, .enhancedTranslation, .savedTags, .onDeviceTranslation, .movableAllChats]
+        case .dataAndBackup: return []
+        }
+    }
+
+    fileprivate func privacyProjection(_ settings: JerkgramPrivacySettings?) -> JerkgramPrivacySettings? {
+        guard let settings else { return nil }
+        var result = JerkgramPrivacySettings()
+        for flag in self.observedFlags {
+            result[flag] = settings[flag]
+        }
+        if self == .localPremium {
+            result.downloadBoost = settings.downloadBoost
+        }
+        return result
+    }
+
     public func title(languageCode: String, inSettings: Bool = false) -> String {
         let key: JerkgramSettingsText = inSettings && self == .basic ? .settingsTitle : self.titleKey
         return key.title(russian: languageCode.lowercased().hasPrefix("ru"))
@@ -42,6 +66,7 @@ private enum JerkgramSettingsAction: Equatable {
     case archiveHistory(JerkgramArchiveHistoryDuration)
     case archiveMedia(JerkgramArchiveMediaLimit)
     case botInbox
+    case localProfileColors
 }
 
 private struct JerkgramSettingsRow: ItemListNodeEntry {
@@ -164,11 +189,17 @@ private func jerkgramSettingsRows(page: JerkgramSettingsPage, privacy: JerkgramP
         switches(5, .blockedUsers, [(.blockedMessages, .hideBlockedMessages), (.blockedReactions, .hideBlockedReactions)])
     case .appearance:
         switches(0, .appearance, [(.mediaGlass, .mediaGlass)])
+        append(0, 2, .toggle(text(.profileAvatarBackdrop), privacy[.profileAvatarBackdrop],
+            enabled: privacy[.mediaGlass], .privacy(.profileAvatarBackdrop)))
         switches(1, .interface, [(.hideOwnPhone, .hideMyPhone)])
         append(1, 2, .text(text(.hidePhoneHint)))
     case .localPremium:
         switches(0, .localPremium, [(.localPremium, .unlockLocalPremium)])
         let enabled = privacy[.localPremium]
+        if !isBot {
+            append(1, 0, .header(text(.appearance)))
+            append(1, 1, .disclosure(text(.localProfileColors), "", icon: nil, enabled: enabled, .localProfileColors))
+        }
         append(2, 0, .header(text(.localPremiumMedia)))
         append(2, 1, .disclosure(text(.downloadBoost), jerkgramBoostTitle(privacy.downloadBoost, russian: russian),
             icon: nil, enabled: enabled, .boost(privacy.downloadBoost)))
@@ -233,6 +264,8 @@ public func jerkgramSettingsController(context: AccountContext, page: JerkgramSe
                     let _ = account.updateJerkgramArchiveRetention { $0.account.media = value }.startStandalone()
                 })
             })
+        case .localProfileColors:
+            push?(UserAppearanceScreen(context: context, editingLocalColors: true))
         case .botInbox:
             guard let recovery, !recovering else { return }
             recovering = true
@@ -258,7 +291,10 @@ public func jerkgramSettingsController(context: AccountContext, page: JerkgramSe
     let sponsored = page == .localPremium ? jerkgramHideSponsoredContent(account: account) : .single(false)
     let retention: Signal<JerkgramArchiveRetention.Policy?, NoError> = page == .dataAndBackup
         ? account.jerkgramAccountArchivePolicy : .single(nil)
-    let input = combineLatest(context.sharedContext.presentationData, account.jerkgramPrivacySettings, sponsored, balances, retention)
+    let privacy = account.jerkgramPrivacySettings
+    |> map { page.privacyProjection($0) }
+    |> distinctUntilChanged
+    let input = combineLatest(context.sharedContext.presentationData, privacy, sponsored, balances, retention)
     let state: Signal<(ItemListControllerState, (ItemListNodeState, Any)), NoError> = input
     |> deliverOnMainQueue
     |> map { presentation, privacy, sponsored, balances, retention in

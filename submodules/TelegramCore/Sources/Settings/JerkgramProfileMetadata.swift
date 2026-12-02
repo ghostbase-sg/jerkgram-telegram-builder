@@ -1,3 +1,5 @@
+import Postbox
+
 // This snapshot only affects profile presentation. Telegram user data and RPCs are unchanged.
 public struct JerkgramProfileDisplaySettings: Equatable {
     public let showInformation: Bool
@@ -6,16 +8,31 @@ public struct JerkgramProfileDisplaySettings: Equatable {
     public let showRegistration: Bool
     public let hideOwnPhone: Bool
 
-    public init(_ settings: JerkgramPrivacySettings?) {
+    public init(_ settings: JerkgramPrivacySettings?, hidePhoneWhileInactive: Bool = false) {
         self.showInformation = settings?[.showProfileInformation] == true
         self.showIdentifiers = self.showInformation && settings?[.showProfileIdentifiers] == true
         self.showDatacenter = self.showInformation && settings?[.showProfileDatacenter] == true
         self.showRegistration = self.showInformation && settings?[.showProfileRegistration] == true
-        self.hideOwnPhone = settings?[.hideOwnPhone] == true
+        self.hideOwnPhone = settings?[.hideOwnPhone] ?? hidePhoneWhileInactive
     }
 }
 
 public enum JerkgramProfileMetadata {
+    // Match Build 183's displayed and copied identifier for public peer kinds.
+    // Secret chat, community and unsupported namespaces have local/internal IDs here.
+    public static func displayIdentifier(_ peerId: PeerId) -> String? {
+        let id = peerId.id._internalGetInt64Value()
+        guard id > 0 else { return nil }
+        switch peerId.namespace {
+        case Namespaces.Peer.CloudUser, Namespaces.Peer.CloudGroup:
+            return String(id)
+        case Namespaces.Peer.CloudChannel:
+            return "-100" + String(id)
+        default:
+            return nil
+        }
+    }
+
     // These are Build 183's empirical samples from lastochkin-group/telegram-account-age-estimator.
     // The reported interval is an estimate within the observations' range.
     private static let anchors: [(peerId: Int64, year: Int)] = [
@@ -64,5 +81,17 @@ public enum JerkgramProfileMetadata {
             return nil
         }
         return (month, year)
+    }
+}
+
+public struct JerkgramProfileBackdropPolicy: Equatable {
+    public let wantsAvatarMaterial: Bool
+
+    public init(_ settings: JerkgramPrivacySettings?) {
+        self.wantsAvatarMaterial = settings?[.mediaGlass] == true && settings?[.profileAvatarBackdrop] == true
+    }
+
+    public func materialIsAllowed(screenActive: Bool, systemAllowsMaterial: Bool, nativeCover: Bool) -> Bool {
+        return self.wantsAvatarMaterial && screenActive && systemAllowsMaterial && !nativeCover
     }
 }

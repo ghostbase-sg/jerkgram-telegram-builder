@@ -64,33 +64,54 @@ final class UserAppearanceScreenComponent: Component {
     }
     
     let context: AccountContext
+    let editingLocalColors: Bool
 
-    init(
-        context: AccountContext
-    ) {
+    init(context: AccountContext, editingLocalColors: Bool) {
         self.context = context
+        self.editingLocalColors = editingLocalColors
     }
 
     static func ==(lhs: UserAppearanceScreenComponent, rhs: UserAppearanceScreenComponent) -> Bool {
-        return true
+        return lhs.context === rhs.context && lhs.editingLocalColors == rhs.editingLocalColors
     }
-    
+
     private final class ContentsData {
         let peer: EnginePeer?
         let gifts: [StarGift.UniqueGift]
         let starGifts: [StarGift]
+        let localAppearance: JerkgramLocalAppearanceSettings?
         
         init(
             peer: EnginePeer?,
             gifts: [StarGift.UniqueGift],
-            starGifts: [StarGift]
+            starGifts: [StarGift],
+            localAppearance: JerkgramLocalAppearanceSettings? = nil
         ) {
             self.peer = peer
             self.gifts = gifts
             self.starGifts = starGifts
+            self.localAppearance = localAppearance
         }
         
-        static func get(context: AccountContext) -> Signal<ContentsData, NoError> {
+        static func get(context: AccountContext, editingLocalColors: Bool) -> Signal<ContentsData, NoError> {
+            if editingLocalColors {
+                let account = context.account
+                let visibleOwner = context.sharedContext.activeAccountContexts
+                |> map { $0.primary?.account === account }
+                |> distinctUntilChanged
+                return visibleOwner
+                |> mapToSignal { active -> Signal<ContentsData, NoError> in
+                    guard active else { return .single(ContentsData(peer: nil, gifts: [], starGifts: [])) }
+                    return combineLatest(account.jerkgramLocalAppearanceSettings,
+                        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId)))
+                    |> map { appearance, peer -> ContentsData in
+                        guard let appearance, case let .user(user)? = peer, user.botInfo == nil, user.id == account.peerId else {
+                            return ContentsData(peer: nil, gifts: [], starGifts: [])
+                        }
+                        return ContentsData(peer: appearance.projectedProfilePeer(.user(user)), gifts: [], starGifts: [], localAppearance: appearance)
+                    }
+                }
+            }
             return combineLatest(
                 context.engine.data.subscribe(
                     TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)
@@ -233,6 +254,9 @@ final class UserAppearanceScreenComponent: Component {
                 
         private var isApplyingSettings: Bool = false
         private var applyDisposable: Disposable?
+        private var expectedLocalAppearance: JerkgramLocalAppearanceSettings?
+        private var localAppearanceInvalidated = false
+
         
         private var buyDisposable: Disposable?
         
@@ -715,11 +739,52 @@ final class UserAppearanceScreenComponent: Component {
             }
         }
         
+        private func applyLocalColors(component: UserAppearanceScreenComponent, resolvedState: ResolvedState) {
+            guard !self.localAppearanceInvalidated, let expected = self.expectedLocalAppearance else { return }
+            if self.updatedPeerNameColor == nil && self.updatedPeerProfileColor == nil
+                && self.updatedPeerNameEmoji == nil && self.updatedPeerProfileEmoji == nil {
+                self.environment?.controller()?.dismiss()
+                return
+            }
+            let nameColor: Int32?
+            if case let .preset(color)? = self.updatedPeerNameColor {
+                nameColor = color.rawValue
+            } else {
+                nameColor = expected.colorsEnabled ? expected.nameColor : nil
+            }
+            self.isApplyingSettings = true
+            self.state?.updated(transition: .immediate)
+            self.applyDisposable?.dispose()
+            self.applyDisposable = (component.context.account.saveJerkgramLocalAppearanceColors(expected: expected,
+                nameColor: nameColor, profileColor: resolvedState.profileColor?.rawValue,
+                replyEmoji: resolvedState.replyFileId, profileEmoji: resolvedState.backgroundFileId)
+            |> deliverOnMainQueue).start(next: { [weak self] saved in
+                guard let self else { return }
+                self.isApplyingSettings = false
+                if saved {
+                    self.environment?.controller()?.dismiss()
+                } else {
+                    self.state?.updated(transition: .immediate)
+                    let data = component.context.sharedContext.currentPresentationData.with { $0 }
+                    let message = data.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+                        ? "Локальные настройки изменились. Откройте редактор снова."
+                        : "Local settings changed. Reopen this editor."
+                    let alert = textAlertController(context: component.context, title: nil, text: message,
+                        actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})])
+                    self.environment?.controller()?.present(alert, in: .window(.root))
+                }
+            })
+        }
+
         private func applySettings() {
             guard let component = self.component, let environment = self.environment, let resolvedState = self.resolveState() else {
                 return
             }
             if self.isApplyingSettings {
+                return
+            }
+            if component.editingLocalColors {
+                self.applyLocalColors(component: component, resolvedState: resolvedState)
                 return
             }
             if resolvedState.changes.isEmpty {
@@ -1084,10 +1149,17 @@ final class UserAppearanceScreenComponent: Component {
             }
             
             if self.contentsDataDisposable == nil {
-                self.contentsDataDisposable = (ContentsData.get(context: component.context)
+                self.contentsDataDisposable = (ContentsData.get(context: component.context, editingLocalColors: component.editingLocalColors)
                 |> deliverOnMainQueue).start(next: { [weak self] contentsData in
                     guard let self else {
                         return
+                    }
+                    if component.editingLocalColors {
+                        if self.expectedLocalAppearance == nil {
+                            self.expectedLocalAppearance = contentsData.localAppearance
+                        } else if contentsData.localAppearance == nil {
+                            self.localAppearanceInvalidated = true
+                        }
                     }
                     self.contentsData = contentsData
                     
@@ -1097,25 +1169,27 @@ final class UserAppearanceScreenComponent: Component {
                     self.isReady.set(true)
                 })
                 
-                let starGiftsContext = ProfileGiftsContext(account: component.context.account, peerId: component.context.account.peerId, collectionId: nil, filter: .peerColor, limit: 30)
-                self.starGiftsContext = starGiftsContext
-                self.starGiftsDisposable = (starGiftsContext.state
-                |> deliverOnMainQueue).start(next: { [weak self] state in
-                    guard let self else {
-                        return
-                    }
-                    var uniqueGifts: [StarGift.UniqueGift] = []
-                    for gift in state.gifts {
-                        if case let .unique(uniqueGift) = gift.gift {
-                            uniqueGifts.append(uniqueGift)
+                if !component.editingLocalColors {
+                    let starGiftsContext = ProfileGiftsContext(account: component.context.account, peerId: component.context.account.peerId, collectionId: nil, filter: .peerColor, limit: 30)
+                    self.starGiftsContext = starGiftsContext
+                    self.starGiftsDisposable = (starGiftsContext.state
+                    |> deliverOnMainQueue).start(next: { [weak self] state in
+                        guard let self else {
+                            return
                         }
-                    }
-                    self.starGifts = uniqueGifts
+                        var uniqueGifts: [StarGift.UniqueGift] = []
+                        for gift in state.gifts {
+                            if case let .unique(uniqueGift) = gift.gift {
+                                uniqueGifts.append(uniqueGift)
+                            }
+                        }
+                        self.starGifts = uniqueGifts
                     
-                    if !self.isUpdating {
-                        self.state?.updated()
-                    }
-                })
+                        if !self.isUpdating {
+                            self.state?.updated()
+                        }
+                    })
+                }
             }
             
             guard let contentsData = self.contentsData, var peer = contentsData.peer, let resolvedState = self.resolveState() else {
@@ -1451,102 +1525,104 @@ final class UserAppearanceScreenComponent: Component {
                     selectedGiftId = id
                 }
                 
-                let listTransition = transition.withUserData(ListSectionComponent.TransitionHint(forceUpdate: forceGiftsUpdate))
-                let giftsSectionSize = self.profileGiftsSection.update(
-                    transition: listTransition,
-                    component: AnyComponent(ListSectionComponent(
-                        theme: environment.theme,
-                        style: .glass,
-                        header: AnyComponent(MultilineTextComponent(
-                            text: .plain(NSAttributedString(
-                                string: environment.strings.NameColor_GiftTitle.uppercased(),
-                                font: Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize),
-                                textColor: environment.theme.list.freeTextColor
+                if !component.editingLocalColors {
+                    let listTransition = transition.withUserData(ListSectionComponent.TransitionHint(forceUpdate: forceGiftsUpdate))
+                    let giftsSectionSize = self.profileGiftsSection.update(
+                        transition: listTransition,
+                        component: AnyComponent(ListSectionComponent(
+                            theme: environment.theme,
+                            style: .glass,
+                            header: AnyComponent(MultilineTextComponent(
+                                text: .plain(NSAttributedString(
+                                    string: environment.strings.NameColor_GiftTitle.uppercased(),
+                                    font: Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize),
+                                    textColor: environment.theme.list.freeTextColor
+                                )),
+                                maximumNumberOfLines: 0
                             )),
-                            maximumNumberOfLines: 0
+                            footer: nil,
+                            items: [
+                                AnyComponentWithIdentity(id: 0, component: AnyComponent(
+                                    GiftListItemComponent(
+                                        context: component.context,
+                                        theme: environment.theme,
+                                        strings: environment.strings,
+                                        subject: .profile,
+                                        gifts: contentsData.gifts,
+                                        starGifts: contentsData.starGifts,
+                                        selectedId: selectedGiftId,
+                                        selectionUpdated: { [weak self] gift in
+                                            guard let self else {
+                                                return
+                                            }
+                                            var fileId: Int64?
+                                            var patternFileId: Int64?
+                                            var innerColor: Int32?
+                                            var outerColor: Int32?
+                                            var patternColor: Int32?
+                                            var textColor: Int32?
+                                            for attribute in gift.attributes {
+                                                switch attribute {
+                                                case let .model(_, file, _, _):
+                                                    fileId = file.fileId.id
+                                                    self.cachedIconFiles[file.fileId.id] = file
+                                                case let .pattern(_, file, _):
+                                                    patternFileId = file.fileId.id
+                                                    self.cachedIconFiles[file.fileId.id] = file
+                                                case let .backdrop(_, _, innerColorValue, outerColorValue, patternColorValue, textColorValue, _):
+                                                    innerColor = innerColorValue
+                                                    outerColor = outerColorValue
+                                                    patternColor = patternColorValue
+                                                    textColor = textColorValue
+                                                default:
+                                                    break
+                                                }
+                                            }
+                                            if let fileId, let patternFileId, let innerColor, let outerColor, let patternColor, let textColor {
+                                                if let resellAmounts = gift.resellAmounts, !resellAmounts.isEmpty {
+                                                    self.selectedProfileGift = gift
+                                                } else {
+                                                    self.selectedProfileGift = nil
+                                                }
+                                                self.updatedPeerProfileColor = .some(nil)
+                                                self.updatedPeerProfileEmoji = .some(nil)
+                                                self.updatedPeerStatus = .some(PeerEmojiStatus(content: .starGift(id: gift.id, fileId: fileId, title: gift.title, slug: gift.slug, patternFileId: patternFileId, innerColor: innerColor, outerColor: outerColor, patternColor: patternColor, textColor: textColor), expirationDate: nil))
+                                                self.state?.updated(transition: .spring(duration: 0.4))
+                                            }
+                                        },
+                                        onTabChange: { [weak self] in
+                                            guard let self else {
+                                                return
+                                            }
+                                            if let sectionView = self.profileGiftsSection.view {
+                                                self.scrollView.setContentOffset(CGPoint(x: 0.0, y: sectionView.frame.minY - 240.0), animated: true)
+                                            }
+                                        },
+                                        tag: giftListTag,
+                                        updated: { [weak self] transition in
+                                            if let self, !self.isUpdating {
+                                                self.state?.updated(transition: transition.withUserData(TransitionHint(forceGiftsUpdate: true)))
+                                            }
+                                        }
+                                    )
+                                )),
+                            ],
+                            displaySeparators: false
                         )),
-                        footer: nil,
-                        items: [
-                            AnyComponentWithIdentity(id: 0, component: AnyComponent(
-                                GiftListItemComponent(
-                                    context: component.context,
-                                    theme: environment.theme,
-                                    strings: environment.strings,
-                                    subject: .profile,
-                                    gifts: contentsData.gifts,
-                                    starGifts: contentsData.starGifts,
-                                    selectedId: selectedGiftId,
-                                    selectionUpdated: { [weak self] gift in
-                                        guard let self else {
-                                            return
-                                        }
-                                        var fileId: Int64?
-                                        var patternFileId: Int64?
-                                        var innerColor: Int32?
-                                        var outerColor: Int32?
-                                        var patternColor: Int32?
-                                        var textColor: Int32?
-                                        for attribute in gift.attributes {
-                                            switch attribute {
-                                            case let .model(_, file, _, _):
-                                                fileId = file.fileId.id
-                                                self.cachedIconFiles[file.fileId.id] = file
-                                            case let .pattern(_, file, _):
-                                                patternFileId = file.fileId.id
-                                                self.cachedIconFiles[file.fileId.id] = file
-                                            case let .backdrop(_, _, innerColorValue, outerColorValue, patternColorValue, textColorValue, _):
-                                                innerColor = innerColorValue
-                                                outerColor = outerColorValue
-                                                patternColor = patternColorValue
-                                                textColor = textColorValue
-                                            default:
-                                                break
-                                            }
-                                        }
-                                        if let fileId, let patternFileId, let innerColor, let outerColor, let patternColor, let textColor {
-                                            if let resellAmounts = gift.resellAmounts, !resellAmounts.isEmpty {
-                                                self.selectedProfileGift = gift
-                                            } else {
-                                                self.selectedProfileGift = nil
-                                            }
-                                            self.updatedPeerProfileColor = .some(nil)
-                                            self.updatedPeerProfileEmoji = .some(nil)
-                                            self.updatedPeerStatus = .some(PeerEmojiStatus(content: .starGift(id: gift.id, fileId: fileId, title: gift.title, slug: gift.slug, patternFileId: patternFileId, innerColor: innerColor, outerColor: outerColor, patternColor: patternColor, textColor: textColor), expirationDate: nil))
-                                            self.state?.updated(transition: .spring(duration: 0.4))
-                                        }
-                                    },
-                                    onTabChange: { [weak self] in
-                                        guard let self else {
-                                            return
-                                        }
-                                        if let sectionView = self.profileGiftsSection.view {
-                                            self.scrollView.setContentOffset(CGPoint(x: 0.0, y: sectionView.frame.minY - 240.0), animated: true)
-                                        }
-                                    },
-                                    tag: giftListTag,
-                                    updated: { [weak self] transition in
-                                        if let self, !self.isUpdating {
-                                            self.state?.updated(transition: transition.withUserData(TransitionHint(forceGiftsUpdate: true)))
-                                        }
-                                    }
-                                )
-                            )),
-                        ],
-                        displaySeparators: false
-                    )),
-                    environment: {},
-                    forceUpdate: forceGiftsUpdate,
-                    containerSize: CGSize(width: availableSize.width - sideInset - rightSideInset, height: .greatestFiniteMagnitude)
-                )
-                let giftsSectionFrame = CGRect(origin: CGPoint(x: sideInset, y: contentHeight), size: giftsSectionSize)
-                if let giftsSectionView = self.profileGiftsSection.view {
-                    if giftsSectionView.superview == nil {
-                        self.scrollView.addSubview(giftsSectionView)
+                        environment: {},
+                        forceUpdate: forceGiftsUpdate,
+                        containerSize: CGSize(width: availableSize.width - sideInset - rightSideInset, height: .greatestFiniteMagnitude)
+                    )
+                    let giftsSectionFrame = CGRect(origin: CGPoint(x: sideInset, y: contentHeight), size: giftsSectionSize)
+                    if let giftsSectionView = self.profileGiftsSection.view {
+                        if giftsSectionView.superview == nil {
+                            self.scrollView.addSubview(giftsSectionView)
+                        }
+                        transition.setFrame(view: giftsSectionView, frame: giftsSectionFrame)
                     }
-                    transition.setFrame(view: giftsSectionView, frame: giftsSectionFrame)
+                    contentHeight += giftsSectionSize.height
+                    contentHeight += sectionSpacing
                 }
-                contentHeight += giftsSectionSize.height
-                contentHeight += sectionSpacing
             case .name:
                 var transition = transition
                 if self.namePreview.view == nil {
@@ -1729,76 +1805,78 @@ final class UserAppearanceScreenComponent: Component {
                     }
                 }
                 
-                let listTransition = transition.withUserData(ListSectionComponent.TransitionHint(forceUpdate: forceGiftsUpdate))
-                let giftsSectionSize = self.nameGiftsSection.update(
-                    transition: listTransition,
-                    component: AnyComponent(ListSectionComponent(
-                        theme: environment.theme,
-                        style: .glass,
-                        header: AnyComponent(MultilineTextComponent(
-                            text: .plain(NSAttributedString(
-                                string: environment.strings.NameColor_GiftTitle.uppercased(),
-                                font: Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize),
-                                textColor: environment.theme.list.freeTextColor
+                if !component.editingLocalColors {
+                    let listTransition = transition.withUserData(ListSectionComponent.TransitionHint(forceUpdate: forceGiftsUpdate))
+                    let giftsSectionSize = self.nameGiftsSection.update(
+                        transition: listTransition,
+                        component: AnyComponent(ListSectionComponent(
+                            theme: environment.theme,
+                            style: .glass,
+                            header: AnyComponent(MultilineTextComponent(
+                                text: .plain(NSAttributedString(
+                                    string: environment.strings.NameColor_GiftTitle.uppercased(),
+                                    font: Font.regular(presentationData.listsFontSize.itemListBaseHeaderFontSize),
+                                    textColor: environment.theme.list.freeTextColor
+                                )),
+                                maximumNumberOfLines: 0
                             )),
-                            maximumNumberOfLines: 0
+                            footer: nil,
+                            items: [
+                                AnyComponentWithIdentity(id: 0, component: AnyComponent(
+                                    GiftListItemComponent(
+                                        context: component.context,
+                                        theme: environment.theme,
+                                        strings: environment.strings,
+                                        subject: .name,
+                                        gifts: self.starGifts,
+                                        starGifts: peerColorStarGifts,
+                                        selectedId: selectedGiftId,
+                                        selectionUpdated: { [weak self] gift in
+                                            guard let self, let peerColor = gift.peerColor else {
+                                                return
+                                            }
+                                            if let resellAmounts = gift.resellAmounts, !resellAmounts.isEmpty {
+                                                self.selectedNameGift = gift
+                                            } else {
+                                                self.selectedNameGift = nil
+                                            }
+                                            self.updatedPeerNameColor = .collectible(peerColor)
+                                            self.updatedPeerNameEmoji = peerColor.backgroundEmojiId
+                                            self.state?.updated(transition: .spring(duration: 0.4))
+                                        },
+                                        onTabChange: { [weak self] in
+                                            guard let self else {
+                                                return
+                                            }
+                                            if let sectionView = self.nameGiftsSection.view {
+                                                self.scrollView.setContentOffset(CGPoint(x: 0.0, y: sectionView.frame.minY - 240.0), animated: true)
+                                            }
+                                        },
+                                        tag: giftListTag,
+                                        updated: { [weak self] transition in
+                                            if let self, !self.isUpdating {
+                                                self.state?.updated(transition: transition.withUserData(TransitionHint(forceGiftsUpdate: true)))
+                                            }
+                                        }
+                                    )
+                                )),
+                            ],
+                            displaySeparators: false
                         )),
-                        footer: nil,
-                        items: [
-                            AnyComponentWithIdentity(id: 0, component: AnyComponent(
-                                GiftListItemComponent(
-                                    context: component.context,
-                                    theme: environment.theme,
-                                    strings: environment.strings,
-                                    subject: .name,
-                                    gifts: self.starGifts,
-                                    starGifts: peerColorStarGifts,
-                                    selectedId: selectedGiftId,
-                                    selectionUpdated: { [weak self] gift in
-                                        guard let self, let peerColor = gift.peerColor else {
-                                            return
-                                        }
-                                        if let resellAmounts = gift.resellAmounts, !resellAmounts.isEmpty {
-                                            self.selectedNameGift = gift
-                                        } else {
-                                            self.selectedNameGift = nil
-                                        }
-                                        self.updatedPeerNameColor = .collectible(peerColor)
-                                        self.updatedPeerNameEmoji = peerColor.backgroundEmojiId
-                                        self.state?.updated(transition: .spring(duration: 0.4))
-                                    },
-                                    onTabChange: { [weak self] in
-                                        guard let self else {
-                                            return
-                                        }
-                                        if let sectionView = self.nameGiftsSection.view {
-                                            self.scrollView.setContentOffset(CGPoint(x: 0.0, y: sectionView.frame.minY - 240.0), animated: true)
-                                        }
-                                    },
-                                    tag: giftListTag,
-                                    updated: { [weak self] transition in
-                                        if let self, !self.isUpdating {
-                                            self.state?.updated(transition: transition.withUserData(TransitionHint(forceGiftsUpdate: true)))
-                                        }
-                                    }
-                                )
-                            )),
-                        ],
-                        displaySeparators: false
-                    )),
-                    environment: {},
-                    forceUpdate: forceGiftsUpdate,
-                    containerSize: CGSize(width: availableSize.width - sideInset - rightSideInset, height: .greatestFiniteMagnitude)
-                )
-                let giftsSectionFrame = CGRect(origin: CGPoint(x: sideInset, y: contentHeight), size: giftsSectionSize)
-                if let giftsSectionView = self.nameGiftsSection.view {
-                    if giftsSectionView.superview == nil {
-                        self.scrollView.addSubview(giftsSectionView)
+                        environment: {},
+                        forceUpdate: forceGiftsUpdate,
+                        containerSize: CGSize(width: availableSize.width - sideInset - rightSideInset, height: .greatestFiniteMagnitude)
+                    )
+                    let giftsSectionFrame = CGRect(origin: CGPoint(x: sideInset, y: contentHeight), size: giftsSectionSize)
+                    if let giftsSectionView = self.nameGiftsSection.view {
+                        if giftsSectionView.superview == nil {
+                            self.scrollView.addSubview(giftsSectionView)
+                        }
+                        transition.setFrame(view: giftsSectionView, frame: giftsSectionFrame)
                     }
-                    transition.setFrame(view: giftsSectionView, frame: giftsSectionFrame)
+                    contentHeight += giftsSectionSize.height
+                    contentHeight += sectionSpacing
                 }
-                contentHeight += giftsSectionSize.height
-                contentHeight += sectionSpacing
             }
                     
             contentHeight += bottomContentInset
@@ -1809,6 +1887,9 @@ final class UserAppearanceScreenComponent: Component {
             let buttonSideInset: CGFloat = buttonBandInsets.left + 36.0
             let buttonRightSideInset: CGFloat = buttonBandInsets.right + 36.0
             var buttonTitle = environment.strings.ProfileColorSetup_ApplyStyle
+            if component.editingLocalColors {
+                buttonTitle = environment.strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Применить локально" : "Apply Locally"
+            }
             var buttonAttributedSubtitleString: NSMutableAttributedString?
             
             let selectedGift: StarGift.UniqueGift?
@@ -2006,7 +2087,8 @@ public class UserAppearanceScreen: ViewControllerComponentContainer {
     public init(
         context: AccountContext,
         updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil,
-        focusOnItemTag: UserAppearanceEntryTag? = nil
+        focusOnItemTag: UserAppearanceEntryTag? = nil,
+        editingLocalColors: Bool = false
     ) {
         self.context = context
         self.focusOnItemTag = focusOnItemTag
@@ -2024,7 +2106,7 @@ public class UserAppearanceScreen: ViewControllerComponentContainer {
         )
 
         super.init(context: context, component: UserAppearanceScreenComponent(
-            context: context
+            context: context, editingLocalColors: editingLocalColors
         ), navigationBarAppearance: .default, theme: .default, updatedPresentationData: updatedPresentationData)
 
         self.automaticallyControlPresentationContextLayout = false

@@ -134,6 +134,122 @@ final class JerkgramPostboxPersistenceTests: XCTestCase {
         XCTAssertEqual(reopened.1?.profilePreferencesMigrated, true)
     }
 
+    func testAllProfileFlagsMigrateOnceForFreshAndExistingRecords() throws {
+        for hasStoredRecord in [false, true] {
+            for testing in [false, true] {
+                let fixture = try StateSyncFixture(name: "jerkgram-profile-migration")
+                let suite = "jerkgram-profile-\(UUID().uuidString)"
+                let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+                defer { defaults.removePersistentDomain(forName: suite) }
+                let record = AccountRecordId(rawValue: 31)
+                let peer = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(72))
+                let prefix = "jerkgram.account.\(peer.toInt64()).setting.jerkgram."
+                let flags = JerkgramPrivacySetting.profileSettings + JerkgramPrivacySetting.profileBackdropSettings
+                for flag in flags {
+                    defaults.set(!flag.defaultValue, forKey: prefix + flag.rawValue)
+                }
+
+                let old = StoredJerkgramPrivacy(recordId: record.int64, peerId: peer.toInt64(), testing: testing,
+                    settings: .safeLogin(enabled: true), archivePreferencesMigrated: true, productPreferencesMigrated: true,
+                    mediaSettingsMigrated: true)
+                let supplementary = try XCTUnwrap(fixture.transaction { transaction in
+                    if hasStoredRecord {
+                        transaction.updatePreferencesEntry(key: JerkgramAccountPrivacy.key, { _ in PreferencesEntry(old) })
+                    }
+                    let snapshot = JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: record, peerId: peer,
+                        testing: testing, supplementary: true, legacyDefaults: defaults)
+                    return (snapshot, transaction.getPreferencesEntry(key: JerkgramAccountPrivacy.key))
+                })
+                XCTAssertEqual(supplementary.1, hasStoredRecord ? PreferencesEntry(old) : nil)
+                for flag in flags {
+                    // A fresh supplementary account may read scoped legacy values in memory.
+                    XCTAssertEqual(supplementary.0[flag], hasStoredRecord || testing ? flag.defaultValue : !flag.defaultValue)
+                }
+
+                let migrated = try XCTUnwrap(fixture.transaction { transaction in
+                    JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: record, peerId: peer,
+                        testing: testing, supplementary: false, legacyDefaults: defaults)
+                })
+                for flag in flags {
+                    XCTAssertEqual(migrated[flag], testing ? flag.defaultValue : !flag.defaultValue)
+                    defaults.set(flag.defaultValue, forKey: prefix + flag.rawValue)
+                }
+                XCTAssertEqual(migrated[.readMessages], hasStoredRecord)
+                let reopened = try XCTUnwrap(fixture.transaction { transaction in
+                    let snapshot = JerkgramAccountPrivacy.bootstrap(transaction: transaction, recordId: record, peerId: peer,
+                        testing: testing, supplementary: false, legacyDefaults: defaults)
+                    let saved = transaction.getPreferencesEntry(key: JerkgramAccountPrivacy.key)?.get(StoredJerkgramPrivacy.self)
+                    return (snapshot, saved)
+                })
+                XCTAssertEqual(reopened.0, migrated)
+                XCTAssertEqual(reopened.1?.settings, migrated)
+                XCTAssertEqual(reopened.1?.profilePreferencesMigrated, true)
+                XCTAssertEqual(reopened.1?.profileBackdropMigrated, true)
+            }
+        }
+    }
+
+    func testProfileIdentifierMatchesPublicPeerKinds() {
+        let id = PeerId.Id._internalFromInt64Value(1_234_567_890)
+        XCTAssertEqual(JerkgramProfileMetadata.displayIdentifier(PeerId(namespace: Namespaces.Peer.CloudUser, id: id)), "1234567890")
+        XCTAssertEqual(JerkgramProfileMetadata.displayIdentifier(PeerId(namespace: Namespaces.Peer.CloudGroup, id: id)), "1234567890")
+        XCTAssertEqual(JerkgramProfileMetadata.displayIdentifier(PeerId(namespace: Namespaces.Peer.CloudChannel, id: id)), "-1001234567890")
+        XCTAssertNil(JerkgramProfileMetadata.displayIdentifier(PeerId(namespace: Namespaces.Peer.SecretChat, id: id)))
+        XCTAssertNil(JerkgramProfileMetadata.displayIdentifier(PeerId(namespace: Namespaces.Peer.Empty, id: id)))
+    }
+
+    func testLocalAppearanceKeepsBuild183FieldsThroughColorEdit() throws {
+        var old = JerkgramLocalAppearanceSettings(owner: 31, peer: 72, testing: false)
+        old.revision = 8
+        old.emojiEnabled = true
+        old.emojiFileId = 555
+        old.emojiExpiration = 900
+        let legacy = PostboxEncoder()
+        legacy.encodeObjectWithEncoder(old, encoder: { fields in
+            fields.encodeInt32(1, forKey: "schema")
+            fields.encodeInt64(31, forKey: "owner")
+            fields.encodeInt64(72, forKey: "peer")
+            fields.encodeBool(false, forKey: "testing")
+            fields.encodeInt64(8, forKey: "revision")
+            fields.encodeBool(false, forKey: "enabled")
+            fields.encodeBool(true, forKey: "emojiEnabled")
+            fields.encodeInt64(555, forKey: "emojiFileId")
+            fields.encodeInt32(900, forKey: "emojiExpiration")
+            fields.encodeBool(false, forKey: "colorsEnabled")
+        }, forKey: "_")
+        let loaded = try XCTUnwrap(PreferencesEntry(data: legacy.makeData()).get(JerkgramLocalAppearanceSettings.self))
+        XCTAssertEqual(loaded, old)
+        XCTAssertTrue(loaded.belongsTo(owner: 31, peer: 72, testing: false))
+        XCTAssertFalse(loaded.belongsTo(owner: 32, peer: 72, testing: false))
+        XCTAssertFalse(loaded.belongsTo(owner: 31, peer: 73, testing: false))
+        XCTAssertFalse(loaded.belongsTo(owner: 31, peer: 72, testing: true))
+        let edited = try XCTUnwrap(loaded.updatingColors(nameColor: 4, profileColor: 9, replyEmoji: 33, profileEmoji: 66))
+        XCTAssertTrue(edited.colorsEnabled)
+        XCTAssertEqual(edited.revision, 9)
+        XCTAssertEqual(edited.emojiFileId, loaded.emojiFileId)
+        XCTAssertEqual(edited.emojiExpiration, loaded.emojiExpiration)
+        XCTAssertTrue(edited.emojiEnabled)
+        XCTAssertEqual(PreferencesEntry(edited)?.get(JerkgramLocalAppearanceSettings.self), edited)
+        XCTAssertNil(edited.updatingColors(nameColor: -1, profileColor: nil, replyEmoji: nil, profileEmoji: nil))
+        XCTAssertEqual(edited.updatingColors(nameColor: 4, profileColor: 9, replyEmoji: 33, profileEmoji: 66), edited)
+    }
+
+    func testProfileBackdropRequiresVisibleSurfaceAndAllowedMaterial() {
+        var settings = JerkgramPrivacySettings()
+        let enabled = JerkgramProfileBackdropPolicy(settings)
+        XCTAssertTrue(enabled.materialIsAllowed(screenActive: true, systemAllowsMaterial: true, nativeCover: false))
+        XCTAssertFalse(enabled.materialIsAllowed(screenActive: false, systemAllowsMaterial: true, nativeCover: false))
+        XCTAssertFalse(enabled.materialIsAllowed(screenActive: true, systemAllowsMaterial: false, nativeCover: false))
+        XCTAssertFalse(enabled.materialIsAllowed(screenActive: true, systemAllowsMaterial: true, nativeCover: true))
+        settings[.mediaGlass] = false
+        XCTAssertFalse(JerkgramProfileBackdropPolicy(settings).wantsAvatarMaterial)
+        settings[.mediaGlass] = true
+        settings[.profileAvatarBackdrop] = false
+        XCTAssertFalse(JerkgramProfileBackdropPolicy(settings).wantsAvatarMaterial)
+        XCTAssertFalse(JerkgramProfileBackdropPolicy(nil).wantsAvatarMaterial)
+        XCTAssertTrue(JerkgramProfileDisplaySettings(nil, hidePhoneWhileInactive: true).hideOwnPhone)
+    }
+
     func testProfileSettingsProjectOnlyEffectiveChangesAndRegistrationIsBounded() throws {
         var settings = JerkgramPrivacySettings()
         let defaults = JerkgramProfileDisplaySettings(settings)

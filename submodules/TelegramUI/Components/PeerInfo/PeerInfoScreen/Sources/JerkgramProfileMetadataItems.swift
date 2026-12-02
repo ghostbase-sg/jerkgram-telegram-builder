@@ -27,13 +27,8 @@ func jerkgramProfileMetadataItems(peer: EnginePeer, cachedData: EngineCachedPeer
     if case let .user(user) = peer, user.id != context.account.peerId, user.botInfo == nil, user.flags.contains(.mutualContact) {
         append(.mutualContact, russian ? "Контакт" : "Contact", russian ? "Взаимный контакт" : "Mutual Contact", copy: false)
     }
-    if settings.showIdentifiers {
-        let id = String(peer.id.id._internalGetInt64Value())
-        if case .channel = peer {
-            append(.identifier, "Telegram ID", "-100" + id)
-        } else {
-            append(.identifier, "Telegram ID", id)
-        }
+    if settings.showIdentifiers, let id = JerkgramProfileMetadata.displayIdentifier(peer.id) {
+        append(.identifier, "Telegram ID", id)
     }
     if settings.showDatacenter, let photo = peer.smallProfileImage,
        let resource = photo.resource as? CloudPeerPhotoSizeMediaResource {

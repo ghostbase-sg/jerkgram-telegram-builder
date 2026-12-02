@@ -667,6 +667,7 @@ public final class AvatarNode: ASDisplayNode {
         fileprivate var state: AvatarNodeState = .empty
         
         public var unroundedImage: UIImage?
+        var displayedAvatarImageUpdated: ((UIImage?) -> Void)?
         private var currentImage: UIImage?
         
         private var params: Params?
@@ -734,6 +735,7 @@ public final class AvatarNode: ASDisplayNode {
                 }
                 
                 self.currentImage = image
+                self.displayedAvatarImageUpdated?(image == nil ? nil : (self.unroundedImage ?? image))
                 
                 guard let badgeView = self.badgeView, let parameters = self.parameters else {
                     return
@@ -1241,6 +1243,11 @@ public final class AvatarNode: ASDisplayNode {
         }
     }
     
+    public var displayedAvatarImageUpdated: ((UIImage?) -> Void)? {
+        get { return self.contentNode.displayedAvatarImageUpdated }
+        set { self.contentNode.displayedAvatarImageUpdated = newValue }
+    }
+
     public var unroundedImage: UIImage? {
         get {
             return self.contentNode.unroundedImage

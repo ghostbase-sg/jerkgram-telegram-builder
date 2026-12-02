@@ -23,6 +23,7 @@ public enum JerkgramPrivacySetting: String, CaseIterable {
     case onDeviceTranslation = "Translation.OnDeviceOnly"
     case movableAllChats = "UnlockDefaultChatFolder"
     case mediaGlass = "Glass.Enabled"
+    case profileAvatarBackdrop = "ProfileBlur.Avatar"
     case showProfileInformation = "Profile.Enabled"
     case showProfileIdentifiers = "Profile.ShowIds"
     case showProfileDatacenter = "Profile.ShowDCs"
@@ -32,12 +33,14 @@ public enum JerkgramPrivacySetting: String, CaseIterable {
 
     static let profileSettings: [Self] = [.showProfileInformation, .showProfileIdentifiers, .showProfileDatacenter, .showProfileRegistration, .hideOwnPhone]
 
+    static let profileBackdropSettings: [Self] = [.profileAvatarBackdrop]
+
     static let productSettings: [Self] = [.localPremium, .savedTags, .enhancedTranslation, .onDeviceTranslation, .movableAllChats]
 
     var defaultValue: Bool {
         switch self {
         case .showProfileInformation, .showProfileIdentifiers, .showProfileDatacenter, .showProfileRegistration,
-             .mediaGlass, .savedTags, .enhancedTranslation, .blockedMessages, .blockedReactions, .archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply:
+             .mediaGlass, .profileAvatarBackdrop, .savedTags, .enhancedTranslation, .blockedMessages, .blockedReactions, .archiveDeleted, .showArchivedDeleted, .archiveEdits, .showArchivedEdits, .portableReply:
             return true
         default:
             return false
@@ -137,6 +140,10 @@ public struct JerkgramPrivacySettings: Codable, Equatable {
 
     mutating func importLegacyProfile(peerId: Int64, isTesting: Bool, readLegacy: (String) -> Bool?) {
         self.importLegacy(peerId: peerId, isTesting: isTesting, settings: JerkgramPrivacySetting.profileSettings, readLegacy: readLegacy)
+    }
+
+    mutating func importLegacyProfileBackdrop(peerId: Int64, isTesting: Bool, readLegacy: (String) -> Bool?) {
+        self.importLegacy(peerId: peerId, isTesting: isTesting, settings: JerkgramPrivacySetting.profileBackdropSettings, readLegacy: readLegacy)
     }
 
     private mutating func importLegacy(peerId: Int64, isTesting: Bool, settings: [JerkgramPrivacySetting], readLegacy: (String) -> Bool?) {

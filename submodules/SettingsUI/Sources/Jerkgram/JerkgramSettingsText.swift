@@ -46,11 +46,13 @@ enum JerkgramSettingsText {
     case localPremium
     case unlockLocalPremium
     case localPremiumMedia
+    case localProfileColors
     case enhancedTranslation
     case onDeviceTranslation
     case moveAllChats
     case localSavedTags
     case mediaGlass
+    case profileAvatarBackdrop
     case recoverBotInbox
     case retentionRules
     case historyDuration
@@ -103,12 +105,14 @@ enum JerkgramSettingsText {
         case .dataAndBackup: return russian ? "Данные и резервная копия" : "Data and Backup"
         case .localPremium: return russian ? "Локальный Premium" : "Local Premium"
         case .unlockLocalPremium: return russian ? "Разблокировать локальный Premium" : "Unlock Local Premium"
+        case .localProfileColors: return russian ? "Локальные цвета профиля" : "Local Profile Colors"
         case .localPremiumMedia: return russian ? "Медиа" : "Media"
         case .enhancedTranslation: return russian ? "Перевод" : "Translation"
         case .onDeviceTranslation: return russian ? "Переводить только на устройстве" : "Translate only on this device"
         case .moveAllChats: return russian ? "Перемещать папку «Все»" : "Move the All Chats folder"
         case .localSavedTags: return russian ? "Локальные теги Избранного" : "Local Saved Messages Tags"
-        case .mediaGlass: return russian ? "Glass в аудио и звонках" : "Glass in audio and calls"
+        case .mediaGlass: return russian ? "Glass в профиле, аудио и звонках" : "Glass in Profiles, Audio and Calls"
+        case .profileAvatarBackdrop: return russian ? "Предпочитать аватар как фон" : "Prefer Avatar as Background"
         case .recoverBotInbox: return russian ? "Восстановить историю бота" : "Recover Bot Inbox history"
         case .retentionRules: return russian ? "Правила хранения" : "Retention Rules"
         case .historyDuration: return russian ? "Хранить историю" : "Keep History"

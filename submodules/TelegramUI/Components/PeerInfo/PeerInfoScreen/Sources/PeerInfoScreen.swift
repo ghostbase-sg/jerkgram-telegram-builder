@@ -262,6 +262,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     private(set) var presentationData: PresentationData
     private lazy var jerkgramProfileDisplay = self.context.account.jerkgramProfileDisplaySettings
     private let jerkgramProfileDisplayDisposable = MetaDisposable()
+    private var jerkgramProfileInHierarchy = false
+    private var jerkgramProfileAppearing = false
+    private var jerkgramProfileObserving = false
+    private var jerkgramProfileObservationGeneration: UInt64 = 0
+    private var jerkgramBackdropPolicy = JerkgramProfileBackdropPolicy(nil)
+    private let jerkgramBackdropDisposable = MetaDisposable()
+    private var jerkgramBackdropGeneration: UInt64 = 0
+    private var jerkgramBackdropSystemAllowed = false
+    private var jerkgramBackdrop: JerkgramProfileBackdrop?
+    private let jerkgramOwnAppearanceDisposable = MetaDisposable()
+    private var jerkgramOwnAppearance: JerkgramLocalAppearanceSettings?
+    private var jerkgramProjectedProfilePeer: EnginePeer?
+
+
+
 
     
     let cachedDataPromise = Promise<EngineCachedPeerData?>()
@@ -2752,6 +2767,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     
     deinit {
         self.jerkgramProfileDisplayDisposable.dispose()
+        self.jerkgramBackdropDisposable.dispose()
+        self.jerkgramOwnAppearanceDisposable.dispose()
         self.dataDisposable?.dispose()
         self.walletStickersPreloadDisposable.dispose()
         self.hiddenMediaDisposable?.dispose()
@@ -2789,23 +2806,152 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     
     override func didEnterHierarchy() {
         super.didEnterHierarchy()
-        guard !self.isMediaOnly, !self.context.account.supplementary else { return }
-        let account = self.context.account
-        let display = account.jerkgramPrivacySettings
-        |> map { _ in account.jerkgramProfileDisplaySettings }
-        |> distinctUntilChanged
-        |> deliverOnMainQueue
-        self.jerkgramProfileDisplayDisposable.set(display.start(next: { [weak self] value in
-            guard let self, self.jerkgramProfileDisplay != value else { return }
-            let needsLayout = !self.isSettings || self.jerkgramProfileDisplay.hideOwnPhone != value.hideOwnPhone
-            self.jerkgramProfileDisplay = value
-            if needsLayout { self.requestLayout() }
-        }))
+        self.jerkgramProfileInHierarchy = true
+        self.updateJerkgramProfileObservation()
     }
 
     override func didExitHierarchy() {
-        self.jerkgramProfileDisplayDisposable.set(nil)
+        self.jerkgramProfileInHierarchy = false
+        self.updateJerkgramProfileObservation()
         super.didExitHierarchy()
+    }
+
+    func setJerkgramProfileAppearing(_ value: Bool) {
+        self.jerkgramProfileAppearing = value
+        self.updateJerkgramProfileObservation()
+    }
+
+    private func updateJerkgramProfileObservation() {
+        let account = self.context.account
+        let observe = self.jerkgramProfileInHierarchy && self.jerkgramProfileAppearing && !self.isMediaOnly && !account.supplementary
+        guard observe != self.jerkgramProfileObserving else { return }
+        self.jerkgramProfileObserving = observe
+        self.jerkgramProfileObservationGeneration &+= 1
+        self.jerkgramProfileDisplayDisposable.set(nil)
+        self.jerkgramOwnAppearanceDisposable.set(nil)
+        if !observe {
+            self.jerkgramOwnAppearance = nil
+            let projectionChanged = self.updateJerkgramProjectedProfilePeer()
+            self.setJerkgramBackdropPolicy(JerkgramProfileBackdropPolicy(nil))
+            if projectionChanged { self.requestLayout() }
+            return
+        }
+
+        let generation = self.jerkgramProfileObservationGeneration
+        let active = self.context.sharedContext.activeAccountContexts
+        |> map { $0.primary?.account === account }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue
+        if self.peerId == account.peerId {
+            let appearance = active
+            |> mapToSignal { primary -> Signal<JerkgramLocalAppearanceSettings?, NoError> in
+                return primary ? account.jerkgramLocalAppearanceSettings : .single(nil)
+            }
+            |> deliverOnMainQueue
+            let disposable = appearance.start(next: { [weak self] value in
+                guard let self, self.jerkgramProfileObservationGeneration == generation else { return }
+                self.jerkgramOwnAppearance = value
+                if self.updateJerkgramProjectedProfilePeer() {
+                    self.updateJerkgramBackdrop()
+                    self.requestLayout()
+                }
+            })
+            if self.jerkgramProfileObservationGeneration == generation {
+                self.jerkgramOwnAppearanceDisposable.set(disposable)
+            } else {
+                disposable.dispose()
+                return
+            }
+        }
+        let settings = active
+        |> mapToSignal { isPrimary -> Signal<JerkgramPrivacySettings?, NoError> in
+            return isPrimary ? account.jerkgramPrivacySettings : .single(nil)
+        }
+        let display = settings
+        |> map { value -> (JerkgramProfileDisplaySettings, JerkgramProfileBackdropPolicy) in
+            return (JerkgramProfileDisplaySettings(value, hidePhoneWhileInactive: true), JerkgramProfileBackdropPolicy(value))
+        }
+        |> distinctUntilChanged(isEqual: { $0.0 == $1.0 && $0.1 == $1.1 })
+        |> deliverOnMainQueue
+        let disposable = display.start(next: { [weak self] value, backdropPolicy in
+            guard let self, self.jerkgramProfileObservationGeneration == generation else { return }
+            self.setJerkgramBackdropPolicy(backdropPolicy)
+            guard self.jerkgramProfileDisplay != value else { return }
+            let needsLayout = !self.isSettings || self.jerkgramProfileDisplay.hideOwnPhone != value.hideOwnPhone
+            self.jerkgramProfileDisplay = value
+            if needsLayout { self.requestLayout() }
+        })
+        if self.jerkgramProfileObservationGeneration == generation {
+            self.jerkgramProfileDisplayDisposable.set(disposable)
+        } else {
+            disposable.dispose()
+        }
+    }
+
+    private func setJerkgramBackdropPolicy(_ policy: JerkgramProfileBackdropPolicy) {
+        guard self.jerkgramBackdropPolicy != policy else { return }
+        self.jerkgramBackdropPolicy = policy
+        self.jerkgramBackdropGeneration &+= 1
+        self.jerkgramBackdropDisposable.set(nil)
+        self.jerkgramBackdropSystemAllowed = false
+        self.updateJerkgramBackdrop()
+        guard policy.wantsAvatarMaterial else { return }
+        let generation = self.jerkgramBackdropGeneration
+        let system = self.context.sharedContext.applicationBindings.applicationIsActive
+        |> distinctUntilChanged
+        |> mapToSignal { active -> Signal<Bool, NoError> in
+            return active ? jerkgramMediaGlassSystemAvailability() : .single(false)
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue
+        self.jerkgramBackdropDisposable.set(system.start(next: { [weak self] allowed in
+            guard let self, self.jerkgramBackdropGeneration == generation else { return }
+            self.jerkgramBackdropSystemAllowed = allowed
+            self.updateJerkgramBackdrop()
+        }))
+    }
+
+    @discardableResult
+    private func updateJerkgramProjectedProfilePeer() -> Bool {
+        let projected: EnginePeer?
+        if let appearance = self.jerkgramOwnAppearance, appearance.colorsEnabled,
+           let peer = self.data?.savedMessagesPeer ?? self.data?.peer, peer.id == self.context.account.peerId {
+            projected = appearance.projectedProfilePeer(peer)
+        } else {
+            projected = nil
+        }
+        guard self.jerkgramProjectedProfilePeer != projected else { return false }
+        self.jerkgramProjectedProfilePeer = projected
+        return true
+    }
+
+    private func updateJerkgramBackdrop() {
+        guard self.jerkgramBackdropPolicy.wantsAvatarMaterial,
+              self.jerkgramProfileObserving, self.jerkgramBackdropSystemAllowed,
+              let data = self.data, let peer = self.jerkgramProjectedProfilePeer ?? data.peer else {
+            self.jerkgramBackdrop = nil
+            return
+        }
+        let hasWallpaper = (data.cachedData as? CachedUserData)?.wallpaper != nil || (data.cachedData as? CachedChannelData)?.wallpaper != nil
+        let hasCollectible: Bool
+        if let status = peer.emojiStatus, case .starGift = status.content {
+            hasCollectible = true
+        } else {
+            hasCollectible = false
+        }
+        let nativeCover = hasWallpaper || hasCollectible || peer.effectiveProfileColor != nil
+        guard !peer.profileImageRepresentations.isEmpty, self.jerkgramBackdropPolicy.materialIsAllowed(screenActive: self.jerkgramProfileObserving,
+            systemAllowsMaterial: self.jerkgramBackdropSystemAllowed, nativeCover: nativeCover) else {
+            self.jerkgramBackdrop = nil
+            return
+        }
+        let dark = self.presentationData.theme.overallDarkAppearance
+        if let backdrop = self.jerkgramBackdrop {
+            backdrop.updateAppearance(dark: dark)
+        } else {
+            self.jerkgramBackdrop = JerkgramProfileBackdrop(avatar: self.headerNode.avatarListNode.avatarContainerNode.avatarNode,
+                header: self.headerNode, dark: dark)
+        }
     }
 
     override func didLoad() {
@@ -2892,6 +3038,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
         }
         self.data = data
+        if self.jerkgramOwnAppearance != nil { self.updateJerkgramProjectedProfilePeer() }
+        if self.jerkgramBackdropPolicy.wantsAvatarMaterial { self.updateJerkgramBackdrop() }
         if previousData?.members?.membersContext !== data.members?.membersContext {
             if let peer = data.peer, let _ = data.members {
                 self.groupMembersSearchContext = GroupMembersSearchContext(context: self.context, peerId: peer.id)
@@ -5660,6 +5808,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
 
     func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
+        self.jerkgramBackdrop?.updateAppearance(dark: presentationData.theme.overallDarkAppearance)
         
         self.updateBackgroundColor()
     
@@ -5744,7 +5893,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         let sideInsets = peerInfoSideInsets(layout: layout)
         let headerInset = sideInsets.base
         
-        let headerHeight = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : self.scrollNode.view.contentOffset.y, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: self.data?.savedMessagesPeer ?? self.data?.peer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: transition.isAnimated)
+        let headerPeer: EnginePeer? = self.jerkgramProjectedProfilePeer ?? self.data?.savedMessagesPeer ?? self.data?.peer
+        let headerHeight = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : self.scrollNode.view.contentOffset.y, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: headerPeer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: transition.isAnimated)
         
         let headerFrame = CGRect(origin: CGPoint(x: 0.0, y: contentHeight), size: CGSize(width: layout.size.width, height: layout.size.height))
         if additive {
@@ -5762,7 +5912,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             insets.left += sideInsets.sectionLeft
             insets.right += sideInsets.sectionRight
             
-            let items = self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile, jerkgramDisplay: self.jerkgramProfileDisplay)
+            let items = self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded, hideOwnPhone: self.jerkgramProfileDisplay.hideOwnPhone) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile, jerkgramDisplay: self.jerkgramProfileDisplay)
             
             contentHeight += headerHeight
             if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {
@@ -6161,7 +6311,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 let sideInsets = peerInfoSideInsets(layout: layout)
                 let headerInset = sideInsets.base
 
-                let _ = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : offsetY, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: self.data?.savedMessagesPeer ?? self.data?.peer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: animateHeader)
+                let headerPeer: EnginePeer? = self.jerkgramProjectedProfilePeer ?? self.data?.savedMessagesPeer ?? self.data?.peer
+                let _ = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : offsetY, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: headerPeer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: animateHeader)
             }
             
             let paneAreaExpansionDistance: CGFloat = 32.0
@@ -7159,7 +7310,13 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
         super.present(controller, in: context, with: arguments, blockInteraction: blockInteraction, completion: completion)
     }
     
+    override public func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.controllerNode.setJerkgramProfileAppearing(true)
+    }
+
     override public func viewWillDisappear(_ animated: Bool) {
+        self.controllerNode.setJerkgramProfileAppearing(false)
         super.viewWillDisappear(animated)
 
         self.controllerNode.logoutConfirmationDisposable.set(nil)
