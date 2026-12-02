@@ -1,0 +1,9 @@
+{
+  "product_version": "1.2.0",
+  "build_number": 183,
+  "bundle_id": "com.jerkgram.ios.next",
+  "bundle_short_version": "13.2",
+  "artifact_suffix": "NEXT-PERF",
+  "display_name": "Jerkgram Next",
+  "url_scheme": "jerkgramnext"
+}

@@ -1,0 +1,177 @@
+name: Jerkgram Next | Phase 5E Static Appearance
+run-name: Jerkgram Next Static Appearance · ${{ github.sha }}
+on:
+  push:
+    branches:
+      - next/static-appearance
+permissions:
+  contents: read
+jobs:
+  direct-source:
+    if: ${{ contains(github.event.head_commit.message, '[run-next-static-appearance]') }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      NEXT_KIT: tools/jerkgram-next
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Preflight runner and Build 183 API configuration
+        id: preflight
+        env:
+          JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 27
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 27.1'
+          xcrun --sdk iphoneos --show-sdk-version
+          command -v codesign >/dev/null
+          command -v ditto >/dev/null
+          git lfs version
+          python3 -c 'import sys; assert sys.version_info >= (3, 10)'
+          python3 - <<'PYTHON'
+          import os
+          import re
+          api_hash = os.environ.get("JERKGRAM_TELEGRAM_API_HASH", "")
+          if os.environ.get("JERKGRAM_TELEGRAM_API_ID") != "22732185" or not re.fullmatch(r"[a-fA-F0-9]{32}", api_hash) or api_hash == "0" * 32:
+              raise SystemExit("Missing or invalid Build 183 API configuration")
+          PYTHON
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          echo "toolchain=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Checkout source commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          submodules: recursive
+      - name: Fetch and verify pinned Bazel
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build-input
+          bazel=build-input/bazel-9.2.0-darwin-arm64
+          curl --fail --location --retry 2 --output "$bazel" \
+            https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-arm64
+          printf '%s  %s\n' dd466352a3e4d3581b8898740ee1ff208866ccbe25f8d367c5dcb950219587e6 "$bazel" | shasum -a 256 -c -
+          chmod +x "$bazel"
+          "$bazel" --version
+      - name: Prepare pinned dependencies and verify source
+        shell: bash
+        run: python3 "$NEXT_KIT/scripts/prepare.py" --source-sha "$GITHUB_SHA" --prepare-dependencies
+      - name: Prepare public release inputs
+        env:
+          JERKGRAM_TELEGRAM_API_ID: "22732185"
+          JERKGRAM_TELEGRAM_API_HASH: "00000000000000000000000000000000"
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/jerkgram-next-release-disk-cache"
+          python3 "$NEXT_KIT/scripts/prepare.py" --configure
+      - name: Restore public release action cache
+        continue-on-error: true
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/jerkgram-next-release-disk-cache
+          key: next-release-public-v1-${{ steps.preflight.outputs.toolchain }}-${{ hashFiles('.bazelrc', 'MODULE.bazel*', 'tools/jerkgram-next/dependencies.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: next-release-public-v1-${{ steps.preflight.outputs.toolchain }}-${{ hashFiles('.bazelrc', 'MODULE.bazel*', 'tools/jerkgram-next/dependencies.json') }}-
+      - name: Compile source in release mode
+        id: public-compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          build-input/bazel-9.2.0-darwin-arm64 --nosystem_rc --nohome_rc build \
+            -c opt \
+            --keep_going \
+            --ios_multi_cpus=arm64 \
+            --check_direct_dependencies=off \
+            --//Telegram:disableExtensions=false \
+            --//Telegram:disableProvisioningProfiles=true \
+            --//Telegram:embedWatchApp=false \
+            --features=disable_legacy_signing \
+            --define=buildNumber=183 \
+            --remote_cache= \
+            --disk_cache="$RUNNER_TEMP/jerkgram-next-release-disk-cache" \
+            --experimental_disk_cache_gc_max_size=4G \
+            --experimental_disk_cache_gc_idle_delay=2s \
+            //Telegram:Telegram
+      - name: Finalize public release action cache
+        id: release-cache-size
+        if: ${{ !cancelled() && (steps.public-compile.outcome == 'success' || steps.public-compile.outcome == 'failure') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/jerkgram-next-release-disk-cache"
+          test -d "$cache" || exit 0
+          kb=$(du -sk "$cache" | cut -f1)
+          if (( kb > 5 * 1024 * 1024 )); then
+            sleep 10
+          fi
+          build-input/bazel-9.2.0-darwin-arm64 --nosystem_rc --nohome_rc shutdown
+          kb=$(du -sk "$cache" | cut -f1)
+          echo "Public release action cache: $kb KiB"
+          if (( kb > 5 * 1024 * 1024 )); then
+            echo "::warning::Public release action cache exceeds the 5 GiB archive budget after Bazel GC"
+          fi
+          if [[ -d "$cache/ac" ]]; then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save public release action cache
+        if: ${{ !cancelled() && steps.release-cache-size.outputs.save == 'true' }}
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/jerkgram-next-release-disk-cache
+          key: next-release-public-v1-${{ steps.preflight.outputs.toolchain }}-${{ hashFiles('.bazelrc', 'MODULE.bazel*', 'tools/jerkgram-next/dependencies.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Preserve Bazel output before packaging
+        id: compile-output
+        if: ${{ !cancelled() && steps.public-compile.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          recovery=$(mktemp -d "$RUNNER_TEMP/jerkgram-compile-output.XXXXXX")
+          cp bazel-bin/Telegram/Telegram.ipa "$recovery/Telegram-RAW-UNVERIFIED.ipa"
+          (
+            cd "$recovery"
+            shasum -a 256 Telegram-RAW-UNVERIFIED.ipa > SHA256SUMS
+            echo 'Bazel output for packaging recovery. Unverified and not installable.' > README.txt
+          )
+          echo "path=$recovery" >> "$GITHUB_OUTPUT"
+      - name: Upload compilation recovery artifact
+        id: upload-compile-output
+        if: ${{ !cancelled() && steps.compile-output.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Jerkgram-Phase5E-STATIC-COMPILE-OUTPUT-NOT-INSTALLABLE
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: ${{ steps.compile-output.outputs.path }}
+      - name: Package and verify IPA
+        id: package
+        if: ${{ !cancelled() && steps.upload-compile-output.outcome == 'success' }}
+        env:
+          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
+          RAW_IPA: ${{ steps.compile-output.outputs.path }}/Telegram-RAW-UNVERIFIED.ipa
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$NEXT_KIT/scripts/package_jg13.py" "$RAW_IPA"
+          python3 "$NEXT_KIT/scripts/verify_ipa.py" "$NEXT_KIT/artifacts/Jerkgram-1.2.0-Build183-NEXT-PERF.ipa"
+      - name: Upload verified candidate
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Jerkgram-Phase5E-STATIC-APPEARANCE
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            tools/jerkgram-next/artifacts/Jerkgram-1.2.0-Build183-NEXT-PERF.ipa
+            tools/jerkgram-next/artifacts/Jerkgram-1.2.0-Build183-NEXT-PERF.json
+            tools/jerkgram-next/artifacts/Jerkgram-1.2.0-Build183-NEXT-PERF.dylibs.json
+      - name: Remove generated credentials
+        if: always()
+        shell: bash
+        run: rm -f build-input/configuration-repository/variables.bzl

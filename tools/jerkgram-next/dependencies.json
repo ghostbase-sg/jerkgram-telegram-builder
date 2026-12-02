@@ -1,0 +1,111 @@
+{
+  "gitlinks": {
+    "build-system/bazel-rules/apple_support": "872de7149cfbcaaf854c7867e98b6d4798ba0d27",
+    "build-system/bazel-rules/rules_apple": "485016eb5b0948cc17307064e7977a6d68e94046",
+    "build-system/bazel-rules/rules_swift": "dd10a2497a691237eb9716586acee1a9c4fe3e59",
+    "build-system/bazel-rules/rules_xcodeproj": "f6a54168d19f917d0630e7d4efa8f2f9fa0ddc36",
+    "submodules/TgVoipWebrtc/tgcalls": "c1de0882de9013df246252129b95430f48b20eec",
+    "submodules/tlottie/tlottie": "92df98dc209bc39b1e567ec74a8c86a0af5239de",
+    "third-party/dav1d/dav1d": "330e20672e85f9de1678dccd6957845898ef57a1",
+    "third-party/libvpx/libvpx": "e7bfd8b6c230a6824e7fd1efa2378a7322986128",
+    "third-party/mtproto-engine": "da4b2170210aab0430c4ff18c032991f3030cf45",
+    "third-party/td/td": "e894536b2f46caad93f997448d2daff9431b19dd",
+    "third-party/wallet-engine/wallet-engine": "e59e0d89d7ee90c388bf36e3334c5b276f396697",
+    "third-party/webrtc/webrtc": "590a8b23dd8ee1b747217645f300cb2a8bb26f30"
+  },
+  "rules_apple": {
+    "after": "22a8904bb0fe067126071d285a20d9dd7dfe1c048d0b18a194807348d30a1284",
+    "before": "b6776b1c10a2c965f01259dd95ebe1b045afc5e22b3446b8ae81d44f11c3a7da",
+    "path": "apple/internal/ios_rules.bzl",
+    "root": "build-system/bazel-rules/rules_apple"
+  },
+  "wallet_lfs": {
+    "files": {
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/localnet-activity.png": {
+        "sha256": "69afd252939c91d60f3a74d5da5397ce9305136244106fd1d7b8d9a9e8680b29",
+        "size": 769217
+      },
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/ton-connect-approval.png": {
+        "sha256": "23ae0d9de2d5ba94fa85abd12c3798fd51b107fd8c078242bec1cdc48af98843",
+        "size": 173718
+      },
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/ton-connect-connected.png": {
+        "sha256": "228591fb11e91ea070a8af218230b4ad3435ce1fb86e573951d5cf2c932c6c50",
+        "size": 178548
+      },
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/ton-connect-rejected.png": {
+        "sha256": "75a82858c43eb40759673d0667145869d34073160e34a8751938f7704b31eb80",
+        "size": 159704
+      },
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/ton-connect-ten-message-review.png": {
+        "sha256": "0422929edb8a5bd3f1b5dab6818e070468b8aa9d128ddf19822ae11c199888c1",
+        "size": 354041
+      },
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/ton-connect-two-message-review.png": {
+        "sha256": "46e06aca9d8e234e33f8ce0423743a0d81a2e672e337351a6c941a7aad013c35",
+        "size": 263153
+      },
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/wallet-dashboard.png": {
+        "sha256": "9bbbf4f20eed04c29931bab2d79be73b7a6576748329e35e0cf9dee97d589f9f",
+        "size": 726447
+      },
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/wallet-recovery.png": {
+        "sha256": "a4c222b45a2ff13e993ad357c63faf1155f3a910512b3be4f96e8824991cc9d8",
+        "size": 144676
+      },
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/wallet-restored-dashboard.png": {
+        "sha256": "9bbbf4f20eed04c29931bab2d79be73b7a6576748329e35e0cf9dee97d589f9f",
+        "size": 726447
+      },
+      "examples/swift/WalletEngineAppUITests/Snapshots/iphone-16-pro/wallet-welcome.png": {
+        "sha256": "10ce511561576c3951a2c44747c0ca88afd133773d2b2f8e35cc57aa234e6bcc",
+        "size": 132116
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/localnet-activity.spec.ts/localnet-activity.png": {
+        "sha256": "849f5987da9f96eb72c975a8691f59d49988ddb69abf292e03f22ccbc1bda8ff",
+        "size": 44366
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/nft-navigation.spec.ts/nft-send-form.png": {
+        "sha256": "73db468852075249f8808f9a84c50baca740ca11441f43b46142c3dec8368a19",
+        "size": 54817
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/ton-connect.spec.ts/ton-connect-approval.png": {
+        "sha256": "1a92671e6a5d82c172067a304bb012503ae6152caca95df53bdfc34d10e094b6",
+        "size": 23308
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/ton-connect.spec.ts/ton-connect-connected.png": {
+        "sha256": "f1ef35b7ac3380cca87687778f630cd64d87afbd42b9a0a7a5a4b058e93ccfa1",
+        "size": 13627
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/ton-connect.spec.ts/ton-connect-rejected.png": {
+        "sha256": "235b88884c6a84349d61e9dd569aee7c9bc113a29dc71b05e6a58422a425b759",
+        "size": 19572
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/ton-connect.spec.ts/ton-connect-ten-message-review.png": {
+        "sha256": "28f456c229ed14ec0540b85f8e7c17a8bc6ef049f37acba88986bcdc0b9474fd",
+        "size": 54366
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/ton-connect.spec.ts/ton-connect-two-message-review.png": {
+        "sha256": "66483c7c61febe66fdbed1fd4cd5fc16aeada4ad3b09d844f8a4e988f8c24d14",
+        "size": 47210
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/wallet-lifecycle.spec.ts/wallet-dashboard.png": {
+        "sha256": "403e9ea07a173d0da954d32a5ecb2035f590c3e08d842c7f93a779b97d52d238",
+        "size": 41255
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/wallet-lifecycle.spec.ts/wallet-recovery.png": {
+        "sha256": "18f21c97b1109dff3a6ceece273d57d9b19ccbafcde44376f241d14de6f073c2",
+        "size": 21137
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/wallet-lifecycle.spec.ts/wallet-restored-dashboard.png": {
+        "sha256": "403e9ea07a173d0da954d32a5ecb2035f590c3e08d842c7f93a779b97d52d238",
+        "size": 41255
+      },
+      "examples/web/e2e/scenarios/snapshots/darwin/chromium/wallet-lifecycle.spec.ts/wallet-welcome.png": {
+        "sha256": "70993844966885e941454639fd23113f4402bb8b56b9da4613f63e2feb26c007",
+        "size": 20265
+      }
+    },
+    "root": "third-party/wallet-engine/wallet-engine"
+  }
+}
