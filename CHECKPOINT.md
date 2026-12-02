@@ -224,3 +224,11 @@ Bazel query подтвердил включение обоих production-фай
 Пройдены 12 XCTest на Swift 6.2.1 Linux с production Postbox codec, проверены геометрические точки интеграции по исходникам, Swift parser и адресный type-check контроллера Settings с SwiftSignalKit. Сборка iOS и проверка визуала на устройстве для этого SHA открыты. [Доказательства и self-review](docs/jerkgram-next/phase-5e-settings-profile.md) · [Матрица](FUNCTIONAL_PARITY_MATRIX.md) · [Backlog](BACKLOG.md).
 
 Ближайший связанный срез — S11 own-profile appearance и оставшиеся S09/S10 поверхности. Требуются account-scoped локальная проекция и владение анимациями по видимости, с раздельной проверкой интерфейса и ресурсов. Контрольная IPA остаётся зафиксирована тегом `next/phase-5ad-device-baseline`. Ветка performance, Settings 2 и upstream сохранены.
+
+### Phase 5E — Ревью профиля и локальная внешность
+
+Runtime `52211eac1241ae06c453ef2d061794a4249d1e93`. Замечания E-01–E-07 разобраны адресно. Подписки профиля ограничены появлением, hierarchy и primary account. Settings используют проекцию страницы. Исправлены предупреждение о номере и display/copy ID. Сверены все 44 точки регистрации Build 183. Добавлены статичный материал на нативном cover и локальный редактор цветов собственного профиля с проверкой записи в account Postbox. [Доказательства и сравнение четырёх реализаций](docs/jerkgram-next/phase-5e-appearance.md).
+
+Локально прошли 16/16 XCTest с production Postbox codec, Swift parser для 15 файлов и ограниченный SwiftSignalKit type-check SettingsUI с UIKit fixtures. CI, iOS-компиляция и тесты устройства для нового SHA не выполнялись. Контрольная IPA остаётся `450764f783faa2ab8839ebbdbda6a1dbb91e4c26`.
+
+Далее в S09–S11/S17 проверить видео-выходы в нативном playback, локальный emoji status и expiry, включая владение при показе и уходе. Остаются device gate, Visual Parity, app icons и остальные поверхности в [Backlog](BACKLOG.md) и [матрице](FUNCTIONAL_PARITY_MATRIX.md). Settings 2, upstream 13.5 и Time Machine вне текущего среза.
