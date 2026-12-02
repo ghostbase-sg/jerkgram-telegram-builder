@@ -16,7 +16,7 @@ struct JerkgramFolderProposalToken {
     }
 }
 
-private struct JerkgramDefaultFolderOrder: Codable, Equatable {
+struct JerkgramDefaultFolderOrder: Codable, Equatable {
     // Preserve the Build 183 preference key and Codable representation.
     static let key: ValueBoxKey = {
         let key = ValueBoxKey(length: 4)
@@ -29,10 +29,7 @@ private struct JerkgramDefaultFolderOrder: Codable, Equatable {
     private enum CodingKeys: String, CodingKey { case ids }
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        // Decode at most the storage bound, even for a corrupt oversized preference.
-        var values = try container.nestedUnkeyedContainer(forKey: .ids)
-        var ids: [Int32] = []
-        while !values.isAtEnd && ids.count < 256 { ids.append(try values.decode(Int32.self)) }
+        let ids = try container.decode([Int32].self, forKey: .ids)
         self.init(ids: ids)
     }
 }

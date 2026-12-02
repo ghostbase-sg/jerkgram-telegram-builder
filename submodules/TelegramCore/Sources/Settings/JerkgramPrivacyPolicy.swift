@@ -47,6 +47,37 @@ public struct JerkgramPrivacySettings: Codable, Equatable {
 
     public init() {}
 
+    // Postbox supports keyed scalars and arrays of strings. Dictionary values
+    // and raw-value enums invoke its unsupported single-value container.
+    private enum CodingKeys: String, CodingKey {
+        case enabledOverrides, disabledOverrides, storedDownloadBoost
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        for key in try container.decodeIfPresent([String].self, forKey: .enabledOverrides) ?? [] {
+            self.overrides[key] = true
+        }
+        for key in try container.decodeIfPresent([String].self, forKey: .disabledOverrides) ?? [] {
+            self.overrides[key] = false
+        }
+        self.storedDownloadBoost = try container.decodeIfPresent(String.self, forKey: .storedDownloadBoost)
+            .flatMap(JerkgramDownloadBoostMode.init(rawValue:))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        let enabled = self.overrides.keys.filter { self.overrides[$0] == true }.sorted()
+        let disabled = self.overrides.keys.filter { self.overrides[$0] == false }.sorted()
+        if !enabled.isEmpty {
+            try container.encode(enabled, forKey: .enabledOverrides)
+        }
+        if !disabled.isEmpty {
+            try container.encode(disabled, forKey: .disabledOverrides)
+        }
+        try container.encodeIfPresent(self.storedDownloadBoost?.rawValue, forKey: .storedDownloadBoost)
+    }
+
     public subscript(setting: JerkgramPrivacySetting) -> Bool {
         get { return self.overrides[setting.rawValue] ?? setting.defaultValue }
         set { self.overrides[setting.rawValue] = newValue == setting.defaultValue ? nil : newValue }
