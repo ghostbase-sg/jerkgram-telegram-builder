@@ -248,3 +248,11 @@ Runtime `24bc1ad143f892ae9ccef87287eff6d9d1021fed`. Устранены конф�
 19/19 XCTest с production Postbox codec, отдельный тест production SwiftSignalKit для статуса, семь проверок геометрии и parser для 34 Swift-файлов накопленной Phase 5E прошли. Сверены объявления и зависимости 11 BUILD-пакетов. iOS type-check, UIKit XCTest, снимки и замеры открыты. Device Baseline `450764f783faa2ab8839ebbdbda6a1dbb91e4c26` сохранена. CI и IPA не запускались.
 
 Открыты дополнительные источники профильного фона, видеобэкдроп и оставшиеся потребители локального оформления. Следующий видеосрез должен решить compressed passthrough в одном decode и подтвердить его на устройстве. [Ревью E-14–E-20](docs/jerkgram-next/phase-5e-viewport-and-editor.md) · [Backlog](BACKLOG.md) · [Матрица](FUNCTIONAL_PARITY_MATRIX.md).
+
+### Phase 5E — E-21–E-25 и Static Appearance Gate
+
+Runtime `df62d64e655b57288f5c2aa2db888e7e7d9328bb`. Legacy clear сохраняет явную маску, пустое подтверждение picker очищает статус, а истёкший локальный выбор отдельно отображается с действующим серверным статусом. Links сохраняет нативную заливку. OFF и Reduce Transparency отключают парную доставку кадров при следующей нативной перепривязке. [Проверки E-21–E-25](docs/jerkgram-next/phase-5e-static-appearance.md).
+
+Production Postbox codec: 20/20 XCTest после воспроизведения E-21 на прежнем коде. SwiftSignalKit: пройден lifecycle-тест таймера. Swift parser: 34 накопленных файла Phase 5E. UIKit XCTest, контраст, снимки, переходы и измерения на устройстве открыты.
+
+Отдельный release-кандидат подготовлен на `next/static-appearance`. Device Baseline `450764f783faa2ab8839ebbdbda6a1dbb91e4c26` и тег `next/phase-5ad-device-baseline` сохраняются. Видеодекодирование приостановлено. Следующий шаг после gate — проверить IPA и static appearance на iPhone, включая OFF, Reduce Transparency, Links, expansion и срок emoji status.
