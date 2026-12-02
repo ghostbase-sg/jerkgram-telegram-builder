@@ -216,3 +216,11 @@ Bazel query подтвердил включение обоих production-фай
 На iPhone 14 Pro в Low Power Mode владелец отметил плавность быстрой прокрутки списка, длинной переписки с медиа, клавиатуры, переходов между чатами и профилями и прокрутки при загрузке медиа. Плавность сохранялась через 15–20 минут. Субъективно близко к Official Telegram. Смена аккаунта, обычный режим, объективные замеры и полная функциональная/визуальная приёмка остаются открытыми.
 
 Предварительный gate разрешает Phase 5E. [Матрица 22 зон](FUNCTIONAL_PARITY_MATRIX.md) сверена до внесения runtime-изменений Phase 5E. Settings 2, Time Machine и перенос upstream 13.5 вне текущего этапа.
+
+### Phase 5E — Settings и сведения профиля
+
+Локальный runtime-коммит `9ec7302d449a2a3d411fa66366926586c32d3e26` переносит временные строки из Data and Storage в секцию Jerkgram основных Settings. Подключены Basic Functions, Ghost Mode, Messages, Appearance, Local Premium и политика хранения в Data and Backup. Использованы нативные ItemList/PeerInfo и исходный каталог Airplane. В профиль возвращены локальные сведения и скрытие собственного номера. Предпочтения мигрируют в account Postbox с отдельным флагом.
+
+Пройдены 12 XCTest на Swift 6.2.1 Linux с production Postbox codec, проверены геометрические точки интеграции по исходникам, Swift parser и адресный type-check контроллера Settings с SwiftSignalKit. Сборка iOS и проверка визуала на устройстве для этого SHA открыты. [Доказательства и self-review](docs/jerkgram-next/phase-5e-settings-profile.md) · [Матрица](FUNCTIONAL_PARITY_MATRIX.md) · [Backlog](BACKLOG.md).
+
+Ближайший связанный срез — S11 own-profile appearance и оставшиеся S09/S10 поверхности. Требуются account-scoped локальная проекция и владение анимациями по видимости, с раздельной проверкой интерфейса и ресурсов. Контрольная IPA остаётся зафиксирована тегом `next/phase-5ad-device-baseline`. Ветка performance, Settings 2 и upstream сохранены.
