@@ -192,3 +192,11 @@ Phase 5A–5D не приняты. Вход — `../FULL_ENGINEERING_REVIEW.md`.
 Коммит `16695128a8a3f24895fc945255e76bdfc0011547` добавляет импорт SwiftSignalKit и типы проекции блокировок, распаковывает optional-теги и выносит обработчики избранных стикеров и фильтра истории из большого инициализатора. В обработчике фильтра найдены ещё два вызова с `MemoryBuffer?` вместо `MemoryBuffer`. Проверка сигнатур и Swift 6.2.1 type-check выделенных фрагментов с операторами SwiftSignalKit и fixtures для iOS API прошли. Полная компиляция iOS ожидает результата CI.
 
 Экспериментальная ветка опубликована с SHA `f08522fae8b8344fb27c80042bf893732b822f51`. Запущен один [Performance Gate 46874742598](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46874742598) с прежним Bazel disk cache и `--keep_going`. JG-04 и JG-12 остаются открытыми.
+
+### Первый device runtime — исправление Postbox после авторизации
+
+Performance Gate [46874742598](https://github.com/ghostbase-sg/jerkgram-telegram-builder/actions/runs/46874742598) собрал исходный IPA `f08522fae8`. На первом iPhone после авторизации произошёл trap на Postbox. По UUID, Swift witnesses и ARM64 коду адрес `0x271e08` подтверждён как `_AdaptedPostboxEncoder.singleValueContainer()`, вызванный сериализацией `[String: Bool]` в `StoredJerkgramPrivacy`.
+
+Исправления находятся в `fc7f6460258516ffcbe9aca76546aae1784a0e94` (reconstruction) и `78992215fa0706ce2c103f3adebeb62090ea0537` (reconstruction-performance). Production-кодек Postbox на Linux воспроизвёл прежние trap privacy, retention, archive, скаляров ItemCache и чтения порядка папок. Round-trip исправленных схем и пять новых XCTest прошли. Открыты XCTest bootstrap в настоящей транзакции на iOS и повторная проверка авторизации на iPhone. Глобальный кодек и IPA pipeline сохранены.
+
+В оригинальном IPA по одной compatibility dylib в Frameworks, с одиночной командой загрузки на файл и теми же arm64 секциями, что у Stable Build 183. Копии в корне видны в установленной версии. [Доказательства, аудит и ограничения](docs/jerkgram-next/device-postbox-crash.md). Ветки синхронизированы локально. Новый CI и публикация ожидают отдельного разрешения.
