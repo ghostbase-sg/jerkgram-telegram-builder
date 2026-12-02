@@ -240,3 +240,11 @@ Runtime `d994e9061305538620e4e57456753a9551fc23b9` и `aa19e4b3cf02caa4e3aa0ce85
 Локально прошли 18/18 XCTest с production Postbox codec и отдельный XCTest таймера с production SwiftSignalKit. Swift parser прошёл 21 файл, SettingsUI прошёл host type-check с UIKit fixtures. Новый lifecycle-тест ImageNode включён в DisplayTestsLib и ожидает iOS. Device Baseline `450764f783faa2ab8839ebbdbda6a1dbb91e4c26` сохранена. CI и IPA не запускались.
 
 Открыты непрерывное полотно профиля, дополнительные video outputs, остальные поверхности Glass и потребители локального оформления. Следующий видеосрез должен доказать одну decoder session при одновременном показе через post-decode выдачу кадра. [Ревью E-08–E-13](docs/jerkgram-next/phase-5e-profile-continuity.md) · [Backlog](BACKLOG.md) · [Матрица](FUNCTIONAL_PARITY_MATRIX.md).
+
+### Phase 5E — E-14–E-20, viewport профиля и режимы полей
+
+Runtime `24bc1ad143f892ae9ccef87287eff6d9d1021fed`. Устранены конфликты сигнатуры материала и владения статусом ChatList. Аватарный материал непрерывен за header, секциями и panes. Один подготовленный кадр используется и в обычном режиме, и в LPM. Обработчик отменяет ожидающий запрос закрытого профиля и сохраняет только последний запрос активного владельца. Редактор открывает inherit, override и clear каждого поля, включая отдельную очистку emoji status. S02 указывает Settings → Jerkgram → Ghost Mode.
+
+19/19 XCTest с production Postbox codec, отдельный тест production SwiftSignalKit для статуса, семь проверок геометрии и parser для 34 Swift-файлов накопленной Phase 5E прошли. Сверены объявления и зависимости 11 BUILD-пакетов. iOS type-check, UIKit XCTest, снимки и замеры открыты. Device Baseline `450764f783faa2ab8839ebbdbda6a1dbb91e4c26` сохранена. CI и IPA не запускались.
+
+Открыты дополнительные источники профильного фона, видеобэкдроп и оставшиеся потребители локального оформления. Следующий видеосрез должен решить compressed passthrough в одном decode и подтвердить его на устройстве. [Ревью E-14–E-20](docs/jerkgram-next/phase-5e-viewport-and-editor.md) · [Backlog](BACKLOG.md) · [Матрица](FUNCTIONAL_PARITY_MATRIX.md).
