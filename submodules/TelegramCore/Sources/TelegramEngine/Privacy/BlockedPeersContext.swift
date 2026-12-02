@@ -59,10 +59,10 @@ public final class BlockedPeersContext {
                     self.loadMore()
                 }
             }
-            return ActionDisposable { [weak self] in
+            return ActionDisposable { [weak owner = self] in
                 subscription.dispose()
-                Queue.mainQueue().async {
-                    self?.historySubscribers -= 1
+                Queue.mainQueue().async { [weak context = owner] in
+                    context?.historySubscribers -= 1
                 }
             }
         }
