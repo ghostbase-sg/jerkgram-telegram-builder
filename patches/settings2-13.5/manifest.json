@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "1445d7d37cfeb67ce1b9d5f3cb1e1f45cfbd9405c2551d8a41fdb4b96306d2c0",
+  "patch_sha256": "66719a082c6c8051bd9c947f64f64992c8bf93cf8481069e5e93efb1407339c7",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -1990,7 +1990,7 @@
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/Panes/GhostBaseProfileReportPaneNode.swift": {
       "before_sha256": null,
-      "after_sha256": "c6dc030c208a8278f0453073752889761490718dc14fe3cdebe3c9186d841856",
+      "after_sha256": "b614bbf4a365ba72bddace112436b66357614fc6476f2311992c97b66b0e84e3",
       "upstream_blob": null
     },
     "submodules/TelegramPresentationData/BUILD": {

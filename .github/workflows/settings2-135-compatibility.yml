@@ -65,7 +65,7 @@ jobs:
             --events artifacts/settings2-module-events.jsonl \
             --disk-cache "$RUNNER_TEMP/settings2-135-synthetic-bazel-cache" \
             2>&1 | tee artifacts/settings2-compile.log
-      - name: Check reusable cache size
+      - name: Stop Bazel and measure the reusable cache
         id: cache-size
         if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
         env:
@@ -82,6 +82,9 @@ jobs:
               sleep 15
               kb=$(du -sk "$cache" | cut -f1)
             done
+            # Wait for the cache writer and idle maintenance to stop before archiving.
+            (cd work/swiftgram-src && bazelisk shutdown)
+            kb=$(du -sk "$cache" | cut -f1)
             echo "Cache: $kb KiB"
             echo "key=$CACHE_KEY" >> "$GITHUB_OUTPUT"
           elif [ '${{ steps.compile.outcome }}' = success ]; then

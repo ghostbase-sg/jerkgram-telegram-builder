@@ -59563,7 +59563,7 @@ index fcb471d..ed9cf2e 100644
      }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/Panes/GhostBaseProfileReportPaneNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/Panes/GhostBaseProfileReportPaneNode.swift
 new file mode 100644
-index 0000000..950aa0c
+index 0000000..8dcb0ee
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/Panes/GhostBaseProfileReportPaneNode.swift
 @@ -0,0 +1,1415 @@
@@ -60218,7 +60218,7 @@ index 0000000..950aa0c
 +
 +}
 +
-+func ghostBaseRecordObservedProfileV11G(
++public func ghostBaseRecordObservedProfileV11G(
 +    accountPeerId: EnginePeer.Id,
 +    peer: EnginePeer,
 +    cachedData: CachedPeerData?
@@ -60239,7 +60239,7 @@ index 0000000..950aa0c
 +    )
 +}
 +
-+func ghostBaseRecordPersonalChannelObservationV11G(
++public func ghostBaseRecordPersonalChannelObservationV11G(
 +    accountPeerId: EnginePeer.Id,
 +    targetPeerId: EnginePeer.Id,
 +    personalChannel: PeerInfoPersonalChannelData?
