@@ -119,15 +119,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     
     let backgroundBannerView: UIView
     let backgroundCover = ComponentView<Empty>()
-    var jerkgramAvatarMaterialView: UIView? {
-        didSet {
-            oldValue?.removeFromSuperview()
-            if let material = self.jerkgramAvatarMaterialView, let cover = self.backgroundCover.view {
-                material.frame = cover.bounds
-                cover.addSubview(material)
-            }
-        }
-    }
     let giftsCover = ComponentView<Empty>()
     var didSetupBackgroundCover = false
     let buttonsContainerNode: SparseNode
@@ -2491,10 +2482,6 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 transition.updateFrameAdditive(view: backgroundCoverView, frame: CGRect(origin: CGPoint(x: -bannerInset, y: bannerFrame.height - backgroundCoverSize.height), size: backgroundCoverSize))
             } else {
                 transition.updateFrame(view: backgroundCoverView, frame: CGRect(origin: CGPoint(x: -bannerInset, y: bannerFrame.height - backgroundCoverSize.height), size: backgroundCoverSize))
-            }
-            if let material = self.jerkgramAvatarMaterialView, material.superview !== backgroundCoverView {
-                material.frame = backgroundCoverView.bounds
-                backgroundCoverView.addSubview(material)
             }
             if backgroundCoverAnimateIn {
                 if !self.isAvatarExpanded {

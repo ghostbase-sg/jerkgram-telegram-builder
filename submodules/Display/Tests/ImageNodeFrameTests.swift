@@ -29,4 +29,33 @@ final class ImageNodeFrameTests: XCTestCase {
         frames.putNext((image, 3))
         XCTAssertEqual(installed, [1, 2])
     }
+
+    func testNativeSignalRetainsImageOnNilAndCancelsReplacedSource() throws {
+        XCTAssertTrue(Thread.isMainThread)
+        let node = ImageNode()
+        let first = try XCTUnwrap(Self.image(.red))
+        let second = try XCTUnwrap(Self.image(.blue))
+        let oldSource = ValuePipe<UIImage?>()
+        var received: [UIImage?] = []
+        node.contentUpdated = { received.append($0) }
+        node.setSignal(oldSource.signal())
+        defer { node.clearContents() }
+
+        oldSource.putNext(first)
+        oldSource.putNext(nil)
+        XCTAssertEqual(received.count, 1)
+        XCTAssertTrue((node.contents as AnyObject?) === first.cgImage)
+
+        node.setSignal(.single(second))
+        oldSource.putNext(first)
+        XCTAssertEqual(received.count, 2)
+        XCTAssertTrue((node.contents as AnyObject?) === second.cgImage)
+    }
+
+    private static func image(_ color: UIColor) -> UIImage? {
+        return generateImage(CGSize(width: 4, height: 4), contextGenerator: { size, context in
+            context.setFillColor(color.cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
+        })
+    }
 }

@@ -271,9 +271,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     private var jerkgramBackdropGeneration: UInt64 = 0
     private var jerkgramBackdropEnvironment: JerkgramMaterialEnvironment?
     private var jerkgramBackdrop: JerkgramProfileBackdrop?
+    private var jerkgramProfileMaterialReady = false
+    private var jerkgramProfileMaterialLayoutPending = false
     private let jerkgramOwnAppearanceDisposable = MetaDisposable()
     private var jerkgramOwnAppearance: JerkgramLocalAppearanceSettings?
-    private var jerkgramOwnEmojiStatus: JerkgramLocalEmojiStatus?
+    private var jerkgramOwnEmojiProjection: JerkgramLocalEmojiProjection = .inherit
     private var jerkgramProjectedProfilePeer: EnginePeer?
 
 
@@ -335,7 +337,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     private var contentOffsetWhenLent: CGFloat?
     private var layoutHeldDuringExpansion: (layout: ContainerViewLayout, navigationHeight: CGFloat)?
     /// The page's colour while an expansion fades it in under the card (the node's own colour is clear then).
-    var expansionBackgroundView: UIView?
+    var expansionBackgroundView: UIView? {
+        didSet {
+            if let backdrop = self.jerkgramBackdrop {
+                backdrop.setContainer(self.expansionBackgroundView ?? self.view)
+            }
+        }
+    }
     /// What waits for the expansion to return the header's views (a tooltip pointing at one of them would show under
     /// the lent avatar, which the expansion draws above the profile).
     private var actionsAfterExpansion: [() -> Void] = []
@@ -2832,7 +2840,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.jerkgramOwnAppearanceDisposable.set(nil)
         if !observe {
             self.jerkgramOwnAppearance = nil
-            self.jerkgramOwnEmojiStatus = nil
+            self.jerkgramOwnEmojiProjection = .inherit
             let projectionChanged = self.updateJerkgramProjectedProfilePeer()
             self.setJerkgramBackdropPolicy(JerkgramProfileBackdropPolicy(nil))
             if projectionChanged { self.requestLayout() }
@@ -2852,15 +2860,15 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             |> mapToSignal { active -> Signal<JerkgramLocalAppearanceSettings?, NoError> in
                 return active ? account.jerkgramLocalAppearanceSettings : .single(nil)
             }
-            |> mapToSignal { value -> Signal<(JerkgramLocalAppearanceSettings?, JerkgramLocalEmojiStatus?), NoError> in
-                guard let value else { return .single((nil, nil)) }
-                return jerkgramVisibleEmojiStatus(value.localEmojiStatus) |> map { (value, $0) }
+            |> mapToSignal { value -> Signal<(JerkgramLocalAppearanceSettings?, JerkgramLocalEmojiProjection), NoError> in
+                guard let value else { return .single((nil, .inherit)) }
+                return jerkgramVisibleEmojiProjection(value.emojiProjection) |> map { (value, $0) }
             }
             |> deliverOnMainQueue
             let disposable = appearance.start(next: { [weak self] value, emojiStatus in
                 guard let self, self.jerkgramProfileObservationGeneration == generation else { return }
                 self.jerkgramOwnAppearance = value
-                self.jerkgramOwnEmojiStatus = emojiStatus
+                self.jerkgramOwnEmojiProjection = emojiStatus
                 if self.updateJerkgramProjectedProfilePeer() {
                     self.updateJerkgramBackdrop()
                     self.requestLayout()
@@ -2924,9 +2932,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     @discardableResult
     private func updateJerkgramProjectedProfilePeer() -> Bool {
         let projected: EnginePeer?
-        if let appearance = self.jerkgramOwnAppearance, appearance.colorsEnabled || self.jerkgramOwnEmojiStatus != nil,
+        if let appearance = self.jerkgramOwnAppearance, appearance.colorsEnabled || self.jerkgramOwnEmojiProjection != .inherit,
            let peer = self.data?.savedMessagesPeer ?? self.data?.peer, peer.id == self.context.account.peerId {
-            projected = appearance.projectedProfilePeer(peer, emojiStatus: self.jerkgramOwnEmojiStatus)
+            projected = appearance.projectedProfilePeer(peer, emoji: self.jerkgramOwnEmojiProjection)
         } else {
             projected = nil
         }
@@ -2940,6 +2948,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
               self.jerkgramProfileObserving, self.jerkgramBackdropEnvironment != nil,
               let data = self.data, let peer = self.jerkgramProjectedProfilePeer ?? data.peer else {
             self.jerkgramBackdrop = nil
+            self.updateJerkgramMaterialReadiness(false)
             return
         }
         let hasWallpaper = (data.cachedData as? CachedUserData)?.wallpaper != nil || (data.cachedData as? CachedChannelData)?.wallpaper != nil
@@ -2950,17 +2959,38 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             hasCollectible = false
         }
         let nativeCover = hasWallpaper || hasCollectible || peer.effectiveProfileColor != nil
-        guard !peer.profileImageRepresentations.isEmpty, let mode = self.jerkgramBackdropPolicy.materialMode(screenActive: self.jerkgramProfileObserving,
+        guard !peer.profileImageRepresentations.isEmpty, self.jerkgramBackdropPolicy.materialIsAllowed(screenActive: self.jerkgramProfileObserving,
             environment: self.jerkgramBackdropEnvironment, nativeCover: nativeCover) else {
             self.jerkgramBackdrop = nil
+            self.updateJerkgramMaterialReadiness(false)
             return
         }
         let dark = self.presentationData.theme.overallDarkAppearance
         if let backdrop = self.jerkgramBackdrop {
-            backdrop.updateAppearance(dark: dark, mode: mode)
+            backdrop.updateAppearance(dark: dark)
         } else {
-            self.jerkgramBackdrop = JerkgramProfileBackdrop(avatar: self.headerNode.avatarListNode.avatarContainerNode.avatarNode,
-                header: self.headerNode, dark: dark, mode: mode)
+            let backdrop = JerkgramProfileBackdrop(avatar: self.headerNode.avatarListNode.avatarContainerNode.avatarNode,
+                container: self.expansionBackgroundView ?? self.view, dark: dark, ready: { [weak self] ready in
+                    self?.updateJerkgramMaterialReadiness(ready)
+                })
+            self.jerkgramBackdrop = backdrop
+            if let (layout, _) = self.validLayout {
+                backdrop.updateViewport(size: layout.size)
+            }
+        }
+    }
+
+    private func updateJerkgramMaterialReadiness(_ ready: Bool) {
+        guard self.jerkgramProfileMaterialReady != ready else { return }
+        self.jerkgramProfileMaterialReady = ready
+        self.paneContainerNode.usesProfileMaterial = ready
+        // Avatar can synchronously publish while Header is applying a layout.
+        guard !self.jerkgramProfileMaterialLayoutPending else { return }
+        self.jerkgramProfileMaterialLayoutPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.jerkgramProfileMaterialLayoutPending = false
+            self.requestLayout()
         }
     }
 
@@ -5818,7 +5848,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
 
     func updatePresentationData(_ presentationData: PresentationData) {
         self.presentationData = presentationData
-        self.jerkgramBackdrop?.updateAppearance(dark: presentationData.theme.overallDarkAppearance)
+        if self.jerkgramBackdropPolicy.wantsAvatarMaterial {
+            self.updateJerkgramBackdrop()
+        }
         
         self.updateBackgroundColor()
     
@@ -5888,6 +5920,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.ignoreScrolling = true
         
         transition.updateFrame(node: self.scrollNode, frame: CGRect(origin: CGPoint(), size: layout.size))
+        self.jerkgramBackdrop?.updateViewport(size: layout.size)
         
         if self.isSettings {
             let edgeEffectHeight: CGFloat = layout.intrinsicInsets.bottom
@@ -5929,6 +5962,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 contentHeight += sectionSpacing + 12.0
             }
               
+            let materialTint: UIColor? = self.jerkgramProfileMaterialReady
+                ? (self.presentationData.theme.overallDarkAppearance ? UIColor(white: 0.0, alpha: 0.26) : UIColor(white: 1.0, alpha: 0.18))
+                : nil
             var isFirst = true
             for (sectionId, sectionItems) in items {
                 let isFirstSection = isFirst
@@ -5957,7 +5993,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                         contentHeight -= 16.0
                     }
                 }
-                let sectionHeight = sectionNode.update(context: self.context, width: sectionWidth, safeInsets: UIEdgeInsets(), hasCorners: !insets.left.isZero, presentationData: self.presentationData, items: sectionItems, transition: transition)
+                let sectionHeight = sectionNode.update(context: self.context, width: sectionWidth, safeInsets: UIEdgeInsets(), hasCorners: !insets.left.isZero, presentationData: self.presentationData, items: sectionItems, materialTint: materialTint, transition: transition)
                 let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                 if additive {
                     transition.updateFrameAdditive(node: sectionNode, frame: sectionFrame)

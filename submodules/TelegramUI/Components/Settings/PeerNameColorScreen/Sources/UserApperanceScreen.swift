@@ -80,20 +80,20 @@ final class UserAppearanceScreenComponent: Component {
         let gifts: [StarGift.UniqueGift]
         let starGifts: [StarGift]
         let localAppearance: JerkgramLocalAppearanceSettings?
-        let serverEmojiStatus: PeerEmojiStatus?
+        let serverPeer: EnginePeer?
         
         init(
             peer: EnginePeer?,
             gifts: [StarGift.UniqueGift],
             starGifts: [StarGift],
             localAppearance: JerkgramLocalAppearanceSettings? = nil,
-            serverEmojiStatus: PeerEmojiStatus? = nil
+            serverPeer: EnginePeer? = nil
         ) {
             self.peer = peer
             self.gifts = gifts
             self.starGifts = starGifts
             self.localAppearance = localAppearance
-            self.serverEmojiStatus = serverEmojiStatus
+            self.serverPeer = serverPeer
         }
         
         static func get(context: AccountContext, editingLocalColors: Bool) -> Signal<ContentsData, NoError> {
@@ -106,8 +106,8 @@ final class UserAppearanceScreenComponent: Component {
                 |> mapToSignal { active -> Signal<ContentsData, NoError> in
                     guard active else { return .single(ContentsData(peer: nil, gifts: [], starGifts: [])) }
                     let appearance = account.jerkgramLocalAppearanceSettings
-                    |> mapToSignal { settings -> Signal<(JerkgramLocalAppearanceSettings?, JerkgramLocalEmojiStatus?), NoError> in
-                        return jerkgramVisibleEmojiStatus(settings?.localEmojiStatus)
+                    |> mapToSignal { settings -> Signal<(JerkgramLocalAppearanceSettings?, JerkgramLocalEmojiProjection), NoError> in
+                        return jerkgramVisibleEmojiProjection(settings?.emojiProjection ?? .inherit)
                         |> map { (settings, $0) }
                     }
                     return combineLatest(appearance, context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: account.peerId)))
@@ -116,8 +116,8 @@ final class UserAppearanceScreenComponent: Component {
                         guard let appearance, case let .user(user)? = peer, user.botInfo == nil, user.id == account.peerId else {
                             return ContentsData(peer: nil, gifts: [], starGifts: [])
                         }
-                        return ContentsData(peer: appearance.projectedProfilePeer(.user(user), emojiStatus: localStatus, previewColors: true),
-                            gifts: [], starGifts: [], localAppearance: appearance, serverEmojiStatus: user.emojiStatus)
+                        return ContentsData(peer: appearance.projectedProfilePeer(.user(user), emoji: localStatus, previewColors: true),
+                            gifts: [], starGifts: [], localAppearance: appearance, serverPeer: .user(user))
                     }
                 }
             }
@@ -267,6 +267,8 @@ final class UserAppearanceScreenComponent: Component {
         private var localAppearanceInvalidated = false
         private var updatedLocalEmojiStatus: JerkgramAppearanceEdit<JerkgramLocalEmojiStatus> = .unchanged
         private let localAppearanceSection = ComponentView<Empty>()
+        private typealias LocalField = JerkgramLocalAppearanceSettings.ColorField
+        private var localFieldModes: [LocalField: JerkgramAppearanceFieldMode] = [:]
 
         
         private var buyDisposable: Disposable?
@@ -336,7 +338,7 @@ final class UserAppearanceScreenComponent: Component {
         
         private var hasLocalAppearanceEdits: Bool {
             if case .unchanged = self.updatedLocalEmojiStatus {
-                return self.updatedPeerNameColor != nil || self.updatedPeerProfileColor != nil
+                return !self.localFieldModes.isEmpty || self.updatedPeerNameColor != nil || self.updatedPeerProfileColor != nil
                     || self.updatedPeerNameEmoji != nil || self.updatedPeerProfileEmoji != nil
             }
             return true
@@ -472,7 +474,11 @@ final class UserAppearanceScreenComponent: Component {
             var changes: ResolvedState.Changes = []
             
             let nameColor: PeerColor
-            if let updatedPeerNameColor = self.updatedPeerNameColor {
+            if self.localFieldModes[.name] == .inherit {
+                nameColor = contentsData.serverPeer?.nameColor ?? .preset(.blue)
+            } else if self.localFieldModes[.name] == .clear {
+                nameColor = .preset(.blue)
+            } else if let updatedPeerNameColor = self.updatedPeerNameColor {
                 nameColor = updatedPeerNameColor
             } else if let peerNameColor = peer.nameColor {
                 nameColor = peerNameColor
@@ -484,7 +490,11 @@ final class UserAppearanceScreenComponent: Component {
             }
             
             let profileColor: PeerNameColor?
-            if case let .some(value) = self.updatedPeerProfileColor {
+            if self.localFieldModes[.profile] == .inherit {
+                profileColor = contentsData.serverPeer?.profileColor
+            } else if self.localFieldModes[.profile] == .clear {
+                profileColor = nil
+            } else if case let .some(value) = self.updatedPeerProfileColor {
                 profileColor = value
             } else if let peerProfileColor = peer.profileColor {
                 profileColor = peerProfileColor
@@ -496,7 +506,11 @@ final class UserAppearanceScreenComponent: Component {
             }
             
             let replyFileId: Int64?
-            if case let .some(value) = self.updatedPeerNameEmoji {
+            if self.localFieldModes[.replyEmoji] == .inherit {
+                replyFileId = contentsData.serverPeer?.backgroundEmojiId
+            } else if self.localFieldModes[.replyEmoji] == .clear {
+                replyFileId = nil
+            } else if case let .some(value) = self.updatedPeerNameEmoji {
                 replyFileId = value
             } else {
                 replyFileId = peer.backgroundEmojiId
@@ -506,7 +520,11 @@ final class UserAppearanceScreenComponent: Component {
             }
             
             let backgroundFileId: Int64?
-            if case let .some(value) = self.updatedPeerProfileEmoji {
+            if self.localFieldModes[.profileEmoji] == .inherit {
+                backgroundFileId = contentsData.serverPeer?.profileBackgroundEmojiId
+            } else if self.localFieldModes[.profileEmoji] == .clear {
+                backgroundFileId = nil
+            } else if case let .some(value) = self.updatedPeerProfileEmoji {
                 backgroundFileId = value
             } else {
                 backgroundFileId = peer.profileBackgroundEmojiId
@@ -759,21 +777,30 @@ final class UserAppearanceScreenComponent: Component {
             }
         }
         
+        private func appearanceEdit<Value>(_ field: LocalField, draft: Value??) -> JerkgramAppearanceEdit<Value> {
+            switch self.localFieldModes[field] {
+            case .inherit?: return .inherit
+            case .clear?: return .set(nil)
+            default: return draft.map { .set($0) } ?? .unchanged
+            }
+        }
+
         private func applyLocalAppearance(component: UserAppearanceScreenComponent) {
             guard !self.localAppearanceInvalidated, let expected = self.expectedLocalAppearance else { return }
             guard self.hasLocalAppearanceEdits else {
                 self.environment?.controller()?.dismiss()
                 return
             }
-            let nameColor: JerkgramAppearanceEdit<Int32>
+            let nameDraft: Int32??
             if case let .preset(color)? = self.updatedPeerNameColor {
-                nameColor = .set(color.rawValue)
+                nameDraft = .some(color.rawValue)
             } else {
-                nameColor = .unchanged
+                nameDraft = nil
             }
-            let profileColor: JerkgramAppearanceEdit<Int32> = self.updatedPeerProfileColor.map { .set($0?.rawValue) } ?? .unchanged
-            let replyEmoji: JerkgramAppearanceEdit<Int64> = self.updatedPeerNameEmoji.map { .set($0) } ?? .unchanged
-            let profileEmoji: JerkgramAppearanceEdit<Int64> = self.updatedPeerProfileEmoji.map { .set($0) } ?? .unchanged
+            let nameColor = self.appearanceEdit(.name, draft: nameDraft)
+            let profileColor = self.appearanceEdit(.profile, draft: self.updatedPeerProfileColor.map { $0?.rawValue })
+            let replyEmoji = self.appearanceEdit(.replyEmoji, draft: self.updatedPeerNameEmoji)
+            let profileEmoji = self.appearanceEdit(.profileEmoji, draft: self.updatedPeerProfileEmoji)
             self.isApplyingSettings = true
             self.state?.updated(transition: .immediate)
             self.applyDisposable?.dispose()
@@ -968,6 +995,113 @@ final class UserAppearanceScreenComponent: Component {
             case status
         }
                 
+        private func localAppearanceRows(presentationData: PresentationData, theme: PresentationTheme) -> [AnyComponentWithIdentity<Empty>] {
+            let russian = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+            let fields: [LocalField?] = [.name, .profile, .replyEmoji, .profileEmoji, nil]
+            let labels = russian
+                ? ["Цвет имени", "Цвет профиля", "Эмодзи имени", "Эмодзи фона", "Эмодзи-статус"]
+                : ["Name Color", "Profile Color", "Name Emoji", "Profile Emoji", "Emoji Status"]
+            let inheritTitle = russian ? "Использовать значение Telegram" : "Use Telegram Value"
+            let clearTitle = russian ? "Очистить" : "Clear"
+            let chooseTitle = russian ? "Выбрать локальное значение" : "Choose Local Value"
+            let customTitle = russian ? "Локальное" : "Custom"
+            let clearedTitle = russian ? "Очищено" : "Cleared"
+
+            return fields.enumerated().map { index, field in
+                let fieldTitle = labels[index]
+                let mode = self.localAppearanceMode(field)
+                let detail: String
+                switch mode {
+                case .inherit: detail = "Telegram"
+                case .override: detail = customTitle
+                case .clear: detail = clearedTitle
+                }
+                let title = NSAttributedString(string: fieldTitle + " · " + detail,
+                    font: Font.regular(presentationData.listsFontSize.baseDisplaySize), textColor: theme.list.itemAccentColor)
+                let action = ListActionItemComponent(theme: theme, style: .glass,
+                    title: AnyComponent(MultilineTextComponent(text: .plain(title), maximumNumberOfLines: 0)),
+                    icon: nil, accessory: nil, action: { [weak self] view in
+                        guard let self, !self.localAppearanceInvalidated, let context = self.component?.context,
+                              let controller = self.environment?.controller() else { return }
+                        let menu = textAlertController(context: context, title: fieldTitle, text: "", actions: [
+                            TextAlertAction(type: .defaultAction, title: chooseTitle, action: { [weak self, weak view] in
+                                guard let self, let view else { return }
+                                self.chooseLocalAppearanceValue(field, from: view)
+                            }),
+                            TextAlertAction(type: .genericAction, title: inheritTitle, action: { [weak self] in
+                                self?.setLocalAppearanceMode(.inherit, field: field)
+                            }),
+                            TextAlertAction(type: .genericAction, title: clearTitle, action: { [weak self] in
+                                self?.setLocalAppearanceMode(.clear, field: field)
+                            }),
+                            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
+                        ], actionLayout: .vertical)
+                        controller.present(menu, in: .window(.root))
+                    }, tag: nil)
+                return AnyComponentWithIdentity(id: index, component: AnyComponent(action))
+            }
+        }
+
+        private func localAppearanceMode(_ field: LocalField?) -> JerkgramAppearanceFieldMode {
+            if let field {
+                if let mode = self.localFieldModes[field] { return mode }
+                switch field {
+                case .name:
+                    if self.updatedPeerNameColor != nil { return .override }
+                case .profile:
+                    if let draft = self.updatedPeerProfileColor { return draft == nil ? .clear : .override }
+                case .replyEmoji:
+                    if let draft = self.updatedPeerNameEmoji { return draft == nil ? .clear : .override }
+                case .profileEmoji:
+                    if let draft = self.updatedPeerProfileEmoji { return draft == nil ? .clear : .override }
+                }
+                return self.contentsData?.localAppearance?.mode(for: field) ?? .inherit
+            }
+            switch self.updatedLocalEmojiStatus {
+            case .inherit: return .inherit
+            case .set(nil): return .clear
+            case .set: return .override
+            case .unchanged:
+                switch self.contentsData?.localAppearance?.emojiProjection ?? .inherit {
+                case .inherit: return .inherit
+                case .clear: return .clear
+                case .status: return .override
+                }
+            }
+        }
+
+        private func setLocalAppearanceMode(_ mode: JerkgramAppearanceFieldMode, field: LocalField?) {
+            guard !self.localAppearanceInvalidated else { return }
+            if let field {
+                self.localFieldModes[field] = mode
+            } else if mode == .inherit {
+                self.updatedLocalEmojiStatus = .inherit
+                self.updatedPeerStatus = .some(self.contentsData?.serverPeer?.emojiStatus)
+            } else {
+                self.updatedLocalEmojiStatus = .set(nil)
+                self.updatedPeerStatus = .some(nil)
+            }
+            self.state?.updated(transition: .immediate)
+        }
+
+        private func chooseLocalAppearanceValue(_ field: LocalField?, from view: UIView) {
+            guard !self.localAppearanceInvalidated, let resolved = self.resolveState() else { return }
+            switch field {
+            case .name?, .profile?:
+                let section: Section = field == .name ? .name : .profile
+                if let controller = self.environment?.controller() as? UserAppearanceScreen {
+                    controller.switchToSection(section)
+                }
+                self.scrollToTop()
+            case .replyEmoji?:
+                self.openEmojiSetup(sourceView: view, currentFileId: resolved.replyFileId, color: nil, subject: .reply)
+            case .profileEmoji?:
+                self.openEmojiSetup(sourceView: view, currentFileId: resolved.backgroundFileId, color: nil, subject: .profile)
+            case nil:
+                self.openEmojiSetup(sourceView: view, currentFileId: resolved.emojiStatus?.fileId, color: nil, subject: .status)
+            }
+        }
+
         private var previousEmojiSetupTimestamp: Double?
         private func openEmojiSetup(sourceView: UIView, currentFileId: Int64?, color: UIColor?, subject: EmojiSetupSubject) {
             guard let component = self.component, let environment = self.environment else {
@@ -1025,6 +1159,7 @@ final class UserAppearanceScreenComponent: Component {
                     }
                     switch subject {
                     case .reply:
+                        self.localFieldModes.removeValue(forKey: .replyEmoji)
                         if !component.editingLocalColors, case .collectible = resolvedState.nameColor {
                             self.updatedPeerNameColor = .preset(.blue)
                         }
@@ -1035,6 +1170,7 @@ final class UserAppearanceScreenComponent: Component {
                             self.updatedPeerNameEmoji = .some(nil)
                         }
                     case .profile:
+                        self.localFieldModes.removeValue(forKey: .profileEmoji)
                         if let result {
                             self.updatedPeerProfileEmoji = result.fileId.id
                             if !component.editingLocalColors, case .starGift = resolvedState.emojiStatus?.content {
@@ -1436,6 +1572,7 @@ final class UserAppearanceScreenComponent: Component {
                                             return
                                         }
                                         self.selectedProfileGift = nil
+                                        self.localFieldModes.removeValue(forKey: .profile)
                                         self.updatedPeerProfileColor = value
                                         if !component.editingLocalColors, case .starGift = resolvedState.emojiStatus?.content {
                                             self.updatedPeerStatus = .some(nil)
@@ -1513,6 +1650,7 @@ final class UserAppearanceScreenComponent: Component {
                                         return
                                     }
                                     self.selectedProfileGift = nil
+                                    self.localFieldModes.removeValue(forKey: .profile)
                                     self.updatedPeerProfileColor = .some(nil)
                                     if !component.editingLocalColors {
                                         self.updatedPeerProfileEmoji = .some(nil)
@@ -1779,6 +1917,7 @@ final class UserAppearanceScreenComponent: Component {
                                         if !component.editingLocalColors, case .collectible = resolvedState.nameColor {
                                             self.updatedPeerNameEmoji = .some(nil)
                                         }
+                                        self.localFieldModes.removeValue(forKey: .name)
                                         self.updatedPeerNameColor = .preset(value)
                                         self.selectedNameGift = nil
                                         self.state?.updated(transition: .spring(duration: 0.4))
@@ -1911,32 +2050,7 @@ final class UserAppearanceScreenComponent: Component {
             }
                     
             if component.editingLocalColors {
-                let russian = environment.strings.baseLanguageCode.lowercased().hasPrefix("ru")
-                let titles = russian ? ["Локальный эмодзи-статус", "Использовать статус Telegram"] : ["Local Emoji Status", "Use Telegram Status"]
-                let rows: [AnyComponentWithIdentity<Empty>] = titles.enumerated().map { index, title in
-                    AnyComponentWithIdentity(id: index, component: AnyComponent(ListActionItemComponent(
-                        theme: environment.theme,
-                        style: .glass,
-                        title: AnyComponent(MultilineTextComponent(
-                            text: .plain(NSAttributedString(string: title, font: Font.regular(presentationData.listsFontSize.baseDisplaySize),
-                                textColor: environment.theme.list.itemAccentColor)),
-                            maximumNumberOfLines: 0
-                        )),
-                        icon: nil,
-                        accessory: nil,
-                        action: { [weak self] view in
-                            guard let self, !self.localAppearanceInvalidated else { return }
-                            if index == 0 {
-                                self.openEmojiSetup(sourceView: view, currentFileId: self.resolveState()?.emojiStatus?.fileId, color: nil, subject: .status)
-                            } else {
-                                self.updatedLocalEmojiStatus = .inherit
-                                self.updatedPeerStatus = .some(self.contentsData?.serverEmojiStatus)
-                                self.state?.updated(transition: .immediate)
-                            }
-                        },
-                        tag: nil
-                    )))
-                }
+                let rows = self.localAppearanceRows(presentationData: presentationData, theme: environment.theme)
                 let sectionSize = self.localAppearanceSection.update(
                     transition: transition,
                     component: AnyComponent(ListSectionComponent(theme: environment.theme, style: .glass, header: nil,

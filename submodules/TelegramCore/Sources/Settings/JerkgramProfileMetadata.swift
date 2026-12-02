@@ -84,11 +84,6 @@ public enum JerkgramProfileMetadata {
     }
 }
 
-public enum JerkgramProfileMaterialMode: Equatable {
-    case live
-    case preblurred
-}
-
 public struct JerkgramMaterialEnvironment: Equatable {
     public let lowPower: Bool
     public let reduceTransparency: Bool
@@ -106,8 +101,8 @@ public struct JerkgramProfileBackdropPolicy: Equatable {
         self.wantsAvatarMaterial = settings?[.mediaGlass] == true && settings?[.profileAvatarBackdrop] == true
     }
 
-    public func materialMode(screenActive: Bool, environment: JerkgramMaterialEnvironment?, nativeCover: Bool) -> JerkgramProfileMaterialMode? {
-        guard self.wantsAvatarMaterial, screenActive, !nativeCover, let environment, !environment.reduceTransparency else { return nil }
-        return environment.lowPower ? .preblurred : .live
+    public func materialIsAllowed(screenActive: Bool, environment: JerkgramMaterialEnvironment?, nativeCover: Bool) -> Bool {
+        guard let environment else { return false }
+        return self.wantsAvatarMaterial && screenActive && !nativeCover && !environment.reduceTransparency
     }
 }

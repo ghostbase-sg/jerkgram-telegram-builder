@@ -25,9 +25,25 @@ public extension JerkgramLocalEmojiStatus {
     }
 }
 
+public extension JerkgramLocalEmojiProjection {
+    func projectedStatus(_ server: PeerEmojiStatus?) -> PeerEmojiStatus? {
+        switch self {
+        case .inherit: return server
+        case .clear: return nil
+        case let .status(status): return status.peerEmojiStatus
+        }
+    }
+
+    var whileCurrent: Signal<JerkgramLocalEmojiProjection, NoError> {
+        guard case let .status(status) = self else { return .single(self) }
+        return status.whileCurrent()
+        |> map { $0.map(JerkgramLocalEmojiProjection.status) ?? .inherit }
+    }
+}
+
 public extension JerkgramLocalAppearanceSettings {
     /// Call only from a consumer for its own account's display peer.
-    func projectedProfilePeer(_ peer: EnginePeer, emojiStatus: JerkgramLocalEmojiStatus? = nil, previewColors: Bool = false) -> EnginePeer {
+    func projectedProfilePeer(_ peer: EnginePeer, emoji: JerkgramLocalEmojiProjection = .inherit, previewColors: Bool = false) -> EnginePeer {
         guard case let .user(user) = peer, user.botInfo == nil, user.id.toInt64() == self.peer else { return peer }
         var projected = user
         if self.colorsEnabled || previewColors {
@@ -46,7 +62,8 @@ public extension JerkgramLocalAppearanceSettings {
                 projected = projected.withUpdatedProfileBackgroundEmojiId(self.profileEmoji)
             }
         }
-        if let status = emojiStatus?.peerEmojiStatus, projected.emojiStatus != status {
+        let status = emoji.projectedStatus(projected.emojiStatus)
+        if projected.emojiStatus != status {
             projected = projected.withUpdatedEmojiStatus(status)
         }
         return .user(projected)
@@ -74,9 +91,9 @@ public extension Account {
         |> distinctUntilChanged
     }
 
-    var jerkgramLocalEmojiStatus: Signal<JerkgramLocalEmojiStatus?, NoError> {
+    var jerkgramLocalEmojiProjection: Signal<JerkgramLocalEmojiProjection, NoError> {
         return self.jerkgramLocalAppearanceSettings
-        |> map { $0?.localEmojiStatus }
+        |> map { $0?.emojiProjection ?? .inherit }
         |> distinctUntilChanged
     }
 

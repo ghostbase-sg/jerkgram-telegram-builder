@@ -169,17 +169,17 @@ public class ImageNode: ASDisplayNode {
     }
     
     public func setSignal(_ signal: Signal<UIImage?, NoError>) {
-        self.setSignal(signal, image: { $0 }, isCurrent: { true }, didApply: nil)
+        self.setSignal(signal, image: { $0 }, isCurrent: nil, didApply: nil)
     }
 
     /// Keep another value from the same emission in step with the displayed frame.
     public func setSignal<Frame>(_ signal: Signal<Frame, NoError>, image: @escaping (Frame) -> UIImage?,
-                                 isCurrent: @escaping () -> Bool, didApply: ((Frame) -> Void)?) {
+                                 isCurrent: (() -> Bool)?, didApply: ((Frame) -> Void)?) {
         var reportedHasImage = false
         var wasSynchronous = true
         self.disposable.set((signal |> deliverOnMainQueue).start(next: {[weak self] frame in
             dispatcher.dispatch {
-                if let strongSelf = self, isCurrent() {
+                if let strongSelf = self, isCurrent?() != false {
                     let next = image(frame)
                     var animate = strongSelf.enableAnimatedTransition
                     if strongSelf.first && next != nil {

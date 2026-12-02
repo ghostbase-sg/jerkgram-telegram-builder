@@ -269,16 +269,41 @@ final class JerkgramPostboxPersistenceTests: XCTestCase {
         let status = JerkgramLocalEmojiStatus(fileId: 99, expirationDate: 900)
         let selected = try XCTUnwrap(first.updating(emojiStatus: .set(status)))
         let reopened = try XCTUnwrap(PreferencesEntry(selected)?.get(JerkgramLocalAppearanceSettings.self))
-        XCTAssertEqual(reopened.localEmojiStatus, status)
-        XCTAssertTrue(try XCTUnwrap(reopened.localEmojiStatus).isActive(at: 899.999))
-        XCTAssertFalse(try XCTUnwrap(reopened.localEmojiStatus).isActive(at: 900))
-        XCTAssertFalse(try XCTUnwrap(reopened.localEmojiStatus).isActive(at: 950))
+        guard case let .status(projection) = reopened.emojiProjection else {
+            return XCTFail("Expected the selected status")
+        }
+        XCTAssertEqual(projection, status)
+        XCTAssertTrue(projection.isActive(at: 899.999))
+        XCTAssertFalse(projection.isActive(at: 900))
+        XCTAssertFalse(projection.isActive(at: 950))
         XCTAssertTrue(JerkgramLocalEmojiStatus(fileId: 99, expirationDate: nil).isActive(at: 950))
         let disabled = try XCTUnwrap(reopened.updating(replyEmoji: .set(17), emojiStatus: .inherit))
-        XCTAssertNil(disabled.localEmojiStatus)
+        XCTAssertEqual(disabled.emojiProjection, .inherit)
         XCTAssertEqual(disabled.emojiFileId, 99)
         XCTAssertEqual(disabled.emojiExpiration, 900)
         XCTAssertTrue(disabled.overrides(.replyEmoji))
+    }
+
+    func testEveryLocalFieldCanInheritOverrideOrClear() throws {
+        let initial = JerkgramLocalAppearanceSettings(owner: 2, peer: 5, testing: false)
+        let override = try XCTUnwrap(initial.updating(nameColor: .set(2), profileColor: .set(3), replyEmoji: .set(4), profileEmoji: .set(5),
+            emojiStatus: .set(JerkgramLocalEmojiStatus(fileId: 6, expirationDate: nil))))
+        let clear = try XCTUnwrap(override.updating(nameColor: .set(nil), profileColor: .set(nil), replyEmoji: .set(nil), profileEmoji: .set(nil),
+            emojiStatus: .set(nil)))
+        let stored = try XCTUnwrap(PreferencesEntry(clear)?.get(JerkgramLocalAppearanceSettings.self))
+        for field in JerkgramLocalAppearanceSettings.ColorField.allCases {
+            XCTAssertEqual(initial.mode(for: field), .inherit)
+            XCTAssertEqual(override.mode(for: field), .override)
+            XCTAssertEqual(stored.mode(for: field), .clear)
+        }
+        XCTAssertEqual(stored.emojiProjection, .clear)
+        let inherited = try XCTUnwrap(stored.updating(nameColor: .inherit, replyEmoji: .inherit, emojiStatus: .inherit))
+        XCTAssertEqual(inherited.mode(for: .name), .inherit)
+        XCTAssertEqual(inherited.mode(for: .replyEmoji), .inherit)
+        XCTAssertEqual(inherited.mode(for: .profile), .clear)
+        XCTAssertEqual(inherited.mode(for: .profileEmoji), .clear)
+        XCTAssertEqual(inherited.emojiProjection, .inherit)
+        XCTAssertEqual(inherited.emojiFileId, 6)
     }
 
     func testProfileBackdropRequiresVisibleSurfaceAndAllowedMaterial() {
@@ -287,12 +312,12 @@ final class JerkgramPostboxPersistenceTests: XCTestCase {
         let standard = JerkgramMaterialEnvironment(lowPower: false, reduceTransparency: false)
         let lowPower = JerkgramMaterialEnvironment(lowPower: true, reduceTransparency: false)
         let accessibility = JerkgramMaterialEnvironment(lowPower: true, reduceTransparency: true)
-        XCTAssertEqual(enabled.materialMode(screenActive: true, environment: standard, nativeCover: false), .live)
-        XCTAssertEqual(enabled.materialMode(screenActive: true, environment: lowPower, nativeCover: false), .preblurred)
-        XCTAssertNil(enabled.materialMode(screenActive: true, environment: accessibility, nativeCover: false))
-        XCTAssertNil(enabled.materialMode(screenActive: true, environment: nil, nativeCover: false))
-        XCTAssertNil(enabled.materialMode(screenActive: false, environment: standard, nativeCover: false))
-        XCTAssertNil(enabled.materialMode(screenActive: true, environment: standard, nativeCover: true))
+        XCTAssertTrue(enabled.materialIsAllowed(screenActive: true, environment: standard, nativeCover: false))
+        XCTAssertTrue(enabled.materialIsAllowed(screenActive: true, environment: lowPower, nativeCover: false))
+        XCTAssertFalse(enabled.materialIsAllowed(screenActive: true, environment: accessibility, nativeCover: false))
+        XCTAssertFalse(enabled.materialIsAllowed(screenActive: true, environment: nil, nativeCover: false))
+        XCTAssertFalse(enabled.materialIsAllowed(screenActive: false, environment: standard, nativeCover: false))
+        XCTAssertFalse(enabled.materialIsAllowed(screenActive: true, environment: standard, nativeCover: true))
         settings[.mediaGlass] = false
         XCTAssertFalse(JerkgramProfileBackdropPolicy(settings).wantsAvatarMaterial)
         settings[.mediaGlass] = true

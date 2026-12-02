@@ -373,6 +373,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             hideNetworkActivityStatus: self.hideNetworkActivityStatus,
             containerNode: self.chatListDisplayNode.mainContainerNode,
             isReorderingTabs: self.isReorderingTabsValue.get(),
+            ownStatusVisibility: self.jerkgramOwnStatusVisible.get(),
             storyPostingAvailable: self.storyPostingAvailabilityValue.get() |> map { availability -> Bool in
                 switch availability {
                 case .enabled, .premium:
@@ -904,7 +905,6 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     
     private var previousEmojiSetupTimestamp: Double?
     private let jerkgramOwnStatusVisible = ValuePromise(false, ignoreRepeated: true)
-    private var nativeEmojiStatusForSelection: PeerEmojiStatus?
     func openStatusSetup(sourceView: UIView) {
         let currentTimestamp = CACurrentMediaTime()
         if let previousTimestamp = self.previousEmojiSetupTimestamp, currentTimestamp < previousTimestamp + 1.0 {
@@ -918,7 +918,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         var currentSelection: Int64?
         let nativeStatus: PeerEmojiStatus?
         if case .chatList(.root) = self.location {
-            nativeStatus = self.nativeEmojiStatusForSelection
+            nativeStatus = self.primaryContext?.nativeEmojiStatusForSelection
         } else {
             nativeStatus = self.chatListHeaderView()?.emojiStatus()
         }
@@ -6887,6 +6887,7 @@ private final class ChatListLocationContext {
     private var didShowProxyUnavailableTooltipController = false
     
     private var titleDisposable: Disposable?
+    private(set) var nativeEmojiStatusForSelection: PeerEmojiStatus?
     
     private(set) var title: String = ""
     private(set) var chatTitleComponent: ChatTitleComponent?
@@ -6935,6 +6936,7 @@ private final class ChatListLocationContext {
         hideNetworkActivityStatus: Bool,
         containerNode: ChatListContainerNode,
         isReorderingTabs: Signal<Bool, NoError>,
+        ownStatusVisibility: Signal<Bool, NoError> = .single(false),
         storyPostingAvailable: Signal<Bool, NoError>
     ) {
         self.context = context
@@ -6969,18 +6971,18 @@ private final class ChatListLocationContext {
             let primary = context.sharedContext.activeAccountContexts
             |> map { $0.primary?.account === account }
             |> distinctUntilChanged
-            let showStatus = combineLatest(self.jerkgramOwnStatusVisible.get(), context.sharedContext.applicationBindings.applicationIsActive, primary)
+            let showStatus = combineLatest(ownStatusVisibility, context.sharedContext.applicationBindings.applicationIsActive, primary)
             |> map { visible, foreground, primary in visible && foreground && primary }
             |> distinctUntilChanged
             let localStatus = showStatus
-            |> mapToSignal { active -> Signal<JerkgramLocalEmojiStatus?, NoError> in
-                return active ? account.jerkgramLocalEmojiStatus |> mapToSignal(jerkgramVisibleEmojiStatus) : .single(nil)
+            |> mapToSignal { active -> Signal<JerkgramLocalEmojiProjection, NoError> in
+                return active ? account.jerkgramLocalEmojiProjection |> mapToSignal(jerkgramVisibleEmojiProjection) : .single(.inherit)
             }
-            let initialLocalStatus: Signal<JerkgramLocalEmojiStatus?, NoError> = .single(nil)
+            let initialLocalStatus: Signal<JerkgramLocalEmojiProjection, NoError> = .single(.inherit)
             peerStatus = combineLatest(nativePeer, initialLocalStatus |> then(localStatus))
             |> map { peer, localStatus -> NetworkStatusTitle.Status? in
                 guard case let .user(user) = peer else { return nil }
-                if let emojiStatus = (user.botInfo == nil ? localStatus?.peerEmojiStatus : nil) ?? user.emojiStatus {
+                if let emojiStatus = user.botInfo == nil ? localStatus.projectedStatus(user.emojiStatus) : user.emojiStatus {
                     return .emoji(emojiStatus)
                 } else if user.isPremium {
                     return .premium

@@ -73,9 +73,8 @@ private final class JerkgramEmojiClockObserver: NSObject {
 }
 
 /// A visible consumer owns this subscription. Permanent and absent statuses need no clock observer.
-public func jerkgramVisibleEmojiStatus(_ status: JerkgramLocalEmojiStatus?) -> Signal<JerkgramLocalEmojiStatus?, NoError> {
-    guard let status else { return .single(nil) }
-    guard status.expirationDate != nil else { return .single(status) }
+public func jerkgramVisibleEmojiProjection(_ value: JerkgramLocalEmojiProjection) -> Signal<JerkgramLocalEmojiProjection, NoError> {
+    guard case let .status(status) = value, status.expirationDate != nil else { return .single(value) }
     let clock = Signal<Void, NoError> { subscriber in
         let observer = JerkgramEmojiClockObserver(changed: { subscriber.putNext(()) })
         subscriber.putNext(())
@@ -83,7 +82,7 @@ public func jerkgramVisibleEmojiStatus(_ status: JerkgramLocalEmojiStatus?) -> S
     }
     return clock
     |> runOn(Queue.mainQueue())
-    |> mapToSignal { status.whileCurrent() }
+    |> mapToSignal { value.whileCurrent }
     |> distinctUntilChanged
 }
 
