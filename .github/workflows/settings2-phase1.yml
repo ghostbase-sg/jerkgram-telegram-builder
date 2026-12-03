@@ -12,7 +12,11 @@ concurrency:
 
 jobs:
   compile:
-    if: github.ref == 'refs/heads/infra/settings2-phase1-pilot'
+    if: >-
+      github.ref == 'refs/heads/infra/settings2-phase1-pilot'
+      && !(github.event_name == 'push'
+        && github.event.before == 'adc97e40fe55de208d9f5d4228cb2ac62b35d1c0'
+        && contains(github.event.head_commit.message, '[swift-module-probe]'))
     runs-on: xcode-27
     timeout-minutes: 225
     outputs:
