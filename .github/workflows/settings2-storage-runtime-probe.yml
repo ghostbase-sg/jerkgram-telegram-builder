@@ -1,0 +1,40 @@
+name: Settings 2 · Storage runtime mechanism
+on:
+  push:
+    branches: [infra/settings2-storage-runtime-probe]
+    paths:
+      - .github/workflows/settings2-storage-runtime-probe.yml
+      - scripts/settings2_storage_runtime_probe.py
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: xcode-27
+    timeout-minutes: 7
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compare Swift callers, providers and identical-binary controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
+          python3 -B scripts/settings2_storage_runtime_probe.py --repo "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/storage-runtime" --groups 6 --loops 12
+      - name: Save code generation and paired timing evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-storage-runtime-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/storage-runtime/results.json
+            ${{ runner.temp }}/storage-runtime/*.sil
+            ${{ runner.temp }}/storage-runtime/*.log
+          if-no-files-found: warn
+          retention-days: 7
