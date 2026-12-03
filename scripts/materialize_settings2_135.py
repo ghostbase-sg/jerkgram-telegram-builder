@@ -16,7 +16,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
-def verify(source, final):
+def verify(source, final, *, packaged_api=False):
     manifest = json.loads((BASE / 'manifest.json').read_text())
     if manifest['upstream_sha'] != PIN or digest(BASE / 'candidate.patch') != manifest['patch_sha256']:
         raise RuntimeError('Settings2 13.5 source projection identity changed')
@@ -29,7 +29,12 @@ def verify(source, final):
         if path.is_absolute() or '..' in path.parts or '.git' in path.parts:
             raise RuntimeError('Invalid source owner ' + name)
         expected = row['after_sha256' if final else 'before_sha256']
-        if digest(source / path) != expected:
+        actual = digest(source / path)
+        if final and packaged_api:
+            from settings2_phase1 import CONFIG_OWNER, verify_overlay
+            if name == CONFIG_OWNER:
+                actual = hashlib.sha256(verify_overlay(source / path)).hexdigest()
+        if actual != expected:
             raise RuntimeError('Unexpected source owner ' + name)
     if final:
         identity = (source / 'submodules/TelegramPresentationData/Sources/JerkgramStrings.swift').read_text()
@@ -87,6 +92,6 @@ if __name__ == '__main__':
     modes.add_argument('--synthetic', action='store_true', help='Use public dummy inputs for the compiler-only job')
     args = parser.parse_args()
     if args.verify:
-        verify(args.source_root, True)
+        verify(args.source_root, True, packaged_api=args.packaged_api)
     else:
         materialize(args.source_root, synthetic=args.synthetic, packaged_api=args.packaged_api)

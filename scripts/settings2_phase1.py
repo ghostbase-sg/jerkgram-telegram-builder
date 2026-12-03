@@ -17,6 +17,18 @@ API_KEY = "JerkgramTelegramAPIHash"
 APP = "//Telegram:Telegram"
 CONFIG_OWNER = "submodules/BuildConfig/Sources/BuildConfig.m"
 
+API_ANCHOR = "_apiHash = @(APP_CONFIG_API_HASH);"
+PACKAGED_API_ASSIGNMENT = f'''id packagedHash = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"{API_KEY}"];
+        _apiHash = [packagedHash isKindOfClass:[NSString class]] && [packagedHash length] == 32
+            ? packagedHash : @(APP_CONFIG_API_HASH);'''
+
+
+def verify_overlay(owner):
+    text = owner.read_text()
+    if text.count(PACKAGED_API_ASSIGNMENT) != 1 or API_ANCHOR in text:
+        raise RuntimeError("Unexpected packaged API overlay")
+    return text.replace(PACKAGED_API_ASSIGNMENT, API_ANCHOR).encode()
+
 
 def public_inputs(source):
     # This job has no packaging credentials. Construct the exact production
@@ -27,12 +39,9 @@ def public_inputs(source):
     configure_build_inputs(source, configuration(), api=(EXPECTED_API_ID, "0" * 32))
     owner = source / CONFIG_OWNER
     text = owner.read_text()
-    anchor = "_apiHash = @(APP_CONFIG_API_HASH);"
-    if text.count(anchor) != 1:
+    if text.count(API_ANCHOR) != 1:
         raise RuntimeError("Unexpected 13.5 BuildConfig owner")
-    owner.write_text(text.replace(anchor, f'''id packagedHash = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"{API_KEY}"];
-        _apiHash = [packagedHash isKindOfClass:[NSString class]] && [packagedHash length] == 32
-            ? packagedHash : @(APP_CONFIG_API_HASH);'''))
+    owner.write_text(text.replace(API_ANCHOR, PACKAGED_API_ASSIGNMENT))
     # Copy only the BUILD declarations for compatibility with the external repo.
     # An unexpected selected profile now fails instead of reaching a compiler action.
     for path in (source / "build-input/configuration-repository").rglob("*.mobileprovision"):

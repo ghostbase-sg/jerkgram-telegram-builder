@@ -20,7 +20,7 @@ git submodule update --init --recursive --depth 1
 python3 ../../scripts/prepare_jg13_build_rules.py
 if [[ "${JG_SETTINGS2_PHASE1:-}" = 1 ]]; then
   python3 -B ../../scripts/settings2_phase1.py "$PWD"
-  python3 ../../scripts/materialize_settings2_135.py --source-root "$PWD" --verify
+  python3 ../../scripts/materialize_settings2_135.py --source-root "$PWD" --verify --packaged-api
   exit
 fi
 compiled_ipa="$PWD/bazel-bin/Telegram/Telegram.ipa"
