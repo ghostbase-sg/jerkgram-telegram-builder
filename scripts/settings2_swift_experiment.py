@@ -1,11 +1,13 @@
 """Measure Settings 2 release actions on the configured iOS application graph."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -168,6 +170,7 @@ def storage_overlay(source):
 
 swift_library(
     name = "JerkgramStorageMeasurement",
+    module_name = "JerkgramStorageMeasurement",
     srcs = ["JerkgramLocalStorageMeasurement.swift"],
     copts = ["-warnings-as-errors"],
     visibility = ["//submodules/SettingsUI:__pkg__"],
@@ -225,18 +228,46 @@ def check_storage(baseline, edit, negative):
         raise RuntimeError(f"Storage experiment failed: {[key for key, passed in checks.items() if not passed]}")
 
 
+def reuse_native_storage_results(variants):
+    expected_sources = (
+        "5a41208e8297011c60786971f194e1165aff0508bf87a9974fbbe3b907b9c8ed",
+        "ad1196fff1d4b27abae19ca546d7d826e642a965c7e5294243745c5ffe6eeb83",
+        "20dfabad36ea0ee91928dc0f1cfc476d2e3255365df042b2729ed8604ad21720",
+    )
+    if tuple(sha256(text.encode()).hexdigest() for text in variants) != expected_sources:
+        raise RuntimeError("The previous native results cover only the exact tested Swift sources")
+    evidence = Path(os.environ["JG_STORAGE_NATIVE_REFERENCE"])
+    expected_files = {
+        "relink-checks.json": "77bbccbbb51280d7c9d43d183beb0bec5de4c4fc8f526b0c1ea2913864028e9f",
+        "benchmark.json": "8d27bd2924cdc26adbeacf56c639aad26d62163d0f19354d030d9f0d2457122a",
+    }
+    for name, digest in expected_files.items():
+        if sha256((evidence / name).read_bytes()).hexdigest() != digest:
+            raise RuntimeError(f"Native evidence from run 47137430717 changed: {name}")
+    cases = json.loads((evidence / "relink-checks.json").read_bytes())
+    if len(cases) != 24 or any(case["returncode"] for case in cases):
+        raise RuntimeError("All 24 native controls must have passed")
+    native = RESULT / "native"
+    native.mkdir()
+    for name in expected_files:
+        shutil.copyfile(evidence / name, native / name)
+    write_json(native / "provenance.json", {"run_id": 47137430717, "cases": len(cases),
+                                          "source_sha256": expected_sources})
+
+
 def storage(source, disk):
     with storage_overlay(source) as (plain, baseline_source, edit_source, negative_source):
         module = source / MODULE_FILE
-        from settings2_storage_benchmark import benchmark
-        benchmark(RESULT / "native", plain, baseline_source, edit_source)
+        if os.environ.get("JG_STORAGE_NATIVE_REFERENCE"):
+            reuse_native_storage_results((plain, baseline_source, edit_source))
+        else:
+            from settings2_storage_benchmark import benchmark
+            benchmark(RESULT / "native", plain, baseline_source, edit_source)
         settings_only = {STORAGE, SETTINGS}
         all_targets = settings_only | {TELEGRAM}
         with (RESULT / "storage-configured-path.txt").open("w") as stream:
             bazel(source, "cquery", "--output=label", f"somepath({APP}, {STORAGE})", stdout=stream)
-        opts = compiler_flags(source, RESULT / "storage-producer.aquery.json", STORAGE)
-        if not {"-O", "-whole-module-optimization"} <= set(opts) or "-disable-cmo" in opts:
-            raise RuntimeError("Storage library must keep optimized release Swift settings")
+        verify_storage_compiler_graph(source)
         baseline = run_actions(source, disk, "storage-baseline", all_targets)
         shutdown(source)
         # Negative results live in a separate snapshot. The positive edit reads
@@ -269,8 +300,74 @@ def compiler_flags(source, destination, target=TELEGRAM, *, output_base=None):
     actions = json.loads(destination.read_text())["actions"]
     if len(actions) != 1:
         raise RuntimeError(f"Expected one configured Swift action for {target}")
-    action = actions[0]
+    return action_arguments(actions[0])
+
+
+def action_arguments(action):
     return action["arguments"] + [arg for params in action.get("paramFiles", []) for arg in params["arguments"]]
+
+
+def check_storage_plan(graph):
+    labels = {row["id"]: row["label"].removeprefix("@@") for row in graph["targets"]}
+    selected = {}
+    for action in graph["actions"]:
+        label = labels[action["targetId"]]
+        if label in selected:
+            raise RuntimeError(f"Multiple configured Swift actions for {label}")
+        selected[label] = action
+    settings, producer = (selected[label] for label in (SETTINGS, STORAGE))
+    if settings["configurationId"] != producer["configurationId"]:
+        raise RuntimeError("SettingsUI and storage library must share the configured iOS platform")
+
+    fragments = {item["id"]: item for item in graph["pathFragments"]}
+
+    def path_for_fragment(fragment):
+        parts = []
+        while fragment:
+            item = fragments[fragment]
+            parts.append(item["label"])
+            fragment = item.get("parentId")
+        return "/".join(reversed(parts))
+
+    artifact_fragments = {item["id"]: item["pathFragmentId"] for item in graph["artifacts"]}
+    storage_module, = [path for artifact in producer["outputIds"]
+                       if (path := path_for_fragment(artifact_fragments[artifact])).endswith(".swiftmodule")]
+    producer_args = action_arguments(producer)
+    if producer_args[producer_args.index("-module-name") + 1] != "JerkgramStorageMeasurement":
+        raise RuntimeError("The producer Swift module name must match the import in SettingsUI")
+    if not storage_module.endswith("/JerkgramStorageMeasurement.swiftmodule"):
+        raise RuntimeError(f"Unexpected storage module output: {storage_module}")
+    if not {"-O", "-whole-module-optimization"} <= set(producer_args) or "-disable-cmo" in producer_args:
+        raise RuntimeError("Storage library must keep optimized release Swift settings")
+
+    groups = {item["id"]: item for item in graph["depSetOfFiles"]}
+    pending = list(settings["inputDepSetIds"])
+    seen, storage_inputs = set(), set()
+    while pending:
+        dep = pending.pop()
+        if dep in seen:
+            continue
+        seen.add(dep)
+        group = groups[dep]
+        storage_inputs.update(group.get("directArtifactIds", []))
+        pending.extend(group.get("transitiveDepSetIds", []))
+    if not any(path_for_fragment(artifact_fragments[item]) == storage_module for item in storage_inputs):
+        raise RuntimeError("The SettingsUI SwiftCompile action lacks the producer module as an input")
+    prefix = storage_module.rsplit("/", 1)[0]
+    settings_args = action_arguments(settings)
+    include = [settings_args[i+1] if arg == "-I" else arg[2:]
+               for i, arg in enumerate(settings_args) if arg.startswith("-I")]
+    if prefix not in include:
+        raise RuntimeError(f"SettingsUI SwiftCompile does not search the producer module directory: {prefix}")
+    return {"swiftmodule": storage_module, "consumer": SETTINGS, "search_path": prefix}
+
+
+def verify_storage_compiler_graph(source):
+    destination = RESULT / "storage-swift-actions.aquery.json"
+    expr = f'mnemonic("SwiftCompile", filter("({STORAGE}|{SETTINGS})$", deps({APP})))'
+    with destination.open("w") as stream:
+        bazel(source, "aquery", "--output=jsonproto", "--include_param_files", expr, stdout=stream)
+    write_json(RESULT / "storage-module-input.json", check_storage_plan(json.loads(destination.read_text())))
 
 
 def split_thread_settings(args):
@@ -294,7 +391,22 @@ def telegram_ui_threads(before, count):
 
 
 def snapshot(source, destination):
-    subprocess.run(["cp", "-cR", str(source), str(destination)], check=True)
+    subprocess.run(["cp", "-cRp", str(source), str(destination)], check=True)
+
+
+def remove_snapshot(path):
+    # Bazel repositories contain read-only directories. Remove their copies
+    # only after the worker stops, without following any external symlinks.
+    pending = [path]
+    while pending:
+        directory = pending.pop()
+        mode = directory.lstat().st_mode
+        if not stat.S_ISDIR(mode):
+            continue
+        if mode & stat.S_IRWXU != stat.S_IRWXU:
+            directory.chmod(stat.S_IMODE(mode) | stat.S_IRWXU)
+        pending.extend(item for item in directory.iterdir() if not item.is_symlink() and item.is_dir())
+    shutil.rmtree(path)
 
 
 def threads(source, disk):
@@ -317,23 +429,35 @@ def threads(source, disk):
             # This seed has performed analysis but has never started a compiler worker.
             shutdown(source, output_base)
             output_base.rename(seed)
-            for value in (candidate, reference):
-                snapshot(seed, output_base)
-                snapshot(disk, trial_cache)
-                try:
-                    (trial_cache / "ac" / OLD_TELEGRAM_ACTION[:2] / OLD_TELEGRAM_ACTION).unlink()
-                    build.write_text(before if value == reference else telegram_ui_threads(before, value))
-                    variant = f"threads-{value}"
-                    flags = compiler_flags(source, RESULT / f"{variant}.aquery.json", output_base=output_base)
-                    opts, found = split_thread_settings(flags)
-                    if opts != plain or not found or found[-1] != str(value):
-                        raise RuntimeError(f"Unexpected arguments or effective thread count: {found}")
-                    actions[value] = run_actions(source, trial_cache, variant, {TELEGRAM},
-                                                 output_base=output_base)[TELEGRAM]
-                finally:
-                    shutdown(source, output_base)
-                    shutil.rmtree(output_base)
-                    shutil.rmtree(trial_cache)
+            try:
+                for value in (candidate, reference):
+                    try:
+                        snapshot(seed, output_base)
+                        snapshot(disk, trial_cache)
+                        (trial_cache / "ac" / OLD_TELEGRAM_ACTION[:2] / OLD_TELEGRAM_ACTION).unlink()
+                        build.write_text(before if value == reference else telegram_ui_threads(before, value))
+                        variant = f"threads-{value}"
+                        flags = compiler_flags(source, RESULT / f"{variant}.aquery.json", output_base=output_base)
+                        opts, found = split_thread_settings(flags)
+                        if opts != plain or not found or found[-1] != str(value):
+                            raise RuntimeError(f"Unexpected arguments or effective thread count: {found}")
+                        worker_dir = output_base / "bazel-workers"
+                        if worker_dir.is_dir() and any(worker_dir.iterdir()):
+                            raise RuntimeError("An analysis-only trial must start without a worker")
+                        write_json(RESULT / f"{variant}.runner.json", {
+                            "logical_cpu": cpu, "load_average": os.getloadavg(), "output_base": str(output_base),
+                            "memory_bytes": int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True)),
+                        })
+                        actions[value] = run_actions(source, trial_cache, variant, {TELEGRAM},
+                                                     output_base=output_base)[TELEGRAM]
+                    finally:
+                        if output_base.exists():
+                            shutdown(source, output_base)
+                            remove_snapshot(output_base)
+                        if trial_cache.exists():
+                            remove_snapshot(trial_cache)
+            finally:
+                remove_snapshot(seed)
     finally:
         build.write_text(before)
     three, twelve = actions[candidate], actions[reference]
@@ -347,12 +471,6 @@ def threads(source, disk):
         raise RuntimeError("The reference must reexecute the original known release action")
     if twelve["swiftmodule_inputs"] != three["swiftmodule_inputs"] or not same:
         raise RuntimeError("Thread variants disagreed on Swift inputs or outputs")
-    if three["seconds"] < twelve["seconds"]:
-        write_json(RESULT / "adaptive-thread-candidate.json", {
-            "scope": TELEGRAM, "runner_logical_cpu": cpu, "existing_default": reference,
-            "candidate_threads": candidate, "worker_seconds": three["seconds"],
-            "reference_worker_seconds": twelve["seconds"], "release_defaults_changed": False,
-        })
 
 
 if __name__ == "__main__":

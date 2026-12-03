@@ -14,6 +14,9 @@ on:
       raw-name:
         type: string
         required: true
+      storage-probe:
+        type: boolean
+        default: false
     secrets:
       JERKGRAM_TELEGRAM_API_ID:
         required: true
@@ -49,21 +52,32 @@ jobs:
           SOURCE_ATTEMPT: ${{ inputs.source-attempt }}
           SOURCE_SHA: ${{ inputs.source-sha }}
           RAW_NAME: ${{ inputs.raw-name }}
+          SOURCE_WORKFLOW: >-
+            ${{ inputs.storage-probe && '.github/workflows/settings2-swift-storage-probe.yml'
+              || '.github/workflows/settings2-phase1.yml' }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN" =~ ^[1-9][0-9]*$ && "$SOURCE_ATTEMPT" =~ ^[1-9][0-9]*$ && "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$RAW_NAME" = "settings2-raw-$SOURCE_ATTEMPT" ]]
           repo="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
-          gh api "$repo" | jq -e --arg sha "$SOURCE_SHA" '
+          gh api "$repo" | jq -e --arg sha "$SOURCE_SHA" --arg workflow "$SOURCE_WORKFLOW" '
             .head_sha == $sha and .head_branch == "infra/settings2-phase1-pilot"
-            and (.path | split("@")[0]) == ".github/workflows/settings2-phase1.yml"
+            and (.path | split("@")[0]) == $workflow
             and (.event == "push" or .event == "workflow_dispatch")'
           gh api "$repo/attempts/$SOURCE_ATTEMPT/jobs" | jq -e '
             any(.jobs[]; .name == "compile" and .conclusion == "success")'
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Use the pinned Build190 storage package identity
+        if: inputs.storage-probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          reference=723b226d7e9091ee922d66fc55c90e61c179ef50
+          git fetch --no-tags --depth 1 origin "$reference"
+          git restore --source "$reference" --worktree -- scripts/settings2_release.py
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ inputs.raw-name }}

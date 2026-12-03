@@ -1,0 +1,111 @@
+name: Settings 2 · Swift storage module graph
+on:
+  push:
+    branches: [infra/settings2-phase1-pilot]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compile:
+    if: >-
+      github.event.before == 'ea4d43151643da4fe064350ab232fb5520ec51e4'
+      && contains(github.event.head_commit.message, '[phase1-graph-backend-retry]')
+    runs-on: xcode-27
+    timeout-minutes: 155
+    outputs:
+      raw: ${{ steps.seal.outputs.name }}
+      attempt: ${{ steps.seal.outputs.attempt }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      USE_BAZEL_VERSION: "9.2.0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify canonical infrastructure version
+        env:
+          STANDARD_REF: 94713826a671a5cc5e96a9c5f539a1511e402813
+        shell: bash
+        run: |
+          set -euo pipefail
+          policy=$(mktemp -d)
+          git fetch --no-tags --depth 1 origin "$STANDARD_REF"
+          git show "$STANDARD_REF:tools/jg-build/check_version.py" > "$policy/check.py"
+          git show "$STANDARD_REF:tools/jg-build/release-lock.json" > "$policy/lock.json"
+          python3 -B "$policy/check.py" --directory "$PWD/tools/jg-build" --lock "$policy/lock.json"
+      - name: Verify the runner and pinned toolchain
+        id: toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
+          printf 'SETTINGS2_RELEASE_CACHE=%s/settings2-public-release-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          command -v bazelisk >/dev/null || brew install bazelisk
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          echo "namespace=settings2-public-release-v1-$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore the original release seed
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ env.SETTINGS2_RELEASE_CACHE }}
+          key: ${{ steps.toolchain.outputs.namespace }}-47082090925-1
+          fail-on-cache-miss: true
+      - name: Read the verified native storage evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: settings2-phase1-evidence-1
+          path: ${{ runner.temp }}/storage-native-reference
+          github-token: ${{ github.token }}
+          run-id: 47137430717
+      - name: Prepare the pinned Build190 product projection
+        run: bash scripts/prepare_settings2_experiment.sh
+      - name: Verify Swift action wiring and storage controls
+        env:
+          JG_STORAGE_NATIVE_REFERENCE: ${{ runner.temp }}/storage-native-reference/phase1/swift-experiment/native
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/phase1
+          python3 -B scripts/settings2_swift_experiment.py storage work/swiftgram-src \
+            2>&1 | tee artifacts/phase1/storage.log
+          python3 -B scripts/materialize_settings2_135.py --verify --packaged-api
+      - name: Seal original compiled IPA
+        id: seal
+        run: |
+          set -euo pipefail
+          python3 -B tools/jg-build/build.py seal artifacts/phase1-raw \
+            --raw work/swiftgram-src/bazel-bin/Telegram/Telegram.ipa \
+            --repository "$GITHUB_REPOSITORY" --source-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" --variant settings2-135
+          echo "name=settings2-raw-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Upload public RAW
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.name }}
+          path: artifacts/phase1-raw/
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload storage graph and action evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-swift-storage-${{ github.run_attempt }}
+          path: artifacts/phase1/
+          if-no-files-found: warn
+
+  package:
+    needs: compile
+    uses: ./.github/workflows/settings2-phase1-package.yml
+    with:
+      source-run: ${{ github.run_id }}
+      source-attempt: ${{ needs.compile.outputs.attempt }}
+      source-sha: ${{ github.sha }}
+      raw-name: ${{ needs.compile.outputs.raw }}
+      storage-probe: true
+    permissions:
+      contents: read
+      actions: read
+    secrets:
+      JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+      JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}

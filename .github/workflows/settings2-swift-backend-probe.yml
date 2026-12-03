@@ -8,10 +8,10 @@ permissions:
 jobs:
   threads:
     if: >-
-      github.event.before == 'daccc7058052808df5ca40d5804a03ab4281dc99'
-      && contains(github.event.head_commit.message, '[swift-backend-reverse]')
+      github.event.before == 'ea4d43151643da4fe064350ab232fb5520ec51e4'
+      && contains(github.event.head_commit.message, '[phase1-graph-backend-retry]')
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 65
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: "9.2.0"
@@ -38,15 +38,7 @@ jobs:
           key: ${{ steps.toolchain.outputs.namespace }}-47082090925-1
           fail-on-cache-miss: true
       - name: Prepare the unmodified Settings 2 release source
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash scripts/prepare_source_settings2_135.sh
-          python3 -B scripts/materialize_settings2_135.py --packaged-api
-          git -C work/swiftgram-src submodule sync --recursive
-          git -C work/swiftgram-src submodule update --init --recursive --depth 1
-          python3 -B scripts/prepare_jg13_build_rules.py
-          python3 -B scripts/materialize_settings2_135.py --verify --packaged-api
+        run: bash scripts/prepare_settings2_experiment.sh
       - name: Measure TelegramUI in reverse order from identical snapshots
         shell: bash
         run: |
