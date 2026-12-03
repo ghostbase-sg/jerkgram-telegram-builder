@@ -7,7 +7,7 @@ import tempfile
 
 FLAGS = ["-O", "-whole-module-optimization", "-swift-version", "5",
          "-Xfrontend", "-no-serialize-debugging-options", "-avoid-emit-module-source-info"]
-HARNESS = """\
+HARNESS = r"""
 import Foundation
 import Dispatch
 import JerkgramStorageMeasurement
