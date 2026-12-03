@@ -66,6 +66,11 @@ jobs:
                 for file in Provider.swiftmodule Provider.o Consumer.swiftmodule Consumer.o; do
                   cp "$file" "$evidence/$target-$mode-$revision-$file"
                 done
+                if [[ "$target" == macos && "$revision" == baseline ]]; then
+                  xcrun swiftc "${flags[@]}" -I . -emit-object Main.swift -o BaselineMain.o
+                  xcrun swiftc BaselineMain.o Provider.o Consumer.o -o baseline
+                  test "$(./baseline)" = 14
+                fi
               done
               same() {
                 if cmp -s "$evidence/$target-$mode-baseline-$1" "$evidence/$target-$mode-edit-$1"; then
@@ -78,7 +83,7 @@ jobs:
               if [[ "$target" == macos ]]; then
                 xcrun swiftc "${flags[@]}" -I . Main.swift Provider.o Consumer.o -o fresh
                 test "$(./fresh)" = 21
-                xcrun swiftc "${flags[@]}" -I . Main.swift Provider.o \
+                xcrun swiftc BaselineMain.o Provider.o \
                   "$evidence/$target-$mode-baseline-Consumer.o" -o reused
                 reused_result=$(./reused)
               fi
