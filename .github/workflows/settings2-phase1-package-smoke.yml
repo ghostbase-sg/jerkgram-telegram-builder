@@ -1,0 +1,42 @@
+name: Settings 2 · Historical RAW package smoke
+on:
+  push:
+    branches: [infra/settings2-phase1-package-smoke]
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  package:
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact historical Build190 RAW
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 46908714597 --repo "$GITHUB_REPOSITORY" \
+            --name Jerkgram-1.3.0-beta.1-Build190-RAW-UNVERIFIED --dir historical
+          raw=historical/Jerkgram-1.3.0-beta.1-Build190-TEST-RAW-UNVERIFIED.ipa
+          printf '%s  %s\n' fa942105233ce6095fd8727c03d5747e236a038a70ad6e27f94a577bb32307be "$raw" | shasum -a 256 -c -
+          python3 -B tools/jg-build/build.py seal raw --raw "$raw" --repository "$GITHUB_REPOSITORY" \
+            --source-sha 71e9f7dbd4bb6893f3afaa35f299d12d8dc306c5 --run-id 46908714597 \
+            --run-attempt 1 --variant settings2-135
+      - name: Run existing Core IPA verifiers and package-only API transport
+        env:
+          JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
+        run: |
+          python3 -B tools/jg-build/build.py repack raw --repository "$GITHUB_REPOSITORY" \
+            --source-sha 71e9f7dbd4bb6893f3afaa35f299d12d8dc306c5 --run-id 46908714597 \
+            --run-attempt 1 --variant settings2-135 -- python3 scripts/package_settings2.py --packaged-api
+      - name: Upload verification metadata only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-phase1-package-smoke-verification
+          path: artifacts/*-TEST.json
+          if-no-files-found: error
