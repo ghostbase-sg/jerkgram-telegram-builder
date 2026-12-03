@@ -1,0 +1,99 @@
+name: Settings 2 · Swift export interface probe
+on:
+  push:
+    branches: [infra/settings2-swift-export-probe]
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    if: contains(github.event.head_commit.message, '[swift-export-probe]')
+    runs-on: xcode-27
+    timeout-minutes: 8
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - name: Run interface and incremental compilation controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          evidence="$PWD/artifacts"
+          work=$(mktemp -d)
+          cd "$work"
+          xcrun swiftc --version | tee "$evidence/swift-version.txt"
+          ios_sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          mac_sdk=$(xcrun --sdk macosx --show-sdk-path)
+          flags=(-O -whole-module-optimization -swift-version 5
+                 -avoid-emit-module-source-info -Xfrontend -no-serialize-debugging-options)
+          cat > Consumer.swift <<'SWIFT'
+          import Provider
+          public func evaluate(_ input: Int) -> Int { Meter().value(input) }
+          SWIFT
+          cat > Main.swift <<'SWIFT'
+          import Consumer
+          print(evaluate(7))
+          SWIFT
+          printf 'target\tmode\tmodule_same\tobject_same\tconsumer_module_same\tconsumer_object_same\treused_consumer_value\n' > "$evidence/results.tsv"
+          for target in ios macos; do
+            platform=(-sdk "$mac_sdk")
+            if [[ "$target" == ios ]]; then
+              platform=(-target arm64-apple-ios15.0 -sdk "$ios_sdk")
+            fi
+            for mode in default export; do
+              attr=''
+              if [[ "$mode" == export ]]; then
+                attr='@export(interface)'
+              fi
+              for revision in baseline edit; do
+                multiplier=2
+                if [[ "$revision" == edit ]]; then
+                  multiplier=3
+                fi
+                cat > Provider.swift <<SWIFT
+          public struct Meter {
+              public init() {}
+              $attr
+              public func value(_ input: Int) -> Int { input &* $multiplier }
+          }
+          SWIFT
+                xcrun swiftc "${platform[@]}" "${flags[@]}" -warnings-as-errors \
+                  -module-name Provider -parse-as-library -emit-module -emit-object \
+                  -emit-module-path Provider.swiftmodule -o Provider.o Provider.swift
+                xcrun swiftc "${platform[@]}" "${flags[@]}" -warnings-as-errors \
+                  -I . -module-name Consumer -parse-as-library -emit-module -emit-object \
+                  -emit-module-path Consumer.swiftmodule -o Consumer.o Consumer.swift
+                for file in Provider.swiftmodule Provider.o Consumer.swiftmodule Consumer.o; do
+                  cp "$file" "$evidence/$target-$mode-$revision-$file"
+                done
+              done
+              same() {
+                if cmp -s "$evidence/$target-$mode-baseline-$1" "$evidence/$target-$mode-edit-$1"; then
+                  printf yes
+                else
+                  printf no
+                fi
+              }
+              reused_result=-
+              if [[ "$target" == macos ]]; then
+                xcrun swiftc "${flags[@]}" -I . Main.swift Provider.o Consumer.o -o fresh
+                test "$(./fresh)" = 21
+                xcrun swiftc "${flags[@]}" -I . Main.swift Provider.o \
+                  "$evidence/$target-$mode-baseline-Consumer.o" -o reused
+                reused_result=$(./reused)
+              fi
+              printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$target" "$mode" \
+                "$(same Provider.swiftmodule)" "$(same Provider.o)" \
+                "$(same Consumer.swiftmodule)" "$(same Consumer.o)" "$reused_result" >> "$evidence/results.tsv"
+            done
+          done
+          xcrun swiftc -### "${flags[@]}" -incremental -c Provider.swift Consumer.swift \
+            > "$evidence/wmo-incremental-plan.txt" 2>&1
+          cat "$evidence/results.tsv"
+      - name: Upload the compiled module comparisons
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-swift-export-probe-${{ github.run_attempt }}
+          path: artifacts/
+          if-no-files-found: error
