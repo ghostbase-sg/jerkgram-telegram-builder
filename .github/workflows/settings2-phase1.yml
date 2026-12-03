@@ -26,6 +26,16 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Verify canonical infrastructure version
+        env:
+          STANDARD_REF: 94713826a671a5cc5e96a9c5f539a1511e402813
+        run: |
+          set -euo pipefail
+          policy=$(mktemp -d)
+          git fetch --no-tags --depth 1 origin "$STANDARD_REF"
+          git show "$STANDARD_REF:tools/jg-build/check_version.py" > "$policy/check.py"
+          git show "$STANDARD_REF:tools/jg-build/release-lock.json" > "$policy/lock.json"
+          python3 -B "$policy/check.py" --directory "$PWD/tools/jg-build" --lock "$policy/lock.json"
       - name: Verify the runner and pinned toolchain
         id: toolchain
         shell: bash

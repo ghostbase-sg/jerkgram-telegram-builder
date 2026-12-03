@@ -97,7 +97,10 @@ def compile_app(source):
     if endpoint := os.environ.get("SETTINGS2_PUBLIC_CACHE_ENDPOINT"):
         args += ["--remote-cache", endpoint]
     return subprocess.call([*args, "--", *flags, "--nokeep_going",
-                            "--experimental_profile_additional_tasks=worker_execution,worker_setup,worker_borrow,worker_working",
+                            "--experimental_profile_additional_tasks=worker_execution",
+                            "--experimental_profile_additional_tasks=worker_setup",
+                            "--experimental_profile_additional_tasks=worker_borrow",
+                            "--experimental_profile_additional_tasks=worker_working",
                             "--experimental_ui_max_stdouterr_bytes=10485760", APP], cwd=source)
 
 
