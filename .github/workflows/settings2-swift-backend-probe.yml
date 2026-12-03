@@ -1,0 +1,64 @@
+name: Settings 2 · Swift backend threads
+on:
+  push:
+    branches: [infra/settings2-phase1-pilot]
+permissions:
+  contents: read
+
+jobs:
+  threads:
+    if: >-
+      github.event.before == 'f59dca54323273bc51f8b2ccd66223888a16605f'
+      && contains(github.event.head_commit.message, '[swift-storage-threads]')
+    runs-on: xcode-27
+    timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      USE_BAZEL_VERSION: "9.2.0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the runner and pinned toolchain
+        id: toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(sysctl -n hw.logicalcpu)" = 3
+          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
+          printf 'SETTINGS2_RELEASE_CACHE=%s/settings2-public-release-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          command -v bazelisk >/dev/null || brew install bazelisk
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          echo "namespace=settings2-public-release-v1-$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore the original release seed
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ env.SETTINGS2_RELEASE_CACHE }}
+          key: ${{ steps.toolchain.outputs.namespace }}-47082090925-1
+          fail-on-cache-miss: true
+      - name: Prepare the unmodified Settings 2 release source
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/prepare_source_settings2_135.sh
+          python3 -B scripts/materialize_settings2_135.py --packaged-api
+          git -C work/swiftgram-src submodule sync --recursive
+          git -C work/swiftgram-src submodule update --init --recursive --depth 1
+          python3 -B scripts/prepare_jg13_build_rules.py
+          python3 -B scripts/materialize_settings2_135.py --verify --packaged-api
+      - name: Measure TelegramUI with both thread counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/phase1
+          python3 -B scripts/settings2_swift_experiment.py threads work/swiftgram-src \
+            2>&1 | tee artifacts/phase1/threads.log
+          python3 -B scripts/materialize_settings2_135.py --verify --packaged-api
+      - name: Upload thread comparison
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-swift-backend-${{ github.run_attempt }}
+          path: artifacts/phase1/
+          if-no-files-found: warn

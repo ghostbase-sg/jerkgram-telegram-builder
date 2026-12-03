@@ -28,6 +28,11 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: "9.2.0"
       JG_SETTINGS2_PHASE1: "1"
+      JG_SETTINGS2_STORAGE_PROBE: >-
+        ${{ github.event_name == 'push'
+          && github.event.before == 'f59dca54323273bc51f8b2ccd66223888a16605f'
+          && contains(github.event.head_commit.message, '[swift-storage-threads]')
+          && '1' || '0' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -56,12 +61,20 @@ jobs:
       - name: Fetch official Telegram 13.5
         run: bash scripts/prepare_source_settings2_135.sh
       - name: Restore successful release actions
+        if: env.JG_SETTINGS2_STORAGE_PROBE == '0'
         id: restore
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
         with:
           path: ${{ env.SETTINGS2_RELEASE_CACHE }}
           key: ${{ steps.toolchain.outputs.namespace }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ steps.toolchain.outputs.namespace }}-
+      - name: Restore the original release seed for the storage experiment
+        if: env.JG_SETTINGS2_STORAGE_PROBE == '1'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ env.SETTINGS2_RELEASE_CACHE }}
+          key: ${{ steps.toolchain.outputs.namespace }}-47082090925-1
+          fail-on-cache-miss: true
       - name: Verify native coverage and compile the app once
         id: release
         env:
@@ -69,10 +82,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
+          if [[ "$JG_SETTINGS2_STORAGE_PROBE" == 1 ]]; then
+            unset SETTINGS2_PUBLIC_CACHE_ENDPOINT
+          fi
           bash scripts/build_jerkgram_settings2.sh 2>&1 | tee artifacts/settings2-phase1.log
       - name: Finalize cache after compile success or failure
         id: finalize
-        if: ${{ !cancelled() && (steps.release.outcome == 'success' || steps.release.outcome == 'failure') }}
+        if: ${{ !cancelled() && env.JG_SETTINGS2_STORAGE_PROBE == '0' && (steps.release.outcome == 'success' || steps.release.outcome == 'failure') }}
         shell: bash
         run: |
           set -euo pipefail
