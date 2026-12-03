@@ -7,7 +7,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: settings2-phase1-${{ github.ref }}
+  group: settings2-phase1-build191
   cancel-in-progress: false
 
 jobs:
@@ -30,11 +30,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: "9.2.0"
       JG_SETTINGS2_PHASE1: "1"
-      JG_SETTINGS2_STORAGE_PROBE: >-
-        ${{ github.event_name == 'push'
-          && github.event.before == '5e66a606d31d0cdaddc6872e21b0e9eeec3563ce'
-          && contains(github.event.head_commit.message, '[swift-storage-retry]')
-          && '1' || '0' }}
+      JG_SETTINGS2_STORAGE_PROBE: "0"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -60,52 +56,31 @@ jobs:
           command -v bazelisk >/dev/null || brew install bazelisk
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
           echo "namespace=settings2-public-release-v1-$fingerprint" >> "$GITHUB_OUTPUT"
-      - name: Fetch official Telegram 13.5
-        run: bash scripts/prepare_source_settings2_135.sh
-      - name: Restore successful release actions
-        if: env.JG_SETTINGS2_STORAGE_PROBE == '0'
+      - name: Restore the required warm release cache
         id: restore
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ env.SETTINGS2_RELEASE_CACHE }}
-          key: ${{ steps.toolchain.outputs.namespace }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ${{ steps.toolchain.outputs.namespace }}-
-      - name: Restore the original release seed for the storage experiment
-        if: env.JG_SETTINGS2_STORAGE_PROBE == '1'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
         with:
           path: ${{ env.SETTINGS2_RELEASE_CACHE }}
           key: ${{ steps.toolchain.outputs.namespace }}-47082090925-1
           fail-on-cache-miss: true
-      - name: Verify native coverage and compile the app once
-        id: release
+      - name: Verify the restored seed and candidate parent
         env:
-          SETTINGS2_PUBLIC_CACHE_ENDPOINT: ${{ vars.JG_SETTINGS2_PHASE1_PUBLIC_CACHE_ENDPOINT }}
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts
-          if [[ "$JG_SETTINGS2_STORAGE_PROBE" == 1 ]]; then
-            unset SETTINGS2_PUBLIC_CACHE_ENDPOINT
-          fi
-          bash scripts/build_jerkgram_settings2.sh 2>&1 | tee artifacts/settings2-phase1.log
-      - name: Finalize cache after compile success or failure
-        id: finalize
-        if: ${{ !cancelled() && env.JG_SETTINGS2_STORAGE_PROBE == '0' && (steps.release.outcome == 'success' || steps.release.outcome == 'failure') }}
+          CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -d "$SETTINGS2_RELEASE_CACHE/ac" ]]; then
-            (cd work/swiftgram-src && bazelisk --nosystem_rc --nohome_rc shutdown)
-            du -sk "$SETTINGS2_RELEASE_CACHE"
-            echo "save=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Save reusable release actions even after failure
-        if: ${{ !cancelled() && steps.finalize.outputs.save == 'true' }}
-        continue-on-error: true
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ env.SETTINGS2_RELEASE_CACHE }}
-          key: ${{ steps.restore.outputs.cache-primary-key }}
+          test "$CACHE_HIT" = true
+          test -d "$SETTINGS2_RELEASE_CACHE/cas"
+          test -s "$SETTINGS2_RELEASE_CACHE/ac/b7/b70319c77bf94fa06a30e2f559d3c9adfd0509c6dcbe34d381ea68aca249d32d"
+          git cat-file commit HEAD | sed '/^$/,$d' | grep -Fx 'parent 3f54967c62d0b20afc468c437c6c213e07c3c79c'
+      - name: Fetch official Telegram 13.5
+        run: bash scripts/prepare_source_settings2_135.sh
+      - name: Verify native coverage and compile the app once
+        id: release
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          bash scripts/build_jerkgram_settings2.sh 2>&1 | tee artifacts/settings2-phase1.log
       - name: Seal original compiled IPA
         if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         id: seal
