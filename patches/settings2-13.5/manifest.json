@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "abf2aebfd2f6a92dda116c2a47bb58d9213154a4d7d6ada038577d6596b7c1f7",
+  "patch_sha256": "34593562e8e29657ab2021d4e6c59949dd3ba895fa2b1568846725a2b3fb5631",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -477,6 +477,16 @@
       "before_sha256": "ef5d94e109857c7830082d10a9d3e019a23453ee44f36eb3b2a085558b21f028",
       "after_sha256": "0e7fee9e6fd094f6cf374f78b46f7a5a708a291a55f3cd7292e66c3c4d3c5dc4",
       "upstream_blob": "0038369a1c6e3ed113adc76ee8558728f87651fc"
+    },
+    "submodules/Camera/CameraNeo/Sources/CameraAudioRoute.swift": {
+      "before_sha256": "e96b1037f21a36e767f6ddb6c5c2183146b5225698c378e8cbf8281477d729cf",
+      "after_sha256": "fc61484725f0aeaa280cea857a1d9185707426d2afc3d5134b3cbc0b9ff98761",
+      "upstream_blob": "d86077eb68de9002ea25e2745932162f7c5595da"
+    },
+    "submodules/Camera/CameraNeo/Sources/VideoRecorder.swift": {
+      "before_sha256": "8dffd705415526d0638c441f5440da7c86e40d88b149d881132c775890a6ee3f",
+      "after_sha256": "3bfc08d24951a19b3d480ebc30c945c7d931bc7d711d6b9d679a659c38c3520f",
+      "upstream_blob": "0a2644df7621745398f9cf8e8f88ed4891d2f97e"
     },
     "submodules/ChatListUI/Sources/ChatListController.swift": {
       "before_sha256": "eee676a0d9e6cf4564b277052e483c31b530c2585ba56d61aa8dc99f64981fb2",
@@ -1325,7 +1335,7 @@
     },
     "submodules/TelegramPresentationData/Sources/JerkgramStrings.swift": {
       "before_sha256": null,
-      "after_sha256": "3e7a0eb0162b038d34ef12cbee06c99641722c9791116cb4f2496d7113d711e3",
+      "after_sha256": "44502759b9768c3aaf2f441942b4c4b5b6a4cb74b735ed642ee752f039f2b784",
       "upstream_blob": null
     },
     "submodules/TelegramPresentationData/Sources/PresentationTheme.swift": {

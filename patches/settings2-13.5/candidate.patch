@@ -25823,6 +25823,274 @@ index 0038369..602daa7 100644
 +}
 +
 +@end
+diff --git a/submodules/Camera/CameraNeo/Sources/CameraAudioRoute.swift b/submodules/Camera/CameraNeo/Sources/CameraAudioRoute.swift
+index d86077e..a1024c5 100644
+--- a/submodules/Camera/CameraNeo/Sources/CameraAudioRoute.swift
++++ b/submodules/Camera/CameraNeo/Sources/CameraAudioRoute.swift
+@@ -7,6 +7,7 @@ import AVFoundation
+ /// the built-in microphone still the input, so both sides are logged.
+ struct CameraAudioRoute {
+     let description: String
++    let hasBluetoothHFPInput: Bool
+ 
+     static var current: CameraAudioRoute {
+         let session = AVAudioSession.sharedInstance()
+@@ -18,7 +19,8 @@ struct CameraAudioRoute {
+         let inputs = route.inputs.map(describe).joined(separator: ", ")
+         let outputs = route.outputs.map(describe).joined(separator: ", ")
+         return CameraAudioRoute(
+-            description: "route inputs=[\(inputs)] outputs=[\(outputs)], session \(Int(session.sampleRate)) Hz, \(session.inputNumberOfChannels) input ch"
++            description: "route inputs=[\(inputs)] outputs=[\(outputs)], session \(Int(session.sampleRate)) Hz, \(session.inputNumberOfChannels) input ch",
++            hasBluetoothHFPInput: route.inputs.contains { $0.portType == .bluetoothHFP }
+         )
+     }
+ }
+diff --git a/submodules/Camera/CameraNeo/Sources/VideoRecorder.swift b/submodules/Camera/CameraNeo/Sources/VideoRecorder.swift
+index 0a2644d..dac5e5b 100644
+--- a/submodules/Camera/CameraNeo/Sources/VideoRecorder.swift
++++ b/submodules/Camera/CameraNeo/Sources/VideoRecorder.swift
+@@ -205,6 +205,15 @@ final class VideoRecorder {
+         case failed
+     }
+ 
++    private struct AudioEncoding: Equatable {
++        let format: CameraAudioWriterFormat?
++        let bitRate: Int
++
++        var description: String {
++            return "AAC \(self.format?.logDescription ?? "the encoder's choice"), \(self.bitRate) bps"
++        }
++    }
++
+     private static let minimumDuration: Double = 1.5
+     private static let maximumPendingAudioDuration: Double = 1.0
+     private static let transitionDuration: Double = 0.2
+@@ -527,9 +536,6 @@ final class VideoRecorder {
+ 
+         if self.audioFormatDescription == nil {
+             self.audioFormatDescription = formatDescription
+-            if self.assetWriter != nil {
+-                self.addAudioInputIfPossible(formatDescription: formatDescription)
+-            }
+         }
+ 
+         self.pendingAudioBuffers.append(PendingAudioSample(
+@@ -584,7 +590,7 @@ final class VideoRecorder {
+             return
+         }
+         self.state = .failed
+-        self.assetWriter?.cancelWriting()
++        self.discardWriter()
+         self.discardSingleCameraSwitch()
+         self.pendingAudioBuffers.removeAll()
+         self.pendingFirstVideoFrame = nil
+@@ -662,36 +668,29 @@ final class VideoRecorder {
+             assetWriterInput: videoInput,
+             sourcePixelBufferAttributes: sourcePixelBufferAttributes
+         )
+-
+-        if let audioFormatDescription = self.audioFormatDescription {
+-            self.addAudioInputIfPossible(formatDescription: audioFormatDescription)
+-        }
+     }
+ 
+-    private func addAudioInputIfPossible(formatDescription: CMFormatDescription) {
++    private func addAudioInput(formatDescription: CMFormatDescription, encodings: [AudioEncoding]) -> AudioEncoding? {
+         guard self.hasAudio, self.audioInput == nil, let assetWriter = self.assetWriter, assetWriter.status == .unknown else {
+-            return
++            return nil
+         }
+ 
+         let streamDescription = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)?.pointee
+         var channelLayoutSize = 0
+         let channelLayout = CMAudioFormatDescriptionGetChannelLayout(formatDescription, sizeOut: &channelLayoutSize)
+         let inputDescription: String
+-        let candidates: [CameraAudioWriterFormat?]
+         if let streamDescription {
+             inputDescription = "\(Int(streamDescription.mSampleRate)) Hz, \(streamDescription.mChannelsPerFrame) ch, \(streamDescription.mBitsPerChannel) bit, layout tag \(channelLayout.map { String($0.pointee.mChannelLayoutTag) } ?? "none")"
+-            candidates = CameraAudioWriterFormat(inputSampleRate: streamDescription.mSampleRate, inputChannelCount: Int(streamDescription.mChannelsPerFrame)).candidates
+         } else {
+-            // No stream description: the encoder picks the format from the source, as before, then the fallback.
+             inputDescription = "no stream description"
+-            candidates = [nil, CameraAudioWriterFormat.fallback]
+         }
+ 
+         var rejected: [String] = []
+-        for format in candidates {
++        for encoding in encodings {
++            let format = encoding.format
+             var audioSettings: [String: Any] = [
+                 AVFormatIDKey: kAudioFormatMPEG4AAC,
+-                AVEncoderBitRateKey: 64_000
++                AVEncoderBitRateKey: encoding.bitRate
+             ]
+             if let format {
+                 audioSettings[AVSampleRateKey] = format.sampleRate
+@@ -706,12 +705,14 @@ final class VideoRecorder {
+                 layout.mChannelLayoutTag = format.channelCount == 1 ? kAudioChannelLayoutTag_Mono : kAudioChannelLayoutTag_Stereo
+                 audioSettings[AVChannelLayoutKey] = Data(bytes: &layout, count: MemoryLayout<AudioChannelLayout>.size)
+             }
+-            let formatName = format?.logDescription ?? "the encoder's choice"
++            let formatName = encoding.description
+ 
+             guard assetWriter.canApply(outputSettings: audioSettings, forMediaType: .audio) else {
+                 rejected.append("\(formatName): settings not applicable")
+                 continue
+             }
++            // The hint describes the actual capture buffers. When the AAC output rate
++            // differs, AVAssetWriterInput converts to the output format on the same timeline.
+             let audioInput = AVAssetWriterInput(
+                 mediaType: .audio,
+                 outputSettings: audioSettings,
+@@ -724,32 +725,54 @@ final class VideoRecorder {
+             }
+             assetWriter.add(audioInput)
+             self.audioInput = audioInput
+-            if rejected.isEmpty && (format?.isInputFormat ?? true) {
++            if rejected.isEmpty {
+                 self.log?("audio track: microphone \(inputDescription), written as \(formatName)")
+             } else {
+                 self.log?("audio track: microphone \(inputDescription), written as \(formatName), rejected [\(rejected.joined(separator: "; "))], \(CameraAudioRoute.current.description)")
+             }
+-            return
++            return encoding
+         }
+ 
+         self.log?("no audio track for microphone \(inputDescription), rejected [\(rejected.joined(separator: "; "))], \(CameraAudioRoute.current.description)")
+-        self.fail(.audioInitializationError)
++        return nil
+     }
+ 
+     private func tryStartWriting() {
+         guard self.state == .arming,
+-              let assetWriter = self.assetWriter,
++              self.assetWriter != nil,
+               let pendingFirstVideoFrame = self.pendingFirstVideoFrame,
+-              !self.hasAudio || self.audioInput != nil else {
++              !self.hasAudio || self.audioFormatDescription != nil else {
+             return
+         }
+ 
+-        guard assetWriter.startWriting() else {
+-            self.log?("writer did not start: \(assetWriter.error.map { String(describing: $0) } ?? "no error")")
+-            self.fail()
+-            return
++        let initialEncoding: AudioEncoding?
++        if let formatDescription = self.audioFormatDescription {
++            let formats: [CameraAudioWriterFormat?]
++            if let stream = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)?.pointee {
++                formats = CameraAudioWriterFormat(inputSampleRate: stream.mSampleRate, inputChannelCount: Int(stream.mChannelsPerFrame)).candidates
++            } else {
++                formats = [nil, CameraAudioWriterFormat.fallback]
++            }
++            let encodings = formats.map { AudioEncoding(format: $0, bitRate: 64_000) }
++            guard let encoding = self.addAudioInput(formatDescription: formatDescription, encodings: encodings) else {
++                self.fail(.audioInitializationError)
++                return
++            }
++            initialEncoding = encoding
++        } else {
++            initialEncoding = nil
+         }
+-        assetWriter.startSession(atSourceTime: pendingFirstVideoFrame.presentationTime)
++
++        if !self.startConfiguredWriter(at: pendingFirstVideoFrame.presentationTime, encoding: initialEncoding) {
++            guard self.writerRejectedOutputSettings,
++                  let initialEncoding,
++                  let formatDescription = self.audioFormatDescription,
++                  self.retryBluetoothWriter(firstVideoFrame: pendingFirstVideoFrame, formatDescription: formatDescription, initialEncoding: initialEncoding) else {
++                self.fail()
++                return
++            }
++        }
++
+         self.state = self.stopRequested ? .stopping : .writing
+         self.pendingFirstVideoFrame = nil
+ 
+@@ -757,6 +780,74 @@ final class VideoRecorder {
+         self.drainPendingAudioBuffers()
+     }
+ 
++    private func retryBluetoothWriter(firstVideoFrame: PendingVideoFrame, formatDescription: CMFormatDescription, initialEncoding: AudioEncoding) -> Bool {
++        let route = CameraAudioRoute.current
++        guard route.hasBluetoothHFPInput else {
++            return false
++        }
++        let fallbackFormat = CameraAudioWriterFormat(sampleRate: 48_000, channelCount: 1, isInputFormat: false)
++        let sampleRate = initialEncoding.format?.sampleRate ?? fallbackFormat.sampleRate
++        let candidates = [
++            AudioEncoding(format: CameraAudioWriterFormat(sampleRate: sampleRate, channelCount: 1, isInputFormat: false), bitRate: 32_000),
++            AudioEncoding(format: fallbackFormat, bitRate: 64_000)
++        ]
++        self.log?("retrying writer for Bluetooth HFP, \(route.description)")
++
++        for encoding in candidates where encoding != initialEncoding {
++            // No samples have been appended. Keep the pending camera buffers and
++            // reuse the same first video timestamp to start the new writer's session.
++            self.discardWriter()
++            self.prepareWriterIfNeeded(firstVideoFrame: firstVideoFrame)
++            guard self.assetWriter != nil else {
++                return false
++            }
++            guard self.addAudioInput(formatDescription: formatDescription, encodings: [encoding]) != nil else {
++                continue
++            }
++            if self.startConfiguredWriter(at: firstVideoFrame.presentationTime, encoding: encoding) {
++                return true
++            }
++            // Other failures (e.g. disk full) will also affect the next writer.
++            guard self.writerRejectedOutputSettings else {
++                return false
++            }
++        }
++        return false
++    }
++
++    private var writerRejectedOutputSettings: Bool {
++        guard let error = self.assetWriter?.error as NSError? else {
++            return false
++        }
++        return error.domain == AVFoundationErrorDomain && error.code == AVError.Code.unsupportedOutputSettings.rawValue
++    }
++
++    private func startConfiguredWriter(at presentationTime: CMTime, encoding: AudioEncoding?) -> Bool {
++        guard let assetWriter = self.assetWriter else {
++            return false
++        }
++        let description = encoding?.description ?? "video only"
++        guard assetWriter.startWriting() else {
++            self.log?("writer did not start: \(description), \(assetWriter.error.map { String(describing: $0) } ?? "no error")")
++            return false
++        }
++        assetWriter.startSession(atSourceTime: presentationTime)
++        self.log?("writer started: \(description)")
++        return true
++    }
++
++    private func discardWriter() {
++        // A failed writer is already terminal. Cancel only an ongoing write, then
++        // release the inputs and adaptor before reopening or deleting the file.
++        if let assetWriter = self.assetWriter, assetWriter.status == .writing {
++            assetWriter.cancelWriting()
++        }
++        self.videoAdaptor = nil
++        self.videoInput = nil
++        self.audioInput = nil
++        self.assetWriter = nil
++    }
++
+     private func appendPreparedVideoFrame(_ frame: PendingVideoFrame) {
+         guard self.state == .writing || self.state == .stopping,
+               let videoInput = self.videoInput else {
+@@ -1038,7 +1129,7 @@ final class VideoRecorder {
+             return
+         }
+         self.state = .failed
+-        self.assetWriter?.cancelWriting()
++        self.discardWriter()
+         self.discardSingleCameraSwitch()
+         self.pendingAudioBuffers.removeAll()
+         self.pendingFirstVideoFrame = nil
 diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
 index 044aa75..cb96f51 100644
 --- a/submodules/ChatListUI/Sources/ChatListController.swift
@@ -56150,7 +56418,7 @@ index 0000000..ed10aab
 +}
 diff --git a/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 new file mode 100644
-index 0000000..6725ad1
+index 0000000..0a0bb18
 --- /dev/null
 +++ b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 @@ -0,0 +1,1060 @@
@@ -57150,7 +57418,7 @@ index 0000000..6725ad1
 +public enum JerkgramReleaseIdentity {
 +    public static let displayVersion = "1.3.0 beta 1"
 +    public static let technicalVersion = "1.3.0-beta.1"
-+    public static let build = "191"
++    public static let build = "192"
 +    public static let telegramBase = "13.5"
 +
 +    public static var aboutText: String {
