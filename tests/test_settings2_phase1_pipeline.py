@@ -36,6 +36,11 @@ class Settings2PipelineTests(unittest.TestCase):
         self.assertIn("--//Telegram:embedWatchApp=false", flags)
         self.assertIn("--features=disable_legacy_signing", flags)
 
+    def test_cquery_preserves_swift_source_path_spaces(self):
+        path = "//submodules/SettingsUI:Sources/Privacy and Security/PrivacyIntroController.swift"
+        self.assertEqual(phase1.configured_labels(path + " (null)\n@@//Telegram:Telegram (6f11bcd)\n"),
+                         {path, "//Telegram:Telegram"})
+
     def test_profile_counts_critical_action_and_worker_span(self):
         result = summarize([
             {"ph": "M", "name": "thread_name", "pid": 1, "tid": 2, "args": {"name": "Critical Path"}},

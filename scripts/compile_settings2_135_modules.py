@@ -51,7 +51,7 @@ def select_targets(query, packages):
     return sorted(targets)
 
 
-def product_graph_targets(source, bazel, owners):
+def product_graph_targets(source, bazel, owners, *, with_libraries=False):
     def query(expression, output):
         return subprocess.check_output(
             [bazel, 'query', f'--output={output}', expression], cwd=source, text=True,
@@ -87,7 +87,7 @@ def product_graph_targets(source, bazel, owners):
         raise RuntimeError(f'No input target coverage for {sorted(missing)}')
     print(f'{len(source_labels)} changed code inputs covered in the product graph', flush=True)
     print(f'Compiling {len(targets)} root targets covering {len(libraries)} affected libraries, including {len(owners_targets)} libraries in {len(packages)} changed packages', flush=True)
-    return targets
+    return (targets, libraries) if with_libraries else targets
 
 
 def main():

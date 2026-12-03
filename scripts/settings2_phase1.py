@@ -55,22 +55,29 @@ def release_flags():
             f"--define=buildNumber={configuration()['build_number']}"]
 
 
+def configured_labels(output):
+    return {match[1].removeprefix("@@") for line in output.splitlines()
+            if (match := re.fullmatch(r"(.*) \((?:[a-f0-9]+|null)\)", line))}
+
+
 def configured_coverage(source, bazel, flags, evidence):
     owners = json.loads((BASE / "manifest.json").read_text())["owners"]
-    targets = product_graph_targets(source, bazel, owners)
+    targets, libraries = product_graph_targets(source, bazel, owners, with_libraries=True)
     _, sources = owner_packages(source, owners)
     command = [bazel, "--nosystem_rc", "--nohome_rc", "cquery", *flags,
                "--output=label", f"deps({APP})"]
     output = subprocess.check_output(command, cwd=source, text=True)
-    labels = {line.split()[0].removeprefix("@@") for line in output.splitlines() if line.strip()}
+    labels = configured_labels(output)
     # The unconfigured compatibility selector already verifies ownership and
     # consumers. Verify the configured app contains its compile roots and inputs.
     missing = (set(targets) | sources) - labels
     (evidence / "compatibility.json").write_text(json.dumps({
-        "root_targets": targets, "source_count": len(sources), "missing": sorted(missing)
+        "root_targets": targets, "source_count": len(sources), "missing": sorted(missing),
+        "compatibility_libraries": len(libraries), "unconfigured_only_libraries": sorted(libraries - labels)
     }, indent=2) + "\n")
     if missing:
         raise RuntimeError(f"Configured app is missing compatibility coverage: {sorted(missing)}")
+    print(f"Configured release closure covers {len(libraries & labels)}/{len(libraries)} compatibility libraries and {len(sources)} changed code inputs", flush=True)
     if "//Telegram:TelegramWatchApp" in labels:
         raise RuntimeError("Unexpected Watch app in the device release configuration")
 
@@ -90,6 +97,7 @@ def compile_app(source):
     if endpoint := os.environ.get("SETTINGS2_PUBLIC_CACHE_ENDPOINT"):
         args += ["--remote-cache", endpoint]
     return subprocess.call([*args, "--", *flags, "--nokeep_going",
+                            "--experimental_profile_additional_tasks=worker_execution,worker_setup,worker_borrow,worker_working",
                             "--experimental_ui_max_stdouterr_bytes=10485760", APP], cwd=source)
 
 
