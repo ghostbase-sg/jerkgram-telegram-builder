@@ -32,8 +32,8 @@ jobs:
       JG_SETTINGS2_PHASE1: "1"
       JG_SETTINGS2_STORAGE_PROBE: >-
         ${{ github.event_name == 'push'
-          && github.event.before == 'f59dca54323273bc51f8b2ccd66223888a16605f'
-          && contains(github.event.head_commit.message, '[swift-storage-threads]')
+          && github.event.before == '5e66a606d31d0cdaddc6872e21b0e9eeec3563ce'
+          && contains(github.event.head_commit.message, '[swift-storage-retry]')
           && '1' || '0' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
