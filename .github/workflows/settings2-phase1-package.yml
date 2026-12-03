@@ -11,6 +11,9 @@ on:
       source-sha:
         type: string
         required: true
+      checkout-sha:
+        type: string
+        required: false
       raw-name:
         type: string
         required: true
@@ -33,6 +36,9 @@ on:
       source-sha:
         type: string
         required: true
+      checkout-sha:
+        type: string
+        required: false
       raw-name:
         type: string
         required: true
@@ -51,6 +57,7 @@ jobs:
           SOURCE_RUN: ${{ inputs.source-run }}
           SOURCE_ATTEMPT: ${{ inputs.source-attempt }}
           SOURCE_SHA: ${{ inputs.source-sha }}
+          CHECKOUT_SHA: ${{ inputs.checkout-sha }}
           RAW_NAME: ${{ inputs.raw-name }}
           SOURCE_WORKFLOW: >-
             ${{ inputs.storage-probe && '.github/workflows/settings2-swift-storage-probe.yml'
@@ -67,8 +74,16 @@ jobs:
             and (.event == "push" or .event == "workflow_dispatch")'
           gh api "$repo/attempts/$SOURCE_ATTEMPT/jobs" | jq -e '
             any(.jobs[]; .name == "compile" and .conclusion == "success")'
+          if [[ -n "$CHECKOUT_SHA" ]]; then
+            [[ "$CHECKOUT_SHA" =~ ^[a-f0-9]{40}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA" | jq -e --arg checkout "$CHECKOUT_SHA" '
+              .parents[0].sha == $checkout
+              and all(.files[]; .filename == ".github/workflows/settings2-phase1.yml"
+                                  or .filename == ".github/workflows/settings2-phase1-package.yml")'
+          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ inputs.checkout-sha || github.sha }}
           persist-credentials: false
       - name: Use the pinned Build190 storage package identity
         if: inputs.storage-probe

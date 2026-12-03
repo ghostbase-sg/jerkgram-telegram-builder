@@ -1,4 +1,4 @@
-name: Settings 2 · Phase 1 Build 192
+name: Settings 2 · Phase 1 Build 192 recovery
 on:
   push:
     branches: [infra/settings2-phase1-pilot]
@@ -10,8 +10,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/infra/settings2-phase1-pilot'
       && github.event_name == 'push'
-      && github.event.before == '00e42a32c2ca30c04dbb9361c4908357a85d08e1'
-      && github.run_attempt == 1
+      && github.event.before == '30bbfe72c1ffdb61f0cf42f3e3f265b30a16ab00'
     concurrency:
       group: settings2-phase1-build192-final
       cancel-in-progress: false
@@ -22,6 +21,7 @@ jobs:
       attempt: ${{ steps.seal.outputs.attempt }}
       baseline-id: ${{ steps.baseline_upload.outputs.artifact-id }}
       baseline-digest: ${{ steps.baseline_upload.outputs.artifact-digest }}
+      checkout-sha: ${{ steps.source.outputs.sha }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: "9.2.0"
@@ -30,7 +30,16 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: 30bbfe72c1ffdb61f0cf42f3e3f265b30a16ab00
           persist-credentials: false
+      - name: Confirm the exact original build checkout
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          checked_out=$(git rev-parse HEAD)
+          test "$checked_out" = 30bbfe72c1ffdb61f0cf42f3e3f265b30a16ab00
+          printf 'sha=%s\n' "$checked_out" >> "$GITHUB_OUTPUT"
       - name: Verify canonical infrastructure version
         env:
           STANDARD_REF: 94713826a671a5cc5e96a9c5f539a1511e402813
@@ -108,6 +117,7 @@ jobs:
         continue-on-error: true
         env:
           TOOLCHAIN_NAMESPACE: ${{ steps.toolchain.outputs.namespace }}
+          CHECKOUT_SHA: ${{ steps.source.outputs.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -115,8 +125,8 @@ jobs:
             and .exit_code == 0 and .bazel.spawn_cache_hits > 0' artifacts/phase1/metrics.json >/dev/null
           (cd work/swiftgram-src && bazelisk --nosystem_rc --nohome_rc shutdown)
           jq -n --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            --arg sha "$GITHUB_SHA" --arg ns "$TOOLCHAIN_NAMESPACE" \
-            '{source_run:$run, source_attempt:$attempt, source_sha:$sha, toolchain_namespace:$ns}' \
+            --arg sha "$GITHUB_SHA" --arg checkout "$CHECKOUT_SHA" --arg ns "$TOOLCHAIN_NAMESPACE" \
+            '{source_run:$run, source_attempt:$attempt, source_sha:$sha, checkout_sha:$checkout, toolchain_namespace:$ns}' \
             > "$RUNNER_TEMP/build192-producer.json"
           python3 -B tools/jg-build/baseline.py seal "$SETTINGS2_RELEASE_CACHE" \
             "$RUNNER_TEMP/settings2-build192-baseline" "$RUNNER_TEMP/build192-producer.json"
@@ -177,6 +187,7 @@ jobs:
       source-run: ${{ github.run_id }}
       source-attempt: ${{ needs.compile.outputs.attempt }}
       source-sha: ${{ github.sha }}
+      checkout-sha: ${{ needs.compile.outputs.checkout-sha }}
       raw-name: ${{ needs.compile.outputs.raw }}
     permissions:
       contents: read
