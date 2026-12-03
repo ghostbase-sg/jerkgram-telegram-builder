@@ -1,8 +1,7 @@
-name: Settings 2 · Phase 1 release pilot
+name: Settings 2 · Phase 1 Build 192
 on:
   push:
     branches: [infra/settings2-phase1-pilot]
-  workflow_dispatch:
 permissions:
   contents: read
   actions: read
@@ -10,22 +9,19 @@ jobs:
   compile:
     if: >-
       github.ref == 'refs/heads/infra/settings2-phase1-pilot'
-      && !(github.event_name == 'push'
-        && (contains(github.event.head_commit.message, '[phase1-graph-backend-retry]')
-          || (github.event.before == 'daccc7058052808df5ca40d5804a03ab4281dc99'
-          && contains(github.event.head_commit.message, '[swift-backend-reverse]'))
-          || (github.event.before == 'adc97e40fe55de208d9f5d4228cb2ac62b35d1c0'
-          && contains(github.event.head_commit.message, '[swift-module-probe]'))
-          || (github.event.before == '79669b570e177d9fd88b5577b344ce8a31ae63d6'
-          && contains(github.event.head_commit.message, '[swift-module-inspect]'))))
+      && github.event_name == 'push'
+      && github.event.before == '00e42a32c2ca30c04dbb9361c4908357a85d08e1'
+      && github.run_attempt == 1
     concurrency:
-      group: settings2-phase1-build191
+      group: settings2-phase1-build192-final
       cancel-in-progress: false
     runs-on: xcode-27
     timeout-minutes: 225
     outputs:
       raw: ${{ steps.seal.outputs.name }}
       attempt: ${{ steps.seal.outputs.attempt }}
+      baseline-id: ${{ steps.baseline_upload.outputs.artifact-id }}
+      baseline-digest: ${{ steps.baseline_upload.outputs.artifact-digest }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: "9.2.0"
@@ -54,6 +50,8 @@ jobs:
           test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
           printf 'SETTINGS2_RELEASE_CACHE=%s/settings2-public-release-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           command -v bazelisk >/dev/null || brew install bazelisk
+          command -v zstd >/dev/null || brew install zstd
+          python3 -c 'import hashlib; assert hasattr(hashlib, "file_digest")'
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
           echo "namespace=settings2-public-release-v1-$fingerprint" >> "$GITHUB_OUTPUT"
       - name: Restore the required warm release cache
@@ -63,7 +61,7 @@ jobs:
           path: ${{ env.SETTINGS2_RELEASE_CACHE }}
           key: ${{ steps.toolchain.outputs.namespace }}-47082090925-1
           fail-on-cache-miss: true
-      - name: Verify the restored seed and candidate parent
+      - name: Verify the restored seed and exact candidate
         env:
           CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
         shell: bash
@@ -72,7 +70,12 @@ jobs:
           test "$CACHE_HIT" = true
           test -d "$SETTINGS2_RELEASE_CACHE/cas"
           test -s "$SETTINGS2_RELEASE_CACHE/ac/b7/b70319c77bf94fa06a30e2f559d3c9adfd0509c6dcbe34d381ea68aca249d32d"
-          git cat-file commit HEAD | sed '/^$/,$d' | grep -Fx 'parent 3f54967c62d0b20afc468c437c6c213e07c3c79c'
+          candidate=4c4c160f8ff9a83f925fb7e69348c3f1e9439323
+          git cat-file commit HEAD | sed '/^$/,$d' | grep -Fx "parent $candidate"
+          git fetch --no-tags --depth 1 origin "$candidate"
+          test "$(git rev-parse "$candidate^{tree}")" = 10822580e9c15f7f911f04d818415e0c2aa613b0
+          git diff --exit-code "$candidate" HEAD -- patches/settings2-13.5 \
+            scripts/materialize_settings2_135.py scripts/settings2_release.py
       - name: Fetch official Telegram 13.5
         run: bash scripts/prepare_source_settings2_135.sh
       - name: Verify native coverage and compile the app once
@@ -99,6 +102,38 @@ jobs:
           path: artifacts/phase1-raw/
           compression-level: 0
           if-no-files-found: error
+      - name: Seal complete Build 192 AC/CAS
+        if: ${{ !cancelled() && steps.release.outcome == 'success' }}
+        id: baseline
+        continue-on-error: true
+        env:
+          TOOLCHAIN_NAMESPACE: ${{ steps.toolchain.outputs.namespace }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '.mode == "public" and .cache_disk_enabled and (.cache_remote_enabled | not)
+            and .exit_code == 0 and .bazel.spawn_cache_hits > 0' artifacts/phase1/metrics.json >/dev/null
+          (cd work/swiftgram-src && bazelisk --nosystem_rc --nohome_rc shutdown)
+          jq -n --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg sha "$GITHUB_SHA" --arg ns "$TOOLCHAIN_NAMESPACE" \
+            '{source_run:$run, source_attempt:$attempt, source_sha:$sha, toolchain_namespace:$ns}' \
+            > "$RUNNER_TEMP/build192-producer.json"
+          python3 -B tools/jg-build/baseline.py seal "$SETTINGS2_RELEASE_CACHE" \
+            "$RUNNER_TEMP/settings2-build192-baseline" "$RUNNER_TEMP/build192-producer.json"
+          zstd -t "$RUNNER_TEMP/settings2-build192-baseline/cache.tar.zst"
+      - name: Upload baseline independently of GitHub Cache
+        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
+        id: baseline_upload
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-build192-release-baseline-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/settings2-build192-baseline/cache.json
+            ${{ runner.temp }}/settings2-build192-baseline/cache.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload profile, spawn digests and job log
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -108,6 +143,32 @@ jobs:
             artifacts/settings2-phase1.log
             artifacts/phase1/
           if-no-files-found: warn
+
+  baseline-receipt:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require immutable baseline publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.compile.outputs.baseline-id }}
+          ARTIFACT_DIGEST: ${{ needs.compile.outputs.baseline-digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          digest=${ARTIFACT_DIGEST#sha256:}
+          if ! [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$digest" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "::error::Build 192 compiled, but the full AC/CAS artifact was not published. Check the compile snapshot and upload steps."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg run "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" \
+              --arg name "settings2-build192-release-baseline-$GITHUB_RUN_ATTEMPT" \
+              --arg digest "sha256:$digest" '
+                select((.workflow_run.id | tostring) == $run and .workflow_run.head_sha == $sha
+                  and .name == $name and .digest == $digest and (.expired | not) and .size_in_bytes > 0)
+                | {id,name,digest,size_in_bytes,expires_at}'
 
   package:
     needs: compile

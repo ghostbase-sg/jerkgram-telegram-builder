@@ -10,7 +10,7 @@ import sys
 from apply_jerkgram_build124_telegram_api_credentials1 import EXPECTED_API_ID
 from compile_settings2_135_modules import owner_packages, product_graph_targets
 from configure_jg13 import configure_build_inputs
-from materialize_settings2_135 import BASE
+from materialize_settings2_135 import BASE, materialize, verify
 from settings2_release import ROOT, configuration
 
 API_KEY = "JerkgramTelegramAPIHash"
@@ -46,6 +46,22 @@ def public_inputs(source):
     # An unexpected selected profile now fails instead of reaching a compiler action.
     for path in (source / "build-input/configuration-repository").rglob("*.mobileprovision"):
         path.unlink()
+
+
+def prepare_public_source(source):
+    materialize(source, synthetic=True)
+    public_inputs(source)
+
+
+def verify_public_source(source):
+    owner = source / CONFIG_OWNER
+    packaged = owner.read_bytes()
+    canonical = verify_overlay(owner)
+    owner.write_bytes(canonical)
+    try:
+        verify(source, True)
+    finally:
+        owner.write_bytes(packaged)
 
 
 def release_flags():
@@ -107,4 +123,14 @@ def compile_app(source):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    sys.exit(compile_app(parser.parse_args().source.resolve()))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-public", action="store_true")
+    mode.add_argument("--verify-public", action="store_true")
+    options = parser.parse_args()
+    source = options.source.resolve()
+    if options.prepare_public:
+        prepare_public_source(source)
+    elif options.verify_public:
+        verify_public_source(source)
+    else:
+        sys.exit(compile_app(source))

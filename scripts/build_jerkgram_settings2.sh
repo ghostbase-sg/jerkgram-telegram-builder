@@ -7,7 +7,7 @@ export USE_BAZEL_VERSION=9.2.0
 test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
 product_build=$(python3 -c 'import sys; sys.path.insert(0,"scripts"); from settings2_release import configuration; print(configuration()["build_number"])')
 if [[ "${JG_SETTINGS2_PHASE1:-}" = 1 ]]; then
-  python3 scripts/materialize_settings2_135.py --packaged-api
+  python3 -B scripts/settings2_phase1.py work/swiftgram-src --prepare-public
 else
   python3 scripts/materialize_settings2_135.py
 fi
@@ -20,12 +20,12 @@ git submodule update --init --recursive --depth 1
 python3 ../../scripts/prepare_jg13_build_rules.py
 if [[ "${JG_SETTINGS2_PHASE1:-}" = 1 ]]; then
   if [[ "${JG_SETTINGS2_STORAGE_PROBE:-}" = 1 ]]; then
-    python3 -B ../../scripts/materialize_settings2_135.py --source-root "$PWD" --verify --packaged-api
+    python3 -B ../../scripts/settings2_phase1.py "$PWD" --verify-public
     python3 -B ../../scripts/settings2_swift_experiment.py storage "$PWD"
   else
     python3 -B ../../scripts/settings2_phase1.py "$PWD"
   fi
-  python3 ../../scripts/materialize_settings2_135.py --source-root "$PWD" --verify --packaged-api
+  python3 -B ../../scripts/settings2_phase1.py "$PWD" --verify-public
   exit
 fi
 compiled_ipa="$PWD/bazel-bin/Telegram/Telegram.ipa"
