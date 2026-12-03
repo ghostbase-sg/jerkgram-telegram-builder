@@ -26,7 +26,7 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 
-def configure_build_inputs(source, config):
+def configure_build_inputs(source, config, *, api=None):
     dst = source / "build-input/configuration-repository"
     if dst.exists():
         shutil.rmtree(dst)
@@ -36,7 +36,9 @@ def configure_build_inputs(source, config):
     text = p.read_text()
     text = replace_once(text, 'telegram_bundle_id = "ph.telegra.Telegraph"', f'telegram_bundle_id = "{config["bundle_id"]}"')
     text += '\ntelegram_bazel_path = "."\ntelegram_use_xcode_managed_codesigning = False\n'
-    text = credentials.patch_variables(text, os.environ.get("JERKGRAM_TELEGRAM_API_ID", ""), os.environ.get("JERKGRAM_TELEGRAM_API_HASH", ""))
+    if api is None:
+        api = (os.environ.get("JERKGRAM_TELEGRAM_API_ID", ""), os.environ.get("JERKGRAM_TELEGRAM_API_HASH", ""))
+    text = credentials.patch_variables(text, *api)
     p.write_text(text)
 
 

@@ -6,7 +6,11 @@ export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
 export USE_BAZEL_VERSION=9.2.0
 test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
 product_build=$(python3 -c 'import sys; sys.path.insert(0,"scripts"); from settings2_release import configuration; print(configuration()["build_number"])')
-python3 scripts/materialize_settings2_135.py
+if [[ "${JG_SETTINGS2_PHASE1:-}" = 1 ]]; then
+  python3 scripts/materialize_settings2_135.py --packaged-api
+else
+  python3 scripts/materialize_settings2_135.py
+fi
 python3 tests/run_settings2_native.py --source-root "$PWD/work/swiftgram-src"
 python3 tests/settings2_archive_native/check_bounded_zip.py --source-root "$PWD/work/swiftgram-src"
 python3 tests/settings2_archive_native/check_profile_archive.py --source-root "$PWD/work/swiftgram-src"
@@ -14,6 +18,11 @@ cd work/swiftgram-src
 git submodule sync --recursive
 git submodule update --init --recursive --depth 1
 python3 ../../scripts/prepare_jg13_build_rules.py
+if [[ "${JG_SETTINGS2_PHASE1:-}" = 1 ]]; then
+  python3 -B ../../scripts/settings2_phase1.py "$PWD"
+  python3 ../../scripts/materialize_settings2_135.py --source-root "$PWD" --verify
+  exit
+fi
 compiled_ipa="$PWD/bazel-bin/Telegram/Telegram.ipa"
 recovery_script="$PWD/../../scripts/package_settings2.py"
 preserve_compiled_ipa() {

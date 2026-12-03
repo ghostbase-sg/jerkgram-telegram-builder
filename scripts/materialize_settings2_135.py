@@ -60,7 +60,7 @@ def configure_synthetic_inputs(source):
     variables.write_text(text)
 
 
-def materialize(source, *, synthetic=False):
+def materialize(source, *, synthetic=False, packaged_api=False):
     verify(source, False)
     patch = BASE / 'candidate.patch'
     subprocess.run(['git', 'apply', '--check', str(patch)], cwd=source, check=True)
@@ -68,6 +68,10 @@ def materialize(source, *, synthetic=False):
     verify(source, True)
     if synthetic:
         configure_synthetic_inputs(source)
+        return
+    if packaged_api:
+        from settings2_phase1 import public_inputs
+        public_inputs(source)
         return
     from configure_jg13 import configure_build_inputs
     from settings2_release import configuration
@@ -78,9 +82,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-root', type=Path, default=ROOT / 'work/swiftgram-src')
     parser.add_argument('--verify', action='store_true')
-    parser.add_argument('--synthetic', action='store_true', help='Use public dummy inputs for the compiler-only job')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--packaged-api', action='store_true')
+    modes.add_argument('--synthetic', action='store_true', help='Use public dummy inputs for the compiler-only job')
     args = parser.parse_args()
     if args.verify:
         verify(args.source_root, True)
     else:
-        materialize(args.source_root, synthetic=args.synthetic)
+        materialize(args.source_root, synthetic=args.synthetic, packaged_api=args.packaged_api)

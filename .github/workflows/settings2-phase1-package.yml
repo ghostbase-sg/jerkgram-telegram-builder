@@ -1,0 +1,91 @@
+name: Settings 2 · Package verified RAW
+on:
+  workflow_call:
+    inputs:
+      source-run:
+        type: string
+        required: true
+      source-attempt:
+        type: string
+        required: true
+      source-sha:
+        type: string
+        required: true
+      raw-name:
+        type: string
+        required: true
+    secrets:
+      JERKGRAM_TELEGRAM_API_ID:
+        required: true
+      JERKGRAM_TELEGRAM_API_HASH:
+        required: true
+  workflow_dispatch:
+    inputs:
+      source-run:
+        type: string
+        required: true
+      source-attempt:
+        type: string
+        required: true
+      source-sha:
+        type: string
+        required: true
+      raw-name:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - name: Verify source-run identity and compile job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source-run }}
+          SOURCE_ATTEMPT: ${{ inputs.source-attempt }}
+          SOURCE_SHA: ${{ inputs.source-sha }}
+          RAW_NAME: ${{ inputs.raw-name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]*$ && "$SOURCE_ATTEMPT" =~ ^[1-9][0-9]*$ && "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$RAW_NAME" = "settings2-raw-$SOURCE_ATTEMPT" ]]
+          repo="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
+          gh api "$repo" | jq -e --arg sha "$SOURCE_SHA" '
+            .head_sha == $sha and .head_branch == "infra/settings2-phase1-pilot"
+            and (.path | split("@")[0]) == ".github/workflows/settings2-phase1.yml"
+            and (.event == "push" or .event == "workflow_dispatch")'
+          gh api "$repo/attempts/$SOURCE_ATTEMPT/jobs" | jq -e '
+            any(.jobs[]; .name == "compile" and .conclusion == "success")'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ inputs.raw-name }}
+          path: raw
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source-run }}
+      - name: Package RAW without Bazel
+        env:
+          SOURCE_RUN: ${{ inputs.source-run }}
+          SOURCE_ATTEMPT: ${{ inputs.source-attempt }}
+          SOURCE_SHA: ${{ inputs.source-sha }}
+          JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
+        run: |
+          python3 -B tools/jg-build/build.py repack raw --repository "$GITHUB_REPOSITORY" \
+            --source-sha "$SOURCE_SHA" --run-id "$SOURCE_RUN" --run-attempt "$SOURCE_ATTEMPT" \
+            --variant settings2-135 -- python3 scripts/package_settings2.py --packaged-api
+      - name: Upload verified IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-phase1-verified-${{ github.run_attempt }}
+          path: |
+            artifacts/*-TEST.ipa
+            artifacts/*-TEST.json
+          if-no-files-found: error

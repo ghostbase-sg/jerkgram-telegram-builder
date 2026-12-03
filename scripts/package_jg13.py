@@ -38,7 +38,7 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def verify(ipa, config):
+def verify(ipa, config, packaged_api_hash=None):
     with zipfile.ZipFile(ipa) as z:
         mains = [n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist") and n.count("/") == 2]
         require(len(mains) == 1, "Expected one main app")
@@ -52,6 +52,8 @@ def verify(ipa, config):
             require(plistlib.loads(z.read(infos[name]))["CFBundleIdentifier"] == config["bundle_id"] + "." + suffix, "Wrong extension identity: " + name)
         for name in mains + list(infos.values()):
             p = plistlib.loads(z.read(name))
+            if packaged_api_hash is not None:
+                require(p.get("JerkgramTelegramAPIHash") == packaged_api_hash, "Packaged API configuration mismatch")
             require(p["CFBundleVersion"] == str(config["build_number"]), "Wrong build: " + name)
             require(p["CFBundleShortVersionString"] == config["bundle_short_version"], "Wrong version: " + name)
         for name, expected in [("sideloadKeychainFix.dylib", keychain.EXPECTED_SHA256), ("FilePickerFix.dylib", picker.FILE_PICKER_SHA256)]:
@@ -88,7 +90,7 @@ def writable_candidate(raw, ipa):
         temporary.unlink(missing_ok=True)
 
 
-def main(config=None):
+def main(config=None, *, packaged_api_hash=None):
     if config is None:
         config = json.loads((ROOT / "jerkgram-migration.json").read_text())
     out = ROOT / "artifacts"
@@ -110,7 +112,8 @@ def main(config=None):
             infos = z.infolist()
             z.extractall(root)
         app = next((root / "Payload").glob("*.app"))
-        bundles = [app] + list((app / "PlugIns").glob("*.appex"))
+        extensions = list((app / "PlugIns").glob("*.appex"))
+        bundles = extensions + [app] if packaged_api_hash is not None else [app] + extensions
         require(len(bundles) == 7, "Unexpected main/extension topology")
         for bundle in bundles:
             p = bundle / "Info.plist"
@@ -119,6 +122,9 @@ def main(config=None):
             require(data["CFBundleShortVersionString"] == config["bundle_short_version"], "Bundle version was not set by source pipeline")
             if bundle == app:
                 data["CFBundleName"] = data["CFBundleDisplayName"] = "Jerkgram"
+            if packaged_api_hash is not None:
+                require(not (app / "Watch").exists(), "Unexpected Watch app in packaged API profile")
+                data["JerkgramTelegramAPIHash"] = packaged_api_hash
             p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY, sort_keys=False))
             (bundle / "embedded.mobileprovision").unlink(missing_ok=True)
             shutil.rmtree(bundle / "_CodeSignature", ignore_errors=True)
@@ -141,7 +147,7 @@ def main(config=None):
                 if p.is_file():
                     z.write(p, p.relative_to(root).as_posix())
         replacement.replace(ipa)
-    verify(ipa, config)
+    verify(ipa, config, packaged_api_hash)
     report = dict(config, ci_run_id=os.environ.get("GITHUB_RUN_ID"), ci_commit=os.environ.get("GITHUB_SHA"), ipa=ipa.name, ipa_sha256=sha256_file(ipa), status="COMPILED, NOT RUNTIME TESTED")
     (out / (artifact_name + ".json")).write_text(json.dumps(report, indent=2) + "\n")
     print("IPA metadata VERIFIED; COMPILED, NOT RUNTIME TESTED")
