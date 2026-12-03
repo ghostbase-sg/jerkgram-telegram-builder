@@ -82,10 +82,53 @@ def run_actions(source, disk, variant, targets):
     return actions
 
 
+def fix_account_paths(producer):
+    producer = replace(producer,
+                       "func files(_ directory: URL, add: (URL, Int64) -> Void)",
+                       "func files(_ directory: URL, relativeToRoot: Bool = false, add: (URL, Int64, Substring) -> Void)")
+    producer = replace(producer,
+                       '''            guard isDirectory.boolValue,
+                  let enumeration = manager.enumerator(
+                    at: directory,''',
+                       '''            guard isDirectory.boolValue else { result.incomplete = true; return }
+            let root: URL
+            if relativeToRoot {
+                // Preserve the leaf symlink rejection above. Resolve ancestor aliases once
+                // and use the same path spelling for enumeration and classification.
+                guard let resolved = directory.withUnsafeFileSystemRepresentation({ path in
+                    path.flatMap { realpath($0, nil) }
+                }) else { result.incomplete = true; return }
+                defer { free(resolved) }
+                root = URL(fileURLWithFileSystemRepresentation: resolved, isDirectory: true, relativeTo: nil)
+            } else {
+                root = directory
+            }
+            let rootPath = relativeToRoot ? root.path : ""
+            let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+            let prefixLength = prefix.count
+            guard let enumeration = manager.enumerator(
+                    at: root,''')
+    producer = replace(producer, "                    add(url, Int64(max(0, values.fileSize ?? 0)))",
+                       '''                    let bytes = Int64(max(0, values.fileSize ?? 0))
+                    if relativeToRoot {
+                        let path = url.path
+                        guard path.hasPrefix(prefix) else { result.incomplete = true; continue }
+                        add(url, bytes, path.dropFirst(prefixLength))
+                    } else {
+                        add(url, bytes, "")
+                    }''')
+    producer = replace(producer, '''        files(accountDirectory) { url, bytes in
+            let relative = String(url.path.dropFirst(accountDirectory.path.count + 1))''',
+                       '''        files(accountDirectory, relativeToRoot: true) { url, bytes, relative in''')
+    producer = replace(producer, "files(mediaDirectory) { _, bytes in", "files(mediaDirectory) { _, bytes, _ in")
+    return replace(producer, "files(profileDirectory) { url, bytes in", "files(profileDirectory) { url, bytes, _ in")
+
+
 def storage_sources(original):
     start, split = original.index("struct JerkgramLocalStorageMeasurement"), original.index("// One operation per account")
     producer = original[:split].rstrip() + "\n"
     lease = original[:start] + original[split:]
+    producer = fix_account_paths(producer)
     producer = replace(producer, "struct JerkgramLocalStorageMeasurement:",
                        "public struct JerkgramLocalStorageMeasurement:")
     producer, fields = re.subn(r"^    var (\w+: Int64 = 0|incomplete = false)$",

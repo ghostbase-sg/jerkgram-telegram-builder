@@ -51,6 +51,15 @@ for _ in 0..<loops {
 }
 let elapsed = DispatchTime.now().uptimeNanoseconds - start
 expect("timed checksum", checksum, check.recoveredMediaBytes * Int64(loops))
+let missing = root.appendingPathComponent("missing", isDirectory: true)
+let rejected = JerkgramLocalStorageMeasurement.measure(
+    accountDirectory: root.appendingPathComponent("account-link", isDirectory: true),
+    mediaDirectory: missing, profileDirectory: missing
+)
+expect("symlink account root incomplete", rejected.incomplete, true)
+expect("symlink account root media bytes", rejected.recoveredMediaBytes, 0)
+expect("symlink account root message bytes", rejected.messageHistoryBytes, 0)
+expect("symlink account root other bytes", rejected.otherBytes, 0)
 print(Double(elapsed) / Double(loops))
 """
 
@@ -66,6 +75,7 @@ def fixtures(root, count):
     for i in range(count):
         (root / f"media/{i}").write_bytes(b"y" * 31)
     (root / "media/skip-symlink").symlink_to(root / "media/.hidden")
+    (root / "account-link").symlink_to(root / "account", target_is_directory=True)
 
 
 def benchmark(evidence, plain, baseline, edit, *, validate_only=False):
@@ -101,20 +111,23 @@ def benchmark(evidence, plain, baseline, edit, *, validate_only=False):
         for count, loops in ((0, 100), (256, 20), (2048, 2)):
             fixture = work / f"fixture-{count}"
             fixtures(fixture, count)
+            alias = work / f"alias-{count}"
+            alias.symlink_to(fixture, target_is_directory=True)
 
             def measure(variant):
                 return float(subprocess.check_output([str(work / variant), str(fixture), str(count),
                                                       str(loops)], text=True))
 
-            for variant in ("plain", "export", "fresh-edited", "relinked"):
-                check = subprocess.run([str(work / variant), str(fixture), str(count), str(loops)],
-                                       text=True, capture_output=True)
-                cases.append({"variant": variant, "files": count, "returncode": check.returncode,
-                              "stderr": check.stderr, "stdout": check.stdout})
-                (evidence / "relink-checks.json").write_text(json.dumps(cases, indent=2) + "\n")
-                if check.returncode:
-                    failures.append(f"{variant}/fixture-{count}")
-                    print(f"{failures[-1]} returned {check.returncode}\n{check.stderr}", flush=True)
+            for root in (fixture, alias):
+                for variant in ("plain", "export", "fresh-edited", "relinked"):
+                    check = subprocess.run([str(work / variant), str(root), str(count), str(loops)],
+                                           text=True, capture_output=True)
+                    cases.append({"variant": variant, "files": count, "root": root.name,
+                                  "returncode": check.returncode, "stderr": check.stderr, "stdout": check.stdout})
+                    (evidence / "relink-checks.json").write_text(json.dumps(cases, indent=2) + "\n")
+                    if check.returncode:
+                        failures.append(f"{variant}/{root.name}")
+                        print(f"{failures[-1]} returned {check.returncode}\n{check.stderr}", flush=True)
             if failures or validate_only:
                 continue
             samples = {"plain": [], "export": []}
