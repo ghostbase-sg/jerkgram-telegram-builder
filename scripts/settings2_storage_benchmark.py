@@ -25,18 +25,32 @@ func sample() -> JerkgramLocalStorageMeasurement {
 }
 
 let check = sample()
-precondition(check.recoveredMediaBytes == Int64(count * 31 + 17))
-precondition(check.messageHistoryBytes == 7 && check.otherBytes == 5)
-precondition(check.profileHistoryBytes == 33)
-precondition(check.profileDatabaseBytes == 13 && check.profileJournalBytes == 11)
-precondition(check.profileAuxiliaryBytes == 9 && !check.incomplete)
+func expect<T: Equatable>(_ name: String, _ actual: T, _ expected: T) {
+    if actual != expected {
+        fputs("FAIL \(name) actual=\(actual) expected=\(expected) account=\(account.path)\n", stderr)
+        if let entries = FileManager.default.enumerator(at: account, includingPropertiesForKeys: nil) {
+            for case let file as URL in entries {
+                fputs("entry=\(file.path) relative=\(String(file.path.dropFirst(account.path.count + 1)))\n", stderr)
+            }
+        }
+        preconditionFailure("Storage fixture mismatch")
+    }
+}
+expect("recoveredMediaBytes", check.recoveredMediaBytes, Int64(count * 31 + 17))
+expect("messageHistoryBytes", check.messageHistoryBytes, 7)
+expect("otherBytes", check.otherBytes, 5)
+expect("profileHistoryBytes", check.profileHistoryBytes, 33)
+expect("profileDatabaseBytes", check.profileDatabaseBytes, 13)
+expect("profileJournalBytes", check.profileJournalBytes, 11)
+expect("profileAuxiliaryBytes", check.profileAuxiliaryBytes, 9)
+expect("incomplete", check.incomplete, false)
 let start = DispatchTime.now().uptimeNanoseconds
 for _ in 0..<loops {
     let measured = sample()
     checksum += measured.recoveredMediaBytes
 }
 let elapsed = DispatchTime.now().uptimeNanoseconds - start
-precondition(checksum == check.recoveredMediaBytes * Int64(loops))
+expect("timed checksum", checksum, check.recoveredMediaBytes * Int64(loops))
 print(Double(elapsed) / Double(loops))
 """
 
@@ -54,7 +68,7 @@ def fixtures(root, count):
     (root / "media/skip-symlink").symlink_to(root / "media/.hidden")
 
 
-def benchmark(evidence, plain, baseline, edit):
+def benchmark(evidence, plain, baseline, edit, *, validate_only=False):
     evidence.mkdir()
     with tempfile.TemporaryDirectory(prefix="settings2-storage-benchmark-") as directory:
         work = Path(directory)
@@ -77,8 +91,12 @@ def benchmark(evidence, plain, baseline, edit):
         swift(*FLAGS, "-I", ".", "-emit-object", "Main.swift", "-o", "export-main.o")
         swift("export-main.o", "export-provider.o", "-o", "export")
         producer(edit, "edited")
+        swift(*FLAGS, "-I", ".", "-emit-object", "Main.swift", "-o", "fresh-edited-main.o")
+        swift("fresh-edited-main.o", "edited-provider.o", "-o", "fresh-edited")
         swift("export-main.o", "edited-provider.o", "-o", "relinked")
 
+        cases = []
+        failures = []
         rows = []
         for count, loops in ((0, 100), (256, 20), (2048, 2)):
             fixture = work / f"fixture-{count}"
@@ -88,9 +106,17 @@ def benchmark(evidence, plain, baseline, edit):
                 return float(subprocess.check_output([str(work / variant), str(fixture), str(count),
                                                       str(loops)], text=True))
 
-            measure("relinked")
-            measure("plain")
-            measure("export")
+            for variant in ("plain", "export", "fresh-edited", "relinked"):
+                check = subprocess.run([str(work / variant), str(fixture), str(count), str(loops)],
+                                       text=True, capture_output=True)
+                cases.append({"variant": variant, "files": count, "returncode": check.returncode,
+                              "stderr": check.stderr, "stdout": check.stdout})
+                (evidence / "relink-checks.json").write_text(json.dumps(cases, indent=2) + "\n")
+                if check.returncode:
+                    failures.append(f"{variant}/fixture-{count}")
+                    print(f"{failures[-1]} returned {check.returncode}\n{check.stderr}", flush=True)
+            if failures or validate_only:
+                continue
             samples = {"plain": [], "export": []}
             for repeat in range(8):
                 order = ("plain", "export") if repeat % 2 == 0 else ("export", "plain")
@@ -99,4 +125,7 @@ def benchmark(evidence, plain, baseline, edit):
             rows.append({"synthetic_media_files": count, "samples_ns_per_call": samples,
                          "median_ns_per_call": {v: statistics.median(values) for v, values in samples.items()},
                          "relinked_fixture_pass": True})
-        (evidence / "benchmark.json").write_text(json.dumps(rows, indent=2) + "\n")
+        if failures:
+            raise RuntimeError(f"Failed storage fixture variants: {', '.join(failures)}")
+        if not validate_only:
+            (evidence / "benchmark.json").write_text(json.dumps(rows, indent=2) + "\n")

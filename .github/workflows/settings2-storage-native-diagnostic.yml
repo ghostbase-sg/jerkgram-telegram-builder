@@ -1,0 +1,47 @@
+name: Settings 2 · Storage native diagnostic
+on:
+  push:
+    branches: [infra/settings2-storage-native-diagnostic]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: xcode-27
+    timeout-minutes: 8
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      PYTHONPATH: scripts
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate the four native executables independently
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun swiftc --version
+          python3 -B - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          from materialize_settings2_135 import BASE
+          from settings2_swift_experiment import OWNER, storage_sources
+          from settings2_storage_benchmark import benchmark
+
+          patch = (BASE / "candidate.patch").read_bytes()
+          manifest = json.loads((BASE / "manifest.json").read_bytes())
+          assert hashlib.sha256(patch).hexdigest() == manifest["patch_sha256"]
+          section = patch.split(f"diff --git a/{OWNER} b/{OWNER}\n".encode(), 1)[1]
+          section = section.split(b"diff --git ", 1)[0].split(b"\n@@ ", 1)[1]
+          original = b"".join(line[1:] for line in section.splitlines(keepends=True)
+                              if line.startswith(b"+"))
+          assert hashlib.sha256(original).hexdigest() == manifest["owners"][str(OWNER)]["after_sha256"]
+          plain, baseline, edit, _, _ = storage_sources(original.decode())
+          benchmark(Path("native-evidence"), plain, baseline, edit, validate_only=True)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: settings2-storage-native-${{ github.run_attempt }}
+          path: native-evidence/
+          if-no-files-found: warn
