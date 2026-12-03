@@ -56024,7 +56024,7 @@ index 0000000..ed10aab
 +}
 diff --git a/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 new file mode 100644
-index 0000000..9427d82
+index 0000000..ac71ec5
 --- /dev/null
 +++ b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 @@ -0,0 +1,1060 @@
@@ -56996,9 +56996,9 @@ index 0000000..9427d82
 +    var anonymousAnalytics: String { self.languageCode == "ru" ? "Статистика использования" : "Usage Statistics" }
 +    var anonymousAnalyticsDescription: String {
 +        if self.languageCode == "ru" {
-+            return "При включении аналитики Jerkgram использует случайный псевдонимный ID установки, связывающий её активность между днями, и собирает открытия приложения, сессии, модель и регион устройства, версии Jerkgram и iOS. Это не полностью анонимные данные. Telegram ID, аккаунты, сообщения, имена пользователей, контакты и номера телефонов не собираются. При выключении сбор и отправка прекращаются, очередь событий очищается."
++            return "Статистика включает запуски приложения, сессии, модель и регион устройства, версии Jerkgram и iOS. Случайный ID установки связывает активность за разные дни, поэтому данные не полностью анонимны. Telegram ID, аккаунты, сообщения, имена пользователей, контакты и номера телефонов не собираются. Выключение прекращает сбор и отправку и очищает очередь событий."
 +        } else {
-+            return "When analytics is enabled, Jerkgram uses a random pseudonymous installation ID that links its activity across days and collects app opens, sessions, device model and region, and Jerkgram and iOS versions. These data are not fully anonymous. Telegram IDs, accounts, messages, usernames, contacts and phone numbers are not collected. Turning analytics off stops collection and delivery and clears queued events."
++            return "Usage statistics cover app opens, sessions, device model and region, and Jerkgram and iOS versions. A random installation ID links activity across days, so the data aren't fully anonymous. We don't collect Telegram IDs, accounts, messages, usernames, contacts or phone numbers. Turning this off stops collection and sending and clears queued events."
 +        }
 +    }
 +}
