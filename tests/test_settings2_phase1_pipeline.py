@@ -1,0 +1,58 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tools/jg-build")]
+import settings2_phase1 as phase1
+from profile_report import summarize
+from check_version import check
+import json
+
+
+class Settings2PipelineTests(unittest.TestCase):
+    def test_api_overlay_normalizes_to_exact_previous_owner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            owner = source / phase1.CONFIG_OWNER
+            owner.parent.mkdir(parents=True)
+            original = "init {\n        " + phase1.API_ANCHOR + "\n}\n"
+            owner.write_text(original)
+            with patch.dict(os.environ, {}, clear=True), patch.object(phase1, "configure_build_inputs") as prepare:
+                phase1.public_inputs(source)
+            self.assertEqual(phase1.verify_overlay(owner), original.encode())
+            self.assertEqual(prepare.call_args.kwargs["api"][1], "0" * 32)
+            with patch.dict(os.environ, {"JERKGRAM_TELEGRAM_API_HASH": "sensitive"}):
+                with self.assertRaises(RuntimeError):
+                    phase1.public_inputs(source)
+
+    def test_full_release_keeps_optimization_extensions_and_no_watch(self):
+        flags = phase1.release_flags()
+        self.assertIn("opt", flags)
+        self.assertIn("--//Telegram:disableExtensions=false", flags)
+        self.assertIn("--//Telegram:embedWatchApp=false", flags)
+        self.assertIn("--features=disable_legacy_signing", flags)
+
+    def test_profile_counts_critical_action_and_worker_span(self):
+        result = summarize([
+            {"ph": "M", "name": "thread_name", "pid": 1, "tid": 2, "args": {"name": "Critical Path"}},
+            {"ph": "X", "name": "Swift compile", "pid": 1, "tid": 2, "cat": "critical path component", "dur": 4000000},
+            {"ph": "X", "name": "work", "pid": 1, "tid": 3, "cat": "worker working", "dur": 2000000},
+        ])
+        self.assertEqual(result["critical_actions_seconds"], 4)
+        self.assertEqual(result["worker_span_seconds"]["worker working"], 2)
+
+    def test_lock_rejects_modified_runner(self):
+        tools = ROOT / "tools/jg-build"
+        lock = json.loads((tools / "release-lock.json").read_text())
+        self.assertEqual(check(tools, lock), "1.0.0-pilot")
+        lock["sha256"]["build.py"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "build.py"):
+            check(tools, lock)
+
+
+if __name__ == "__main__":
+    unittest.main()
