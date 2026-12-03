@@ -15,7 +15,9 @@ jobs:
     if: >-
       github.ref == 'refs/heads/infra/settings2-phase1-pilot'
       && !(github.event_name == 'push'
-        && ((github.event.before == 'adc97e40fe55de208d9f5d4228cb2ac62b35d1c0'
+        && ((github.event.before == 'daccc7058052808df5ca40d5804a03ab4281dc99'
+          && contains(github.event.head_commit.message, '[swift-backend-reverse]'))
+          || (github.event.before == 'adc97e40fe55de208d9f5d4228cb2ac62b35d1c0'
           && contains(github.event.head_commit.message, '[swift-module-probe]'))
           || (github.event.before == '79669b570e177d9fd88b5577b344ce8a31ae63d6'
           && contains(github.event.head_commit.message, '[swift-module-inspect]'))))

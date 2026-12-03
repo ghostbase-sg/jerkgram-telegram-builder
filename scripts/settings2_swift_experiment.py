@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 from probe_settings2_swift_module import ASPECT
@@ -37,13 +38,20 @@ def replace(text, old, new):
     return text.replace(old, new)
 
 
-def bazel(source, command, *args, **kwargs):
-    subprocess.run(["bazelisk", "--nosystem_rc", "--nohome_rc", command, *release_flags(), *args],
+def startup(output_base):
+    flags = ["bazelisk", "--nosystem_rc", "--nohome_rc"]
+    if output_base is not None:
+        flags.append(f"--output_base={output_base}")
+    return flags
+
+
+def bazel(source, command, *args, output_base=None, **kwargs):
+    subprocess.run([*startup(output_base), command, *release_flags(), *args],
                    cwd=source, check=True, **kwargs)
 
 
-def shutdown(source):
-    subprocess.run(["bazelisk", "--nosystem_rc", "--nohome_rc", "shutdown"], cwd=source, check=True)
+def shutdown(source, output_base=None):
+    subprocess.run([*startup(output_base), "shutdown"], cwd=source, check=True)
 
 
 def install_aspect(source, targets):
@@ -61,7 +69,7 @@ def install_aspect(source, targets):
     (aspect / "probe.bzl").write_text(ASPECT[:start] + selection + ASPECT[end:])
 
 
-def run_actions(source, disk, variant, targets):
+def run_actions(source, disk, variant, targets, *, output_base=None):
     output = RESULT / variant
     output.mkdir()
     install_aspect(source, targets)
@@ -75,7 +83,7 @@ def run_actions(source, disk, variant, targets):
           "--experimental_profile_additional_tasks=worker_execution",
           "--experimental_profile_additional_tasks=worker_setup",
           f"--execution_log_compact_file={log}",
-          f"--build_event_json_file={output / 'events.json'}", APP, timeout=1800)
+          f"--build_event_json_file={output / 'events.json'}", APP, timeout=1800, output_base=output_base)
     wall = time.monotonic() - start
     actions = swift_actions(log, targets)
     write_json(output / "actions.json", {"wall_seconds": wall, "actions": actions})
@@ -210,11 +218,11 @@ def storage(source, disk):
             raise RuntimeError("Full IPA compilation failed after storage gates passed")
 
 
-def compiler_flags(source, destination, target=TELEGRAM):
+def compiler_flags(source, destination, target=TELEGRAM, *, output_base=None):
     expr = f'mnemonic("SwiftCompile", filter("{target}$", deps({APP})))'
     with destination.open("w") as stream:
         bazel(source, "aquery", "--output=jsonproto", "--include_param_files", "--noinclude_artifacts",
-              expr, stdout=stream)
+              expr, stdout=stream, output_base=output_base)
     actions = json.loads(destination.read_text())["actions"]
     if len(actions) != 1:
         raise RuntimeError(f"Expected one configured Swift action for {target}")
@@ -233,44 +241,75 @@ def split_thread_settings(args):
     return opts, threads
 
 
-def threads(source, disk):
-    cpu = subprocess.check_output(["sysctl", "-n", "hw.logicalcpu"], text=True).strip()
-    if cpu != "3":
-        raise RuntimeError(f"Expected 3 vCPU, got {cpu}")
-    original = compiler_flags(source, RESULT / "threads-12.aquery.json")
-    plain, count = split_thread_settings(original)
-    if count != ["12"] or not {"-O", "-whole-module-optimization"} <= set(plain):
-        raise RuntimeError(f"Unexpected production Swift thread or optimization flags: {count}")
-    # Discard only the restored original TelegramUI AC entry in this runner's
-    # disposable cache; all dependency results are retained in both passes.
-    (disk / "ac" / OLD_TELEGRAM_ACTION[:2] / OLD_TELEGRAM_ACTION).unlink()
-    twelve = run_actions(source, disk, "threads-12", {TELEGRAM})[TELEGRAM]
-    if twelve["digest"] != OLD_TELEGRAM_ACTION or twelve["hit"]:
-        raise RuntimeError("The reference must reexecute the original known release action")
-    build = source / "submodules/TelegramUI/BUILD"
-    before = build.read_text()
+def telegram_ui_threads(before, count):
     anchor = '    name = "TelegramUI",'
     left, library = before.split(anchor, 1)
+    copts = '    copts = [\n        "-warnings-as-errors",'
+    if not library.startswith('\n    module_name = "TelegramUI",') or copts not in library:
+        raise RuntimeError("Unexpected TelegramUI copts")
+    return left + anchor + library.replace(copts, copts + f'\n        "-num-threads", "{count}",', 1)
+
+
+def snapshot(source, destination):
+    subprocess.run(["cp", "-cR", str(source), str(destination)], check=True)
+
+
+def threads(source, disk):
+    cpu = int(subprocess.check_output(["sysctl", "-n", "hw.logicalcpu"], text=True))
+    if cpu != 3:
+        raise RuntimeError(f"Expected 3 vCPU, got {cpu}")
+    build = source / "submodules/TelegramUI/BUILD"
+    before = build.read_text()
+    actions = {}
     try:
-        changed = library.replace('    copts = [\n        "-warnings-as-errors",',
-                                  '    copts = [\n        "-warnings-as-errors",\n        "-num-threads", "3",', 1)
-        if changed == library:
-            raise RuntimeError("Unexpected TelegramUI copts")
-        build.write_text(left + anchor + changed)
-        alternate = compiler_flags(source, RESULT / "threads-3.aquery.json")
-        opts, count = split_thread_settings(alternate)
-        if opts != plain or count not in (["3"], ["12", "3"]):
-            raise RuntimeError(f"Thread variant changed other Swift arguments or was not applied: {count}")
-        three = run_actions(source, disk, "threads-3", {TELEGRAM})[TELEGRAM]
+        with tempfile.TemporaryDirectory(prefix="settings2-threads-") as directory:
+            root = Path(directory)
+            output_base, seed, trial_cache = (root / name for name in ("output", "output-seed", "disk"))
+            original = compiler_flags(source, RESULT / "threads-reference.aquery.json", output_base=output_base)
+            plain, count = split_thread_settings(original)
+            if count != ["12"] or not {"-O", "-whole-module-optimization"} <= set(plain):
+                raise RuntimeError(f"Unexpected production Swift thread or optimization flags: {count}")
+            reference = int(count[0])
+            candidate = min(cpu, reference)
+            # This seed has performed analysis but has never started a compiler worker.
+            shutdown(source, output_base)
+            output_base.rename(seed)
+            for value in (candidate, reference):
+                snapshot(seed, output_base)
+                snapshot(disk, trial_cache)
+                try:
+                    (trial_cache / "ac" / OLD_TELEGRAM_ACTION[:2] / OLD_TELEGRAM_ACTION).unlink()
+                    build.write_text(before if value == reference else telegram_ui_threads(before, value))
+                    variant = f"threads-{value}"
+                    flags = compiler_flags(source, RESULT / f"{variant}.aquery.json", output_base=output_base)
+                    opts, found = split_thread_settings(flags)
+                    if opts != plain or not found or found[-1] != str(value):
+                        raise RuntimeError(f"Unexpected arguments or effective thread count: {found}")
+                    actions[value] = run_actions(source, trial_cache, variant, {TELEGRAM},
+                                                 output_base=output_base)[TELEGRAM]
+                finally:
+                    shutdown(source, output_base)
+                    shutil.rmtree(output_base)
+                    shutil.rmtree(trial_cache)
     finally:
         build.write_text(before)
-    result = {"cpu": cpu, "12": twelve, "3": three,
-              "same_outputs": twelve["outputs"] == three["outputs"]}
+    three, twelve = actions[candidate], actions[reference]
+    same = twelve["outputs"] == three["outputs"]
+    result = {"cpu": cpu, "order": [candidate, reference], "12": twelve, "3": three,
+              "same_outputs": same, "candidate_worker_faster": three["seconds"] < twelve["seconds"]}
     write_json(RESULT / "threads-comparison.json", result)
     if any(row["hit"] or row["runner"] != "worker" for row in (twelve, three)):
         raise RuntimeError("Both thread variants must execute the Swift worker")
-    if twelve["swiftmodule_inputs"] != three["swiftmodule_inputs"] or not result["same_outputs"]:
+    if twelve["digest"] != OLD_TELEGRAM_ACTION:
+        raise RuntimeError("The reference must reexecute the original known release action")
+    if twelve["swiftmodule_inputs"] != three["swiftmodule_inputs"] or not same:
         raise RuntimeError("Thread variants disagreed on Swift inputs or outputs")
+    if three["seconds"] < twelve["seconds"]:
+        write_json(RESULT / "adaptive-thread-candidate.json", {
+            "scope": TELEGRAM, "runner_logical_cpu": cpu, "existing_default": reference,
+            "candidate_threads": candidate, "worker_seconds": three["seconds"],
+            "reference_worker_seconds": twelve["seconds"], "release_defaults_changed": False,
+        })
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@ permissions:
 jobs:
   threads:
     if: >-
-      github.event.before == 'f59dca54323273bc51f8b2ccd66223888a16605f'
-      && contains(github.event.head_commit.message, '[swift-storage-threads]')
+      github.event.before == 'daccc7058052808df5ca40d5804a03ab4281dc99'
+      && contains(github.event.head_commit.message, '[swift-backend-reverse]')
     runs-on: xcode-27
     timeout-minutes: 50
     env:
@@ -47,7 +47,7 @@ jobs:
           git -C work/swiftgram-src submodule update --init --recursive --depth 1
           python3 -B scripts/prepare_jg13_build_rules.py
           python3 -B scripts/materialize_settings2_135.py --verify --packaged-api
-      - name: Measure TelegramUI with both thread counts
+      - name: Measure TelegramUI in reverse order from identical snapshots
         shell: bash
         run: |
           set -euo pipefail
