@@ -33,12 +33,12 @@ def verify(source, final):
             raise RuntimeError('Unexpected source owner ' + name)
     if final:
         identity = (source / 'submodules/TelegramPresentationData/Sources/JerkgramStrings.swift').read_text()
-        for value in ('displayVersion = "1.3.0 beta 1"', 'technicalVersion = "1.3.0-beta.1"', 'build = "194"', 'telegramBase = "13.5"'):
+        for value in ('displayVersion = "1.3.0"', 'technicalVersion = "1.3.0"', 'build = "195"', 'telegramBase = "13.5"'):
             if value not in identity:
-                raise RuntimeError('Wrong Build194 identity ' + value)
+                raise RuntimeError('Wrong Build195 identity ' + value)
         if 'static let productionTransportEnabled = true' not in (source / 'submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift').read_text():
             raise RuntimeError('Analytics delivery disabled')
-    print(f'Build194 official 13.5 {"final" if final else "parent"} source owners verified: {len(manifest["owners"])}', flush=True)
+    print(f'Build195 official 13.5 {"final" if final else "parent"} source owners verified: {len(manifest["owners"])}', flush=True)
 
 
 def configure_synthetic_inputs(source):
