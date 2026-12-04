@@ -1,0 +1,19 @@
+name: Jerkgram Build 194 · Package existing RAW
+on:
+  push:
+    branches: [ci/build194-package-47372824018]
+    paths: [.github/workflows/build194-package-only.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    uses: ./.github/workflows/settings2-phase1-package.yml
+    with:
+      source-run: '47372824018'
+      source-attempt: '1'
+      source-sha: ed7383cce2cd039a201f300189ee1c7116d3e57e
+      raw-name: settings2-raw-1
+    secrets:
+      JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+      JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
