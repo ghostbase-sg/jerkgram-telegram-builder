@@ -63048,10 +63048,10 @@ index 422acfb..21984ad 100644
          "//submodules/PeerInfoUI",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
 new file mode 100644
-index 0000000..a19a296
+index 0000000..45f1747
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
-@@ -0,0 +1,2073 @@
+@@ -0,0 +1,2089 @@
 +import Foundation
 +import UIKit
 +import AVFoundation
@@ -63367,6 +63367,10 @@ index 0000000..a19a296
 +private final class JerkgramChatWallpaperView: UIView {
 +    private var node: WallpaperBackgroundNode?
 +    private var wallpaper: TelegramWallpaper?
++
++    var rendererReady: Signal<Bool, NoError>? {
++        return self.node?.isReady
++    }
 +
 +    func update(context: AccountContext, wallpaper: TelegramWallpaper?) {
 +        guard self.wallpaper != wallpaper else { return }
@@ -63793,20 +63797,31 @@ index 0000000..a19a296
 +    private let imageView: UIImageView
 +    private let chatWallpaperView = JerkgramChatWallpaperView()
 +    private var renderedChatWallpaper: TelegramWallpaper?
-+    private var pendingWallpaperSurfaceDiagnostic = false
++    private var pendingWallpaperSurfaceDiagnostic: String?
++    private var wallpaperReadyDiagnosticDisposable: Disposable?
 +
 +    private func setChatWallpaper(_ wallpaper: TelegramWallpaper?) {
++        let previousWallpaper = self.renderedChatWallpaper
 +        self.renderedChatWallpaper = wallpaper
 +        self.chatWallpaperView.update(context: self.context, wallpaper: wallpaper)
-+        self.pendingWallpaperSurfaceDiagnostic = wallpaper != nil && JerkgramPerformanceDiagnostics.shared.isRecording
-+        if self.pendingWallpaperSurfaceDiagnostic {
++        guard previousWallpaper != wallpaper else { return }
++        self.wallpaperReadyDiagnosticDisposable?.dispose()
++        self.wallpaperReadyDiagnosticDisposable = nil
++        self.pendingWallpaperSurfaceDiagnostic = nil
++        guard let wallpaper, JerkgramPerformanceDiagnostics.shared.isRecording else { return }
++        self.pendingWallpaperSurfaceDiagnostic = "mounted"
++        self.setNeedsLayout()
++        guard let ready = self.chatWallpaperView.rendererReady else { return }
++        self.wallpaperReadyDiagnosticDisposable = (ready |> filter { $0 } |> take(1) |> deliverOnMainQueue).start(next: { [weak self] _ in
++            guard let self, self.renderedChatWallpaper == wallpaper, JerkgramPerformanceDiagnostics.shared.isRecording else { return }
++            self.pendingWallpaperSurfaceDiagnostic = "ready"
 +            self.setNeedsLayout()
-+        }
++        })
 +    }
 +
 +    private func recordWallpaperSurfaces() {
-+        guard self.pendingWallpaperSurfaceDiagnostic && !self.bounds.isEmpty else { return }
-+        self.pendingWallpaperSurfaceDiagnostic = false
++        guard let phase = self.pendingWallpaperSurfaceDiagnostic, !self.bounds.isEmpty else { return }
++        self.pendingWallpaperSurfaceDiagnostic = nil
 +        let diagnostics = JerkgramPerformanceDiagnostics.shared
 +        guard diagnostics.isRecording, let wallpaper = self.renderedChatWallpaper else { return }
 +
@@ -63827,7 +63842,7 @@ index 0000000..a19a296
 +        let rendererLayer = self.chatWallpaperView.subviews.first?.layer
 +        let renderLayers = (rendererLayer?.sublayers ?? []).prefix(8).map { layerDescription($0) }.joined(separator: " / ")
 +        let parent = self.superview.map { layerDescription($0.layer) } ?? "none"
-+        diagnostics.record("wallpaperSurface source=\(source) scene=\(layerDescription(self.layer)) renderer=\(rendererLayer.map(layerDescription) ?? "none") tint=\(layerDescription(self.tintView.layer)) materialActive=\(self.blurView.effect != nil) parent=\(parent) layers=\(renderLayers)")
++        diagnostics.record("wallpaperSurface phase=\(phase) source=\(source) scene=\(layerDescription(self.layer)) renderer=\(rendererLayer.map(layerDescription) ?? "none") tint=\(layerDescription(self.tintView.layer)) materialActive=\(self.blurView.effect != nil) parent=\(parent) layers=\(renderLayers)")
 +    }
 +
 +    private let blurView: UIVisualEffectView
@@ -63939,6 +63954,7 @@ index 0000000..a19a296
 +        self.secondaryVideoDisposable = nil
 +        self.setSourceSubscription(nil)
 +        self.sourceDisposable.dispose()
++        self.wallpaperReadyDiagnosticDisposable?.dispose()
 +        self.performanceProbe.summary("deinit", sourceRetained: self.sourceSubscriptionRetained, outputRetained: self.secondaryVideoDisposable != nil)
 +    }
 +
@@ -64068,7 +64084,7 @@ index 0000000..a19a296
 +        self.mirrorVideoView.frame = bounds
 +        self.blurView.frame = bounds
 +        self.tintView.frame = bounds
-+        if self.pendingWallpaperSurfaceDiagnostic {
++        if self.pendingWallpaperSurfaceDiagnostic != nil {
 +            // Measure actual sizes and colors after the native wallpaper layout.
 +            self.chatWallpaperView.layoutIfNeeded()
 +            self.recordWallpaperSurfaces()
