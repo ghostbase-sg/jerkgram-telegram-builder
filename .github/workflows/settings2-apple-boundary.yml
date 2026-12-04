@@ -1,0 +1,47 @@
+name: Settings 2 · Apple Swift and build ordinal controls
+on:
+  push:
+    branches: [infra/settings2-apple-boundary-193]
+permissions:
+  contents: read
+jobs:
+  controls:
+    if: contains(github.event.head_commit.message, '[apple-boundary-controls]')
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      USE_BAZEL_VERSION: '9.2.0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the frozen infrastructure and prepare the toolchain
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 27.1'
+          command -v bazelisk >/dev/null || brew install bazelisk
+          command -v zstd >/dev/null || brew install zstd
+          python3 -B tools/jg-build/check_version.py --directory tools/jg-build --lock tools/jg-build/release-lock.json
+          mkdir -p artifacts/apple-boundary
+          { xcodebuild -version; xcrun swiftc --version; bazelisk --version; } > artifacts/apple-boundary/toolchain.txt
+      - name: Materialize the exact Build 193 source in the runner workspace
+        run: |
+          set -euo pipefail
+          bash scripts/prepare_source_settings2_135.sh
+          python3 -B scripts/settings2_phase1.py work/swiftgram-src --prepare-public
+          git -C work/swiftgram-src submodule update --init --recursive --depth 1
+          python3 -B scripts/prepare_jg13_build_rules.py
+      - name: Check version and targeted Swift actions
+        run: |
+          set -euo pipefail
+          python3 -B scripts/settings2_apple_boundary.py work/swiftgram-src artifacts/apple-boundary \
+            2>&1 | tee artifacts/apple-boundary/probe.log
+      - name: Retain action evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-apple-boundary-${{ github.run_attempt }}
+          path: artifacts/apple-boundary/
+          if-no-files-found: warn
