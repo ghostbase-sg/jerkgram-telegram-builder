@@ -249,9 +249,13 @@ jobs:
           options = '    copts = [\n        "-warnings-as-errors",'
           runner = '    name = "DisplayTestRunner",\n    device_type = "iPhone 17",\n    os_version = "26.5",'
           test_runner = '    runner = ":DisplayTestRunner",'
-          assert text.count(options) == 1 and text.count(runner) == 1 and text.count(test_runner) == 1
+          display_library = '    module_name = "Display",'
+          host_application = '    name = "DisplayAccessibilityTestHost",'
+          assert all(text.count(value) == 1 for value in (options, runner, test_runner, display_library, host_application))
           path.write_text(text.replace(options, options + '\n        "-enable-testing",')
                           .replace(runner, runner.replace('"26.5"', f'"{version}"'))
+                          .replace(display_library, display_library + '\n    alwayslink = True,')
+                          .replace(host_application, host_application + '\n    linkopts = ["-Wl,-export_dynamic"],')
                           .replace(test_runner, test_runner + '\n    test_host = ":DisplayAccessibilityTestHost",'))
           print(f"DisplayTests: iPhone 17 on iOS {version}; using the existing UIKit test host")
           PY
