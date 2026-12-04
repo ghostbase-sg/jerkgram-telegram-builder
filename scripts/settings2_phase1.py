@@ -20,6 +20,7 @@ APP = "//Telegram:Telegram"
 CONFIG_OWNER = "submodules/BuildConfig/Sources/BuildConfig.m"
 PROFILE_MODEL = "submodules/TelegramUI/Components/PeerInfo/ProfileModel"
 PROFILE_MENU_TEST = f"{PROFILE_MODEL}/Tests/ProfileMessageMenusTests.swift"
+DISPLAY_NAVIGATION_TEST = "submodules/Display/Tests/NavigationTransitionSteeringTests.swift"
 
 API_ANCHOR = "_apiHash = @(APP_CONFIG_API_HASH);"
 PACKAGED_API_ASSIGNMENT = f'''id packagedHash = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"{API_KEY}"];
@@ -122,6 +123,13 @@ def configured_coverage(source, bazel, flags, evidence):
     if PROFILE_MENU_TEST in owners:
         run_profile_menu_test(source, bazel, evidence)
         del owners[PROFILE_MENU_TEST]
+    if DISPLAY_NAVIGATION_TEST in owners:
+        label = "//submodules/Display:Tests/NavigationTransitionSteeringTests.swift"
+        query = f"{label} intersect deps(//submodules/Display:DisplayTests)"
+        found = subprocess.check_output([bazel, "query", "--output=label", query], cwd=source, text=True)
+        if label not in found.splitlines():
+            raise RuntimeError(f"No DisplayTests target coverage for {label}")
+        del owners[DISPLAY_NAVIGATION_TEST]
     targets, libraries = product_graph_targets(source, bazel, owners, with_libraries=True)
     _, sources = owner_packages(source, owners)
     command = [bazel, "--nosystem_rc", "--nohome_rc", "cquery", *flags,
