@@ -4,8 +4,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 from apply_jerkgram_build124_telegram_api_credentials1 import EXPECTED_API_ID
 from compile_settings2_135_modules import owner_packages, product_graph_targets
@@ -16,6 +18,8 @@ from settings2_release import ROOT, configuration
 API_KEY = "JerkgramTelegramAPIHash"
 APP = "//Telegram:Telegram"
 CONFIG_OWNER = "submodules/BuildConfig/Sources/BuildConfig.m"
+PROFILE_MODEL = "submodules/TelegramUI/Components/PeerInfo/ProfileModel"
+PROFILE_MENU_TEST = f"{PROFILE_MODEL}/Tests/ProfileMessageMenusTests.swift"
 
 API_ANCHOR = "_apiHash = @(APP_CONFIG_API_HASH);"
 PACKAGED_API_ASSIGNMENT = f'''id packagedHash = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"{API_KEY}"];
@@ -76,8 +80,48 @@ def configured_labels(output):
             if (match := re.fullmatch(r"(.*) \((?:[a-f0-9]+|null)\)", line))}
 
 
+def run_profile_menu_test(source, bazel, evidence):
+    test_label = f"//{PROFILE_MODEL}:Tests/ProfileMessageMenusTests.swift"
+    test_library = f"//{PROFILE_MODEL}:ProfileModelTestsLib"
+    labels = subprocess.check_output(
+        [bazel, "query", "--output=label", f"labels(srcs, {test_library})"],
+        cwd=source, text=True,
+    )
+    if test_label not in labels.splitlines():
+        raise RuntimeError(f"No test target coverage for {test_label}")
+    # This model has no product dependencies. Run its actual XCTest on the host
+    # without building a second copy of the iOS app or needing a simulator.
+    with tempfile.TemporaryDirectory(prefix="settings2-profile-model-") as folder:
+        package = Path(folder)
+        shutil.copytree(source / PROFILE_MODEL / "Sources", package / "Sources" / "ProfileModel")
+        tests = package / "Tests" / "ProfileModelTests"
+        tests.mkdir(parents=True)
+        shutil.copyfile(source / PROFILE_MENU_TEST, tests / "ProfileMessageMenusTests.swift")
+        (package / "Package.swift").write_text(
+            "// swift-tools-version: 5.9\n"
+            "import PackageDescription\n"
+            "let package = Package(name: \"ProfileModelVerification\", platforms: [.macOS(.v14)], targets: [\n"
+            "    .target(name: \"ProfileModel\"),\n"
+            "    .testTarget(name: \"ProfileModelTests\", dependencies: [\"ProfileModel\"])\n"
+            "])\n"
+        )
+        result = subprocess.run(
+            ["xcrun", "swift", "test", "--package-path", folder, "--jobs", "3",
+             "--filter", "ProfileMessageMenusTests"],
+            cwd=source, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        (evidence / "profile-model-tests.log").write_text(result.stdout)
+        print(result.stdout, flush=True)
+        result.check_returncode()
+        if not re.search(r"Executed [1-9][0-9]* tests?, with 0 failures", result.stdout):
+            raise RuntimeError("ProfileMessageMenusTests did not execute")
+
+
 def configured_coverage(source, bazel, flags, evidence):
     owners = json.loads((BASE / "manifest.json").read_text())["owners"]
+    if PROFILE_MENU_TEST in owners:
+        run_profile_menu_test(source, bazel, evidence)
+        del owners[PROFILE_MENU_TEST]
     targets, libraries = product_graph_targets(source, bazel, owners, with_libraries=True)
     _, sources = owner_packages(source, owners)
     command = [bazel, "--nosystem_rc", "--nohome_rc", "cquery", *flags,

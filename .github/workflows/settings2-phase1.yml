@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/infra/settings2-phase1-pilot'
       && github.event_name == 'push'
-      && github.event.before == 'd66ee96e374a6eb953c1ffaba51862738db2dfff'
+      && github.event.before == '7bcd94ff9da537c5eb66e5ae62346444c1d24daf'
     concurrency:
       group: settings2-phase1-build193
       cancel-in-progress: false
