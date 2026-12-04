@@ -223,6 +223,30 @@ jobs:
           python3 -B scripts/settings2_phase1.py work/swiftgram-src --prepare-public
           git -C work/swiftgram-src submodule update --init --recursive --depth 1
           python3 -B scripts/prepare_jg13_build_rules.py
+          python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+
+          simulators = json.loads(Path("artifacts/display-simulators.json").read_text())
+          available = {
+              tuple(map(int, runtime["version"].split("."))): runtime["version"]
+              for runtime in simulators["runtimes"]
+              if runtime["isAvailable"] and runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
+              and any(device["name"] == "iPhone 17" and device["isAvailable"]
+                      for device in simulators["devices"].get(runtime["identifier"], []))
+          }
+          if not available:
+              raise SystemExit("No usable iPhone 17 simulator was found")
+          version = available[(26, 5)] if (26, 5) in available else available[min(available)]
+          path = Path("work/swiftgram-src/submodules/Display/BUILD")
+          text = path.read_text()
+          options = '    copts = [\n        "-warnings-as-errors",'
+          runner = '    name = "DisplayTestRunner",\n    device_type = "iPhone 17",\n    os_version = "26.5",'
+          assert text.count(options) == 1 and text.count(runner) == 1
+          path.write_text(text.replace(options, options + '\n        "-enable-testing",')
+                          .replace(runner, runner.replace('"26.5"', f'"{version}"')))
+          print(f"DisplayTests: iPhone 17 on iOS {version}; Display enables @testable for this job")
+          PY
       - name: Run DisplayTests including both interactive keyboard outcomes
         run: |
           set -euo pipefail
