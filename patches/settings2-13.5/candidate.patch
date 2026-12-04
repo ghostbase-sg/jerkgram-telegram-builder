@@ -24498,14 +24498,15 @@ index 467276b..b42a6b5 100644
  }
  
 diff --git a/submodules/AccountContext/Sources/AccountContext.swift b/submodules/AccountContext/Sources/AccountContext.swift
-index 79198e7..d0f2a3f 100644
+index 79198e7..47c2120 100644
 --- a/submodules/AccountContext/Sources/AccountContext.swift
 +++ b/submodules/AccountContext/Sources/AccountContext.swift
-@@ -162,6 +162,20 @@ public struct ChatAvailableMessageActionOptions: OptionSet {
+@@ -162,6 +162,21 @@ public struct ChatAvailableMessageActionOptions: OptionSet {
      public static let editScheduledTime = ChatAvailableMessageActionOptions(rawValue: 1 << 9)
      public static let externalShare = ChatAvailableMessageActionOptions(rawValue: 1 << 10)
      public static let sendGift = ChatAvailableMessageActionOptions(rawValue: 1 << 11)
 +    public static let selectionExternalShare = ChatAvailableMessageActionOptions(rawValue: 1 << 12)
++    public static let forwardWithoutAuthor = ChatAvailableMessageActionOptions(rawValue: 1 << 13)
 +}
 +
 +// Insert these capabilities only after the existing structural forward guards pass.
@@ -24522,7 +24523,7 @@ index 79198e7..d0f2a3f 100644
  }
  
  public struct ChatAvailableMessageActions {
-@@ -1638,7 +1652,10 @@ public protocol SharedAccountContext: AnyObject {
+@@ -1638,7 +1653,10 @@ public protocol SharedAccountContext: AnyObject {
          mode: ChatHistoryListMode
      ) -> ChatHistoryListNode
      func subscribeChatListData(context: AccountContext, location: ChatListControllerLocation) -> Signal<EngineChatList, NoError>
@@ -24533,7 +24534,7 @@ index 79198e7..d0f2a3f 100644
      /// A message bubble's content for a feed row (the News tab's expanded post): the bubble's text, link preview and
      /// other content, drawn without the bubble's background and author line. The host draws the channel line and the
      /// photos and videos (the item never shows them).
-@@ -1882,7 +1899,8 @@ public protocol SharedAccountContext: AnyObject {
+@@ -1882,7 +1900,8 @@ public protocol SharedAccountContext: AnyObject {
          mode: TextProcessingScreenMode,
          inputText: ComposedRichMessage,
          copyResult: ((ComposedRichMessage) -> Void)?,
@@ -24543,7 +24544,7 @@ index 79198e7..d0f2a3f 100644
      ) async -> ViewController
      func makeCreateBotScreen(
          context: AccountContext,
-@@ -2002,6 +2020,7 @@ public protocol AccountContext: AnyObject {
+@@ -2002,6 +2021,7 @@ public protocol AccountContext: AnyObject {
      var sharedContext: SharedAccountContext { get }
      var account: Account { get }
      var engine: TelegramEngine { get }
@@ -24551,7 +24552,7 @@ index 79198e7..d0f2a3f 100644
      var twoStepAuthData: Promise<TwoStepAuthData?> { get }
      
      var liveLocationManager: LiveLocationManager? { get }
-@@ -2491,3 +2510,9 @@ public extension SharedAccountContext {
+@@ -2491,3 +2511,9 @@ public extension SharedAccountContext {
          return self.makeWalletScreen(context: context, opensCollectibles: false)
      }
  }
@@ -27527,10 +27528,18 @@ index 3b532aa..01d7e09 100644
          super.viewDidAppear(animated)
      }
 diff --git a/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift b/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
-index a94f1fc..0cffbd1 100644
+index a94f1fc..e569753 100644
 --- a/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
 +++ b/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
-@@ -587,7 +587,8 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+@@ -171,6 +171,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+     private var currentMessageText: NSAttributedString?
+     
+     private var currentMessage: EngineRawMessage?
++    private var currentMessageCopyProtected = false
+     private var currentWebPageAndMedia: (TelegramMediaWebpage, EngineRawMedia)?
+     private var mediaSubject: GalleryMediaSubject?
+     private let messageContextDisposable = MetaDisposable()
+@@ -587,7 +588,8 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
                                  let undoController = UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_TextCopied), elevatedLayout: true, animateInAsReplacement: false, appearance: UndoOverlayController.Appearance(isBlurred: true), action: { _ in true })
                                  self.controllerInteraction?.presentController(undoController, nil)
                              },
@@ -27540,7 +27549,15 @@ index a94f1fc..0cffbd1 100644
                          )
  
                          //self.actionSheet = translateController
-@@ -987,9 +988,17 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+@@ -899,6 +901,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+     
+     func setMessage(_ message: EngineRawMessage, mediaSubject: GalleryMediaSubject? = nil, displayInfo: Bool = true, translateToLanguage: String? = nil, peerIsCopyProtected: Bool = false, displayPictureInPictureButton: Bool = false, settingsButtonState: SettingsButtonState? = nil, displayTextRecognitionButton: Bool = false, displayStickersButton: Bool = false, animated: Bool = false) {
+         self.currentMessage = message
++        self.currentMessageCopyProtected = message.isCopyProtected() || peerIsCopyProtected
+         self.mediaSubject = mediaSubject
+         
+         var displayInfo = displayInfo
+@@ -987,9 +990,17 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
              canEdit = false
          }
          
@@ -27559,7 +27576,7 @@ index a94f1fc..0cffbd1 100644
          }
          
          if message.containsSecretMedia {
-@@ -1038,7 +1047,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+@@ -1038,7 +1049,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
              }
              if let translateToLanguage, mediaSubject == nil && !text.isEmpty {
                  for attribute in message.attributes {
@@ -27568,6 +27585,21 @@ index a94f1fc..0cffbd1 100644
                          text = attribute.text
                          entities = attribute.entities
                          break
+@@ -1901,7 +1912,13 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+                             }
+                         }
+                         
+-                        if let m = media {
++                        let forwardProtectedMessage = strongSelf.currentMessageCopyProtected
++                            && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true)
++                            && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true)
++                        if forwardProtectedMessage {
++                            preferredAction = .default
++                            actionCompletionText = nil
++                        } else if let m = media {
+                             if let image = media as? TelegramMediaImage {
+                                 subject = .image(image.representations.map({ ImageRepresentationWithReference(representation: $0, reference: .media(media: .message(message: MessageReference(messages[0]._asMessage()), media: m), resource: $0.resource)) }))
+                             } else if let webpage = m as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
 diff --git a/submodules/GalleryUI/Sources/GalleryController.swift b/submodules/GalleryUI/Sources/GalleryController.swift
 index b3baaf5..8208211 100644
 --- a/submodules/GalleryUI/Sources/GalleryController.swift
@@ -45474,7 +45506,7 @@ index 1072269..13d99a4 100644
      }
      
 diff --git a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
-index 3c5082c..65e1da6 100644
+index 3c5082c..9df2003 100644
 --- a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
 +++ b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
 @@ -1,5 +1,7 @@
@@ -46949,7 +46981,7 @@ index 3c5082c..65e1da6 100644
      let scheduledBatch = messages.allSatisfy { message in
          message.attributes.contains { attribute in
              guard let schedule = attribute as? OutgoingScheduleInfoMessageAttribute else { return false }
-@@ -855,6 +2305,257 @@ public func enqueueWelcomeMessages(account: Account, peerId: PeerId, messages: [
+@@ -855,6 +2305,264 @@ public func enqueueWelcomeMessages(account: Account, peerId: PeerId, messages: [
      }
  }
  
@@ -47109,6 +47141,17 @@ index 3c5082c..65e1da6 100644
 +    |> take(1)
 +}
 +
++public func jerkgramCanRemoveProtectedForwardAttribution(source: Message, sourcePeer: Peer?, accountPeerId: PeerId, copyProtectionEnabled: Bool, myCopyProtectionEnabled: Bool) -> Bool {
++    guard !copyProtectionEnabled else { return false }
++    if let channel = sourcePeer as? TelegramChannel {
++        return channel.flags.contains(.isCreator) && !channel.flags.contains(.isScam) && !channel.flags.contains(.isFake)
++    }
++    if let group = sourcePeer as? TelegramGroup, case .creator = group.role {
++        return true
++    }
++    return myCopyProtectionEnabled && source.author?.id == accountPeerId
++}
++
 +private func ghostBaseResolveProtectedForwards(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[EnqueueMessage]?, NoError> {
 +    let enabled = (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true
 +    let chatForward = (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true
@@ -47138,15 +47181,11 @@ index 3c5082c..65e1da6 100644
 +            let sourceChannel = actualPeer as? TelegramChannel
 +            let channelRestricted = sourceChannel.map { $0.flags.contains(.isScam) || $0.flags.contains(.isFake) } ?? false
 +            let hideNames = attributes.compactMap { $0 as? ForwardOptionsMessageAttribute }.last?.hideNames == true
-+            let ownsSource: Bool
-+            if let sourceChannel {
-+                ownsSource = sourceChannel.flags.contains(.isCreator)
-+            } else if let group = actualPeer as? TelegramGroup, case .creator = group.role {
-+                ownsSource = true
-+            } else {
-+                ownsSource = cached?.flags.contains(.myCopyProtectionEnabled) == true && source.author?.id == account.peerId
-+            }
-+            let mayUseProtectedCopy = !hideNames || (ownsSource && !channelRestricted && cached?.flags.contains(.copyProtectionEnabled) != true)
++            let mayUseProtectedCopy = !hideNames || jerkgramCanRemoveProtectedForwardAttribution(
++                source: source, sourcePeer: actualPeer, accountPeerId: account.peerId,
++                copyProtectionEnabled: cached?.flags.contains(.copyProtectionEnabled) == true,
++                myCopyProtectionEnabled: cached?.flags.contains(.myCopyProtectionEnabled) == true
++            )
 +            let protected = mayUseProtectedCopy && ghostBaseProtectedForwardEnabled(enabled: enabled, chatForward: chatForward,
 +                messageProtected: source.isCopyProtected(), peerProtected: actualPeer?.isCopyProtectionEnabled == true,
 +                dmProtected: dmProtected, myDmProtected: false, channelRestricted: channelRestricted)
@@ -47207,7 +47246,7 @@ index 3c5082c..65e1da6 100644
  public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<Void, NoError> {
      return account.postbox.transaction { transaction -> Void in
          var removeMessageIds: [MessageId] = []
-@@ -915,6 +2616,10 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
+@@ -915,6 +2623,10 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
  }
  
  func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
@@ -58214,7 +58253,7 @@ index a01f2ab..5085a4c 100644
                      let inline = shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions)
                      wantsReactionsOutside = hasReactions && !inline
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
-index a0baaec..80af945 100644
+index a0baaec..cb44801 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
 @@ -187,9 +187,20 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
@@ -58245,7 +58284,7 @@ index a0baaec..80af945 100644
 +        self.forwardWithoutAuthorButton = GlassButtonView()
 +        self.forwardWithoutAuthorButton.icon = "Chat/Input/Accessory Panels/MessageSelectionForward"
 +        self.forwardWithoutAuthorButton.isAccessibilityElement = true
-+        self.forwardWithoutAuthorButton.accessibilityLabel = "Переслать без автора"
++        self.forwardWithoutAuthorButton.accessibilityLabel = strings.jerkgram.forwardWithoutAuthor
 +        
          self.shareButton = GlassButtonView()
          self.shareButton.icon = "Chat/Input/Accessory Panels/MessageSelectionAction"
@@ -58288,7 +58327,7 @@ index a0baaec..80af945 100644
          self.tagButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
          self.tagEditButton.button.addTarget(self, action: #selector(self.tagButtonPressed), for: .touchUpInside)
      }
-@@ -274,8 +301,15 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -274,8 +301,18 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
          self.canDeleteMessagesDisposable.dispose()
      }
      
@@ -58299,12 +58338,15 @@ index a0baaec..80af945 100644
 +    }
 +
      private func updateActions() {
++        self.actions = nil
++        self.forwardButton.isImplicitlyDisabled = true
++        self.forwardWithoutAuthorButton.isImplicitlyDisabled = true
          self.forwardButton.isEnabled = self.selectedMessages.count != 0
 +        self.forwardWithoutAuthorButton.isEnabled = self.selectedMessages.count != 0
          
          if self.selectedMessages.isEmpty {
              self.actions = nil
-@@ -314,9 +348,37 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -314,9 +351,34 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
          if let _ = self.presentationInterfaceState?.renderedPeer?.peer as? TelegramSecretChat {
              return
          }
@@ -58328,10 +58370,7 @@ index a0baaec..80af945 100644
 +            return
 +        }
 +        if let actions = self.actions, actions.isCopyProtected && !actions.options.contains(.forward) {
-+            self.interfaceInteraction?.displayCopyProtectionTip(
-+                self.forwardWithoutAuthorButton,
-+                false
-+            )
++            self.interfaceInteraction?.displayCopyProtectionTip(self.forwardWithoutAuthorButton, false)
 +        } else if !self.forwardWithoutAuthorButton.isImplicitlyDisabled {
 +            self.interfaceInteraction?.updateForwardOptionsState { _ in
 +                ChatInterfaceForwardOptionsState(
@@ -58352,11 +58391,16 @@ index a0baaec..80af945 100644
              self.interfaceInteraction?.displayCopyProtectionTip(self.shareButton, true)
          } else if !self.shareButton.isImplicitlyDisabled {
              self.interfaceInteraction?.shareSelectedMessages()
-@@ -471,13 +533,14 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -471,13 +533,19 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
              self.deleteButton.isEnabled = false
              self.reportButton.isEnabled = false
              self.forwardButton.isImplicitlyDisabled = !actions.options.contains(.forward)
-+            self.forwardWithoutAuthorButton.isImplicitlyDisabled = !actions.options.contains(.forward)
++            let forwardWithoutAuthorKey = "jerkgram.Messages.ForwardWithoutAuthor"
++            let scopedKey = self.context.map { "jerkgram.account.\($0.account.peerId.toInt64()).setting.\(forwardWithoutAuthorKey)" }
++            let defaults = UserDefaults.standard
++            let anonymousForwardEnabled = scopedKey.flatMap { defaults.object(forKey: $0) as? Bool }
++                ?? (defaults.object(forKey: forwardWithoutAuthorKey) as? Bool) ?? true
++            self.forwardWithoutAuthorButton.isImplicitlyDisabled = !anonymousForwardEnabled || !actions.options.contains(.forwardWithoutAuthor)
              
              if self.peerMedia {
                  self.deleteButton.isEnabled = !actions.options.intersection([.deleteLocally, .deleteGlobally]).isEmpty
@@ -58368,7 +58412,7 @@ index a0baaec..80af945 100644
              self.reportButton.isEnabled = !actions.options.intersection([.report]).isEmpty
              
              if self.peerMedia {
-@@ -505,6 +568,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -505,6 +573,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
              self.reportButton.isEnabled = false
              self.reportButton.isHidden = true
              self.forwardButton.isImplicitlyDisabled = true
@@ -58376,7 +58420,7 @@ index a0baaec..80af945 100644
              self.shareButton.isImplicitlyDisabled = true
              self.tagButton.isHidden = true
              self.tagEditButton.isHidden = true
-@@ -532,19 +596,21 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -532,19 +601,21 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
              tagButton = self.tagEditButton
          }
          
@@ -58399,7 +58443,7 @@ index a0baaec..80af945 100644
                      self.forwardButton
                  ]
              }
-@@ -555,6 +621,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -555,6 +626,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
                      self.reportButton,
                      tagButton,
                      self.shareButton,
@@ -58407,7 +58451,7 @@ index a0baaec..80af945 100644
                      self.forwardButton
                  ]
              } else {
-@@ -562,6 +629,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -562,6 +634,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
                      self.deleteButton,
                      self.reportButton,
                      self.shareButton,
@@ -58415,7 +58459,7 @@ index a0baaec..80af945 100644
                      self.forwardButton
                  ]
              }
-@@ -572,6 +640,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -572,6 +645,7 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
                      self.reportButton,
                      tagButton,
                      self.shareButton,
@@ -58423,7 +58467,7 @@ index a0baaec..80af945 100644
                      self.forwardButton
                  ]
              } else {
-@@ -579,11 +648,19 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -579,11 +653,19 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
                      self.deleteButton,
                      self.reportButton,
                      self.shareButton,
@@ -59512,7 +59556,7 @@ index 5f93cd3..e1ec8e7 100644
          preconditionFailure()
      }
 diff --git a/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift b/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
-index 6a4bec2..e033761 100644
+index 6a4bec2..d96f5cd 100644
 --- a/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
 +++ b/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
 @@ -43,6 +43,7 @@ private func renderLastAnimationFrame(path: String, size: CGSize) -> UIImage? {
@@ -59627,7 +59671,22 @@ index 6a4bec2..e033761 100644
                  }
              }
              
-@@ -1818,7 +1871,7 @@ public final class GiftItemComponent: Component {
+@@ -1588,7 +1641,13 @@ public final class GiftItemComponent: Component {
+                 // coloured glass button. A plain gift: the card's colour, lightly.
+                 let tint: UIColor
+                 if let backgroundColor, let secondBackgroundColor {
+-                    tint = secondBackgroundColor.mixedWith(backgroundColor, alpha: 0.35).withAlphaComponent(0.85)
++                    let opacity: CGFloat
++                    if case .ghostBase = component.style {
++                        opacity = GhostBaseGlassStyle.usesReducedEffects ? 0.86 : 0.54
++                    } else {
++                        opacity = 0.85
++                    }
++                    tint = secondBackgroundColor.mixedWith(backgroundColor, alpha: 0.35).withAlphaComponent(opacity)
+                 } else {
+                     tint = component.theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.5)
+                 }
+@@ -1818,7 +1877,7 @@ public final class GiftItemComponent: Component {
                  
                  var cornerRadius: CGFloat
                  switch component.style {
@@ -62129,6 +62188,54 @@ index 0abed92..d1f586f 100644
              pane.pane.update(size: paneFrame.size, topInset: effectiveTabsHeight + topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: true, transition: paneTransition)
          }
          
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoSelectionPanelNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoSelectionPanelNode.swift
+index 584f93d..d950b08 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoSelectionPanelNode.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoSelectionPanelNode.swift
+@@ -14,7 +14,6 @@ public final class PeerInfoSelectionPanelNode: ASDisplayNode {
+     
+     private let deleteMessages: () -> Void
+     private let shareMessages: () -> Void
+-    private let forwardMessages: () -> Void
+     private let reportMessages: () -> Void
+     private let displayCopyProtectionTip: (UIView, Bool) -> Void
+     
+@@ -26,12 +25,11 @@ public final class PeerInfoSelectionPanelNode: ASDisplayNode {
+         return self.selectionPanel.viewForOverlayContent
+     }
+     
+-    public init(context: AccountContext, presentationData: PresentationData, peerId: EnginePeer.Id, deleteMessages: @escaping () -> Void, shareMessages: @escaping () -> Void, forwardMessages: @escaping () -> Void, reportMessages: @escaping () -> Void, displayCopyProtectionTip: @escaping (UIView, Bool) -> Void) {
++    public init(context: AccountContext, presentationData: PresentationData, peerId: EnginePeer.Id, deleteMessages: @escaping () -> Void, shareMessages: @escaping () -> Void, forwardMessages: @escaping (ChatInterfaceForwardOptionsState) -> Void, reportMessages: @escaping () -> Void, displayCopyProtectionTip: @escaping (UIView, Bool) -> Void) {
+         self.context = context
+         self.peerId = peerId
+         self.deleteMessages = deleteMessages
+         self.shareMessages = shareMessages
+-        self.forwardMessages = forwardMessages
+         self.reportMessages = reportMessages
+         self.displayCopyProtectionTip = displayCopyProtectionTip
+         
+@@ -43,6 +41,7 @@ public final class PeerInfoSelectionPanelNode: ASDisplayNode {
+         self.selectionPanel = ChatMessageSelectionInputPanelNode(theme: presentationData.theme, strings: presentationData.strings, peerMedia: true)
+         self.selectionPanel.context = context
+         
++        var forwardOptions = ChatInterfaceForwardOptionsState(hideNames: false, hideCaptions: false, unhideNamesOnCaptionChange: false)
+         let interfaceInteraction = ChatPanelInterfaceInteraction(setupReplyMessage: { _, _, _ in
+         }, setupEditMessage: { _, _ in
+         }, beginMessageSelection: { _, _ in
+@@ -56,10 +55,11 @@ public final class PeerInfoSelectionPanelNode: ASDisplayNode {
+         }, deleteMessages: { _, _, f in
+             f(.default)
+         }, forwardSelectedMessages: {
+-            forwardMessages()
++            forwardMessages(forwardOptions)
+         }, forwardCurrentForwardMessages: {
+         }, forwardMessages: { _ in
+-        }, updateForwardOptionsState: { _ in
++        }, updateForwardOptionsState: { update in
++            forwardOptions = update(forwardOptions)
+         }, presentForwardOptions: { _ in
+         }, presentReplyOptions: { _ in
+         }, presentLinkOptions: { _ in
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
 index 422acfb..21984ad 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
@@ -65112,7 +65219,7 @@ index 7dcf0dc..6c995ca 100644
      for section in InfoSection.allCases {
          if let sectionItems = items[section], !sectionItems.isEmpty {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-index 939eafa..7901583 100644
+index 939eafa..2e23993 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 @@ -156,6 +156,8 @@ enum PeerInfoMemberAction {
@@ -65294,28 +65401,22 @@ index 939eafa..7901583 100644
          
          self.paneContainerNode.parentController = controller
          
-@@ -910,9 +1036,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -910,9 +1036,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      })))
                  }
                  
 -                if message.isCopyProtected() || isCopyProtected {
 -                    
 -                } else if message.id.peerId.namespace != Namespaces.Peer.SecretChat && message.minAutoremoveOrClearTimeout == nil {
-+                if actions.options.contains(.forward) && !actions.isCopyProtected
-+                    && !message.isCopyProtected() && !isCopyProtected && !message.containsSecretMedia
-+                    && message.id.peerId.namespace != Namespaces.Peer.SecretChat
-+                    && message.minAutoremoveOrClearTimeout == nil {
++                if strongSelf.jerkgramCanForwardFromProfile(message: message, actions: actions, isScreenCopyProtected: isCopyProtected) {
                      items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Conversation_ContextMenuForward, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { c, _ in
                          c?.dismiss(completion: {
                              if let strongSelf = self {
-@@ -920,6 +1047,16 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -920,6 +1044,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                              }
                          })
                      })))
-+                    if strongSelf.jerkgramProfileForwardWithoutAuthorEnabled,
-+                       !message.containsSecretMedia,
-+                       message.minAutoremoveOrClearTimeout == nil,
-+                       !message.media.contains(where: { $0 is TelegramMediaPaidContent || $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
++                    if strongSelf.jerkgramProfileForwardWithoutAuthorEnabled && actions.options.contains(.forwardWithoutAuthor) {
 +                        items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.jerkgram.forwardWithoutAuthor, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { c, _ in
 +                            c?.dismiss(completion: {
 +                                self?.forwardMessages(messageIds: [message.id], options: ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false))
@@ -65325,27 +65426,22 @@ index 939eafa..7901583 100644
                  }
                  if actions.options.contains(.deleteLocally) || actions.options.contains(.deleteGlobally) {
                      let context = strongSelf.context
-@@ -1035,9 +1172,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -1035,9 +1166,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                              })
                          })))
                          
 -                        if message.isCopyProtected() || isCopyProtected || message.containsSecretMedia {
 -                            
 -                        } else if message.id.peerId.namespace != Namespaces.Peer.SecretChat {
-+                        if actions.options.contains(.forward) && !actions.isCopyProtected
-+                            && !message.isCopyProtected() && !isCopyProtected && !message.containsSecretMedia
-+                            && message.id.peerId.namespace != Namespaces.Peer.SecretChat {
++                        if strongSelf.jerkgramCanForwardFromProfile(message: message, actions: actions, isScreenCopyProtected: isCopyProtected) {
                              items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuForward, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { c, f in
                                  c?.dismiss(completion: {
                                      if let strongSelf = self {
-@@ -1045,6 +1182,16 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -1045,6 +1174,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                                      }
                                  })
                              })))
-+                            if strongSelf.jerkgramProfileForwardWithoutAuthorEnabled,
-+                               !message.containsSecretMedia,
-+                               message.minAutoremoveOrClearTimeout == nil,
-+                               !message.media.contains(where: { $0 is TelegramMediaPaidContent || $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
++                            if strongSelf.jerkgramProfileForwardWithoutAuthorEnabled && actions.options.contains(.forwardWithoutAuthor) {
 +                                items.append(.action(ContextMenuActionItem(text: strings.jerkgram.forwardWithoutAuthor, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { c, _ in
 +                                    c?.dismiss(completion: {
 +                                        self?.forwardMessages(messageIds: [message.id], options: ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false))
@@ -65355,7 +65451,7 @@ index 939eafa..7901583 100644
                          }
                          
                          if actions.options.contains(.deleteLocally) || actions.options.contains(.deleteGlobally) {
-@@ -1384,6 +1531,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -1384,6 +1520,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          })
          
          self.backgroundColor = self.presentationData.theme.list.blocksBackgroundColor
@@ -65368,7 +65464,7 @@ index 939eafa..7901583 100644
          
          self.scrollNode.view.showsVerticalScrollIndicator = false
          if #available(iOS 11.0, *) {
-@@ -2331,9 +2484,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2331,9 +2473,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                          areCustomEmojiEnabled: true,
                          chatPeerId: strongSelf.context.account.peerId,
                          selectedItems: selectedItems,
@@ -65381,7 +65477,7 @@ index 939eafa..7901583 100644
                      destinationItemView: { [weak sourceView] in
                          return sourceView
                      }
-@@ -2370,10 +2525,43 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2370,10 +2514,43 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  previousTimestamp = currentTimestamp
                  
                  let premiumConfiguration = PremiumConfiguration.with(appConfiguration: strongSelf.context.currentAppConfiguration.with { $0 })
@@ -65426,7 +65522,7 @@ index 939eafa..7901583 100644
                  let source: Signal<PremiumSource, NoError>
                  if let peerStatus = peerStatus {
                      source = emojiStatusFileAndPack
-@@ -2590,9 +2778,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2590,9 +2767,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              reactionSourceMessage = .single(nil)
          }
  
@@ -65453,7 +65549,7 @@ index 939eafa..7901583 100644
              self.forceIsContactPromise.get(),
              reactionSourceMessage
          ).startStrict(next: { [weak self] data, forceIsContact, reactionSourceMessage in
-@@ -2864,6 +3068,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2864,6 +3057,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
      private var didPreloadShareTheme = false
  
      private func updateData(_ data: PeerInfoScreenData) {
@@ -65462,7 +65558,7 @@ index 939eafa..7901583 100644
          let previousData = self.data
          if !self.didPreloadShareTheme, let peer = data.peer, peer.id != self.context.account.peerId, let addressName = peer.addressName, !addressName.isEmpty {
              self.didPreloadShareTheme = true
-@@ -2881,6 +3087,24 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2881,6 +3076,24 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              }
          }
          self.data = data
@@ -65487,7 +65583,7 @@ index 939eafa..7901583 100644
          if previousData?.members?.membersContext !== data.members?.membersContext {
              if let peer = data.peer, let _ = data.members {
                  self.groupMembersSearchContext = GroupMembersSearchContext(context: self.context, peerId: peer.id)
-@@ -3020,7 +3244,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -3020,7 +3233,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              }
          }
          
@@ -65496,7 +65592,7 @@ index 939eafa..7901583 100644
      }
      
      func scrollToTop() {
-@@ -4133,7 +4357,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -4133,7 +4346,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              return
          }
          if self.peerId == self.context.account.peerId {
@@ -65505,7 +65601,7 @@ index 939eafa..7901583 100644
          } else if case .channel = self.data?.peer {
              controller.push(ChannelAppearanceScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, peerId: self.peerId, boostStatus: self.boostStatus))
          }
-@@ -5658,7 +5882,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5658,7 +5871,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
  
      func updatePresentationData(_ presentationData: PresentationData) {
          self.presentationData = presentationData
@@ -65516,7 +65612,7 @@ index 939eafa..7901583 100644
          self.updateBackgroundColor()
      
          
-@@ -5699,7 +5925,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5699,7 +5914,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              self.layoutHeldDuringExpansion = (layout, navigationHeight)
              return
          }
@@ -65542,7 +65638,7 @@ index 939eafa..7901583 100644
          
          self.headerNode.customNavigationContentNode = self.paneContainerNode.currentPane?.node.navigationContentNode
          
-@@ -5732,7 +5976,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5732,7 +5965,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              let edgeEffectHeight: CGFloat = layout.intrinsicInsets.bottom
              let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: layout.size.height - edgeEffectHeight), size: CGSize(width: layout.size.width, height: edgeEffectHeight))
              transition.updateFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
@@ -65565,7 +65661,7 @@ index 939eafa..7901583 100644
          }
          
          let sectionSpacing: CGFloat = 24.0
-@@ -5743,7 +6001,15 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5743,7 +5990,15 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          let headerInset = sideInsets.base
          
          let _ = self.updateNavigationButtonSets(layout: layout)
@@ -65581,7 +65677,7 @@ index 939eafa..7901583 100644
          
          let headerFrame = CGRect(origin: CGPoint(x: 0.0, y: contentHeight), size: CGSize(width: layout.size.width, height: layout.size.height))
          if additive {
-@@ -5757,11 +6023,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5757,11 +6012,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          
          var validRegularSections: [AnyHashable] = []
          if !self.isMediaOnly {
@@ -65596,7 +65692,7 @@ index 939eafa..7901583 100644
              
              contentHeight += headerHeight
              if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {
-@@ -5779,11 +6047,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5779,11 +6036,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  if let current = self.regularSections[sectionId] {
                      sectionNode = current
                  } else {
@@ -65610,7 +65706,7 @@ index 939eafa..7901583 100644
                  
                  let fadesIn = wasAdded && transition.isAnimated && (self.isSettings || self.isMyProfile || sectionId == AnyHashable(InfoSection.agentProviders)) && !self.state.isEditing
                  if fadesIn {
-@@ -5797,7 +6066,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5797,7 +6055,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                          contentHeight -= 16.0
                      }
                  }
@@ -65620,7 +65716,7 @@ index 939eafa..7901583 100644
                  let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                  if fadesIn {
                      sectionNode.frame = sectionFrame
-@@ -5810,11 +6080,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5810,11 +6069,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  if !fadesIn {
                      transition.updateAlpha(node: sectionNode, alpha: self.state.isEditing ? 0.0 : self.underHeaderContentsAlpha)
                  }
@@ -65634,7 +65730,7 @@ index 939eafa..7901583 100644
              var removeRegularSections: [AnyHashable] = []
              for (sectionId, _) in self.regularSections {
                  if !validRegularSections.contains(sectionId) {
-@@ -5837,8 +6109,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5837,8 +6098,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  }
              }
              
@@ -65645,7 +65741,7 @@ index 939eafa..7901583 100644
  
              for (sectionId, sectionItems) in editItems {
                  var insets = UIEdgeInsets()
-@@ -5853,13 +6126,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5853,13 +6115,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      sectionNode = current
                  } else {
                      wasAdded = true
@@ -65662,7 +65758,7 @@ index 939eafa..7901583 100644
                  let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                  
                  if wasAdded {
-@@ -5873,11 +6147,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5873,11 +6136,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      }
                      transition.updateAlpha(node: sectionNode, alpha: self.state.isEditing ? 1.0 : 0.0)
                  }
@@ -65676,7 +65772,7 @@ index 939eafa..7901583 100644
              var removeEditingSections: [AnyHashable] = []
              for (sectionId, _) in self.editingSections {
                  if !validEditingSections.contains(sectionId) {
-@@ -5889,8 +6165,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5889,8 +6154,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      sectionNode.removeFromSupernode()
                  }
              }
@@ -65689,7 +65785,21 @@ index 939eafa..7901583 100644
          let paneContainerSize = CGSize(width: layout.size.width, height: layout.size.height - navigationHeight)
          var restoreContentOffset: CGPoint?
          if additive {
-@@ -6108,6 +6388,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5949,11 +6218,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+                             }).map({ $0._asMessage() })), shareAsLink: false)
+                         }
+                     })
+-                }, forwardMessages: { [weak self] in
++                }, forwardMessages: { [weak self] options in
+                     guard let strongSelf = self, strongSelf.peerId.namespace != Namespaces.Peer.SecretChat else {
+                         return
+                     }
+-                    strongSelf.forwardMessages(messageIds: nil)
++                    strongSelf.forwardMessages(messageIds: nil, options: options)
+                 }, reportMessages: { [weak self] in
+                     guard let strongSelf = self, let messageIds = strongSelf.state.selectedMessageIds, !messageIds.isEmpty else {
+                         return
+@@ -6108,6 +6377,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
      }
      
      private func updateBackgroundColor() {
@@ -65700,7 +65810,7 @@ index 939eafa..7901583 100644
          let color: UIColor
          if self.paneContainerNode.currentPaneKey == .gifts {
              color = self.presentationData.theme.list.blocksBackgroundColor
-@@ -6121,12 +6405,22 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6121,12 +6394,22 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          self.backgroundColor = color
      }
          
@@ -65723,7 +65833,7 @@ index 939eafa..7901583 100644
          let offsetY = self.scrollNode.view.contentOffset.y
          
          if self.isSettings, !(self.controller?.movingInHierarchy == true) {
-@@ -6162,7 +6456,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6162,7 +6445,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  let sideInsets = peerInfoSideInsets(layout: layout)
                  let headerInset = sideInsets.base
  
@@ -65733,7 +65843,7 @@ index 939eafa..7901583 100644
              }
              
              let paneAreaExpansionDistance: CGFloat = 32.0
-@@ -6198,10 +6494,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6198,10 +6483,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              // iPhone Duo: the panes and tabs stay out of the side strip; the container stays full width.
              let paneSideInsets = peerInfoSideInsets(layout: layout)
              self.paneContainerNode.stripInsets = (paneSideInsets.stripLeft, paneSideInsets.stripRight)
@@ -65746,7 +65856,7 @@ index 939eafa..7901583 100644
            
              // iPhone Duo unfolded portrait: the search field ends left of the status island.
              let navigationButtonsWidth = layout.size.width - layout.safeInsets.left - layout.safeInsets.right - layout.navigationBarTrailingButtonsInset
-@@ -6617,6 +6915,8 @@ public enum PeerInfoSwitchToGiftsTarget {
+@@ -6617,6 +6904,8 @@ public enum PeerInfoSwitchToGiftsTarget {
  }
  
  public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortcutResponder {
@@ -65755,7 +65865,7 @@ index 939eafa..7901583 100644
      let context: AccountContext
      let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?
      public let peerId: EnginePeer.Id
-@@ -6796,8 +7096,15 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -6796,8 +7085,15 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
          ))
          
          self._hasGlassStyle = true
@@ -65773,7 +65883,7 @@ index 939eafa..7901583 100644
          if isSettings || isMyProfile {
              let activeSessionsContextAndCountSignal = deferred { () -> Signal<(ActiveSessionsContext, Int, WebSessionsContext)?, NoError> in
                  let activeSessionsContext = context.engine.privacy.activeSessions()
-@@ -7069,6 +7376,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7069,6 +7365,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                  
                  if previousTheme !== presentationData.theme || previousStrings !== presentationData.strings {
                      strongSelf.controllerNode.updatePresentationData(strongSelf.presentationData)
@@ -65783,7 +65893,7 @@ index 939eafa..7901583 100644
                      
                      if strongSelf.navigationItem.backBarButtonItem != nil {
                          strongSelf.navigationItem.backBarButtonItem = UIBarButtonItem(title: strongSelf.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
-@@ -7211,8 +7521,20 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7211,8 +7510,20 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
          super.present(controller, in: context, with: arguments, blockInteraction: blockInteraction, completion: completion)
      }
      
@@ -65804,7 +65914,7 @@ index 939eafa..7901583 100644
          
          if self.resetsHeaderExpansionOnDisappear {
              self.resetsHeaderExpansionOnDisappear = false
-@@ -7224,6 +7546,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7224,6 +7535,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
      
      override public func viewWillDisappear(_ animated: Bool) {
          super.viewWillDisappear(animated)
@@ -65812,7 +65922,7 @@ index 939eafa..7901583 100644
  
          self.controllerNode.logoutConfirmationDisposable.set(nil)
          
-@@ -7304,6 +7627,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7304,6 +7616,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
      
      override public func viewDidAppear(_ animated: Bool) {
          super.viewDidAppear(animated)
@@ -65820,7 +65930,7 @@ index 939eafa..7901583 100644
          
          DispatchQueue.main.async { [weak self] in
              self?.didAppear = true
-@@ -7543,6 +7867,213 @@ func getUserPeer(engine: TelegramEngine, peerId: EnginePeer.Id) -> Signal<Engine
+@@ -7543,6 +7856,213 @@ func getUserPeer(engine: TelegramEngine, peerId: EnginePeer.Id) -> Signal<Engine
      }
  }
  
@@ -66147,19 +66257,34 @@ index 7a821b3..c1937f8 100644
          transition.updateFrame(node: self.bottomSeparatorNode, frame: CGRect(origin: CGPoint(x: 0.0, y: contentWithBackgroundHeight), size: CGSize(width: width, height: UIScreenPixel)))
          
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenMessageActions.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenMessageActions.swift
-index 3607fc3..3183e41 100644
+index 3607fc3..5e80d4b 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenMessageActions.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenMessageActions.swift
-@@ -72,7 +72,7 @@ extension PeerInfoScreenNode {
+@@ -72,9 +72,21 @@ extension PeerInfoScreenNode {
          }
      }
      
 -    func forwardMessages(messageIds: Set<EngineMessage.Id>?) {
++    func jerkgramCanForwardFromProfile(message: EngineRawMessage, actions: ChatAvailableMessageActions, isScreenCopyProtected: Bool) -> Bool {
++        guard actions.options.contains(.forward), message.id.peerId.namespace != Namespaces.Peer.SecretChat,
++              !message.containsSecretMedia, message.minAutoremoveOrClearTimeout == nil,
++              !message.media.contains(where: { $0 is TelegramMediaPaidContent || $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) else {
++            return false
++        }
++        let sourceProtected = actions.isCopyProtected || message.isCopyProtected() || isScreenCopyProtected
++            || message.peers[message.id.peerId]?.isCopyProtectionEnabled == true
++        return !sourceProtected || (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true)
++            && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true))
++    }
++
 +    func forwardMessages(messageIds: Set<EngineMessage.Id>?, options: ChatInterfaceForwardOptionsState? = nil) {
          if let messageIds = messageIds ?? self.state.selectedMessageIds, !messageIds.isEmpty {
-             let peerSelectionController = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, filter: [.onlyWriteable, .excludeDisabled, .displaySearchPeerDetails, .displayChatListRows], hasFilters: true, multipleSelection: true, selectForumThreads: true))
+-            let peerSelectionController = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, filter: [.onlyWriteable, .excludeDisabled, .displaySearchPeerDetails, .displayChatListRows], hasFilters: true, multipleSelection: true, selectForumThreads: true))
++            let peerSelectionController = self.context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, filter: [.onlyWriteable, .excludeDisabled, .displaySearchPeerDetails, .displayChatListRows], hasFilters: true, multipleSelection: true, forwardedMessageIds: options == nil ? [] : Array(messageIds), selectForumThreads: true))
              peerSelectionController.multiplePeersSelected = { [weak self, weak peerSelectionController] peers, peerMap, messageText, mode, forwardOptions, _ in
-@@ -97,7 +97,7 @@ extension PeerInfoScreenNode {
+                 guard let strongSelf = self, let strongController = peerSelectionController else {
+                     return
+@@ -97,7 +109,7 @@ extension PeerInfoScreenNode {
                  }
                  
                  var attributes: [EngineMessage.Attribute] = []
@@ -66168,7 +66293,7 @@ index 3607fc3..3183e41 100644
                  
                  result.append(contentsOf: messageIds.map { messageId -> EnqueueMessage in
                      return .forward(source: messageId, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
-@@ -210,7 +210,7 @@ extension PeerInfoScreenNode {
+@@ -210,7 +222,7 @@ extension PeerInfoScreenNode {
                          strongSelf.performNavigationButtonAction?(.selectionDone, nil, nil)
                          
                          let _ = (enqueueMessages(account: strongSelf.context.account, peerId: peerId, messages: messageIds.map { id -> EnqueueMessage in
@@ -66177,7 +66302,7 @@ index 3607fc3..3183e41 100644
                          })
                          |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
                              if let strongSelf = self {
-@@ -237,7 +237,7 @@ extension PeerInfoScreenNode {
+@@ -237,7 +249,7 @@ extension PeerInfoScreenNode {
                          }
                      } else {
                          let _ = (ChatInterfaceState.update(engine: strongSelf.context.engine, peerId: peerId, threadId: threadId, { currentState in
@@ -66855,36 +66980,44 @@ index a454034..4757222 100644
      case delete
      /// "Delete for <name>": the user the messages are with.
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMessageMenus.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMessageMenus.swift
-index 4f04958..e765090 100644
+index 4f04958..db7c298 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMessageMenus.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMessageMenus.swift
-@@ -33,8 +33,10 @@ public struct ProfileMessageMenuInput: Equatable {
+@@ -33,8 +33,11 @@ public struct ProfileMessageMenuInput: Equatable {
      public var deleteNaming: ProfileDeleteNaming?
      /// The in-profile search is open: a list row offers no Select.
      public var isSearching: Bool
 +    public var canForward: Bool
++    public var canForwardProtected: Bool
 +    public var canForwardWithoutAuthor: Bool
  
 -    public init(message: ProfileMessageRef, style: ProfileMessageMenuStyle, linkForCopying: String?, isCopyProtected: Bool, isSecretChat: Bool, hasAutoremoveTimeout: Bool, containsSecretMedia: Bool, canDeleteGlobally: Bool, canDeleteLocally: Bool, deleteNaming: ProfileDeleteNaming?, isSearching: Bool) {
-+    public init(message: ProfileMessageRef, style: ProfileMessageMenuStyle, linkForCopying: String?, isCopyProtected: Bool, isSecretChat: Bool, hasAutoremoveTimeout: Bool, containsSecretMedia: Bool, canDeleteGlobally: Bool, canDeleteLocally: Bool, deleteNaming: ProfileDeleteNaming?, isSearching: Bool, canForward: Bool = true, canForwardWithoutAuthor: Bool = false) {
++    public init(message: ProfileMessageRef, style: ProfileMessageMenuStyle, linkForCopying: String?, isCopyProtected: Bool, isSecretChat: Bool, hasAutoremoveTimeout: Bool, containsSecretMedia: Bool, canDeleteGlobally: Bool, canDeleteLocally: Bool, deleteNaming: ProfileDeleteNaming?, isSearching: Bool, canForward: Bool = true, canForwardProtected: Bool = false, canForwardWithoutAuthor: Bool = false) {
          self.message = message
          self.style = style
          self.linkForCopying = linkForCopying
-@@ -46,6 +48,8 @@ public struct ProfileMessageMenuInput: Equatable {
+@@ -46,6 +49,9 @@ public struct ProfileMessageMenuInput: Equatable {
          self.canDeleteLocally = canDeleteLocally
          self.deleteNaming = deleteNaming
          self.isSearching = isSearching
 +        self.canForward = canForward
++        self.canForwardProtected = canForwardProtected
 +        self.canForwardWithoutAuthor = canForwardWithoutAuthor
      }
  }
  
-@@ -67,8 +71,11 @@ public func profileMessageMenu(_ input: ProfileMessageMenuInput) -> [ProfileMenu
+@@ -63,12 +69,15 @@ public func profileMessageMenu(_ input: ProfileMessageMenuInput) -> [ProfileMenu
+         if let link = input.linkForCopying {
+             entries.append(.item(ProfileMenuItem(kind: .copyLink, action: .copyLink(link))))
+         }
+-        canForward = !input.isCopyProtected && !input.isSecretChat && !input.hasAutoremoveTimeout
++        canForward = !input.isSecretChat && !input.hasAutoremoveTimeout
      case .gridPreview:
-         canForward = !input.isCopyProtected && !input.containsSecretMedia && !input.isSecretChat
+-        canForward = !input.isCopyProtected && !input.containsSecretMedia && !input.isSecretChat
++        canForward = !input.containsSecretMedia && !input.isSecretChat
      }
 -    if canForward {
-+    if canForward && input.canForward {
++    if canForward && input.canForward && (!input.isCopyProtected || input.canForwardProtected) {
          entries.append(.item(ProfileMenuItem(kind: .forward, action: .forwardMessages([message]))))
 +        if input.canForwardWithoutAuthor {
 +            entries.append(.item(ProfileMenuItem(kind: .forwardWithoutAuthor, action: .forwardMessagesWithoutAuthor([message]))))
@@ -66893,10 +67026,10 @@ index 4f04958..e765090 100644
  
      let deleteOptions = input.deleteNaming.flatMap { naming in
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Tests/ProfileMessageMenusTests.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Tests/ProfileMessageMenusTests.swift
-index 843b40a..6d82722 100644
+index 843b40a..6a430b5 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Tests/ProfileMessageMenusTests.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Tests/ProfileMessageMenusTests.swift
-@@ -65,6 +65,20 @@ final class ProfileMessageMenusTests: XCTestCase {
+@@ -65,6 +65,29 @@ final class ProfileMessageMenusTests: XCTestCase {
          XCTAssertEqual(self.kinds(entries), [.viewInChat, .forward, .delete])
      }
  
@@ -66910,6 +67043,15 @@ index 843b40a..6d82722 100644
 +        XCTAssertNil(self.item(.forwardWithoutAuthor, in: profileMessageMenu(input)))
 +        input.canForward = true
 +        input.isCopyProtected = true
++        XCTAssertNil(self.item(.forward, in: profileMessageMenu(input)))
++        XCTAssertNil(self.item(.forwardWithoutAuthor, in: profileMessageMenu(input)))
++        input.canForwardProtected = true
++        input.canForwardWithoutAuthor = false
++        XCTAssertNotNil(self.item(.forward, in: profileMessageMenu(input)))
++        XCTAssertNil(self.item(.forwardWithoutAuthor, in: profileMessageMenu(input)))
++        input.canForwardWithoutAuthor = true
++        XCTAssertNotNil(self.item(.forwardWithoutAuthor, in: profileMessageMenu(input)))
++        input.isSecretChat = true
 +        XCTAssertNil(self.item(.forward, in: profileMessageMenu(input)))
 +        XCTAssertNil(self.item(.forwardWithoutAuthor, in: profileMessageMenu(input)))
 +    }
@@ -66937,6 +67079,18 @@ index 1028a87..9239b77 100644
          "//submodules/CalendarMessageScreen",
          "//submodules/ChatInterfaceState",
          "//submodules/ChatPresentationInterfaceState",
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileHeaderTapHandler.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileHeaderTapHandler.swift
+index 081ffcc..ac3577f 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileHeaderTapHandler.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileHeaderTapHandler.swift
+@@ -187,6 +187,7 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
+                         }
+                     }
+                 )
++                giftController.jerkgramSettingsScope = false
+                 environment.push(giftController)
+                 return
+             }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
 index 58fa87d..a5f8c16 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
@@ -66960,7 +67114,7 @@ index 58fa87d..a5f8c16 100644
          return ProfileMenuItemAppearance(text: strings.Conversation_ContextMenuForward, icon: contextIcon("Forward"), actsAfterDismissal: true)
      case .delete:
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
-index e0ea476..eda00de 100644
+index e0ea476..c33ac6a 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
 @@ -57,12 +57,18 @@ final class ProfileMessageActions: ProfileActionHandler {
@@ -66982,7 +67136,7 @@ index e0ea476..eda00de 100644
          case let .deleteMessages(messages, forEveryone):
              self.router?.perform(.selectionDone)
              let _ = self.context.engine.messages.deleteMessagesInteractively(messageIds: messages.map(\.messageId), type: forEveryone ? .forEveryone : .forLocalPeer).startStandalone()
-@@ -96,18 +102,28 @@ final class ProfileMessageActions: ProfileActionHandler {
+@@ -96,18 +102,31 @@ final class ProfileMessageActions: ProfileActionHandler {
          default:
              deleteNaming = .other
          }
@@ -66992,7 +67146,9 @@ index e0ea476..eda00de 100644
 +        let anonymousForwardEnabled = (defaults.object(forKey: scopedKey) as? Bool) ?? (defaults.object(forKey: key) as? Bool) ?? true
 +        let canForward = actions.options.contains(.forward) && rawMessage.minAutoremoveOrClearTimeout == nil
 +            && !rawMessage.media.contains(where: { $0 is TelegramMediaPaidContent || $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent })
-+        let canForwardWithoutAuthor = anonymousForwardEnabled && canForward
++        let canForwardWithoutAuthor = anonymousForwardEnabled && canForward && actions.options.contains(.forwardWithoutAuthor)
++        let canForwardProtected = ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true)
++            && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true)
 +        let isCopyProtected = actions.isCopyProtected || rawMessage.isCopyProtected() || isScreenCopyProtected || messagePeer?.isCopyProtectionEnabled == true
          return ProfileMessageMenuInput(
              message: ProfileMessageRef(message.id),
@@ -67009,11 +67165,12 @@ index e0ea476..eda00de 100644
 -            isSearching: self.environment.isSearching
 +            isSearching: self.environment.isSearching,
 +            canForward: canForward,
++            canForwardProtected: canForwardProtected,
 +            canForwardWithoutAuthor: canForwardWithoutAuthor
          )
      }
  
-@@ -309,12 +325,12 @@ final class ProfileMessageActions: ProfileActionHandler {
+@@ -309,12 +328,12 @@ final class ProfileMessageActions: ProfileActionHandler {
  
      /// Today's `forwardMessages`: the chat picker; several chats get the messages with the comment and a toast (the
      /// selection stays), Saved Messages gets them with a toast, and another chat opens with them attached.
@@ -67028,7 +67185,7 @@ index e0ea476..eda00de 100644
          peerSelectionController.multiplePeersSelected = { [weak self, weak peerSelectionController] peers, peerMap, messageText, _, forwardOptions, _ in
              guard let self, let peerSelectionController else {
                  return
-@@ -337,7 +353,7 @@ final class ProfileMessageActions: ProfileActionHandler {
+@@ -337,7 +356,7 @@ final class ProfileMessageActions: ProfileActionHandler {
              }
  
              var attributes: [EngineMessage.Attribute] = []
@@ -67037,7 +67194,7 @@ index e0ea476..eda00de 100644
              result.append(contentsOf: messageIds.map { messageId -> EnqueueMessage in
                  return .forward(source: messageId, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
              })
-@@ -408,7 +424,8 @@ final class ProfileMessageActions: ProfileActionHandler {
+@@ -408,7 +427,8 @@ final class ProfileMessageActions: ProfileActionHandler {
                  self.router?.perform(.selectionDone)
  
                  let _ = (enqueueMessages(account: context.account, peerId: peerId, messages: messageIds.map { id -> EnqueueMessage in
@@ -67047,7 +67204,7 @@ index e0ea476..eda00de 100644
                  })
                  |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
                      guard let self else {
-@@ -420,7 +437,8 @@ final class ProfileMessageActions: ProfileActionHandler {
+@@ -420,7 +440,8 @@ final class ProfileMessageActions: ProfileActionHandler {
                  peerSelectionController?.dismiss()
              } else {
                  let _ = (ChatInterfaceState.update(engine: context.engine, peerId: peerId, threadId: threadId, { currentState in
@@ -67086,6 +67243,28 @@ index 2f4d7fb..8e7c276 100644
          })
      }
  
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSelection.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSelection.swift
+index 566f1a5..ba03fd0 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSelection.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSelection.swift
+@@ -162,11 +162,15 @@ final class ProfileSelection: ProfileActionHandler {
+                 return
+             }
+             self.router?.perform(.shareMessages(self.selectedRefs))
+-        }, forwardMessages: { [weak self] in
++        }, forwardMessages: { [weak self] options in
+             guard let self, self.environment.chatPeerId.namespace != Namespaces.Peer.SecretChat else {
+                 return
+             }
+-            self.router?.perform(.forwardMessages(self.selectedRefs))
++            if options.hideNames {
++                self.router?.perform(.forwardMessagesWithoutAuthor(self.selectedRefs))
++            } else {
++                self.router?.perform(.forwardMessages(self.selectedRefs))
++            }
+         }, reportMessages: { [weak self] in
+             guard let self else {
+                 return
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
 index 7c29a49..6942b09 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
@@ -72958,7 +73137,7 @@ index 7fe0789..e02f7c1 100644
                      isPossibleIntroLoaded = .single(true)
                  }
 diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
-index 43adb0d..9b5e2c0 100644
+index 43adb0d..dde4c3f 100644
 --- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 +++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 @@ -1,4 +1,5 @@
@@ -72984,6 +73163,15 @@ index 43adb0d..9b5e2c0 100644
                              storeMessageTextInPasteboard(translation.text, entities: translation.entities)
                          } else {
                              storeMessageTextInPasteboard(message.text, entities: messageEntities)
+@@ -934,7 +936,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+         var messageActions = messageActions
+         if isEmbeddedMode {
+             messageActions = ChatAvailableMessageActions(
+-                options: messageActions.options.intersection([.deleteLocally, .deleteGlobally, .forward]),
++                options: messageActions.options.intersection([.deleteLocally, .deleteGlobally, .forward, .forwardWithoutAuthor]),
+                 banAuthor: nil,
+                 banAuthors: [],
+                 disableDelete: true,
 @@ -962,7 +964,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
      
      return dataSignal
@@ -73014,7 +73202,7 @@ index 43adb0d..9b5e2c0 100644
          var isPinnedMessages = false
          if case .pinnedMessages = chatPresentationInterfaceState.subject {
              isPinnedMessages = true
-@@ -1262,6 +1278,85 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1262,6 +1278,88 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
              })))
          }
          
@@ -73048,19 +73236,22 @@ index 43adb0d..9b5e2c0 100644
 +        // the whole visual message group hid this action when an unrelated
 +        // neighbour was expired or unsupported.
 +        let jerkgramForwardWithoutAuthorTargets = selectAll ? messages : [message]
-+        if ghostBaseForwardWithoutAuthor,
-+           !chatPresentationInterfaceState.copyProtectionEnabled,
-+           jerkgramForwardWithoutAuthorTargets.allSatisfy({ message in
++        let protectedContext = chatPresentationInterfaceState.copyProtectionEnabled || chatPresentationInterfaceState.myCopyProtectionEnabled
++            || jerkgramForwardWithoutAuthorTargets.contains(where: { $0.isCopyProtected() })
++        let canForwardWithoutAuthor = protectedContext
++            ? data.messageActions.options.contains(.forwardWithoutAuthor)
++            : jerkgramForwardWithoutAuthorTargets.allSatisfy({ message in
 +               message.id.peerId.namespace != Namespaces.Peer.SecretChat
 +               && !message.isCopyProtected()
 +               && !message.containsSecretMedia
++               && message.minAutoremoveOrClearTimeout == nil
 +               && !message.media.contains(where: {
 +                   $0 is TelegramMediaPaidContent
 +                   || $0 is TelegramMediaAction
 +                   || $0 is TelegramMediaExpiredContent
 +               })
-+           }) {
-+            // data.messageActions.options.contains(.forward) survived portable gate
++           })
++        if ghostBaseForwardWithoutAuthor && canForwardWithoutAuthor {
 +            actions.append(.action(ContextMenuActionItem(
 +                text: chatPresentationInterfaceState.strings.jerkgram.forwardWithoutAuthor,
 +                icon: { theme in
@@ -73100,7 +73291,7 @@ index 43adb0d..9b5e2c0 100644
          if data.messageActions.options.contains(.sendScheduledNow) {
              actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.ScheduledMessages_SendNow, icon: { theme in
                  return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Resend"), color: theme.actionSheet.primaryTextColor)
-@@ -1371,7 +1466,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1371,7 +1469,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
          if !messageText.isEmpty || richMessageMarkdown != nil || (resourceAvailable && isImage) || diceEmoji != nil {
              if !isExpired {
                  if !isPoll {
@@ -73110,7 +73301,7 @@ index 43adb0d..9b5e2c0 100644
                          actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
                              return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
                          }, action: { _, f in
-@@ -1414,7 +1510,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1414,7 +1513,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                                          }
                                          if controllerInteraction.summarizedMessageIds.contains(message.id), let attribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, let summary = attribute.summaryForLang(translateToLang) {
                                              storeMessageTextInPasteboard(summary.text, entities: summary.entities)
@@ -73119,7 +73310,7 @@ index 43adb0d..9b5e2c0 100644
                                              storeMessageTextInPasteboard(translation.text, entities: translation.entities)
                                          } else {
                                              storeMessageTextInPasteboard(messageText, entities: messageEntities)
-@@ -1527,7 +1623,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1527,7 +1626,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                          }
                          if controllerInteraction.summarizedMessageIds.contains(message.id), let attribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, let summary = attribute.summaryForLang(translateToLang) {
                              text = summary.text
@@ -73128,7 +73319,7 @@ index 43adb0d..9b5e2c0 100644
                              text = translation.text
                          }
                          
-@@ -1538,7 +1634,13 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1538,7 +1637,13 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
              }
          }
          
@@ -73143,7 +73334,7 @@ index 43adb0d..9b5e2c0 100644
              var mediaReference: AnyMediaReference?
              var isVideo = false
              for media in message.effectiveMedia {
-@@ -1990,7 +2092,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1990,7 +2095,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
          }
  
          if data.messageActions.options.contains(.forward) {
@@ -73153,7 +73344,7 @@ index 43adb0d..9b5e2c0 100644
                  actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
                      return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
                  }, action: { _, f in
-@@ -2458,7 +2561,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -2458,7 +2564,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                              }
                              if controllerInteraction.summarizedMessageIds.contains(message.id), let attribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, let summary = attribute.summaryForLang(translateToLang) {
                                  storeMessageTextInPasteboard(summary.text, entities: summary.entities)
@@ -73162,7 +73353,25 @@ index 43adb0d..9b5e2c0 100644
                                  storeMessageTextInPasteboard(translation.text, entities: translation.entities)
                              } else {
                                  storeMessageTextInPasteboard(message.text, entities: messageEntities)
-@@ -2667,6 +2770,13 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2625,8 +2731,8 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+         var hadBanPeerId = false
+         var disableDelete = false
+         var isCopyProtected = false
+-        var isShareProtected = false
+-        var isExternalShareProtected = false
++        let allowProtectedForwarding = ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true)
++            && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true)
+         
+         var setTag = false
+         var commonTags: Set<MessageReaction.Reaction>?
+@@ -2662,11 +2768,20 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+         }
+         
+         for id in messageIds {
++            var isShareProtected = false
++            var isExternalShareProtected = false
+             let isScheduled = id.namespace == Namespaces.Message.ScheduledCloud
+             if optionsMap[id] == nil {
                  optionsMap[id] = []
              }
              if let message = getMessage(id) {
@@ -73176,7 +73385,7 @@ index 43adb0d..9b5e2c0 100644
                  if message.areReactionsTags(accountPeerId: accountPeerId) {
                      setTag = true
                      
-@@ -2727,7 +2837,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2727,7 +2842,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                      let isForwardingDisabled = (message.attributes.first(where: { $0 is EphemeralMessageAttribute }) as? EphemeralMessageAttribute)?.isForwardingDisabled ?? false
                      let isAction = message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent })
                      if !isForwardingDisabled && !message.containsSecretMedia && !isAction && !isCopyProtected && !isShareProtected && !(message.flags.isSending || message.flags.contains(.Failed)) {
@@ -73185,7 +73394,7 @@ index 43adb0d..9b5e2c0 100644
                      }
                      optionsMap[id]!.insert(.deleteLocally)
                      if message.flags.contains(.Incoming), message.attributes.contains(where: { $0 is EphemeralMessageAttribute }) {
-@@ -2754,7 +2864,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2754,7 +2869,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                      }
                  } else if id.peerId == accountPeerId {
                      if !(message.flags.isSending || message.flags.contains(.Failed)) && !isShareProtected {
@@ -73194,7 +73403,7 @@ index 43adb0d..9b5e2c0 100644
                      }
                      optionsMap[id]!.insert(.deleteLocally)
                  } else if let peer = getPeer(id.peerId) {
-@@ -2808,9 +2918,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2808,9 +2923,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                              }
                          }
                          if !message.containsSecretMedia && !isAction && !isShareProtected {
@@ -73206,7 +73415,7 @@ index 43adb0d..9b5e2c0 100644
                                  }
                              }
                          }
-@@ -2824,9 +2934,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2824,9 +2939,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                          }
                      } else if let group = peer as? TelegramGroup {
                          if message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.containsSecretMedia {
@@ -73218,7 +73427,7 @@ index 43adb0d..9b5e2c0 100644
                                  }
                              }
                          }
-@@ -2843,9 +2953,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2843,9 +2958,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                              optionsMap[id]!.insert(.report)
                          }
                      } else if let user = peer as? TelegramUser {
@@ -73230,7 +73439,31 @@ index 43adb0d..9b5e2c0 100644
                              }
                          }
                          optionsMap[id]!.insert(.deleteLocally)
-@@ -4198,4 +4308,212 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
+@@ -2908,6 +3023,23 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+             
+             if !isShareProtected && !isExternalShareProtected {
+                 optionsMap[id]!.insert(.externalShare)
++                if optionsMap[id]!.contains(.forward), let message = getMessage(id),
++                   id.namespace == Namespaces.Message.Cloud, id.peerId.namespace != Namespaces.Peer.SecretChat,
++                   !message.containsSecretMedia, message.minAutoremoveOrClearTimeout == nil,
++                   !message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
++                    let sourcePeer = getPeer(id.peerId) ?? message.peers[id.peerId]
++                    let channel = sourcePeer as? TelegramChannel
++                    let protected = message.isCopyProtected() || sourcePeer?.isCopyProtectionEnabled == true
++                        || isPeerCopyProtected(id.peerId) == true
++                        || channel?.flags.contains(.isScam) == true || channel?.flags.contains(.isFake) == true
++                    if !protected || (allowProtectedForwarding && jerkgramCanRemoveProtectedForwardAttribution(
++                        source: message, sourcePeer: sourcePeer, accountPeerId: accountPeerId,
++                        copyProtectionEnabled: id.peerId.namespace == Namespaces.Peer.CloudUser && copyProtectionMap[id.peerId] == true,
++                        myCopyProtectionEnabled: myCopyProtectionMap[id.peerId] == true
++                    )) {
++                        optionsMap[id]!.insert(.forwardWithoutAuthor)
++                    }
++                }
+             }
+         }
+                 
+@@ -4198,4 +4330,212 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
      func actionNode(at point: CGPoint) -> ContextActionNodeProtocol {
          return self
      }
