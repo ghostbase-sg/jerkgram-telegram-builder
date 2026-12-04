@@ -107,15 +107,28 @@ def replace(text, before, after):
     return text.replace(before, after)
 
 
-def install(source):
+def install(source, *, controls=True):
     directory = source / PACKAGE
     directory.mkdir()
-    for name, content in (("BUILD", BUILD), ("exports.bzl", EXPORTS)):
+    build = BUILD
+    dependencies = f'        "//{PACKAGE}:policy",\n'
+    if controls:
+        dependencies += f'        "//{PACKAGE}:consumer",\n'
+    else:
+        start = build.index('swift_library(\n    name = "shape",')
+        end = build.index('swift_library(\n    name = "provider",')
+        build = build[:start] + build[end:]
+        build = build[:build.index('swift_library(\n    name = "consumer",')].replace('    deps = [":shape"],\n', '')
+        lines = POLICY.splitlines()
+        policy = "\n".join(line for line in lines if not line.startswith("public import ")
+                           and "boundaryValue(" not in line and "@inlinable" not in line)
+        (directory / "Policy.swift").write_text(policy.strip() + "\n")
+    for name, content in (("BUILD", build), ("exports.bzl", EXPORTS)):
         (directory / name).write_text(content)
     core = source / CORE
     core.write_text(replace(core.read_text(), '    module_name = "TelegramCore",',
                             '    module_name = "TelegramCore",\n    private_deps = [\n'
-                            f'        "//{PACKAGE}:policy",\n        "//{PACKAGE}:consumer",\n    ],'))
+                            + dependencies + '    ],'))
     enqueue = source / ENQUEUE
     text = enqueue.read_text()
     text = replace(text, "import Foundation\n", "import Foundation\ninternal import JerkgramForwardPolicy\n")
@@ -175,6 +188,74 @@ def case_text(variant):
     return dict(zip(("Policy.swift", "Consumer.swift", "Shape.swift"), (provider, consumer, shape)))
 
 
+def apple_relink(output):
+    output.mkdir()
+    scratch = output / "objects"
+    scratch.mkdir()
+    native = ["xcrun", "swiftc", "-O", "-whole-module-optimization"]
+    main = """import JerkgramBoundaryShape
+print(sentinel())
+print(boundaryType(BoundaryInput(7)))
+for hide in [false, true] {
+    for owner in [false, true] {
+        for restricted in [false, true] {
+            for cached: Bool? in [nil, false, true] {
+                print(decision(hide, owner, restricted, cached) ? 1 : 0)
+            }
+        }
+    }
+}
+"""
+    (scratch / "main.swift").write_text(main)
+
+    def execute(args, logfile, error_pattern=None):
+        with (output / logfile).open("w") as stream:
+            result = subprocess.run(args, cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            stream.write(result.stdout)
+        if error_pattern is None:
+            result.check_returncode()
+        elif result.returncode == 0 or not any(pattern in result.stdout for pattern in error_pattern):
+            raise RuntimeError(f"Unexpected success or error in {logfile}: {result.stdout}")
+        return result.stdout
+
+    for variant in ("base", "body", "inline", "api", "type"):
+        for filename, content in case_text(variant).items():
+            (scratch / filename).write_text(content)
+        if variant == "base":
+            execute([*native, "-enable-library-evolution", "-parse-as-library", "-module-name", "JerkgramBoundaryShape",
+                     "-emit-object", "-emit-module", "Shape.swift", "-o", "Shape.o"], "shape.log")
+        execute([*native, "-enable-library-evolution", "-parse-as-library", "-module-name", "JerkgramForwardPolicy",
+                 "-emit-object", "-emit-module-interface-path", "JerkgramForwardPolicy.swiftinterface",
+                 "-I", ".", "Policy.swift", "-o", "Policy.o"], f"{variant}-provider.log")
+        execute(["xcrun", "swiftc", "-frontend", "-compile-module-from-interface", "-module-name", "JerkgramForwardPolicy",
+                 "-I", ".", "JerkgramForwardPolicy.swiftinterface", "-o", "JerkgramForwardPolicy.swiftmodule"],
+                f"{variant}-interface.log")
+        if variant == "base":
+            execute([*native, "-I", ".", "-emit-object", "main.swift", "Consumer.swift", "-o", "baseline.o"], "baseline-consumer.log")
+        if variant in ("api", "type"):
+            execute(["xcrun", "swiftc", "baseline.o", "Policy.o", "Shape.o", "-o", "stale"],
+                    f"{variant}-rejected-link.log", ("Undefined symbols", "undefined symbol", "undefined reference"))
+        else:
+            execute(["xcrun", "swiftc", "baseline.o", "Policy.o", "Shape.o", "-o", "relinked"], f"{variant}-link.log")
+            actual = execute(["./relinked"], f"{variant}-runtime.log").splitlines()
+            expected = ["193", "7"] + [
+                "1" if (not hide or (owner and restricted == (variant == "body") and cached is not True)) else "0"
+                for hide in (False, True) for owner in (False, True) for restricted in (False, True)
+                for cached in (None, False, True)]
+            if actual != expected:
+                raise RuntimeError(f"Stale behavior after {variant} relink")
+        if variant != "base":
+            execute([*native, "-I", ".", "main.swift", "Consumer.swift", "Policy.o", "Shape.o", "-o", "fresh"],
+                    f"{variant}-fresh.log")
+            actual = execute(["./fresh"], f"{variant}-fresh-runtime.log").splitlines()
+            expected = ["194" if variant == "inline" else "193", "7"] + [
+                "1" if (not hide or (owner and restricted == (variant == "body") and cached is not True)) else "0"
+                for hide in (False, True) for owner in (False, True) for restricted in (False, True)
+                for cached in (None, False, True)]
+            if actual != expected:
+                raise RuntimeError(f"Wrong fresh behavior after {variant}")
+
+
 def measured_graph(source, output, directory, temporary):
     install_aspect(source, [CONSUMER, PRODUCER])
     disk = temporary / "ac-cas"
@@ -215,6 +296,7 @@ def main():
     temporary = Path(os.environ["RUNNER_TEMP"]) / "apple-jg-boundary"
     temporary.mkdir()
     test_apple_runtime(source, output / "identity")
+    apple_relink(output / "apple-relink")
     path = source / IDENTITY
     path.write_text(runtime_identity(path.read_text()))
     count = graph_actions(source, output)

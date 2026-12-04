@@ -1,0 +1,123 @@
+name: Settings 2 · Measured Apple release iterations
+on:
+  push:
+    branches: [infra/settings2-apple-boundary-193]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    if: contains(github.event.head_commit.message, '[apple-boundary-measure]')
+    runs-on: xcode-27
+    timeout-minutes: 205
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      USE_BAZEL_VERSION: '9.2.0'
+      BASELINE_POLICY: scripts/settings2-apple-build193-baseline.json
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require a successful control run of the exact experiment inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          proof=$(jq -er '.control_run | tostring | select(test("^[1-9][0-9]*$"))' "$BASELINE_POLICY")
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$proof" --jq '
+            select(.conclusion=="success" and .head_branch=="infra/settings2-apple-boundary-193"
+                   and (.path | split("@")[0])==".github/workflows/settings2-apple-boundary.yml") | .head_sha')
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          git fetch --no-tags --depth 1 origin "$sha"
+          git diff --exit-code "$sha" HEAD -- scripts/settings2_apple_boundary.py scripts/settings2_version_boundary.py \
+            scripts/settings2_swift_experiment.py scripts/settings2_compact_log.py \
+            patches/settings2-13.5 scripts/settings2_phase1.py tools/jg-build
+      - name: Restore the immutable Build 193 AC/CAS into this runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 27.1'
+          command -v bazelisk >/dev/null || brew install bazelisk
+          command -v zstd >/dev/null || brew install zstd
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          test "settings2-public-release-v1-$fingerprint" = "$(jq -r '.toolchain_namespace' "$BASELINE_POLICY")"
+          python3 -B tools/jg-build/baseline.py restore-github "$RUNNER_TEMP/iteration-ac-cas" "$BASELINE_POLICY" \
+            --installer tools/jg-build/cache_snapshot.py
+      - name: Prepare public sources and run the frozen candidate checks
+        run: |
+          set -euo pipefail
+          bash scripts/prepare_source_settings2_135.sh
+          python3 -B scripts/settings2_phase1.py work/swiftgram-src --prepare-public
+          python3 tests/run_settings2_native.py --source-root work/swiftgram-src
+          python3 tests/settings2_archive_native/check_bounded_zip.py --source-root work/swiftgram-src
+          python3 tests/settings2_archive_native/check_profile_archive.py --source-root work/swiftgram-src
+          git -C work/swiftgram-src submodule update --init --recursive --depth 1
+          python3 -B scripts/prepare_jg13_build_rules.py
+      - name: Measure migration, ordinal-only and Swift-only iterations
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/iteration
+          python3 -B scripts/settings2_apple_iteration.py work/swiftgram-src artifacts/iteration "$RUNNER_TEMP/iteration-ac-cas" \
+            2>&1 | tee artifacts/iteration/benchmark.log
+          for case in migration ordinal body; do
+            python3 -B tools/jg-build/build.py seal "raw-$case" --raw "artifacts/iteration/$case/Telegram.ipa" \
+              --repository "$GITHUB_REPOSITORY" --source-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
+              --run-attempt "$GITHUB_RUN_ATTEMPT" --variant "settings2-apple-$case"
+          done
+      - name: Retain measurement evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-apple-iteration-evidence-${{ github.run_attempt }}
+          path: |
+            artifacts/iteration/
+            !artifacts/iteration/**/*.ipa
+          if-no-files-found: warn
+      - name: Upload sealed unsigned IPA per control case
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-apple-iteration-raw-${{ github.run_attempt }}
+          path: raw-*/
+          compression-level: 0
+          if-no-files-found: error
+  verify-ipa:
+    needs: measure
+    runs-on: xcode-27
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: migration
+            ordinal: 193
+          - case: ordinal
+            ordinal: 194
+          - case: body
+            ordinal: 194
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: settings2-apple-iteration-raw-${{ github.run_attempt }}
+      - name: Package and verify the exact measurement IPA
+        env:
+          CASE: ${{ matrix.case }}
+          ORDINAL: ${{ matrix.ordinal }}
+          JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/jg-build/build.py repack "raw-$CASE" --repository "$GITHUB_REPOSITORY" \
+            --source-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --variant "settings2-apple-$CASE" -- python3 -B scripts/package_settings2_iteration.py "$ORDINAL"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings2-apple-iteration-verified-${{ matrix.case }}-${{ github.run_attempt }}
+          path: |
+            artifacts/*-TEST.ipa
+            artifacts/*-TEST.json
+          if-no-files-found: error
