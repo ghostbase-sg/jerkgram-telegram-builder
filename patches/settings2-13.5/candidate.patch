@@ -27598,10 +27598,10 @@ index 7d86584..11a4fc1 100644
                  var found = false
                  for previousIndex in (0 ..< self.viewControllers.count).reversed() {
 diff --git a/submodules/Display/Source/ViewController.swift b/submodules/Display/Source/ViewController.swift
-index 3b532aa..ae3b464 100644
+index 3b532aa..d6a12cf 100644
 --- a/submodules/Display/Source/ViewController.swift
 +++ b/submodules/Display/Source/ViewController.swift
-@@ -169,6 +169,81 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
+@@ -169,6 +169,108 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
          return false
      }
      open var _presentedInModal: Bool = false
@@ -27615,7 +27615,9 @@ index 3b532aa..ae3b464 100644
 +        didSet { self.jerkgramRefreshSettingsSurface(invalidateBackdrop: true) }
 +    }
 +    open var jerkgramAcceptsSettingsSurface: Bool { return true }
-+    public let jerkgramSettingsStyleRevision = ValuePromise<Int>(0, ignoreRepeated: true)
++    // A child's first backdrop can become available without a new global style revision.
++    public let jerkgramSettingsStyleRevision = ValuePromise<Int>(0, ignoreRepeated: false)
++    public var jerkgramPreparesInheritedSettingsSurface = false
 +    public var jerkgramTracksVisualSettings = false { didSet { self.jerkgramRefreshSettingsSurface() } }
 +    open func jerkgramSettingsVisualStateUpdated() {}
 +    private var jerkgramSettingsAppearanceVisible = false
@@ -27632,11 +27634,20 @@ index 3b532aa..ae3b464 100644
 +        guard self.jerkgramSettingsScope == nil, self.jerkgramAcceptsSettingsSurface, source.jerkgramSettingsScope == true else { return }
 +        self.jerkgramSettingsBackdropProvider = source.jerkgramSettingsBackdropProvider
 +        self.jerkgramSettingsScope = true
++        if self.jerkgramPreparesInheritedSettingsSurface {
++            self.jerkgramRefreshSettingsSurface(invalidateBackdrop: false, preparesPresentation: true)
++        }
 +    }
 +
 +    public func jerkgramRefreshSettingsSurface(invalidateBackdrop: Bool = false) {
++        self.jerkgramRefreshSettingsSurface(invalidateBackdrop: invalidateBackdrop, preparesPresentation: false)
++    }
++
++    private func jerkgramRefreshSettingsSurface(invalidateBackdrop: Bool, preparesPresentation: Bool) {
 +        guard Thread.isMainThread else {
-+            DispatchQueue.main.async { [weak self] in self?.jerkgramRefreshSettingsSurface(invalidateBackdrop: invalidateBackdrop) }
++            DispatchQueue.main.async { [weak self] in
++                self?.jerkgramRefreshSettingsSurface(invalidateBackdrop: invalidateBackdrop, preparesPresentation: preparesPresentation)
++            }
 +            return
 +        }
 +        guard self.jerkgramTracksVisualSettings || (self.jerkgramSettingsScope == true && self.jerkgramAcceptsSettingsSurface) else {
@@ -27651,12 +27662,13 @@ index 3b532aa..ae3b464 100644
 +        }
 +        let revision = GhostBaseGlassStyle.visualRevision
 +        if invalidateBackdrop { self.jerkgramSettingsAppliedRevision = nil }
-+        guard self.jerkgramSettingsAppearanceVisible else {
++        let canReconcile = self.jerkgramSettingsAppearanceVisible || preparesPresentation
++        guard canReconcile else {
 +            JerkgramWave1Instrumentation.add("deferredStyleCallbacks")
 +            self.jerkgramSettingsDirtyRevision = revision
 +            return
 +        }
-+        guard JerkgramVisualPolicy.shouldReconcile(visible: self.jerkgramSettingsAppearanceVisible, applied: self.jerkgramSettingsAppliedRevision, current: revision, dirty: self.jerkgramSettingsDirtyRevision != nil) else { return }
++        guard JerkgramVisualPolicy.shouldReconcile(visible: canReconcile, applied: self.jerkgramSettingsAppliedRevision, current: revision, dirty: self.jerkgramSettingsDirtyRevision != nil) else { return }
 +        JerkgramWave1Instrumentation.add(self.jerkgramSettingsAppearanceVisible ? "visibleOwnerRefreshes" : "hiddenOwnerRefreshes")
 +        self.jerkgramSettingsDirtyRevision = nil
 +        self.jerkgramSettingsAppliedRevision = revision
@@ -27667,6 +27679,19 @@ index 3b532aa..ae3b464 100644
 +            // background at construction or released it during a master change.
 +            self.jerkgramSettingsBackdropView = self.jerkgramSettingsBackdropProvider?(self.jerkgramSettingsBackdropView) ?? self.jerkgramSettingsBackdropView
 +        }
++        if preparesPresentation && admitted && !self.jerkgramSettingsHasOwnBackdrop && self.jerkgramSettingsBackdropView == nil {
++            // The root may not have supplied its scene yet. Let the usual
++            // appearance reconciliation retry instead of consuming the revision.
++            self.jerkgramSettingsAppliedRevision = nil
++            return
++        }
++        // The picker must project its initial theme before constructing any
++        // UIKit views. Ordinary lifecycle refreshes still project after attach.
++        let projectsBeforeLoad = preparesPresentation && admitted && self.jerkgramSettingsBackdropView != nil && !self.isViewLoaded
++        if projectsBeforeLoad {
++            self.jerkgramSettingsVisualStateUpdated()
++            _ = self.view
++        }
 +        if self.isViewLoaded, let backdrop = self.jerkgramSettingsBackdropView {
 +            if admitted && backdrop.superview !== self.view { self.view.insertSubview(backdrop, at: 0) }
 +            backdrop.frame = self.view.bounds
@@ -27675,7 +27700,9 @@ index 3b532aa..ae3b464 100644
 +        }
 +        // Successor has entered its window and acquired the shared native lease.
 +        if predecessor !== self.jerkgramSettingsBackdropView { predecessor?.removeFromSuperview() }
-+        self.jerkgramSettingsVisualStateUpdated()
++        if !projectsBeforeLoad {
++            self.jerkgramSettingsVisualStateUpdated()
++        }
 +        self.jerkgramSettingsStyleRevision.set(Int(truncatingIfNeeded: revision))
 +        if let layout = self.validLayout, self.isViewLoaded { self.containerLayoutUpdated(layout, transition: .immediate) }
 +    }
@@ -27683,7 +27710,7 @@ index 3b532aa..ae3b464 100644
      open var _hasGlassStyle: Bool = false
      open var flatReceivesModalTransition: Bool = false
      /// A full-screen viewer (a web page, a document) presented as a modal fills the screen beside a top-right status
-@@ -471,7 +546,7 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
+@@ -471,7 +573,7 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
      }
      
      deinit {
@@ -27692,7 +27719,7 @@ index 3b532aa..ae3b464 100644
      }
  
      open func updateNavigationBarLayout(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
-@@ -535,6 +610,7 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
+@@ -535,6 +637,7 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
              self.statusBar.frame = CGRect(origin: CGPoint(), size: CGSize(width: layout.size.width, height: 40.0))
          }
          
@@ -27700,7 +27727,7 @@ index 3b532aa..ae3b464 100644
          self.updateNavigationBarLayout(layout, transition: transition)
          
          if self.automaticallyControlPresentationContextLayout {
-@@ -555,6 +631,7 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
+@@ -555,6 +658,7 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
          self.view.autoresizingMask = []
          self.view.addSubview(self.statusBar.view)
          self.presentationContext.view = self.view
@@ -27708,7 +27735,7 @@ index 3b532aa..ae3b464 100644
      }
      
      open func loadDisplayNode() {
-@@ -649,6 +726,7 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
+@@ -649,6 +753,7 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
      }
      
      public func push(_ controller: ViewController) {
@@ -27716,7 +27743,7 @@ index 3b532aa..ae3b464 100644
          (self.navigationController as? NavigationController)?.pushViewController(controller)
      }
      
-@@ -662,6 +740,9 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
+@@ -662,6 +767,9 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
      }
      
      open func present(_ controller: ViewController, in context: PresentationContextType, with arguments: Any? = nil, blockInteraction: Bool = false, completion: @escaping () -> Void = {}) {
@@ -27726,7 +27753,7 @@ index 3b532aa..ae3b464 100644
          if !(controller is StandalonePresentableController), case .window = context, let arguments = arguments as? ViewControllerPresentationArguments, case .modalSheet = arguments.presentationAnimation, self.navigationController != nil {
              controller.navigationPresentation = .modal
              self.push(controller)
-@@ -693,6 +774,13 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
+@@ -693,6 +801,13 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
          self.window?.addGlobalPortalHostView(sourceView: sourceView)
      }
      
@@ -27740,7 +27767,7 @@ index 3b532aa..ae3b464 100644
      open override func viewWillDisappear(_ animated: Bool) {
          self.activeInputViewCandidate = findCurrentResponder(self.view)
          
-@@ -700,16 +788,39 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
+@@ -700,16 +815,39 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
      }
      
      open override func viewDidDisappear(_ animated: Bool) {
@@ -32953,10 +32980,10 @@ index f16f009..f734ff1 100644
  
 diff --git a/submodules/PremiumUI/Sources/JerkgramLocalPremiumScreen.swift b/submodules/PremiumUI/Sources/JerkgramLocalPremiumScreen.swift
 new file mode 100644
-index 0000000..ca0316d
+index 0000000..0d43e7d
 --- /dev/null
 +++ b/submodules/PremiumUI/Sources/JerkgramLocalPremiumScreen.swift
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,252 @@
 +// Header/scroll composition extracted from PremiumIntroScreen.swift (Telegram iOS 13.2).
 +// No purchase state, subscription probing or entitlement mutation belongs to this local screen.
 +import Foundation
@@ -33104,9 +33131,14 @@ index 0000000..ca0316d
 +                    state?.topContentOffset = top
 +                    Queue.mainQueue().justDispatch { state?.updated(transition: .immediate) }
 +                },
-+                contentOffsetWillCommit: { target in
++                contentOffsetWillCommit: { [weak state] target in
++                    guard let scrollView = state?.scrollExternalState.scrollView else { return }
++                    let bottom = scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom
++                    // The native intro is long enough to collapse its header.
++                    // On this shorter page the bottom can be inside the snap band.
++                    guard bottom >= 123.0, target.pointee.y < bottom else { return }
 +                    if target.pointee.y < 100.0 { target.pointee = .zero }
-+                    else if target.pointee.y < 123.0 { target.pointee = CGPoint(x: 0, y: 123.0) }
++                    else if target.pointee.y < 123.0 { target.pointee.y = 123.0 }
 +                }
 +            ), environment: { environment }, availableSize: context.availableSize, transition: context.transition)
 +            context.add(background.position(CGPoint(x: context.availableSize.width / 2.0, y: context.availableSize.height / 2.0)))
@@ -39920,10 +39952,10 @@ index 0000000..20dac66
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift
 new file mode 100644
-index 0000000..fcf4262
+index 0000000..5bafc35
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramGhostExceptionsController.swift
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,324 @@
 +import Foundation
 +import UIKit
 +import AsyncDisplayKit
@@ -40101,6 +40133,7 @@ index 0000000..fcf4262
 +                selectedChats: Set(), additionalCategories: nil, chatListFilters: nil,
 +                onlyUsers: false, disableChannels: true, disableBots: false, disableContacts: false)),
 +            filters: [.excludeSelf], alwaysEnabled: true))
++        picker.jerkgramPreparesInheritedSettingsSurface = true
 +        pickerDisposable.set((picker.result |> take(1) |> deliverOnMainQueue).start(next: { [weak picker] result in
 +            guard case let .result(peerIds, _) = result else { return }
 +            let ids = peerIds.compactMap { value -> Int64? in
@@ -40249,10 +40282,10 @@ index 0000000..fcf4262
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramGramEditorController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramGramEditorController.swift
 new file mode 100644
-index 0000000..477d5b6
+index 0000000..2d3faa8
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramGramEditorController.swift
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,243 @@
 +import Foundation
 +import UIKit
 +import Dispatch
@@ -40492,6 +40525,7 @@ index 0000000..477d5b6
 +        )
 +    }
 +    controller = ItemListController(context: context, state: signal)
++    controller?.jerkgramPreparesInheritedSettingsSurface = true
 +    controller?.willDisappear = { _ in autosave.flush() }
 +    return controller!
 +}
@@ -41089,10 +41123,10 @@ index 0000000..650a58f
 +public var jerkgramResearchSettingsVisible: Bool { return false }
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramStarsEditorController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramStarsEditorController.swift
 new file mode 100644
-index 0000000..dd3f6db
+index 0000000..57fe052
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramStarsEditorController.swift
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,240 @@
 +import Foundation
 +import Dispatch
 +import Display
@@ -41329,6 +41363,7 @@ index 0000000..dd3f6db
 +        )
 +    }
 +    controller = ItemListController(context: context, state: signal)
++    controller?.jerkgramPreparesInheritedSettingsSurface = true
 +    controller?.willDisappear = { _ in autosave.flush() }
 +    return controller!
 +}
@@ -57031,7 +57066,7 @@ index 0000000..ed10aab
 +}
 diff --git a/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 new file mode 100644
-index 0000000..c851a50
+index 0000000..a0563fd
 --- /dev/null
 +++ b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 @@ -0,0 +1,1060 @@
@@ -58031,7 +58066,7 @@ index 0000000..c851a50
 +public enum JerkgramReleaseIdentity {
 +    public static let displayVersion = "1.3.0"
 +    public static let technicalVersion = "1.3.0"
-+    public static let build = "195"
++    public static let build = "196"
 +    public static let telegramBase = "13.5"
 +
 +    public static var aboutText: String {
@@ -62698,7 +62733,7 @@ index bf53620..50cca3b 100644
      
      public func findLoadedMessage(id: EngineMessage.Id) -> EngineMessage? {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift
-index 0abed92..d1f586f 100644
+index 0abed92..fc1df1b 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift
 @@ -29,6 +29,8 @@ public final class PeerInfoPaneWrapper {
@@ -62848,21 +62883,18 @@ index 0abed92..d1f586f 100644
          case .polls:
              let chatPaneNode = PeerInfoChatPaneNode(context: context, chatLocation: .peer(id: peerId), tag: .polls, externalWallpaper: chatExternalWallpaper, navigationController: chatControllerInteraction.navigationController)
              chatPaneNode.expandIfNeeded = {
-@@ -605,6 +643,13 @@ private final class PeerInfoPendingPane {
+@@ -605,6 +643,10 @@ private final class PeerInfoPendingPane {
  }
  
  public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizerDelegate {
 +    private var ghostBaseGlassEnabled: Bool
 +    public var usesNativeGiftAppearance = false
 +
-+    private func usesJerkgramGlass(for key: PeerInfoPaneKey) -> Bool {
-+        return self.ghostBaseGlassEnabled && !(self.usesNativeGiftAppearance && key == .gifts)
-+    }
 +    private var jerkgramVisualRevision: UInt64 = 0
      private let context: AccountContext
      private let peerId: EnginePeer.Id
      private let chatLocation: ChatLocation
-@@ -772,7 +817,22 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -772,7 +814,22 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
      
      private let initialPaneKey: PeerInfoPaneKey?
      
@@ -62873,11 +62905,11 @@ index 0abed92..d1f586f 100644
 +        }
 +        self.ghostBaseGlassEnabled = glassEnabled
 +        self.jerkgramVisualRevision = revision
-+        for (key, pane) in self.currentPanes {
-+            pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: revision)
++        for pane in self.currentPanes.values {
++            pane.updateJerkgramVisualState(glassEnabled: glassEnabled, revision: revision)
 +        }
-+        for (key, pane) in self.pendingPanes {
-+            pane.pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: revision)
++        for pane in self.pendingPanes.values {
++            pane.pane.updateJerkgramVisualState(glassEnabled: glassEnabled, revision: revision)
 +        }
 +    }
 +
@@ -62886,51 +62918,51 @@ index 0abed92..d1f586f 100644
          self.context = context
          self.updatedPresentationData = updatedPresentationData
          self.peerId = peerId
-@@ -1107,7 +1167,9 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1107,7 +1164,9 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
              }
          }
          
 -        if self.drawsBackground {
-+        if self.currentPaneKey.map({ self.usesJerkgramGlass(for: $0) }) ?? self.ghostBaseGlassEnabled {
++        if self.ghostBaseGlassEnabled {
 +            self.backgroundColor = .clear
 +        } else if self.drawsBackground {
              self.backgroundColor = backgroundColor
          } else if self.backgroundColor != nil {
              self.backgroundColor = nil
-@@ -1197,6 +1259,8 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1197,6 +1256,8 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                      initialStoryFolderId: initialStoryFolderId,
                      initialGiftCollectionId: initialGiftCollectionId,
                      switchToMediaTarget: switchToMediaTarget,
-+                    ghostBaseGlassEnabled: self.usesJerkgramGlass(for: key),
++                    ghostBaseGlassEnabled: self.ghostBaseGlassEnabled,
 +                    usesNativeGiftAppearance: self.usesNativeGiftAppearance,
                      key: key,
                      hasBecomeReady: { [weak self] key in
                          let apply: () -> Void = {
-@@ -1277,6 +1341,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1277,6 +1338,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                      }
                  }
                  pane.pane.node.frame = paneFrame
-+                pane.pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: self.jerkgramVisualRevision)
++                pane.pane.updateJerkgramVisualState(glassEnabled: self.ghostBaseGlassEnabled, revision: self.jerkgramVisualRevision)
                  pane.pane.update(size: paneFrame.size, topInset: topInset + effectiveTabsHeight, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: true, transition: .immediate)
                  let paneNode = pane.pane.node
                  pane.pane.node.tabBarOffsetUpdated = { [weak self, weak paneNode] transition in
-@@ -1293,6 +1358,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1293,6 +1355,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
          
          for (key, pane) in self.pendingPanes {
              pane.pane.node.frame = paneFrame
-+            pane.pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: self.jerkgramVisualRevision)
++            pane.pane.updateJerkgramVisualState(glassEnabled: self.ghostBaseGlassEnabled, revision: self.jerkgramVisualRevision)
              pane.pane.update(size: paneFrame.size, topInset: effectiveTabsHeight + topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: self.currentPaneKey == nil, transition: .immediate)
              
              if pane.isReady {
-@@ -1391,6 +1457,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1391,6 +1454,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                          paneCompletion()
                      })
                  }
-+                pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: self.jerkgramVisualRevision)
++                pane.updateJerkgramVisualState(glassEnabled: self.ghostBaseGlassEnabled, revision: self.jerkgramVisualRevision)
                  pane.update(size: paneFrame.size, topInset: effectiveTabsHeight + topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: paneWasAdded, transition: paneTransition)
              }
          }
-@@ -1484,6 +1551,14 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1484,6 +1548,14 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                              GiftsTabItemComponent(context: self.context, icons: icons, title: presentationData.strings.PeerInfo_PaneGifts, theme: presentationData.theme, tintsTitle: self.tintsTabTitles)
                          ))
                          canReorder = true
@@ -62945,11 +62977,11 @@ index 0abed92..d1f586f 100644
                      case .polls:
                          content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.PeerInfo_PanePolls, entities: [], enableAnimations: false))
                      }
-@@ -1580,6 +1655,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1580,6 +1652,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
              pane.pane.node.accessibilityElementsHidden = true
              let paneTransition: ContainedViewLayoutTransition = .immediate
              paneTransition.updateFrame(node: pane.pane.node, frame: paneFrame)
-+            pane.pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: self.jerkgramVisualRevision)
++            pane.pane.updateJerkgramVisualState(glassEnabled: self.ghostBaseGlassEnabled, revision: self.jerkgramVisualRevision)
              pane.pane.update(size: paneFrame.size, topInset: effectiveTabsHeight + topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: true, transition: paneTransition)
          }
          
@@ -63016,10 +63048,10 @@ index 422acfb..21984ad 100644
          "//submodules/PeerInfoUI",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
 new file mode 100644
-index 0000000..431c9c5
+index 0000000..a19a296
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
-@@ -0,0 +1,2036 @@
+@@ -0,0 +1,2073 @@
 +import Foundation
 +import UIKit
 +import AVFoundation
@@ -63761,11 +63793,43 @@ index 0000000..431c9c5
 +    private let imageView: UIImageView
 +    private let chatWallpaperView = JerkgramChatWallpaperView()
 +    private var renderedChatWallpaper: TelegramWallpaper?
++    private var pendingWallpaperSurfaceDiagnostic = false
 +
 +    private func setChatWallpaper(_ wallpaper: TelegramWallpaper?) {
 +        self.renderedChatWallpaper = wallpaper
 +        self.chatWallpaperView.update(context: self.context, wallpaper: wallpaper)
++        self.pendingWallpaperSurfaceDiagnostic = wallpaper != nil && JerkgramPerformanceDiagnostics.shared.isRecording
++        if self.pendingWallpaperSurfaceDiagnostic {
++            self.setNeedsLayout()
++        }
 +    }
++
++    private func recordWallpaperSurfaces() {
++        guard self.pendingWallpaperSurfaceDiagnostic && !self.bounds.isEmpty else { return }
++        self.pendingWallpaperSurfaceDiagnostic = false
++        let diagnostics = JerkgramPerformanceDiagnostics.shared
++        guard diagnostics.isRecording, let wallpaper = self.renderedChatWallpaper else { return }
++
++        let source: String
++        switch wallpaper {
++        case .image: source = "image"
++        case .file: source = wallpaper.isPattern ? "pattern" : "file"
++        case .color: source = "color"
++        case .gradient: source = "gradient"
++        case .builtin: source = "builtin"
++        case .emoticon: source = "emoticon"
++        }
++
++        func layerDescription(_ layer: CALayer) -> String {
++            return "\(type(of: layer)) alpha=\(layer.opacity)/\(layer.presentation()?.opacity ?? layer.opacity) fill=\(layer.backgroundColor?.alpha ?? 0) opaque=\(layer.isOpaque) hidden=\(layer.isHidden) size=\(layer.bounds.size)"
++        }
++
++        let rendererLayer = self.chatWallpaperView.subviews.first?.layer
++        let renderLayers = (rendererLayer?.sublayers ?? []).prefix(8).map { layerDescription($0) }.joined(separator: " / ")
++        let parent = self.superview.map { layerDescription($0.layer) } ?? "none"
++        diagnostics.record("wallpaperSurface source=\(source) scene=\(layerDescription(self.layer)) renderer=\(rendererLayer.map(layerDescription) ?? "none") tint=\(layerDescription(self.tintView.layer)) materialActive=\(self.blurView.effect != nil) parent=\(parent) layers=\(renderLayers)")
++    }
++
 +    private let blurView: UIVisualEffectView
 +    private var lastMaterialStyle: UIBlurEffect.Style?
 +    private var preferredMaterialStyle: UIBlurEffect.Style?
@@ -64004,6 +64068,11 @@ index 0000000..431c9c5
 +        self.mirrorVideoView.frame = bounds
 +        self.blurView.frame = bounds
 +        self.tintView.frame = bounds
++        if self.pendingWallpaperSurfaceDiagnostic {
++            // Measure actual sizes and colors after the native wallpaper layout.
++            self.chatWallpaperView.layoutIfNeeded()
++            self.recordWallpaperSurfaces()
++        }
 +    }
 +
 +    override func didMoveToWindow() {
@@ -67444,7 +67513,7 @@ index 6677900..a7c383f 100644
          self.isHidden = state?.isHidden ?? false
          self.updateDuration(isFull ? state?.duration : nil, isLivePhoto: isFull && (state?.isLivePhoto ?? false))
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoGiftsPaneNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoGiftsPaneNode.swift
-index ce92654..96eed64 100644
+index ce92654..6dc0dde 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoGiftsPaneNode.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoGiftsPaneNode.swift
 @@ -87,6 +87,9 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
@@ -67476,7 +67545,7 @@ index ce92654..96eed64 100644
              panelEdgeEffectView.update(content: edgeContent, blur: false, rect: edgeEffectFrame, edge: .bottom, edgeSize: 40.0, transition: panelTransition)
              
              ComponentTransition.spring(duration: 0.4).setSublayerTransform(view: panelContentContainer, transform: CATransform3DMakeTranslation(0.0, bottomPanelHeight * (1.0 - panelVisibility), 0.0))
-@@ -1509,23 +1513,51 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
+@@ -1509,23 +1513,53 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
          }
      }
  
@@ -67498,7 +67567,9 @@ index ce92654..96eed64 100644
 -                self.backgroundNode.backgroundColor = backgroundColor
 -            })
 +        let backgroundColor: UIColor = self.ghostBaseGlassEnabled ? .clear : (self.pageColor ?? presentationData.theme.list.blocksBackgroundColor)
-+        if self.ghostBaseGlassEnabled {
++        // In V2 the page already owns the backdrop. The pane's existing
++        // backing and matching bottom edge are the only surfaces to change.
++        if self.ghostBaseGlassEnabled && !self.jerkgramUsesNativePaneAppearance {
 +            self.backgroundColor = .clear
 +
 +            self.backgroundNode.backgroundColor =
