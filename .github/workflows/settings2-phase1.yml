@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/infra/settings2-phase1-pilot'
       && github.event_name == 'push'
-      && github.event.before == '7bcd94ff9da537c5eb66e5ae62346444c1d24daf'
+      && github.event.before == 'ca498bca367cafcd81d08ffcfca6a80458e68641'
     concurrency:
       group: settings2-phase1-build193
       cancel-in-progress: false
@@ -90,7 +90,10 @@ jobs:
         run: |
           set -euo pipefail
           candidate=f79b725b7cc34b120da361e1768a9a035ae560b9
-          git cat-file commit HEAD | sed '/^$/,$d' | grep -Fx "parent $candidate"
+          integration=7bcd94ff9da537c5eb66e5ae62346444c1d24daf
+          git fetch --no-tags --depth 3 origin "$GITHUB_SHA"
+          git merge-base --is-ancestor "$integration" HEAD
+          git cat-file commit "$integration" | sed '/^$/,$d' | grep -Fx "parent $candidate"
           git fetch --no-tags --depth 1 origin "$candidate"
           test "$(git rev-parse "$candidate^{tree}")" = 63b03f1723f53aa2677296a0dcd988bae049af0c
           git diff --exit-code "$candidate" HEAD -- patches/settings2-13.5 \
