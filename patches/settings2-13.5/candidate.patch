@@ -27528,7 +27528,7 @@ index 3b532aa..01d7e09 100644
          super.viewDidAppear(animated)
      }
 diff --git a/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift b/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
-index a94f1fc..e569753 100644
+index a94f1fc..7be213b 100644
 --- a/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
 +++ b/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
 @@ -171,6 +171,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
@@ -27557,13 +27557,14 @@ index a94f1fc..e569753 100644
          self.mediaSubject = mediaSubject
          
          var displayInfo = displayInfo
-@@ -987,9 +990,17 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+@@ -987,9 +990,18 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
              canEdit = false
          }
          
 -        if message.isCopyProtected() || peerIsCopyProtected || message.paidContent != nil {
-+        let ghostBaseProtectedEnabled = ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true)
-+        let ghostBaseProtectedGalleryShare = ghostBaseProtectedEnabled && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.GalleryShare") as? Bool) ?? true)
++        let ghostBaseProtectedGalleryShare = JerkgramProtectedContentPolicy.allows(.galleryShare, for: message)
++        self.textSelectionNode?.enableCopy = !self.currentMessageCopyProtected || JerkgramProtectedContentPolicy.allows(.galleryCopy, for: message)
++        self.textSelectionNode?.enableShare = !self.currentMessageCopyProtected || ghostBaseProtectedGalleryShare
 +
 +        if message.paidContent != nil {
              canShare = false
@@ -27576,7 +27577,7 @@ index a94f1fc..e569753 100644
          }
          
          if message.containsSecretMedia {
-@@ -1038,7 +1049,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+@@ -1038,7 +1050,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
              }
              if let translateToLanguage, mediaSubject == nil && !text.isEmpty {
                  for attribute in message.attributes {
@@ -27585,23 +27586,44 @@ index a94f1fc..e569753 100644
                          text = attribute.text
                          entities = attribute.entities
                          break
-@@ -1901,7 +1912,13 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+@@ -1901,7 +1913,9 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
                              }
                          }
                          
 -                        if let m = media {
 +                        let forwardProtectedMessage = strongSelf.currentMessageCopyProtected
-+                            && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true)
-+                            && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true)
-+                        if forwardProtectedMessage {
-+                            preferredAction = .default
-+                            actionCompletionText = nil
-+                        } else if let m = media {
++                            && JerkgramProtectedContentPolicy.allows(.chatForward, for: currentMessage)
++                        if !forwardProtectedMessage, let m = media {
                              if let image = media as? TelegramMediaImage {
                                  subject = .image(image.representations.map({ ImageRepresentationWithReference(representation: $0, reference: .media(media: .message(message: MessageReference(messages[0]._asMessage()), media: m), resource: $0.resource)) }))
                              } else if let webpage = m as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
+@@ -1984,7 +1998,11 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+                             }
+                         }
+                         
+-                        var hasExternalShare = true
++                        if strongSelf.currentMessageCopyProtected && !JerkgramProtectedContentPolicy.allows(.gallerySave, for: currentMessage) {
++                            preferredAction = .default
++                            actionCompletionText = nil
++                        }
++                        var hasExternalShare = !strongSelf.currentMessageCopyProtected || JerkgramProtectedContentPolicy.allows(.galleryShare, for: currentMessage)
+                         for media in currentMessage.media {
+                             if let _ = media as? TelegramMediaPaidContent {
+                                 hasExternalShare = false
+@@ -2085,7 +2103,10 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+                         
+                         let shareAction: ([EngineRawMessage]) -> Void = { messages in
+                             if let strongSelf = self {
+-                                let shareController = strongSelf.context.sharedContext.makeShareScreen(context: strongSelf.context, params: ShareControllerParams(subject: .messages(messages), preferredAction: preferredAction, forceTheme: forceTheme, actionCompleted: { [weak self] in
++                                let protected = strongSelf.currentMessageCopyProtected || messages.contains(where: { $0.isCopyProtected() })
++                                let canShare = !protected || messages.allSatisfy { JerkgramProtectedContentPolicy.allows(.galleryShare, for: $0) }
++                                let canSave = !protected || messages.allSatisfy { JerkgramProtectedContentPolicy.allows(.gallerySave, for: $0) }
++                                let shareController = strongSelf.context.sharedContext.makeShareScreen(context: strongSelf.context, params: ShareControllerParams(subject: .messages(messages), preferredAction: canSave ? preferredAction : .default, externalShare: canShare, forceTheme: forceTheme, actionCompleted: { [weak self] in
+                                     if let strongSelf = self {
+                                         let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+                                         strongSelf.controllerInteraction?.presentController(UndoOverlayController(presentationData: presentationData, content: .mediaSaved(text: presentationData.strings.Gallery_ImageSaved), elevatedLayout: true, animateInAsReplacement: false, action: { _ in return true }), nil)
 diff --git a/submodules/GalleryUI/Sources/GalleryController.swift b/submodules/GalleryUI/Sources/GalleryController.swift
-index b3baaf5..8208211 100644
+index b3baaf5..388d9da 100644
 --- a/submodules/GalleryUI/Sources/GalleryController.swift
 +++ b/submodules/GalleryUI/Sources/GalleryController.swift
 @@ -305,7 +305,7 @@ public func galleryItemForEntry(
@@ -27609,7 +27631,7 @@ index b3baaf5..8208211 100644
      if let image = media as? TelegramMediaImage {
          if let file = image.video {
 -            let captureProtected = message.isCopyProtected() || message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout || message.paidContent != nil || peerIsCopyProtected
-+            let captureProtected = (message.containsSecretMedia && message.minAutoremoveOrClearTimeout != viewOnceTimeout) || (message.minAutoremoveOrClearTimeout == viewOnceTimeout && !(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeScreenshots") as? Bool) ?? false) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeScreenRecording") as? Bool) ?? false) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && message.id.peerId.namespace != Namespaces.Peer.SecretChat)) || message.paidContent != nil || (!(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true)) && (message.isCopyProtected() || peerIsCopyProtected))
++            let captureProtected = (message.containsSecretMedia && message.minAutoremoveOrClearTimeout != viewOnceTimeout) || (message.minAutoremoveOrClearTimeout == viewOnceTimeout && !(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeScreenshots") as? Bool) ?? false) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeScreenRecording") as? Bool) ?? false) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && message.id.peerId.namespace != Namespaces.Peer.SecretChat)) || message.paidContent != nil || (!JerkgramProtectedContentPolicy.allowsCapture && (message.isCopyProtected() || peerIsCopyProtected))
              
              var originData = GalleryItemOriginData(title: message.effectiveAuthor.flatMap(EnginePeer.init)?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder), timestamp: message.timestamp)
              if Namespaces.Message.allNonRegular.contains(message.id.namespace) {
@@ -27627,7 +27649,7 @@ index b3baaf5..8208211 100644
          if file.isVideo {
              let content: UniversalVideoContent
 -            let captureProtected = message.isCopyProtected() || message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout || message.paidContent != nil || peerIsCopyProtected
-+            let captureProtected = (message.containsSecretMedia && message.minAutoremoveOrClearTimeout != viewOnceTimeout) || (message.minAutoremoveOrClearTimeout == viewOnceTimeout && !(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeScreenshots") as? Bool) ?? false) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeScreenRecording") as? Bool) ?? false) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && message.id.peerId.namespace != Namespaces.Peer.SecretChat)) || message.paidContent != nil || (!(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true)) && (message.isCopyProtected() || peerIsCopyProtected))
++            let captureProtected = (message.containsSecretMedia && message.minAutoremoveOrClearTimeout != viewOnceTimeout) || (message.minAutoremoveOrClearTimeout == viewOnceTimeout && !(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeScreenshots") as? Bool) ?? false) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeScreenRecording") as? Bool) ?? false) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && message.id.peerId.namespace != Namespaces.Peer.SecretChat)) || message.paidContent != nil || (!JerkgramProtectedContentPolicy.allowsCapture && (message.isCopyProtected() || peerIsCopyProtected))
              if file.isAnimated {
                  content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), loopVideo: true, enableSound: false, tempFilePath: tempFilePath, captureProtected: captureProtected, storeAfterDownload: generateStoreAfterDownload?(message, file))
              } else {
@@ -27645,15 +27667,74 @@ index b3baaf5..8208211 100644
          switch websiteType(of: webpageContent.websiteName) {
          case .instagram where webpageContent.file != nil && webpageContent.image != nil && webpageContent.file!.isVideo:
 -            content = NativeVideoContent(id: .message(message.stableId, webpageContent.file?.id ?? webpage.webpageId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: webpageContent.file!), imageReference: webpageContent.image.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, enableSound: true, captureProtected: message.isCopyProtected() || message.containsSecretMedia || peerIsCopyProtected, storeAfterDownload: nil)
-+            content = NativeVideoContent(id: .message(message.stableId, webpageContent.file?.id ?? webpage.webpageId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: webpageContent.file!), imageReference: webpageContent.image.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, enableSound: true, captureProtected: message.containsSecretMedia || (!(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true)) && (message.isCopyProtected() || peerIsCopyProtected)), storeAfterDownload: nil)
++            content = NativeVideoContent(id: .message(message.stableId, webpageContent.file?.id ?? webpage.webpageId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: webpageContent.file!), imageReference: webpageContent.image.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, enableSound: true, captureProtected: message.containsSecretMedia || (!JerkgramProtectedContentPolicy.allowsCapture && (message.isCopyProtected() || peerIsCopyProtected)), storeAfterDownload: nil)
          default:
              if let embedUrl = webpageContent.embedUrl, let image = webpageContent.image {
                  if let file = webpageContent.file, file.isVideo {
 -                    content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, loopVideo: loopVideos, tempFilePath: tempFilePath, captureProtected: message.isCopyProtected() || message.containsSecretMedia || peerIsCopyProtected, storeAfterDownload: generateStoreAfterDownload?(message, file))
-+                    content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, loopVideo: loopVideos, tempFilePath: tempFilePath, captureProtected: message.containsSecretMedia || (!(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true)) && (message.isCopyProtected() || peerIsCopyProtected)), storeAfterDownload: generateStoreAfterDownload?(message, file))
++                    content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, loopVideo: loopVideos, tempFilePath: tempFilePath, captureProtected: message.containsSecretMedia || (!JerkgramProtectedContentPolicy.allowsCapture && (message.isCopyProtected() || peerIsCopyProtected)), storeAfterDownload: generateStoreAfterDownload?(message, file))
                  } else if URL(string: embedUrl)?.pathExtension == "mp4" {
                      content = SystemVideoContent(userLocation: .peer(message.id.peerId), url: embedUrl, imageReference: .webPage(webPage: WebpageReference(webpage), media: image), dimensions: webpageContent.embedSize?.cgSize ?? CGSize(width: 640.0, height: 640.0), duration: webpageContent.duration.flatMap(Double.init) ?? 0.0)
                  }
+diff --git a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
+index fb35fc9..c34ded1 100644
+--- a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
+@@ -363,7 +363,8 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
+     }
+     
+     private func setupImageRecognition(_ generate: @escaping (TransformImageArguments) -> DrawingContext?, dimensions: PixelDimensions) {
+-        guard let message = self.message, !message.isCopyProtected() && message.paidContent == nil else {
++        guard let message = self.message, message.paidContent == nil,
++              (!message.isCopyProtected() && !self.peerIsCopyProtected) || JerkgramProtectedContentPolicy.allows(.galleryCopy, for: message) else {
+             return
+         }
+         let displaySize = dimensions.cgSize.fitted(CGSize(width: 1280.0, height: 1280.0)).dividedByScreenScale().integralFloor
+@@ -464,7 +465,8 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
+         self.translateToLanguage = translateToLanguage
+         self.peerIsCopyProtected = peerIsCopyProtected
+         self.isSecret = isSecret
+-        self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || message.isCopyProtected() || peerIsCopyProtected || isSecret || message.paidContent != nil
++        self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || isSecret || message.paidContent != nil
++            || ((message.isCopyProtected() || peerIsCopyProtected) && !(JerkgramProtectedContentPolicy.allowsCapture && JerkgramProtectedContentPolicy.isOrdinaryMessage(message)))
+         self.updateFooter(animated: false)
+         
+         var title: String?
+@@ -738,7 +740,9 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
+                     f(.default)
+                 })))
+                 
+-                if !message.isCopyProtected() && !message.containsSecretMedia && !self.peerIsCopyProtected && message.paidContent == nil, let media = self.contextAndMedia?.1 {
++                if !message.containsSecretMedia && message.paidContent == nil,
++                   (!message.isCopyProtected() && !self.peerIsCopyProtected) || JerkgramProtectedContentPolicy.allows(.galleryCopy, for: message),
++                   let media = self.contextAndMedia?.1 {
+                     items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Gallery_CreateSticker, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Sticker"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
+                         f(.default)
+                         guard let self else {
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+index 57ba58c..f2dd439 100644
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -3701,7 +3701,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+                     }
+                 }
+             } else {
+-                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
++                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.containsSecretMedia && message.paidContent == nil,
++                   (!message.isCopyProtected() && !item.peerIsCopyProtected) || JerkgramProtectedContentPolicy.allows(.galleryCopy, for: message) {
+                     items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_MenuSaveToGallery, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { c, _ in
+                         guard let self else {
+                             c?.dismiss(result: .default, completion: nil)
+@@ -3875,7 +3876,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+                     })))
+                 }
+                 
+-                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
++                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !message.containsSecretMedia && message.paidContent == nil,
++                   (!message.isCopyProtected() && !item.peerIsCopyProtected) || JerkgramProtectedContentPolicy.allows(.galleryCopy, for: message) {
+                     let context = strongSelf.context
+                     var videoReference: AnyMediaReference?
+                     if let video = image.video {
 diff --git a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
 index 33e36ec..0189a97 100644
 --- a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
@@ -45506,7 +45587,7 @@ index 1072269..13d99a4 100644
      }
      
 diff --git a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
-index 3c5082c..9df2003 100644
+index 3c5082c..1f5d794 100644
 --- a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
 +++ b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
 @@ -1,5 +1,7 @@
@@ -46981,7 +47062,7 @@ index 3c5082c..9df2003 100644
      let scheduledBatch = messages.allSatisfy { message in
          message.attributes.contains { attribute in
              guard let schedule = attribute as? OutgoingScheduleInfoMessageAttribute else { return false }
-@@ -855,6 +2305,264 @@ public func enqueueWelcomeMessages(account: Account, peerId: PeerId, messages: [
+@@ -855,6 +2305,248 @@ public func enqueueWelcomeMessages(account: Account, peerId: PeerId, messages: [
      }
  }
  
@@ -47141,20 +47222,8 @@ index 3c5082c..9df2003 100644
 +    |> take(1)
 +}
 +
-+public func jerkgramCanRemoveProtectedForwardAttribution(source: Message, sourcePeer: Peer?, accountPeerId: PeerId, copyProtectionEnabled: Bool, myCopyProtectionEnabled: Bool) -> Bool {
-+    guard !copyProtectionEnabled else { return false }
-+    if let channel = sourcePeer as? TelegramChannel {
-+        return channel.flags.contains(.isCreator) && !channel.flags.contains(.isScam) && !channel.flags.contains(.isFake)
-+    }
-+    if let group = sourcePeer as? TelegramGroup, case .creator = group.role {
-+        return true
-+    }
-+    return myCopyProtectionEnabled && source.author?.id == accountPeerId
-+}
-+
 +private func ghostBaseResolveProtectedForwards(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[EnqueueMessage]?, NoError> {
-+    let enabled = (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true
-+    let chatForward = (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true
++    let chatForward = JerkgramProtectedContentPolicy.isEnabled(.chatForward)
 +    guard (peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup || peerId.namespace == Namespaces.Peer.CloudChannel),
 +        messages.contains(where: { if case .forward = $0 { return true }; return false }) else { return .single(messages) }
 +    return account.postbox.transaction { transaction -> [(EnqueueMessage, Message?, Int64?, UserLimitsConfiguration, Bool, Bool, Peer?)] in
@@ -47181,12 +47250,8 @@ index 3c5082c..9df2003 100644
 +            let sourceChannel = actualPeer as? TelegramChannel
 +            let channelRestricted = sourceChannel.map { $0.flags.contains(.isScam) || $0.flags.contains(.isFake) } ?? false
 +            let hideNames = attributes.compactMap { $0 as? ForwardOptionsMessageAttribute }.last?.hideNames == true
-+            let mayUseProtectedCopy = !hideNames || jerkgramCanRemoveProtectedForwardAttribution(
-+                source: source, sourcePeer: actualPeer, accountPeerId: account.peerId,
-+                copyProtectionEnabled: cached?.flags.contains(.copyProtectionEnabled) == true,
-+                myCopyProtectionEnabled: cached?.flags.contains(.myCopyProtectionEnabled) == true
-+            )
-+            let protected = mayUseProtectedCopy && ghostBaseProtectedForwardEnabled(enabled: enabled, chatForward: chatForward,
++            let mayUseProtectedCopy = JerkgramProtectedContentPolicy.isOrdinaryMessage(source) && (!hideNames || !channelRestricted)
++            let protected = mayUseProtectedCopy && ghostBaseProtectedForwardEnabled(enabled: chatForward, chatForward: true,
 +                messageProtected: source.isCopyProtected(), peerProtected: actualPeer?.isCopyProtectionEnabled == true,
 +                dmProtected: dmProtected, myDmProtected: false, channelRestricted: channelRestricted)
 +            // Forwarding OUT of retained history uses the existing portable copy transport.
@@ -47246,7 +47311,7 @@ index 3c5082c..9df2003 100644
  public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<Void, NoError> {
      return account.postbox.transaction { transaction -> Void in
          var removeMessageIds: [MessageId] = []
-@@ -915,6 +2623,10 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
+@@ -915,6 +2607,10 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
  }
  
  func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
@@ -56362,6 +56427,51 @@ index 0000000..2a1196f
 +        return header + "Refresh callbacks measure scheduling opportunities, NOT rendered FPS.\nclient.work combines operations; detail labels identify only slow synchronous spans, not async completion or individual fast-call counts.\noperationsEntered=\(entered) (entry coverage only; inclusive spans overlap)\nroute=\(self.visibleRoute) timingKeysRejected=\(self.timingKeysRejected) routeReleasesIgnored=\(self.routeReleasesIgnored)\n" + refresh + "\n" + measurements + "\n" + operations + "\n" + overflow + "\nslowEvents=\(self.slowEvents) suppressedSlowEvents=\(self.suppressedSlowEvents) limit=\(self.slowEventLimit) nestedSlowEventsSuppressed=\(self.nestedSlowEventsSuppressed)\nRetention: 1Hz sampling; 5s maxima blocks (not averages); details=worst per operation plus separate20s input/other windows, NOT every slow call. Known overflow stages retain samples; unsupported labels are counted as dropped. Inclusive operation spans overlap; do not sum. Timeline sections are grouped, use timestamps.\n--- timeline ---\n" + timeline.joined(separator: "\n")
 +    }
 +}
+diff --git a/submodules/TelegramCore/Sources/Utils/JerkgramProtectedContentPolicy.swift b/submodules/TelegramCore/Sources/Utils/JerkgramProtectedContentPolicy.swift
+new file mode 100644
+index 0000000..96a3bc8
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/Utils/JerkgramProtectedContentPolicy.swift
+@@ -0,0 +1,39 @@
++import Postbox
++
++public enum JerkgramProtectedContentPolicy {
++    public enum Action: String {
++        case chatCopy = "ChatCopy"
++        case chatForward = "ChatForward"
++        case chatSave = "ChatSave"
++        case galleryCopy = "GalleryCopy"
++        case gallerySave = "GallerySave"
++        case galleryShare = "GalleryShare"
++        case screenshots = "AllowScreenshots"
++        case screenRecording = "AllowScreenRecording"
++    }
++
++    public static func isEnabled(_ action: Action) -> Bool {
++        let enabled = (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true
++        return enabled && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent." + action.rawValue) as? Bool) ?? true)
++    }
++
++    public static var allowsCapture: Bool {
++        return self.isEnabled(.screenshots) && self.isEnabled(.screenRecording)
++    }
++
++    public static func isOrdinaryMessage(_ message: Message) -> Bool {
++        guard message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace != Namespaces.Peer.SecretChat,
++              !message.containsSecretMedia, message.minAutoremoveOrClearTimeout != viewOnceTimeout,
++              message.adAttribute == nil else {
++            return false
++        }
++        return !message.media.contains { media in
++            media is TelegramMediaPaidContent || media is TelegramMediaExpiredContent || media is TelegramMediaAction
++                || (media as? TelegramMediaInvoice)?.extendedMedia != nil
++        }
++    }
++
++    public static func allows(_ action: Action, for message: Message) -> Bool {
++        return self.isEnabled(action) && self.isOrdinaryMessage(message)
++    }
++}
 diff --git a/submodules/TelegramCore/Sources/Utils/JerkgramSponsoredContentPolicy.swift b/submodules/TelegramCore/Sources/Utils/JerkgramSponsoredContentPolicy.swift
 new file mode 100644
 index 0000000..6a80600
@@ -57917,7 +58027,7 @@ index b33ad62..b901efb 100644
  
              UIGraphicsPushContext(context)
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
-index 6b2da6e..6ee73ef 100644
+index 6b2da6e..d39ed2b 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
 @@ -488,6 +488,8 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
@@ -57935,7 +58045,7 @@ index 6b2da6e..6ee73ef 100644
                  
 -                if item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected() {
 +
-+                let ghostBaseProtectedChatForward = (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true) && !item.message.containsSecretMedia && item.message.paidContent == nil)
++                let ghostBaseProtectedChatForward = JerkgramProtectedContentPolicy.allows(.chatForward, for: item.message)
 +
 +                if (item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected()) && !ghostBaseProtectedChatForward {
                      if hasCommentButton(item: item) {
@@ -57951,7 +58061,7 @@ index 6b2da6e..6ee73ef 100644
              var reactionButtonsFinalize: ((CGFloat) -> (CGSize, (_ animation: ListViewItemUpdateAnimation) -> ChatMessageReactionButtonsNode))?
              if !reactions.reactions.isEmpty {
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
-index 6013f52..12038d3 100644
+index 6013f52..aa27a08 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
 @@ -515,7 +515,7 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
@@ -57972,7 +58082,17 @@ index 6013f52..12038d3 100644
              needsShareButton = true
          } else if case .pinnedMessages = item.associatedData.subject {
              needsShareButton = true
-@@ -2675,7 +2675,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+@@ -2169,7 +2169,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                 needsSummarizeButton = false
+             }
+             
+-            if (item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected() || item.message.containsSecretMedia) {
++            if (item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected() || item.message.containsSecretMedia)
++                && !JerkgramProtectedContentPolicy.allows(.chatForward, for: item.message) {
+                 if mayHaveSeparateCommentsButton && hasCommentButton(item: item) {
+                 } else {
+                     needsShareButton = false
+@@ -2675,7 +2676,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
          
          let bubbleReactions: ReactionsMessageAttribute
          if needReactions || forceReactionsOutside {
@@ -57981,7 +58101,7 @@ index 6013f52..12038d3 100644
          } else {
              bubbleReactions = ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
          }
-@@ -6516,6 +6516,13 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+@@ -6516,6 +6517,13 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
          if strongSelf.bubblelessContextLiftView != nil {
              strongSelf.updateBubblelessContextLiftLayout(backgroundFrame: backgroundFrame, item: item, animation: animation)
          }
@@ -58018,8 +58138,22 @@ index bf71cb2..82bf1e7 100644
      if timestamp == scheduleWhenOnlineTimestamp {
          dateText = "         "
      }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift
+index 7012ff8..66c959c 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift
+@@ -386,7 +386,8 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
+                     }
+                 }
+                 
+-                if item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected() || item.message.containsSecretMedia {
++                if (item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected() || item.message.containsSecretMedia)
++                    && !JerkgramProtectedContentPolicy.allows(.chatForward, for: item.message) {
+                     needsShareButton = false
+                 }
+             }
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
-index 8790724..9d898d5 100644
+index 8790724..a2f80ec 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
 @@ -934,7 +934,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
@@ -58031,8 +58165,17 @@ index 8790724..9d898d5 100644
                                          textString = NSAttributedString(string: attribute.text, font: textFont, textColor: messageTheme.primaryTextColor)
                                          isTranslating = false
                                          break
+@@ -2267,7 +2267,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+     
+     public func updateIsExtractedToContextPreview(_ value: Bool) {
+         if value {
+-            if self.textSelectionNode == nil, self.textClippingNode.supernode != nil, let item = self.arguments, !item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected(), let rootNode = item.controllerInteraction.chatControllerNode() {
++            if self.textSelectionNode == nil, self.textClippingNode.supernode != nil, let item = self.arguments, (!item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected()) || JerkgramProtectedContentPolicy.allows(.chatCopy, for: item.message), let rootNode = item.controllerInteraction.chatControllerNode() {
+                 let selectionColor: UIColor
+                 let knobColor: UIColor
+                 if item.message.effectivelyIncoming(item.context.account.peerId) {
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift
-index 48c8b52..fe34bfd 100644
+index 48c8b52..da3c65b 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift
 @@ -937,7 +937,11 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
@@ -58053,7 +58196,7 @@ index 48c8b52..fe34bfd 100644
                                              continuePlayingWithoutSoundOnLostAudioSession: isInlinePlayableVideo,
                                              placeholderColor: emptyColor,
 -                                            captureProtected: associatedData.isCopyProtectionEnabled || message.isCopyProtected() || isExtendedMedia,
-+                                            captureProtected: isExtendedMedia || (!(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true)) && (associatedData.isCopyProtectionEnabled || message.isCopyProtected())),
++                                            captureProtected: isExtendedMedia || (!(JerkgramProtectedContentPolicy.allowsCapture && JerkgramProtectedContentPolicy.isOrdinaryMessage(message)) && (associatedData.isCopyProtectionEnabled || message.isCopyProtected())),
                                              storeAfterDownload: { [weak context] in
                                                  guard let context, let peerId else {
                                                      return
@@ -58062,7 +58205,7 @@ index 48c8b52..fe34bfd 100644
                              
                              if let updateImageSignal = updateImageSignal {
 -                                strongSelf.imageNode.captureProtected = associatedData.isCopyProtectionEnabled || message.isCopyProtected() || isExtendedMedia
-+                                strongSelf.imageNode.captureProtected = isExtendedMedia || (!(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true)) && (associatedData.isCopyProtectionEnabled || message.isCopyProtected()))
++                                strongSelf.imageNode.captureProtected = isExtendedMedia || (!(JerkgramProtectedContentPolicy.allowsCapture && JerkgramProtectedContentPolicy.isOrdinaryMessage(message)) && (associatedData.isCopyProtectionEnabled || message.isCopyProtected()))
                                  strongSelf.imageNode.setSignal(updateImageSignal(synchronousLoads, false), attemptSynchronously: synchronousLoads)
  
                                  var imageDimensions: CGSize?
@@ -58240,10 +58383,20 @@ index 490443f..d3c2ff3 100644
                  
                  titleNode.frame = CGRect(origin: CGPoint(x: leftInset - textInsets.left - 2.0, y: spacing - textInsets.top + 1.0), size: titleLayout.size)
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageRichDataBubbleContentNode/Sources/ChatMessageRichDataBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageRichDataBubbleContentNode/Sources/ChatMessageRichDataBubbleContentNode.swift
-index a01f2ab..5085a4c 100644
+index a01f2ab..d4f3ff3 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageRichDataBubbleContentNode/Sources/ChatMessageRichDataBubbleContentNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageRichDataBubbleContentNode/Sources/ChatMessageRichDataBubbleContentNode.swift
-@@ -716,7 +716,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode
+@@ -429,7 +429,8 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode
+     /// than captured once: `isCopyProtectionEnabled` is a peer setting that can flip while the
+     /// bubble is on screen.
+     private static func isCaptureProtected(item: ChatMessageBubbleContentItem) -> Bool {
+-        return item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected()
++        return (item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected())
++            && !(JerkgramProtectedContentPolicy.allowsCapture && JerkgramProtectedContentPolicy.isOrdinaryMessage(item.message))
+     }
+ 
+     /// Builds (or reuses) the V2View. Same-message stableVersion bumps (streamed AI chunks) reuse
+@@ -716,7 +717,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode
                  let showMoreExpanded = (showMoreExpandedState?.messageId == item.message.id) ? (showMoreExpandedState?.value ?? false) : false
                  let page = (showMoreExpanded ? attribute.fullInstantPage : nil) ?? attribute.instantPage
                  if let lastBlock = page.blocks.last, richDataBlockEndsWithVisualMedia(lastBlock) {
@@ -58252,6 +58405,14 @@ index a01f2ab..5085a4c 100644
                      let hasReactions = !(reactions?.reactions.isEmpty ?? true)
                      let inline = shouldDisplayInlineDateReactions(message: EngineMessage(item.message), isPremium: item.associatedData.isPremium, forceInline: item.associatedData.forceInlineReactions)
                      wantsReactionsOutside = hasReactions && !inline
+@@ -2594,6 +2595,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode
+         }
+ 
+         let enableCopy = (!messageItem.associatedData.isCopyProtectionEnabled && !messageItem.message.isCopyProtected()) || messageItem.message.id.peerId.isVerificationCodes
++            || JerkgramProtectedContentPolicy.allows(.chatCopy, for: messageItem.message)
+         textSelectionNode.enableCopy = enableCopy
+ 
+         var enableOtherActions = true
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
 index a0baaec..cb44801 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
@@ -58501,7 +58662,7 @@ index fcfc2a5..6c344d9 100644
                  updatedIconOffset = CGPoint(x: UIScreenPixel, y: 1.0)
              } else if isNavigate {
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift
-index 069165a..93c9357 100644
+index 069165a..82a5a2a 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift
 @@ -335,6 +335,13 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
@@ -58524,7 +58685,7 @@ index 069165a..93c9357 100644
                  
 -                if item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected() {
 +
-+                let ghostBaseProtectedChatForward = (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true) && !item.message.containsSecretMedia && item.message.paidContent == nil)
++                let ghostBaseProtectedChatForward = JerkgramProtectedContentPolicy.allows(.chatForward, for: item.message)
 +
 +                if (item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected()) && !ghostBaseProtectedChatForward {
                      if hasCommentButton(item: item) {
@@ -58540,7 +58701,7 @@ index 069165a..93c9357 100644
              
              var reactionButtonsFinalize: ((CGFloat) -> (CGSize, (_ animation: ListViewItemUpdateAnimation) -> ChatMessageReactionButtonsNode))?
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
-index 6ef950d..7e0fa2f 100644
+index 6ef950d..c99ea0f 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
 @@ -436,7 +436,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
@@ -58561,6 +58722,34 @@ index 6ef950d..7e0fa2f 100644
          var rects = self.textNode.textNode.rangeRects(in: NSRange(location: 0, length: self.textNode.textNode.cachedLayout?.attributedString?.length ?? 0))?.rects ?? []
          if isTranslating, !rects.isEmpty {
              if showTextAsPlaceholder {
+@@ -1725,6 +1727,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
+                 }
+                 
+                 let enableCopy = (!item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected()) || item.message.id.peerId.isVerificationCodes
++                    || JerkgramProtectedContentPolicy.allows(.chatCopy, for: item.message)
+                 textSelectionNode.enableCopy = enableCopy
+                 
+                 var enableQuote = !item.message.text.isEmpty
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageWidgetBubbleContentNode/Sources/ChatMessageWidgetBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageWidgetBubbleContentNode/Sources/ChatMessageWidgetBubbleContentNode.swift
+index 846c1f2..6a339e1 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageWidgetBubbleContentNode/Sources/ChatMessageWidgetBubbleContentNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageWidgetBubbleContentNode/Sources/ChatMessageWidgetBubbleContentNode.swift
+@@ -199,6 +199,7 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
+                 // another unnoticed. Where the chat forbids copying (the widget's text selection's rule), nothing is
+                 // copied and the chat says why.
+                 let copyAllowed = (!item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected()) || item.message.id.peerId.isVerificationCodes
++                    || JerkgramProtectedContentPolicy.allows(.chatCopy, for: item.message)
+                 if copyAllowed {
+                     UIPasteboard.general.string = text
+                     item.controllerInteraction.displayUndo(.copy(text: text))
+@@ -836,6 +837,7 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
+         }
+         // Copy is the only action, so where the chat forbids copying nothing selects.
+         let copyAllowed = (!item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected()) || item.message.id.peerId.isVerificationCodes
++            || JerkgramProtectedContentPolicy.allows(.chatCopy, for: item.message)
+         guard copyAllowed, let text = widgetView.selectableText, !text.isEmpty, let rootNode = item.controllerInteraction.chatControllerNode() else {
+             self.tearDownTextSelection(animated: true)
+             return
 diff --git a/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/BUILD b/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/BUILD
 index aba5e2f..f6877da 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/BUILD
@@ -59949,7 +60138,7 @@ index ca78432..6888847 100644
              let previousComponent = self.component
              self.component = component
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
-index 31b6b81..09964cf 100644
+index 31b6b81..870a029 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
 @@ -410,6 +410,38 @@ private func peerInfoStatusWithHiddenCommunityPrefix(_ status: PeerInfoStatusDat
@@ -60090,16 +60279,14 @@ index 31b6b81..09964cf 100644
          )
      }
  }
-@@ -2509,6 +2606,23 @@ public func peerInfoScreenData(
+@@ -2509,6 +2606,21 @@ public func peerInfoScreenData(
  /// of the profile. A profile opened from a channel's direct messages lists that channel's thread,
  /// not the private chat, so it follows the direct-messages channel's own protection (which cannot
  /// be enabled today) and never the private chat's.
 +public enum JerkgramProfileCapturePolicy {
 +    public static func isProtected(nativeProtected: Bool) -> Bool {
 +        guard nativeProtected else { return false }
-+        let allowScreenshots = (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true
-+        let allowScreenRecording = (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true
-+        return !(allowScreenshots && allowScreenRecording)
++        return !JerkgramProtectedContentPolicy.allowsCapture
 +    }
 +}
 +
@@ -68472,10 +68659,32 @@ index b663572..18a5236 100644
                  let previousTheme = strongSelf.presentationData.theme
                  let previousStrings = strongSelf.presentationData.strings
                  
+diff --git a/submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreen.swift b/submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreen.swift
+index 63aff5d..fc45c2f 100644
+--- a/submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreen.swift
++++ b/submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreen.swift
+@@ -409,7 +409,7 @@ public final class ShareScreen: ViewControllerComponentContainer {
+         case let .url(url): self.copyText = url; self.copyIsLink = true
+         case let .text(text): self.copyText = text.isEmpty ? nil : text
+         case let .messages(messages):
+-            if let message = messages.first, messages.allSatisfy({ !$0.isCopyProtected() }) {
++            if let message = messages.first, messages.allSatisfy({ !$0.isCopyProtected() || JerkgramProtectedContentPolicy.allows(.galleryCopy, for: $0) }) {
+                 let text = messages.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
+                 let fallbackText = text.isEmpty ? nil : text
+                 let sameGroup = message.groupingKey != nil && messages.allSatisfy { $0.groupingKey == message.groupingKey }
 diff --git a/submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreenSendCoordinator.swift b/submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreenSendCoordinator.swift
-index d1ee62e..cee0f7f 100644
+index d1ee62e..ff702d2 100644
 --- a/submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreenSendCoordinator.swift
 +++ b/submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreenSendCoordinator.swift
+@@ -277,7 +277,7 @@ final class ShareScreenSendCoordinator {
+             return false
+         case let .messages(messages):
+             for message in messages {
+-                if message.isCopyProtected() { return true }
++                if message.isCopyProtected() && !JerkgramProtectedContentPolicy.allows(.chatForward, for: message) { return true }
+                 if !message.text.isEmpty && banned(.banSendText) { return true }
+                 for media in message.media {
+                     if media is TelegramMediaImage && banned(.banSendPhotos) { return true }
 @@ -325,7 +325,17 @@ final class ShareScreenSendCoordinator {
          var correlationIds: [Int64] = []
          var signals: [Signal<[EngineMessage.Id?], NoError>] = []
@@ -71488,6 +71697,27 @@ index a40fe91..e1d2e39 100644
              let controller = textAlertController(context: self.context, updatedPresentationData: self.updatedPresentationData, title: nil, text: self.presentationData.strings.Chat_PlayOnceMesasge_DisableScreenCapture, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {
              })])
              self.present(controller, in: .window(.root))
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerQuickShare.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerQuickShare.swift
+index 33ae49c..857f1ae 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerQuickShare.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerQuickShare.swift
+@@ -33,6 +33,16 @@ extension ChatControllerImpl {
+                         case .info:
+                             self.openPeer(peer: peer, navigation: .chat(textInputState: nil, subject: nil, peekData: nil), fromMessage: nil)
+                         case .commit:
++                            let message = self.chatDisplayNode.historyNode.messageGroupInCurrentHistoryView(id)?.first(where: { $0.id == id })
++                            let state = self.presentationInterfaceState
++                            if state.copyProtectionEnabled || state.myCopyProtectionEnabled || message?.isCopyProtected() == true {
++                                if let message, JerkgramProtectedContentPolicy.allows(.chatForward, for: message) {
++                                    let _ = enqueueMessages(account: self.context.account, peerId: peer.id, messages: [
++                                        .forward(source: id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
++                                    ]).startStandalone()
++                                }
++                                return
++                            }
+                             let enqueueMessage = StandaloneSendEnqueueMessage(
+                                 content: .forward(forward: StandaloneSendEnqueueMessage.Forward(
+                                     sourceId: id,
 diff --git a/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift b/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift
 index ce8fcaf..7fe1f7a 100644
 --- a/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift
@@ -71531,7 +71761,7 @@ index ce8fcaf..7fe1f7a 100644
      
      if selfController.presentationInterfaceState.hasBirthdayToday {
 diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
-index 51ea8df..9bdc6a5 100644
+index 51ea8df..5f98b63 100644
 --- a/submodules/TelegramUI/Sources/ChatController.swift
 +++ b/submodules/TelegramUI/Sources/ChatController.swift
 @@ -158,6 +158,7 @@ import ChatMediaEditorScreen
@@ -71582,7 +71812,7 @@ index 51ea8df..9bdc6a5 100644
                  mediaSubject: params.mediaSubject,
                  standalone: standalone,
 -                copyProtected: self.presentationInterfaceState.copyProtectionEnabled || self.presentationInterfaceState.myCopyProtectionEnabled,
-+                copyProtected: !(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true)) && (self.presentationInterfaceState.copyProtectionEnabled || self.presentationInterfaceState.myCopyProtectionEnabled),
++                copyProtected: !JerkgramProtectedContentPolicy.allowsCapture && (self.presentationInterfaceState.copyProtectionEnabled || self.presentationInterfaceState.myCopyProtectionEnabled),
                  reverseMessageGalleryOrder: false,
                  mode: mode,
                  navigationController: self.effectiveNavigationController, dismissInput: { [weak self] in
@@ -71600,7 +71830,7 @@ index 51ea8df..9bdc6a5 100644
  
 -            let isSecret = strongSelf.presentationInterfaceState.copyProtectionEnabled || strongSelf.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat
 -            let pinchController = makePinchController(sourceNode: sourceNode, disableScreenshots: isSecret, getContentAreaInScreenSpace: {
-+            let ghostBaseAllowCapture = (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true))
++            let ghostBaseAllowCapture = JerkgramProtectedContentPolicy.allowsCapture
 +            let isSecret = strongSelf.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat
 +            let disableScreenshots = isSecret || (!ghostBaseAllowCapture && (strongSelf.presentationInterfaceState.copyProtectionEnabled || strongSelf.presentationInterfaceState.myCopyProtectionEnabled))
 +            let pinchController = makePinchController(sourceNode: sourceNode, disableScreenshots: disableScreenshots, getContentAreaInScreenSpace: {
@@ -72213,7 +72443,7 @@ index 6494d2e..4141f71 100644
                      |> deliverOnMainQueue).startStandalone(completed: {
                          if let strongSelf = self {
 diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
-index ea9b3ab..3a7843c 100644
+index ea9b3ab..2849561 100644
 --- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
 +++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
 @@ -1534,6 +1534,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
@@ -72230,7 +72460,7 @@ index ea9b3ab..3a7843c 100644
          }
          
 -        let isSecret = self.chatPresentationInterfaceState.copyProtectionEnabled || self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat || self.chatLocation.peerId?.isVerificationCodes == true
-+        let ghostBaseAllowCapture = (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true))
++        let ghostBaseAllowCapture = JerkgramProtectedContentPolicy.allowsCapture
 +        let isSecret = self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat || self.chatLocation.peerId?.isVerificationCodes == true || (!ghostBaseAllowCapture && self.chatPresentationInterfaceState.copyProtectionEnabled)
          if self.historyNodeContainer.isSecret != isSecret {
              #if DEBUG
@@ -73137,7 +73367,7 @@ index 7fe0789..e02f7c1 100644
                      isPossibleIntroLoaded = .single(true)
                  }
 diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
-index 43adb0d..dde4c3f 100644
+index 43adb0d..4d5ca4e 100644
 --- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 +++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 @@ -1,4 +1,5 @@
@@ -73296,7 +73526,7 @@ index 43adb0d..dde4c3f 100644
              if !isExpired {
                  if !isPoll {
 -                    if !isCopyProtected {
-+                    let ghostBaseProtectedChatCopy = (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatCopy") as? Bool) ?? true) && !message.containsSecretMedia)
++                    let ghostBaseProtectedChatCopy = JerkgramProtectedContentPolicy.allows(.chatCopy, for: message)
 +                    if !isCopyProtected || ghostBaseProtectedChatCopy {
                          actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
                              return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
@@ -73324,7 +73554,7 @@ index 43adb0d..dde4c3f 100644
          }
          
 -        if resourceAvailable, !message.containsSecretMedia && !isCopyProtected {
-+        let ghostBaseProtectedChatSave = (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatSave") as? Bool) ?? true))
++        let ghostBaseProtectedChatSave = JerkgramProtectedContentPolicy.allows(.chatSave, for: message)
 +
 +        let ghostBaseTimedMediaSave = (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.OneTimeSave") as? Bool) ?? false) && message.id.peerId.namespace != Namespaces.Peer.SecretChat && message.paidContent == nil && message.minAutoremoveOrClearTimeout != nil)
 +
@@ -73339,7 +73569,7 @@ index 43adb0d..dde4c3f 100644
  
          if data.messageActions.options.contains(.forward) {
 -            if !isCopyProtected {
-+            let ghostBaseProtectedChatForwardMenu = (((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true) && !message.containsSecretMedia && message.paidContent == nil)
++            let ghostBaseProtectedChatForwardMenu = JerkgramProtectedContentPolicy.allows(.chatForward, for: message)
 +            if !isCopyProtected || ghostBaseProtectedChatForwardMenu {
                  actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
                      return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
@@ -73359,8 +73589,8 @@ index 43adb0d..dde4c3f 100644
          var isCopyProtected = false
 -        var isShareProtected = false
 -        var isExternalShareProtected = false
-+        let allowProtectedForwarding = ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true)
-+            && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true)
++        let allowProtectedForwarding = JerkgramProtectedContentPolicy.isEnabled(.chatForward)
++        let allowProtectedSaving = JerkgramProtectedContentPolicy.isEnabled(.chatSave)
          
          var setTag = false
          var commonTags: Set<MessageReaction.Reaction>?
@@ -73377,10 +73607,10 @@ index 43adb0d..dde4c3f 100644
              if let message = getMessage(id) {
 +                let selectionActions = jerkgramSelectionActions(
 +                    isCopyProtected: message.isCopyProtected() || message.containsSecretMedia || isPeerCopyProtected(message.id.peerId) == true,
-+                    canOverrideProtection: !message.containsSecretMedia && message.paidContent == nil && message.minAutoremoveOrClearTimeout == nil && message.id.peerId.namespace != Namespaces.Peer.SecretChat,
-+                    enabled: (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.Enabled") as? Bool) ?? true,
-+                    allowForward: (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatForward") as? Bool) ?? true,
-+                    allowSave: (JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.ChatSave") as? Bool) ?? true
++                    canOverrideProtection: JerkgramProtectedContentPolicy.isOrdinaryMessage(message),
++                    enabled: true,
++                    allowForward: allowProtectedForwarding,
++                    allowSave: allowProtectedSaving
 +                )
                  if message.areReactionsTags(accountPeerId: accountPeerId) {
                      setTag = true
@@ -73439,7 +73669,7 @@ index 43adb0d..dde4c3f 100644
                              }
                          }
                          optionsMap[id]!.insert(.deleteLocally)
-@@ -2908,6 +3023,23 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2908,6 +3023,20 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
              
              if !isShareProtected && !isExternalShareProtected {
                  optionsMap[id]!.insert(.externalShare)
@@ -73452,18 +73682,15 @@ index 43adb0d..dde4c3f 100644
 +                    let protected = message.isCopyProtected() || sourcePeer?.isCopyProtectionEnabled == true
 +                        || isPeerCopyProtected(id.peerId) == true
 +                        || channel?.flags.contains(.isScam) == true || channel?.flags.contains(.isFake) == true
-+                    if !protected || (allowProtectedForwarding && jerkgramCanRemoveProtectedForwardAttribution(
-+                        source: message, sourcePeer: sourcePeer, accountPeerId: accountPeerId,
-+                        copyProtectionEnabled: id.peerId.namespace == Namespaces.Peer.CloudUser && copyProtectionMap[id.peerId] == true,
-+                        myCopyProtectionEnabled: myCopyProtectionMap[id.peerId] == true
-+                    )) {
++                    if !protected || (allowProtectedForwarding && JerkgramProtectedContentPolicy.isOrdinaryMessage(message)
++                        && channel?.flags.contains(.isScam) != true && channel?.flags.contains(.isFake) != true) {
 +                        optionsMap[id]!.insert(.forwardWithoutAuthor)
 +                    }
 +                }
              }
          }
                  
-@@ -4198,4 +4330,212 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
+@@ -4198,4 +4327,212 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
      func actionNode(at point: CGPoint) -> ContextActionNodeProtocol {
          return self
      }
@@ -73765,7 +73992,7 @@ index 4b7493d..f60bb33 100644
                      matches = true
                  } else if case .tag = search.domain, search.query.isEmpty {
 diff --git a/submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift b/submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift
-index 697bc72..7f37947 100644
+index 697bc72..7b49c0a 100644
 --- a/submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift
 +++ b/submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift
 @@ -312,7 +312,7 @@ final class ChatPinnedMessageTitlePanelNode: ChatTitleAccessoryPanelNode {
@@ -73773,7 +74000,7 @@ index 697bc72..7f37947 100644
          self.tapButton.isUserInteractionEnabled = !isSkeleton
          
 -        self.captureProtected = interfaceState.copyProtectionEnabled || interfaceState.myCopyProtectionEnabled
-+        self.captureProtected = !(((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenshots") as? Bool) ?? true) && ((JerkgramHotSettings.object(forKey: "jerkgram.ProtectedContent.AllowScreenRecording") as? Bool) ?? true)) && (interfaceState.copyProtectionEnabled || interfaceState.myCopyProtectionEnabled)
++        self.captureProtected = !JerkgramProtectedContentPolicy.allowsCapture && (interfaceState.copyProtectionEnabled || interfaceState.myCopyProtectionEnabled)
          
          self.contextContainer.isGestureEnabled = !isReplyThread && !isSkeleton
          
