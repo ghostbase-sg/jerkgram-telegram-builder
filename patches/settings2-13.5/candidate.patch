@@ -26987,6 +26987,37 @@ index 93f2047..5b63705 100644
              } else {
                  attributesToRemove.append((key, nsRange))
              }
+diff --git a/submodules/Components/SheetComponent/Sources/SheetComponent.swift b/submodules/Components/SheetComponent/Sources/SheetComponent.swift
+index e003430..cb2a880 100644
+--- a/submodules/Components/SheetComponent/Sources/SheetComponent.swift
++++ b/submodules/Components/SheetComponent/Sources/SheetComponent.swift
+@@ -63,6 +63,8 @@ public final class SheetComponent<ChildEnvironmentType: Sendable & Equatable>: C
+         public enum BlurStyle: Equatable {
+             case light
+             case dark
++            case thinLight
++            case thinDark
+         }
+         
+         case color(UIColor)
+@@ -459,7 +461,16 @@ public final class SheetComponent<ChildEnvironmentType: Sendable & Equatable>: C
+             var blurEffectStyle: UIBlurEffect.Style?
+             switch component.backgroundColor {
+             case let .blur(style):
+-                blurEffectStyle = style == .dark ? .dark : .light
++                switch style {
++                case .light:
++                    blurEffectStyle = .light
++                case .dark:
++                    blurEffectStyle = .dark
++                case .thinLight:
++                    blurEffectStyle = .systemThinMaterialLight
++                case .thinDark:
++                    blurEffectStyle = .systemThinMaterialDark
++                }
+                 self.backgroundView.isHidden = true
+                 if self.effectView == nil {
+                     let effectView = SheetBackgroundBlurView()
 diff --git a/submodules/Components/ViewControllerComponent/Sources/ViewControllerComponent.swift b/submodules/Components/ViewControllerComponent/Sources/ViewControllerComponent.swift
 index 34f66f6..f692751 100644
 --- a/submodules/Components/ViewControllerComponent/Sources/ViewControllerComponent.swift
@@ -27293,11 +27324,40 @@ index 0000000..9ce6547
 +#endif
 +    }
 +}
+diff --git a/submodules/Display/Source/KeyboardManager.swift b/submodules/Display/Source/KeyboardManager.swift
+index 3bc24e7..9ffa83c 100644
+--- a/submodules/Display/Source/KeyboardManager.swift
++++ b/submodules/Display/Source/KeyboardManager.swift
+@@ -154,6 +154,16 @@ public final class KeyboardViewManager {
+         self.host = host
+     }
+     
++    func systemKeyboardStateForLogging() -> String {
++        guard let window = self.host.keyboardWindow else {
++            return "keyboardWindow=none"
++        }
++        let keyboard = self.host.keyboardView
++        let visible = keyboard.map { isViewVisibleInHierarchy($0) } ?? false
++        let frame = keyboard.map { $0.convert($0.bounds, to: nil) } ?? .zero
++        return "keyboardWindow=\(type(of: window)) keyboardViewVisible=\(visible) frame=\(frame) offset=\(window.layer.sublayerTransform.m41)"
++    }
++
+     public func dismissEditingWithoutAnimation(view: UIView) {
+         if viewTreeContainsFirstResponder(view: view) {
+             view.endEditing(true)
 diff --git a/submodules/Display/Source/Navigation/NavigationContainer.swift b/submodules/Display/Source/Navigation/NavigationContainer.swift
-index c5c693a..fb8d3e1 100644
+index c5c693a..11b7950 100644
 --- a/submodules/Display/Source/Navigation/NavigationContainer.swift
 +++ b/submodules/Display/Source/Navigation/NavigationContainer.swift
-@@ -307,7 +307,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -66,6 +66,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+         /// whether the stack has dropped it (then the transition lands on the screen beneath itself).
+         var committedTop: ViewController?
+         var committedTopLeftStack = false
++        var usesSystemKeyboard = false
+         
+         init(type: PendingChild.TransitionType, previous: Child, destination: Child, coordinator: NavigationTransitionCoordinator) {
+             self.type = type
+@@ -307,7 +308,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
              return
          }
          
@@ -27306,7 +27366,44 @@ index c5c693a..fb8d3e1 100644
          let topNode = topController.displayNode
          var bottomControllerLayout = layout
          if bottomController.view.disableAutomaticKeyboardHandling.isEmpty {
-@@ -381,7 +381,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -329,7 +330,9 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+         let navigationTransitionCoordinator = NavigationTransitionCoordinator(transition: .Pop, isInteractive: true, isFlat: self.isFlat, container: self, topNode: topNode, topNavigationBar: topController.transitionNavigationBar, topTransitionSource: topController.navigationBarTransitionSource, bottomNode: bottomNode, bottomNavigationBar: bottomController.transitionNavigationBar, bottomTransitionSource: bottomController.navigationBarTransitionSource, screenCornerRadii: screenCornerRadii, didUpdateProgress: { [weak self, weak topController, weak bottomController] progress, transition, topFrame, bottomFrame in
+             if let strongSelf = self {
+                 if let topController {
+-                    strongSelf.syncKeyboard(leftEdge: topController.displayNode.frame.minX, transition: transition)
++                    if !topController.usesSystemKeyboardForInteractivePop {
++                        strongSelf.syncKeyboard(leftEdge: topController.displayNode.frame.minX, transition: transition)
++                    }
+                     strongSelf.updateSwipeStatusBarStyle(top: topController, beneath: bottomController ?? topController, popProgress: progress)
+                 }
+             }
+@@ -337,16 +340,22 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+             guard let self, let topController else {
+                 return
+             }
+-            self.animateKeyboard(timeline: timeline, leftEdge: { topFrame, _ in
+-                return topFrame.minX
+-            })
++            if !topController.usesSystemKeyboardForInteractivePop {
++                self.animateKeyboard(timeline: timeline, leftEdge: { topFrame, _ in
++                    return topFrame.minX
++                })
++            }
+             if let bottomController {
+                 self.scheduleSwipeStatusBarStyle(timeline: timeline, top: topController, beneath: bottomController)
+             }
+         }, style: style)
+         bottomController.displayNode.recursivelyEnsureDisplaySynchronously(true)
+         let transition = TopTransition(type: .pop, previous: Child(value: bottomController, layout: layout), destination: self.state.top ?? Child(value: topController, layout: layout), coordinator: navigationTransitionCoordinator)
++        transition.usesSystemKeyboard = topController.usesSystemKeyboardForInteractivePop
+         self.state.transition = transition
++        if transition.usesSystemKeyboard {
++            self.logKeyboardOwnership("swipe.begin", controller: topController)
++        }
+ 
+         var tracker = NavigationInteractivePopTracker(totalDistance: self.view.bounds.width)
+         tracker.addSample(time: time, translation: translation, velocity: velocity, isChange: false)
+@@ -381,13 +390,21 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
              base = 0.0
              if !transition.isSteeredBack {
                  transition.isSteeredBack = true
@@ -27315,7 +27412,21 @@ index c5c693a..fb8d3e1 100644
                  transition.previous.value.viewWillAppear(true)
              }
          case .pop:
-@@ -444,7 +444,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+             // A pop springing back is paused where it is (RE §1.2). Its screens are still leaving and coming back.
+             base = coordinator.popProgress
+         }
++        if topController.usesSystemKeyboardForInteractivePop && !transition.usesSystemKeyboard {
++            // A push already in flight can have a navigation-owned keyboard transform.
++            self.syncKeyboard(leftEdge: 0.0, transition: .immediate)
++            transition.usesSystemKeyboard = true
++        }
++        if transition.usesSystemKeyboard {
++            self.logKeyboardOwnership("swipe.catch", controller: topController)
++        }
+         var statusBarTurned = true
+         if coordinator.isExpansion {
+             // The status bar now follows the finger, not the push's clock.
+@@ -444,7 +461,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
                  if let leaving {
                      // Heading for the chat: its status bar at once.
                      self.updateSwipeStatusBarStyle(top: leaving, beneath: transition.previous.value, popProgress: 1.0)
@@ -27324,7 +27435,7 @@ index c5c693a..fb8d3e1 100644
                  }
                  transition.coordinator.commitExpansionPose(completion: { [weak self, weak transition] in
                      guard let strongSelf = self, let transition, strongSelf.state.transition === transition, let leaving = transition.committedTop else {
-@@ -471,7 +471,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -471,7 +488,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
              let width = max(1.0, self.view.bounds.width)
              if !isCancelled && navigationExpansionCommits(dx: travel, velocity: travelVelocity, width: width) {
                  let leaving = self.state.top?.value
@@ -27333,15 +27444,15 @@ index c5c693a..fb8d3e1 100644
                  transition.coordinator.commitExpansionPose(completion: { [weak self, weak transition] in
                      guard let strongSelf = self, let transition, strongSelf.state.transition === transition, let leaving = transition.committedTop else {
                          return
-@@ -487,6 +487,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -487,6 +504,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
                          return
                      }
                      strongSelf.state.transition = nil
-+                    strongSelf.syncKeyboard(leftEdge: 0.0, transition: .immediate)
++                    strongSelf.restoreKeyboardAfterSwipe(transition)
                      transition.destination.value.viewDidAppear(true)
                      transition.previous.value.viewDidDisappear(true)
                  })
-@@ -502,7 +503,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -502,7 +520,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
          case .pop:
              if decision.finish {
                  let leaving = self.state.top?.value
@@ -27350,15 +27461,15 @@ index c5c693a..fb8d3e1 100644
                  navigationTransitionCoordinator.animateCompletion(decision.velocity, completion: { [weak self, weak transition] in
                      guard let strongSelf = self, let transition, strongSelf.state.transition === transition, let leaving = transition.committedTop else {
                          return
-@@ -520,6 +521,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -520,6 +538,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
                      }
                      strongSelf.state.transition = nil
                      
-+                    strongSelf.syncKeyboard(leftEdge: 0.0, transition: .immediate)
++                    strongSelf.restoreKeyboardAfterSwipe(transition)
                      transition.destination.value.viewDidAppear(true)
                      transition.previous.value.viewDidDisappear(true)
                  })
-@@ -530,7 +532,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -530,7 +549,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
              let width = max(1.0, self.view.bounds.width)
              if decision.finish {
                  let leaving = self.state.top?.value
@@ -27367,7 +27478,32 @@ index c5c693a..fb8d3e1 100644
                  navigationTransitionCoordinator.animateCancel(velocity: -decision.velocity / width, spring: .interactive, { [weak self, weak transition] in
                      guard let strongSelf = self, let transition, strongSelf.state.transition === transition, let leaving = transition.committedTop else {
                          return
-@@ -935,11 +937,9 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -799,7 +818,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+                 guard let self else {
+                     return nil
+                 }
+-                if isExpansion {
++                if isExpansion || self.state.transition?.usesSystemKeyboard == true {
+                     return nil
+                 }
+                 switch transitionType {
+@@ -925,6 +944,15 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+     /// (`NavigationController.filterController`), and the transition runs on to the screen beneath (`update`).
+     private func commitSwipe(_ transition: TopTransition, leaving: ViewController) {
+         transition.committedTop = leaving
++        if transition.usesSystemKeyboard {
++            self.logKeyboardOwnership("swipe.commit.before", controller: leaving)
++            // Release the outgoing responder while it is still attached to its window.
++            // UIKit owns the resulting keyboard transition and notifications.
++            if viewTreeContainsFirstResponder(view: leaving.view) {
++                leaving.view.endEditing(true)
++            }
++            self.logKeyboardOwnership("swipe.commit.after", controller: leaving)
++        }
+         self.controllerRemoved(leaving)
+     }
+ 
+@@ -935,11 +963,9 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
          if transition.committedTopLeftStack {
              self.landOnScreenBeneath(transition, leaving: leaving)
          } else {
@@ -27375,13 +27511,13 @@ index c5c693a..fb8d3e1 100644
 -                self.ignoreInputHeight = true
 -            }
 -            self.keyboardViewManager?.dismissEditingWithoutAnimation(view: leaving.view)
-+            self.dismissKeyboardForLeavingScreen(leaving)
++            self.dismissKeyboardForLeavingScreen(leaving, usesSystemKeyboard: transition.usesSystemKeyboard)
              self.state.transition = nil
-+            self.syncKeyboard(leftEdge: 0.0, transition: .immediate)
++            self.restoreKeyboardAfterSwipe(transition)
              self.ignoreInputHeight = false
          }
      }
-@@ -949,10 +949,8 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -949,13 +975,14 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
      private func landOnScreenBeneath(_ transition: TopTransition, leaving: ViewController) {
          self.state.transition = nil
          self.expansionStatusBar = nil
@@ -27389,20 +27525,40 @@ index c5c693a..fb8d3e1 100644
 -            self.ignoreInputHeight = true
 -        }
 -        self.keyboardViewManager?.dismissEditingWithoutAnimation(view: leaving.view)
-+        self.dismissKeyboardForLeavingScreen(leaving)
-+        self.syncKeyboard(leftEdge: 0.0, transition: .immediate)
++        self.dismissKeyboardForLeavingScreen(leaving, usesSystemKeyboard: transition.usesSystemKeyboard)
++        self.restoreKeyboardAfterSwipe(transition)
          leaving.setIgnoreAppearanceMethodInvocations(true)
          leaving.displayNode.removeFromSupernode()
          leaving.setIgnoreAppearanceMethodInvocations(false)
-@@ -966,6 +964,20 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
++        if transition.usesSystemKeyboard {
++            self.logKeyboardOwnership("swipe.detached", controller: leaving)
++        }
+         leaving.viewDidDisappear(true)
+         let destination = transition.previous
+         if let layout = self.state.layout, destination.value.displayNode.supernode === self {
+@@ -966,6 +993,34 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
          self.ignoreInputHeight = false
      }
      
-+    private func dismissKeyboardForLeavingScreen(_ controller: ViewController) {
++    private func restoreKeyboardAfterSwipe(_ transition: TopTransition) {
++        if !transition.usesSystemKeyboard {
++            self.syncKeyboard(leftEdge: 0.0, transition: .immediate)
++        }
++    }
++
++    private func logKeyboardOwnership(_ event: String, controller: ViewController) {
++        keyboardFrameLog("\(event) attached=\(controller.view.window != nil) responder=\(getFirstResponderAndAccessoryHeight(controller.view).0.map { String(describing: type(of: $0)) } ?? "none") \(self.keyboardViewManager?.systemKeyboardStateForLogging() ?? "keyboardHost=none")")
++    }
++
++    private func dismissKeyboardForLeavingScreen(_ controller: ViewController, usesSystemKeyboard: Bool) {
 +        guard viewTreeContainsFirstResponder(view: controller.view) else {
 +            return
 +        }
 +        self.ignoreInputHeight = true
++        if usesSystemKeyboard {
++            controller.view.endEditing(true)
++            return
++        }
 +        UIView.performWithoutAnimation {
 +            if let keyboardViewManager = self.keyboardViewManager {
 +                keyboardViewManager.dismissEditingWithoutAnimation(view: controller.view)
@@ -27415,7 +27571,7 @@ index c5c693a..fb8d3e1 100644
      /// A tap push or pop has run to its end (or a push a swipe caught was let go and ran on to it): the previous screen
      /// leaves.
      private func completeTopTransition(_ topTransition: TopTransition) {
-@@ -1019,7 +1031,9 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+@@ -1019,7 +1074,9 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
              childFrame.origin.x = child.value.displayNode.frame.origin.x
              switch transition.type {
              case .pop:
@@ -27442,7 +27598,7 @@ index 7d86584..11a4fc1 100644
                  var found = false
                  for previousIndex in (0 ..< self.viewControllers.count).reversed() {
 diff --git a/submodules/Display/Source/ViewController.swift b/submodules/Display/Source/ViewController.swift
-index 3b532aa..31b0dea 100644
+index 3b532aa..ae3b464 100644
 --- a/submodules/Display/Source/ViewController.swift
 +++ b/submodules/Display/Source/ViewController.swift
 @@ -169,6 +169,81 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
@@ -27584,7 +27740,7 @@ index 3b532aa..31b0dea 100644
      open override func viewWillDisappear(_ animated: Bool) {
          self.activeInputViewCandidate = findCurrentResponder(self.view)
          
-@@ -700,16 +788,34 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
+@@ -700,16 +788,39 @@ public protocol CustomViewControllerNavigationDataSummary: AnyObject {
      }
      
      open override func viewDidDisappear(_ animated: Bool) {
@@ -27604,6 +27760,11 @@ index 3b532aa..31b0dea 100644
 +        self.viewWillDisappear(true)
 +    }
 +
++    /// Keep the system keyboard under UIKit ownership during an interactive return from this controller.
++    open var usesSystemKeyboardForInteractivePop: Bool {
++        return false
++    }
++
 +    /// Called when a swipe will finish, before the outgoing screen and keyboard finish moving.
 +    open func viewWillCommitInteractiveNavigationPop() {
 +        self.viewWillLeaveNavigation()
@@ -27619,11 +27780,36 @@ index 3b532aa..31b0dea 100644
          
          super.viewDidAppear(animated)
      }
+diff --git a/submodules/Display/Source/WindowContent.swift b/submodules/Display/Source/WindowContent.swift
+index 5a57b41..289645b 100644
+--- a/submodules/Display/Source/WindowContent.swift
++++ b/submodules/Display/Source/WindowContent.swift
+@@ -1008,7 +1008,7 @@ public class Window1 {
+             let keyboardFrameEnd = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? CGRect()
+             let screenBounds = (notification.object as? UIScreen)?.bounds ?? UIScreen.main.bounds
+             let resetsBar = self.hardwareKeyboardBarInputHeight.keyboardWillHide(keyboardFrame: keyboardFrameEnd, screenBounds: screenBounds) && (self.updatingLayout?.layout ?? self.windowLayout).inputHeight != nil
+-            keyboardFrameLog("\(notification.name.rawValue) frame=\(keyboardFrameLogDescription(keyboardFrameEnd)) resetsBar=\(resetsBar)")
++            keyboardFrameLog("\(notification.name.rawValue) frame=\(keyboardFrameLogDescription(keyboardFrameEnd)) resetsBar=\(resetsBar) responder=\(getFirstResponderAndAccessoryHeight(self.hostView.eventView).0.map { String(describing: type(of: $0)) } ?? "none") \(self.keyboardViewManager?.systemKeyboardStateForLogging() ?? "keyboardHost=none")")
+             if resetsBar {
+                 var duration: Double = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.0
+                 if duration > Double.ulpOfOne {
 diff --git a/submodules/Display/Tests/NavigationTransitionSteeringTests.swift b/submodules/Display/Tests/NavigationTransitionSteeringTests.swift
-index 676dd4b..38e3cda 100644
+index 676dd4b..0830a77 100644
 --- a/submodules/Display/Tests/NavigationTransitionSteeringTests.swift
 +++ b/submodules/Display/Tests/NavigationTransitionSteeringTests.swift
-@@ -87,13 +87,12 @@ private final class EndEditingRecordingView: UIView {
+@@ -8,6 +8,11 @@ private final class SteeringController: ViewController {
+     var events: [String] = []
+     var barSource: NavigationBarTransitionSource?
+     var nodeView: UIView?
++    var usesSystemKeyboard = false
++
++    override var usesSystemKeyboardForInteractivePop: Bool {
++        return self.usesSystemKeyboard
++    }
+ 
+     override var navigationBarTransitionSource: NavigationBarTransitionSource? {
+         return self.barSource
+@@ -87,13 +92,12 @@ private final class EndEditingRecordingView: UIView {
      }
  }
  
@@ -27640,7 +27826,7 @@ index 676dd4b..38e3cda 100644
      var keyboardView: UIView? {
          return nil
      }
-@@ -296,7 +295,7 @@ final class NavigationTransitionSteeringTests: XCTestCase {
+@@ -296,7 +300,7 @@ final class NavigationTransitionSteeringTests: XCTestCase {
          view.addSubview(FirstResponderStandIn())
          b.nodeView = view
          let container = self.makeContainer()
@@ -27649,7 +27835,7 @@ index 676dd4b..38e3cda 100644
          self.push(container, a, b)
          self.tick(container, seconds: 0.1)
          container.update(layout: self.layout, canBeClosed: false, controllers: [a], transition: .animated(duration: 0.5, curve: .spring))
-@@ -473,6 +472,39 @@ final class NavigationTransitionSteeringTests: XCTestCase {
+@@ -473,6 +477,105 @@ final class NavigationTransitionSteeringTests: XCTestCase {
          XCTAssertEqual(b.events, ["willDisappear", "didDisappear"])
      }
  
@@ -27684,6 +27870,72 @@ index 676dd4b..38e3cda 100644
 +        XCTAssertEqual(editingView.endEditingCalls, 1)
 +        XCTAssertNil(keyboardWindow.layer.animation(forKey: navigationKeyboardTransitionKey))
 +        XCTAssertEqual(keyboardWindow.layer.sublayerTransform.m41, 0.0)
++    }
++
++    @MainActor
++    func test_chatSwipeReleasesRealResponderAndReopenedChatsCanType() throws {
++        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: {
++            $0.activationState == .foregroundActive
++        }) else {
++            throw XCTSkip("Requires the foreground UIKit test host")
++        }
++        let previousKeyWindow = scene.keyWindow
++        let window = UIWindow(windowScene: scene)
++        let hostController = UIViewController()
++        window.rootViewController = hostController
++        window.makeKeyAndVisible()
++        defer {
++            window.isHidden = true
++            previousKeyWindow?.makeKey()
++        }
++
++        let list = SteeringController()
++        let first = SteeringController()
++        let second = SteeringController()
++        let firstField = UITextField(frame: CGRect(x: 10.0, y: 120.0, width: 200.0, height: 44.0))
++        let secondField = UITextField(frame: firstField.frame)
++        for (chat, field) in [(first, firstField), (second, secondField)] {
++            let view = UIView()
++            view.addSubview(field)
++            chat.nodeView = view
++            chat.usesSystemKeyboard = true
++        }
++
++        let stack = self.filtering([list, first])
++        let container = stack.container
++        hostController.view.addSubview(container.view)
++        let keyboardWindow = UIWindow(frame: window.bounds)
++        container.keyboardViewManager = KeyboardViewManager(host: SteeringKeyboardHost(keyboardWindow: keyboardWindow))
++        container.canHaveKeyboardFocus = true
++
++        XCTAssertTrue(firstField.becomeFirstResponder())
++        container.interactivePopBegan(translation: 0.0, velocity: 250.0, time: 0.0)
++        container.interactivePopChanged(translation: 120.0, velocity: 250.0, time: 0.1)
++        container.interactivePopEnded(translation: 120.0, velocity: 0.0, isCancelled: true, time: 0.2)
++        self.tick(container, seconds: 2.0)
++        self.assertSettled(container, top: first)
++        XCTAssertTrue(firstField.isFirstResponder)
++        firstField.insertText("a")
++        XCTAssertEqual(firstField.text, "a")
++
++        self.swipeBackCommitted(container)
++        XCTAssertFalse(firstField.isFirstResponder, "the outgoing field resigns before detachment")
++        XCTAssertTrue(firstField.window === window)
++        XCTAssertNil(keyboardWindow.layer.animation(forKey: navigationKeyboardTransitionKey))
++        self.tick(container, seconds: 2.0)
++        self.assertSettled(container, top: list)
++        XCTAssertNil(firstField.window)
++
++        for (chat, field, expected) in [(first, firstField, "ab"), (second, secondField, "b")] {
++            stack.set([list, chat], animated: false)
++            XCTAssertTrue(field.becomeFirstResponder())
++            field.insertText("b")
++            XCTAssertEqual(field.text, expected)
++            self.swipeBackCommitted(container)
++            self.tick(container, seconds: 2.0)
++            self.assertSettled(container, top: list)
++            XCTAssertFalse(field.isFirstResponder)
++        }
 +    }
 +
      // A push from the revealed screen while the committed swipe runs on (a tap from 0.25 s after the release): the pop
@@ -39280,7 +39532,7 @@ index 0000000..c8e9284
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift
 new file mode 100644
-index 0000000..05df796
+index 0000000..20dac66
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift
 @@ -0,0 +1,382 @@
@@ -39596,7 +39848,7 @@ index 0000000..05df796
 +                    )),
 +                    style: .glass,
 +                    backgroundColor: GhostBaseGlassStyle.isEnabled && GhostBaseGlassStyle.settingsTranslucencyEnabled && GhostBaseGlassStyle.allowsTransparentSurfaces
-+                        ? .blur(environment.theme.overallDarkAppearance ? .dark : .light)
++                        ? .blur(environment.theme.overallDarkAppearance ? .thinDark : .thinLight)
 +                        : .color(environment.theme.list.modalPlainBackgroundColor),
 +                    animateOut: self.sheetAnimateOut
 +                )),
@@ -40428,10 +40680,10 @@ index 0000000..cb7aeeb
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift
 new file mode 100644
-index 0000000..7897a5a
+index 0000000..072a3f3
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,126 @@
 +import Foundation
 +import UIKit
 +import AsyncDisplayKit
@@ -40472,12 +40724,17 @@ index 0000000..7897a5a
 +    // Use the original Quick Reaction container, layout and gesture recognizer.
 +    private func nativePreview() -> ListViewItem {
 +        let samples = self.sampleMessages()
-+        if self.showingHistory, let message = samples.first(where: { $0.id.id == 2 }) {
++        guard let message = samples.first(where: { $0.id.id == 2 }) else {
++            return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: samples)
++        }
++        if self.showingHistory {
 +            let history = self.context.sharedContext.jerkgramPreviewEditHistoryMessages(message: message)
 +            return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: history, closeHistory: self.openHistory)
 +        }
-+        return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: samples, contextMenu: { [self] message, selectAll, node, _, gesture, _ in
-+            guard message.id.id == 2 && self.showEditHistory else { return }
++        guard self.showEditHistory else {
++            return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: samples)
++        }
++        return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: samples, contextMenuMessageId: message.id, contextMenu: { [self] message, selectAll, node, _, gesture, _ in
 +            let visibleArea: () -> CGRect? = { [weak node] in
 +                var current: ASDisplayNode? = node
 +                while let candidate = current {
@@ -56774,7 +57031,7 @@ index 0000000..ed10aab
 +}
 diff --git a/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 new file mode 100644
-index 0000000..9144cb6
+index 0000000..c851a50
 --- /dev/null
 +++ b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 @@ -0,0 +1,1060 @@
@@ -57772,9 +58029,9 @@ index 0000000..9144cb6
 +}
 +
 +public enum JerkgramReleaseIdentity {
-+    public static let displayVersion = "1.3.0 beta 1"
-+    public static let technicalVersion = "1.3.0-beta.1"
-+    public static let build = "194"
++    public static let displayVersion = "1.3.0"
++    public static let technicalVersion = "1.3.0"
++    public static let build = "195"
 +    public static let telegramBase = "13.5"
 +
 +    public static var aboutText: String {
@@ -58223,7 +58480,7 @@ index 6b2da6e..d39ed2b 100644
              var reactionButtonsFinalize: ((CGFloat) -> (CGSize, (_ animation: ListViewItemUpdateAnimation) -> ChatMessageReactionButtonsNode))?
              if !reactions.reactions.isEmpty {
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
-index 6013f52..aa27a08 100644
+index 6013f52..df01264 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
 @@ -515,7 +515,7 @@ private func contentNodeMessagesAndClassesForItem(_ item: ChatMessageItem) -> ([
@@ -58235,7 +58492,41 @@ index 6013f52..aa27a08 100644
          if result.last?.1 == ChatMessageTextBubbleContentNode.self {
          } else if item.bubbleStyle == .bubblelessCard && result.last?.1 != ChatMessageCommentFooterContentNode.self {
              // Without bubbles a card keeps its reactions under its outline, as a message without a card does.
-@@ -2086,7 +2086,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+@@ -1018,6 +1018,13 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                 return .none
+             }
+             strongSelf.updateMainContainerActivationTarget(mosaicNode: nil)
++            if strongSelf.item?.controllerInteraction.hasSettingsPreviewContextMenu == true {
++                // Both the gesture location and the extraction bounds are in
++                // the source hierarchy, inside the rotated Settings preview.
++                return strongSelf.mainContextSourceNode.contentRect.contains(
++                    strongSelf.mainContainerNode.view.convert(location, to: strongSelf.mainContextSourceNode.view)
++                ) ? .default : .none
++            }
+             if !strongSelf.pressFrame().contains(location) {
+                 return .none
+             }
+@@ -1070,6 +1077,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                 return
+             }
+             
++            if item.controllerInteraction.hasSettingsPreviewContextMenu {
++                item.controllerInteraction.openMessageContextMenu(item.message, true, strongSelf, strongSelf.pressFrame(), gesture, nil)
++                return
++            }
+             if let action = strongSelf.gestureRecognized(gesture: .longTap, location: location, recognizer: nil) {
+                 switch action {
+                 case .action, .optionalAction:
+@@ -1566,7 +1577,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+             return .waitForDoubleTap
+         }
+         recognizer.longTap = { [weak self] point, recognizer in
+-            guard let strongSelf = self else {
++            guard let strongSelf = self, strongSelf.item?.controllerInteraction.hasSettingsPreviewContextMenu != true else {
+                 return
+             }
+ 
+@@ -2086,7 +2097,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
          var needsShareButton = false
          var needsSummarizeButton = false
      
@@ -58244,7 +58535,7 @@ index 6013f52..aa27a08 100644
              needsShareButton = true
          } else if case .pinnedMessages = item.associatedData.subject {
              needsShareButton = true
-@@ -2169,7 +2169,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+@@ -2169,7 +2180,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                  needsSummarizeButton = false
              }
              
@@ -58254,7 +58545,7 @@ index 6013f52..aa27a08 100644
                  if mayHaveSeparateCommentsButton && hasCommentButton(item: item) {
                  } else {
                      needsShareButton = false
-@@ -2675,7 +2676,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+@@ -2675,7 +2687,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
          
          let bubbleReactions: ReactionsMessageAttribute
          if needReactions || forceReactionsOutside {
@@ -58263,7 +58554,7 @@ index 6013f52..aa27a08 100644
          } else {
              bubbleReactions = ReactionsMessageAttribute(canViewList: false, isTags: false, reactions: [], recentPeers: [], topPeers: [])
          }
-@@ -6516,6 +6517,13 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+@@ -6516,6 +6528,13 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
          if strongSelf.bubblelessContextLiftView != nil {
              strongSelf.updateBubblelessContextLiftLayout(backgroundFrame: backgroundFrame, item: item, animation: animation)
          }
@@ -59671,6 +59962,18 @@ index 0dcce6b..e0fdaf6 100644
          let validTokens = Set<AnyHashable>(tokens.map { $0.id })
          
          var placeholderSnapshot: UIView?
+diff --git a/submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift b/submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift
+index 8ebe8b4..26bfcf2 100644
+--- a/submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift
++++ b/submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift
+@@ -223,6 +223,7 @@ public final class ChatControllerInteraction: ChatControllerInteractionProtocol
+     public let navigateToMessageStandalone: (EngineMessage.Id) -> Void
+     public let navigateToThreadMessage: (EnginePeer.Id, Int64, EngineMessage.Id?) -> Void
+     public let tapMessage: ((EngineRawMessage) -> Void)?
++    public var hasSettingsPreviewContextMenu = false
+     public let clickThroughMessage: (UIView?, CGPoint?) -> Void
+     public let toggleMessagesSelection: ([EngineMessage.Id], Bool) -> Void
+     public let sendCurrentMessage: (Bool, ChatSendMessageEffect?) -> Void
 diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenFolders.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenFolders.swift
 index 6f76a9c..52fadf5 100644
 --- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenFolders.swift
@@ -59907,7 +60210,7 @@ index 5f93cd3..e1ec8e7 100644
          preconditionFailure()
      }
 diff --git a/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift b/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
-index 6a4bec2..d96f5cd 100644
+index 6a4bec2..20df351 100644
 --- a/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
 +++ b/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
 @@ -43,6 +43,7 @@ private func renderLastAnimationFrame(path: String, size: CGSize) -> UIImage? {
@@ -59963,11 +60266,28 @@ index 6a4bec2..d96f5cd 100644
              
              if component.isLoading {
                  let loadingBackground: ComponentView<Empty>
-@@ -1553,7 +1565,15 @@ public final class GiftItemComponent: Component {
+@@ -1552,8 +1564,31 @@ public final class GiftItemComponent: Component {
+                     backgroundLayer.backgroundColor = color.cgColor
                  }
              }
-             if component.glassBackground {
+-            if component.glassBackground {
 -                backgroundLayer.backgroundColor = UIColor.clear.cgColor
++            // A translucent V2 profile tile uses its existing rounded backing.
++            // The native coloured glass effect has its own material over that backing.
++            let usesTranslucentProfileBacking: Bool
++            if case .ghostBase = component.style {
++                usesTranslucentProfileBacking = component.glassBackground
++            } else {
++                usesTranslucentProfileBacking = false
++            }
++            if usesTranslucentProfileBacking {
++                if let backgroundColor, let secondBackgroundColor {
++                    setBackground(secondBackgroundColor.mixedWith(backgroundColor, alpha: 0.35).withAlphaComponent(GhostBaseGlassStyle.usesReducedEffects ? 0.86 : 0.54))
++                } else {
++                    let isDark = component.theme.overallDarkAppearance
++                    setBackground(UIColor(white: isDark ? 0.0 : 1.0, alpha: isDark ? 0.42 : 0.34))
++                }
++            } else if component.glassBackground {
 +                setBackground(.clear)
 +            } else if case .glass = component.style, GhostBaseGlassStyle.isEnabled {
 +                if let backgroundColor, let _ = secondBackgroundColor {
@@ -59980,7 +60300,7 @@ index 6a4bec2..d96f5cd 100644
              } else if let backgroundColor, let _ = secondBackgroundColor {
                  setBackground(backgroundColor)
              } else {
-@@ -1562,7 +1582,40 @@ public final class GiftItemComponent: Component {
+@@ -1562,7 +1597,40 @@ public final class GiftItemComponent: Component {
                  } else if case .upgradePreview = component.mode {
                      setBackground(component.theme.list.itemModalBlocksBackgroundColor)
                  } else {
@@ -60022,22 +60342,16 @@ index 6a4bec2..d96f5cd 100644
                  }
              }
              
-@@ -1588,7 +1641,13 @@ public final class GiftItemComponent: Component {
-                 // coloured glass button. A plain gift: the card's colour, lightly.
-                 let tint: UIColor
-                 if let backgroundColor, let secondBackgroundColor {
--                    tint = secondBackgroundColor.mixedWith(backgroundColor, alpha: 0.35).withAlphaComponent(0.85)
-+                    let opacity: CGFloat
-+                    if case .ghostBase = component.style {
-+                        opacity = GhostBaseGlassStyle.usesReducedEffects ? 0.86 : 0.54
-+                    } else {
-+                        opacity = 0.85
-+                    }
-+                    tint = secondBackgroundColor.mixedWith(backgroundColor, alpha: 0.35).withAlphaComponent(opacity)
-                 } else {
-                     tint = component.theme.list.itemBlocksBackgroundColor.withAlphaComponent(0.5)
-                 }
-@@ -1818,7 +1877,7 @@ public final class GiftItemComponent: Component {
+@@ -1570,7 +1638,7 @@ public final class GiftItemComponent: Component {
+             transition.setFrame(layer: self.backgroundLayer, frame: backgroundFrame)
+             transition.setFrame(view: self.containerButton, frame: CGRect(origin: .zero, size: size))
+ 
+-            if component.glassBackground {
++            if component.glassBackground && !usesTranslucentProfileBacking {
+                 let glassView: GlassBackgroundView
+                 if let current = self.glassView {
+                     glassView = current
+@@ -1818,7 +1886,7 @@ public final class GiftItemComponent: Component {
                  
                  var cornerRadius: CGFloat
                  switch component.style {
@@ -60171,17 +60485,119 @@ index 6c47359..2ebfb70 100644
              
              var validIds: [AnyHashable] = []
 diff --git a/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift b/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift
-index a6a0e88..b38ab93 100644
+index a6a0e88..ee7d2ff 100644
 --- a/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift
 +++ b/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift
-@@ -6808,6 +6808,7 @@ private final class GiftViewSheetContentContainer: Component {
+@@ -6666,7 +6666,7 @@ private final class GiftViewSheetContent: CombinedComponent {
+                 tag: state.controlButtonsTag
+             )
+             component.externalState.controlPanelTransition = context.transition
+-            component.externalState.topOverscrollBackgroundColor = giftCompositionExternalState.backgroundColor ?? theme.actionSheet.opaqueItemBackgroundColor
++            component.externalState.topOverscrollBackgroundColor = giftCompositionExternalState.backgroundColor
+             component.externalState.topOverscrollBackgroundTransition = context.transition
+ 
+             return CGSize(width: context.availableSize.width, height: originY)
+@@ -6682,19 +6682,22 @@ private final class GiftViewSheetContentContainer: Component {
+     let animateOut: ActionSlot<Action<()>>
+     let getController: () -> ViewController?
+     let maximumHeight: CGFloat
++    let hasTranslucentProfileMaterial: Bool
+ 
+     init(
+         context: AccountContext,
+         subject: GiftViewScreen.Subject,
+         animateOut: ActionSlot<Action<()>>,
+         getController: @escaping () -> ViewController?,
+-        maximumHeight: CGFloat
++        maximumHeight: CGFloat,
++        hasTranslucentProfileMaterial: Bool
+     ) {
+         self.context = context
+         self.subject = subject
+         self.animateOut = animateOut
+         self.getController = getController
+         self.maximumHeight = maximumHeight
++        self.hasTranslucentProfileMaterial = hasTranslucentProfileMaterial
+     }
+ 
+     static func ==(lhs: GiftViewSheetContentContainer, rhs: GiftViewSheetContentContainer) -> Bool {
+@@ -6704,7 +6707,7 @@ private final class GiftViewSheetContentContainer: Component {
+         if lhs.subject != rhs.subject {
+             return false
+         }
+-        if lhs.maximumHeight != rhs.maximumHeight {
++        if lhs.maximumHeight != rhs.maximumHeight || lhs.hasTranslucentProfileMaterial != rhs.hasTranslucentProfileMaterial {
+             return false
+         }
+         return true
+@@ -6808,6 +6811,8 @@ private final class GiftViewSheetContentContainer: Component {
              transition: ComponentTransition
          ) -> CGSize {
              let environmentValue = environment[EnvironmentType.self].value
-+            self.backgroundColor = environmentValue.theme.actionSheet.opaqueItemBackgroundColor
++            let sheetFill: UIColor = component.hasTranslucentProfileMaterial ? .clear : environmentValue.theme.actionSheet.opaqueItemBackgroundColor
++            self.backgroundColor = sheetFill
  
              self.content.parentState = state
              let contentSize = self.content.update(
+@@ -6837,7 +6842,7 @@ private final class GiftViewSheetContentContainer: Component {
+             )
+             self.contentExternalState.topOverscrollBackgroundTransition.setBackgroundColor(
+                 view: self.topOverscrollBackgroundView,
+-                color: self.contentExternalState.topOverscrollBackgroundColor ?? environmentValue.theme.actionSheet.opaqueItemBackgroundColor
++                color: self.contentExternalState.topOverscrollBackgroundColor ?? sheetFill
+             )
+ 
+             let buttonInsets = ContainerViewLayout.concentricInsets(bottomInset: environmentValue.safeInsets.bottom, innerDiameter: 52.0, sideInset: 30.0)
+@@ -6898,7 +6903,7 @@ private final class GiftViewSheetContentContainer: Component {
+             let footerFrame = CGRect(origin: CGPoint(x: 0.0, y: footerOriginY), size: CGSize(width: availableSize.width, height: footerHeight))
+             transition.setFrame(view: self.bottomEdgeEffectView, frame: footerFrame)
+             self.bottomEdgeEffectView.update(
+-                content: environmentValue.theme.actionSheet.opaqueItemBackgroundColor,
++                content: sheetFill,
+                 blur: true,
+                 alpha: 1.0,
+                 rect: footerFrame,
+@@ -7063,6 +7068,9 @@ final class GiftViewSheetComponent: CombinedComponent {
+         return { context in
+             let environment = context.environment[EnvironmentType.self]
+             let controller = environment.controller
++            let hasTranslucentProfileMaterial = (controller() as? GiftViewScreen)?.usesProfileGiftAppearance == true
++                && GhostBaseGlassStyle.allowsMaterial
++                && GhostBaseProfileBlurSettings.loadEnabled() != nil
+             
+             var headerContent: AnyComponent<Empty>?
+             if let arguments = context.component.subject.arguments, case .unique = arguments.gift, let fromPeerId = arguments.fromPeerId, var fromPeerName = arguments.fromPeerName, arguments.fromPeerId != context.component.context.account.peerId && !(arguments.fromPeerId?.isTelegramNotifications ?? false) {
+@@ -7126,11 +7134,14 @@ final class GiftViewSheetComponent: CombinedComponent {
+                         subject: context.component.subject,
+                         animateOut: animateOut,
+                         getController: controller,
+-                        maximumHeight: maximumContentHeight
++                        maximumHeight: maximumContentHeight,
++                        hasTranslucentProfileMaterial: hasTranslucentProfileMaterial
+                     )),
+                     headerContent: headerContent,
+                     style: .glass,
+-                    backgroundColor: .color(environment.theme.actionSheet.opaqueItemBackgroundColor),
++                    backgroundColor: hasTranslucentProfileMaterial
++                        ? .blur(environment.theme.overallDarkAppearance ? .thinDark : .thinLight)
++                        : .color(environment.theme.actionSheet.opaqueItemBackgroundColor),
+                     followContentSizeChanges: true,
+                     clipsContent: true,
+                     hasDimView: false,
+@@ -7218,6 +7229,13 @@ final class GiftViewSheetComponent: CombinedComponent {
+ }
+ 
+ public class GiftViewScreen: ViewControllerComponentContainer {
++    fileprivate var usesProfileGiftAppearance = false
++
++    public func useProfileGiftAppearance() {
++        self.usesProfileGiftAppearance = true
++        self.jerkgramSettingsScope = false
++    }
++
+     public enum Subject: Equatable {
+         case message(EngineMessage)
+         case uniqueGift(StarGift.UniqueGift, EnginePeer.Id?)
 diff --git a/submodules/TelegramUI/Components/HorizontalTabsComponent/Sources/HorizontalTabsComponent.swift b/submodules/TelegramUI/Components/HorizontalTabsComponent/Sources/HorizontalTabsComponent.swift
 index befddbb..4e16bf4 100644
 --- a/submodules/TelegramUI/Components/HorizontalTabsComponent/Sources/HorizontalTabsComponent.swift
@@ -62600,10 +63016,10 @@ index 422acfb..21984ad 100644
          "//submodules/PeerInfoUI",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
 new file mode 100644
-index 0000000..296bc3f
+index 0000000..431c9c5
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
-@@ -0,0 +1,2031 @@
+@@ -0,0 +1,2036 @@
 +import Foundation
 +import UIKit
 +import AVFoundation
@@ -64071,7 +64487,12 @@ index 0000000..296bc3f
 +        let effectStyle: UIBlurEffect.Style = isDark
 +            ? .systemUltraThinMaterialDark
 +            : .systemUltraThinMaterialLight
-+        self.preferredMaterialStyle = effectStyle
++        if case .wallpaper = source {
++            // The chat renderer already applies blur and pattern intensity.
++            self.preferredMaterialStyle = nil
++        } else {
++            self.preferredMaterialStyle = effectStyle
++        }
 +        self.reconcileMaterial()
 +        // Reset for every source; only static avatars lower intensity.
 +        self.blurView.alpha = 1.0
@@ -66947,7 +67368,7 @@ index db6637d..a10a741 100644
          }))
      }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
-index 0801156..0bb0a5c 100644
+index 0801156..c89a1a0 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
 @@ -36,6 +36,8 @@ final class GiftsListView: UIView {
@@ -66982,13 +67403,12 @@ index 0801156..0bb0a5c 100644
                              theme: params.presentationData.theme,
                              strings: params.presentationData.strings,
                              peer: peer,
-@@ -784,6 +793,10 @@ final class GiftsListView: UIView {
+@@ -784,6 +793,9 @@ final class GiftsListView: UIView {
                                      dismissImpl = { [weak controller] in
                                          controller?.dismissAnimated()
                                      }
 +                                    if self.jerkgramUsesNativePaneAppearance {
-+                                        // This modal's own material stays over the profile.
-+                                        controller.jerkgramSettingsScope = false
++                                        controller.useProfileGiftAppearance()
 +                                    }
                                      self.parentController?.push(controller)
                                  }
@@ -67429,14 +67849,14 @@ index 1028a87..9239b77 100644
          "//submodules/ChatInterfaceState",
          "//submodules/ChatPresentationInterfaceState",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileHeaderTapHandler.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileHeaderTapHandler.swift
-index 081ffcc..ac3577f 100644
+index 081ffcc..d7ea005 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileHeaderTapHandler.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileHeaderTapHandler.swift
 @@ -187,6 +187,7 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
                          }
                      }
                  )
-+                giftController.jerkgramSettingsScope = false
++                giftController.useProfileGiftAppearance()
                  environment.push(giftController)
                  return
              }
@@ -68496,10 +68916,10 @@ index 0b86f9b..c570ba1 100644
          "//submodules/TelegramUI/Components/EmojiStatusComponent",
          "//submodules/TelegramUI/Components/EmojiStatusSelectionComponent",
 diff --git a/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift b/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
-index d978864..2999e37 100644
+index d978864..a984321 100644
 --- a/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
 +++ b/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
-@@ -12,8 +12,15 @@ import AccountContext
+@@ -12,8 +12,16 @@ import AccountContext
  import WallpaperBackgroundNode
  import ReactionSelectionNode
  import AnimationCache
@@ -68509,13 +68929,14 @@ index d978864..2999e37 100644
  
  class ReactionChatPreviewItem: ListViewItem, ItemListItem {
 +    var previewMessages: [EngineMessage]?
++    var previewContextMenuMessageId: EngineMessage.Id?
 +    var previewContextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)?
 +    var previewAllowsMessageInteraction = false
 +    var closeHistory: (() -> Void)?
      let context: AccountContext
      let theme: PresentationTheme
      let strings: PresentationStrings
-@@ -49,26 +56,22 @@ class ReactionChatPreviewItem: ListViewItem, ItemListItem {
+@@ -49,26 +57,22 @@ class ReactionChatPreviewItem: ListViewItem, ItemListItem {
      func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
          Queue.mainQueue().async {
              let node = ReactionChatPreviewItemNode()
@@ -68552,7 +68973,7 @@ index d978864..2999e37 100644
              }
          }
      }
-@@ -82,8 +85,11 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -82,8 +86,12 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
      
      private let clippingNode: ASDisplayNode
      private let containerNode: ASDisplayNode
@@ -68560,11 +68981,12 @@ index d978864..2999e37 100644
      
      private var messageNode: ListViewItemNode?
 +    private var previewNodes: [ListViewItemNode] = []
++    private var previewMessageIds: [EngineMessage.Id] = []
 +    private var previewRecognizer: TapLongTapOrDoubleTapGestureRecognizer?
      
      private var item: ReactionChatPreviewItem?
      private(set) weak var standaloneReactionAnimation: StandaloneReactionAnimation?
-@@ -101,6 +107,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -101,6 +109,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
          self.bottomStripeNode.isLayerBacked = true
          
          self.maskNode = ASImageNode()
@@ -68572,7 +68994,7 @@ index d978864..2999e37 100644
          
          self.clippingNode = ASDisplayNode()
          self.clippingNode.clipsToBounds = true
-@@ -123,12 +130,67 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -123,12 +132,69 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
          super.didLoad()
          
          let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
@@ -68601,27 +69023,29 @@ index d978864..2999e37 100644
 +        }
 +        self.backgroundNode?.update(wallpaper: item.wallpaper, animated: false)
 +        self.backgroundNode?.updateBubbleTheme(bubbleTheme: item.theme, bubbleCorners: item.chatBubbleCorners)
-+        let currentNodes = self.previewNodes
++        var currentNodes = Dictionary(zip(self.previewMessageIds, self.previewNodes), uniquingKeysWith: { first, _ in first })
++        let orderedMessages = Array(messages.reversed())
 +        var prepared = Array<ListViewItemNode?>(repeating: nil, count: messages.count)
 +        var remainingCount = messages.count
 +        func collect(_ node: ListViewItemNode, at index: Int) {
-+            node.isUserInteractionEnabled = item.previewAllowsMessageInteraction || item.previewContextMenu != nil
++            let acceptsMenu = item.previewContextMenu != nil && (item.previewContextMenuMessageId == nil || item.previewContextMenuMessageId == orderedMessages[index].id)
++            node.isUserInteractionEnabled = item.previewAllowsMessageInteraction || acceptsMenu
 +            prepared[index] = node
 +            remainingCount -= 1
 +            if remainingCount == 0 {
 +                completion(prepared.compactMap { $0 })
 +            }
 +        }
-+        let previews = messages.reversed().map { message in
-+            return item.context.sharedContext.jerkgramMakeSettingsPreviewItem(context: item.context, messages: [message], theme: item.theme, strings: item.strings, wallpaper: item.wallpaper, fontSize: item.fontSize, chatBubbleCorners: item.chatBubbleCorners, dateTimeFormat: item.dateTimeFormat, nameOrder: item.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: self.backgroundNode, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: false, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil, openMessageContextMenu: item.previewContextMenu)
++        let previews = orderedMessages.map { message in
++            let acceptsMenu = item.previewContextMenuMessageId == nil || item.previewContextMenuMessageId == message.id
++            return item.context.sharedContext.jerkgramMakeSettingsPreviewItem(context: item.context, messages: [message], theme: item.theme, strings: item.strings, wallpaper: item.wallpaper, fontSize: item.fontSize, chatBubbleCorners: item.chatBubbleCorners, dateTimeFormat: item.dateTimeFormat, nameOrder: item.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: self.backgroundNode, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: false, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil, openMessageContextMenu: acceptsMenu ? item.previewContextMenu : nil)
 +        }
 +        for (index, preview) in previews.enumerated() {
 +            let neighbors = ListViewItemNeighbors(
 +                previous: index == 0 ? nil : previews[index - 1].neighborDescriptor,
 +                next: index == previews.count - 1 ? nil : previews[index + 1].neighborDescriptor
 +            )
-+            if index < currentNodes.count {
-+                let current = currentNodes[index]
++            if let current = currentNodes.removeValue(forKey: orderedMessages[index].id) {
 +                preview.updateNode(async: { $0() }, node: { current }, params: params, neighbors: neighbors, animation: .None, completion: { layout, apply in
 +                    current.contentSize = layout.contentSize
 +                    current.insets = layout.insets
@@ -68642,7 +69066,7 @@ index d978864..2999e37 100644
      @objc private func tapLongTapOrDoubleTapGesture(_ recognizer: TapLongTapOrDoubleTapGestureRecognizer) {
          switch recognizer.state {
          case .ended:
-@@ -146,6 +208,13 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -146,6 +212,13 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
      }
      
      override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -68656,7 +69080,7 @@ index d978864..2999e37 100644
          if self.bounds.contains(point) {
              return self.view
          } else {
-@@ -277,7 +346,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -277,7 +350,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
          }
      }
      
@@ -68665,7 +69089,7 @@ index d978864..2999e37 100644
          let currentNode = self.messageNode
  
          let previousItem = self.item
-@@ -317,6 +386,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -317,6 +390,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
              let messageItem = item.context.sharedContext.makeChatMessagePreviewItem(context: item.context, messages: [EngineMessage(EngineRawMessage(stableId: 1, stableVersion: 0, id: EngineMessage.Id(peerId: chatPeerId, namespace: 0, id: 1), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 66000, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: peers[userPeerId], text: messageText, attributes: attributes, media: [], peers: peers, associatedMessages: messages, associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:]))], theme: item.theme, strings: item.strings, wallpaper: item.wallpaper, fontSize: item.fontSize, chatBubbleCorners: item.chatBubbleCorners, dateTimeFormat: item.dateTimeFormat, nameOrder: item.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: currentBackgroundNode, availableReactions: item.availableReactions, accountPeer: item.accountPeer.flatMap(EnginePeer.init), isCentered: true, isPreview: item.reaction == nil, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
              
              var node: ListViewItemNode?
@@ -68673,7 +69097,7 @@ index d978864..2999e37 100644
              if let current = currentNode {
                  node = current
                  messageItem.updateNode(async: { $0() }, node: { return current }, params: params, neighbors: .none, animation: .System(duration: 0.4, transition: ControlledTransition(duration: 0.4, curve: .spring, interactive: false)), completion: { (layout, apply) in
-@@ -337,13 +407,17 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -337,13 +411,17 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
                  node?.isUserInteractionEnabled = false
              }
              
@@ -68692,7 +69116,7 @@ index d978864..2999e37 100644
              insets = itemListNeighborsGroupedInsets(neighbors, params)
              
              let layout = ListViewItemNodeLayout(contentSize: contentSize, insets: insets)
-@@ -361,13 +435,14 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -361,13 +439,14 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
                      }
                         
                      strongSelf.item = item
@@ -68708,7 +69132,7 @@ index d978864..2999e37 100644
                          strongSelf.loadNextGenericReactionEffect(context: item.context)
                      }
                      
-@@ -375,7 +450,26 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -375,7 +454,26 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
                      
                      animation.animator.updateFrame(layer: strongSelf.clippingNode.layer, frame: CGRect(origin: CGPoint(), size: contentSize), completion: nil)
                      
@@ -68736,13 +69160,14 @@ index d978864..2999e37 100644
                      if let node = node {
                          strongSelf.messageNode = node
                          if node.supernode == nil {
-@@ -386,12 +480,23 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -386,12 +484,24 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
                          topOffset += node.frame.size.height
                      }
  
 +                    for previous in strongSelf.previewNodes where !previewNodes.contains(where: { $0 === previous }) { previous.removeFromSupernode() }
 +                    if item.previewMessages != nil { strongSelf.messageNode?.removeFromSupernode(); strongSelf.messageNode = nil }
 +                    strongSelf.previewNodes = previewNodes
++                    strongSelf.previewMessageIds = item.previewMessages.map { $0.reversed().map(\.id) } ?? []
 +                    for previewNode in previewNodes {
 +                        if previewNode.supernode == nil { strongSelf.containerNode.addSubnode(previewNode) }
 +                        previewNode.updateFrame(CGRect(origin: CGPoint(x: 0.0, y: topOffset), size: previewNode.frame.size), within: contentSize)
@@ -68762,7 +69187,7 @@ index d978864..2999e37 100644
                      }
  
                      if strongSelf.topStripeNode.supernode == nil {
-@@ -458,6 +563,10 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -458,6 +568,10 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
                      strongSelf.topStripeNode.frame = CGRect(origin: CGPoint(x: 0.0, y: -min(insets.top, separatorHeight)), size: CGSize(width: layoutSize.width, height: separatorHeight))
                      strongSelf.bottomStripeNode.frame = CGRect(origin: CGPoint(x: bottomStripeInset, y: contentSize.height + bottomStripeOffset), size: CGSize(width: layoutSize.width - bottomStripeInset - params.rightInset - separatorRightInset, height: separatorHeight))
                      
@@ -68773,17 +69198,18 @@ index d978864..2999e37 100644
                      if let previousItem = previousItem, previousItem.reaction != item.reaction {
                          strongSelf.beginReactionAnimation()
                      }
-@@ -474,3 +583,13 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -474,3 +588,14 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
          self.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.15, removeOnCompletion: false)
      }
  }
 +
 +// Reuses the actual Quick Reaction item and its node/layout/gesture pipeline.
-+public func jerkgramQuickReactionPreviewItem(context: AccountContext, presentationData: PresentationData, sectionId: ItemListSectionId, messages: [EngineMessage], allowsMessageInteraction: Bool = false, closeHistory: (() -> Void)? = nil, contextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)? = nil) -> ListViewItem {
++public func jerkgramQuickReactionPreviewItem(context: AccountContext, presentationData: PresentationData, sectionId: ItemListSectionId, messages: [EngineMessage], allowsMessageInteraction: Bool = false, closeHistory: (() -> Void)? = nil, contextMenuMessageId: EngineMessage.Id? = nil, contextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)? = nil) -> ListViewItem {
 +    let item = ReactionChatPreviewItem(context: context, theme: presentationData.theme, strings: presentationData.strings, systemStyle: .glass, sectionId: sectionId, fontSize: presentationData.chatFontSize, chatBubbleCorners: presentationData.chatBubbleCorners, wallpaper: presentationData.chatWallpaper, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, availableReactions: nil, reaction: nil, accountPeer: nil, toggleReaction: {})
 +    item.previewMessages = messages
 +    item.previewAllowsMessageInteraction = allowsMessageInteraction
 +    item.closeHistory = closeHistory
++    item.previewContextMenuMessageId = contextMenuMessageId
 +    item.previewContextMenu = contextMenu
 +    return item
 +}
@@ -70763,7 +71189,7 @@ index fcb2d3a..b949d7a 100644
      
      public func storeSecureIdPassword(password: String) {
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
-index 6444271..bfb82ba 100644
+index 6444271..1b7321c 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
 +++ b/submodules/TelegramUI/Sources/AppDelegate.swift
 @@ -63,6 +63,144 @@ import ChatMediaSend
@@ -71304,7 +71730,18 @@ index 6444271..bfb82ba 100644
          let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
          
          TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
-@@ -957,36 +1445,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -780,7 +1268,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             Logger.shared.shortLog("ManagedAudioSession", s)
+         })
+         setKeyboardFrameLogger({ f in
+-            Logger.shared.log("Keyboard", f())
++            if Logger.shared.logToFile || Logger.shared.logToConsole {
++                Logger.shared.log("Keyboard", f())
++            }
+         })
+         
+         if let contents = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: rootPath + "/accounts-metadata"), includingPropertiesForKeys: nil, options: [.skipsSubdirectoryDescendants]) {
+@@ -957,36 +1447,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                  }
              })
          }, requestSiriAuthorization: { completion in
@@ -71343,7 +71780,7 @@ index 6444271..bfb82ba 100644
          }, getWindowHost: {
              return self.nativeWindow
          }, presentNativeController: { controller in
-@@ -996,7 +1457,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -996,7 +1459,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          }, getAvailableAlternateIcons: {
              if #available(iOS 10.3, *) {
                  var icons = [
@@ -71362,7 +71799,7 @@ index 6444271..bfb82ba 100644
                      PresentationAppIcon(name: "New2", imageName: "New2"),
                      PresentationAppIcon(name: "New1", imageName: "New1"),
                      PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
-@@ -1059,6 +1530,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1059,6 +1532,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: false, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, resetLocalSecrets: {
              try resetWalletLocalSecrets()
          })
@@ -71376,7 +71813,7 @@ index 6444271..bfb82ba 100644
          self.accountManager = accountManager
  
          telegramUIDeclareEncodables()
-@@ -1783,8 +2261,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1783,8 +2263,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          let _ = self.urlSession(identifier: "\(baseAppBundleId).backroundSession")
          
          var previousReportedMemoryConsumption = 0
@@ -71387,7 +71824,7 @@ index 6444271..bfb82ba 100644
              if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
                  previousReportedMemoryConsumption = value
                  Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
-@@ -1824,7 +2302,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1824,7 +2304,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                      }
                  }
              }
@@ -71397,7 +71834,7 @@ index 6444271..bfb82ba 100644
          
          //self.addBackgroundDownloadTask()
          
-@@ -2134,6 +2614,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2134,6 +2616,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleWillResignActive() {
@@ -71405,7 +71842,7 @@ index 6444271..bfb82ba 100644
          self.isActiveValue = false
          self.isActivePromise.set(false)
          self.clearNotificationsManager?.commitNow()
-@@ -2161,6 +2642,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2161,6 +2644,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleDidEnterBackground() {
@@ -71414,7 +71851,7 @@ index 6444271..bfb82ba 100644
          let _ = (self.sharedContextPromise.get()
          |> take(1)
          |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-@@ -2243,6 +2726,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2243,6 +2728,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleDidBecomeActive() {
@@ -71423,7 +71860,7 @@ index 6444271..bfb82ba 100644
          self.isInForegroundValue = true
          self.isInForegroundPromise.set(true)
          self.isActiveValue = true
-@@ -2277,15 +2762,27 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2277,15 +2764,27 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
      
      func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
@@ -71451,7 +71888,7 @@ index 6444271..bfb82ba 100644
          let _ = (self.sharedContextPromise.get()
          |> take(1)
          |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-@@ -2382,25 +2879,32 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2382,25 +2881,32 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              decryptedPayloadAndAccountId = (payload.dictionaryPayload, AccountRecordId(rawValue: accountId))
          } else {
              guard var encryptedPayload = payload.dictionaryPayload["p"] as? String else {
@@ -71484,7 +71921,7 @@ index 6444271..bfb82ba 100644
              guard let accountManagerState = self.accountManagerState else {
                  Logger.shared.log("App \(self.episodeId) PushRegistry", "accountManagerState is nil")
                  completion()
-@@ -2419,20 +2923,30 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2419,20 +2925,30 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              }
  
              guard let accountId = maybeAccountId, let notificationKey = maybeNotificationKey else {
@@ -71515,7 +71952,7 @@ index 6444271..bfb82ba 100644
              
              decryptedPayloadAndAccountId = (payloadJson, accountId)
          }
-@@ -3375,8 +3889,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3375,8 +3891,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
      
      func requestNotificationTokenInvalidation() {
@@ -71526,7 +71963,7 @@ index 6444271..bfb82ba 100644
              UIApplication.shared.registerForRemoteNotifications()
          })
      }
-@@ -3397,6 +3913,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3397,6 +3915,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          Logger.shared.log("App \(self.episodeId)", "register for notifications: get settings (authorize: \(authorize))")
          notificationCenter.getNotificationSettings(completionHandler: { settings in
              Logger.shared.log("App \(self.episodeId)", "register for notifications: received settings: \(settings.authorizationStatus)")
@@ -71537,7 +71974,7 @@ index 6444271..bfb82ba 100644
              
              switch (settings.authorizationStatus, authorize) {
                  case (.authorized, _), (.notDetermined, true):
-@@ -3406,6 +3926,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3406,6 +3928,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                      }
                      Logger.shared.log("App \(self.episodeId)", "register for notifications: request authorization")
                      notificationCenter.requestAuthorization(options: authorizationOptions, completionHandler: { result, _ in
@@ -71545,7 +71982,7 @@ index 6444271..bfb82ba 100644
                          Logger.shared.log("App \(self.episodeId)", "register for notifications: received authorization: \(result)")
                          completion(result)
                          if result {
-@@ -3456,6 +3977,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3456,6 +3979,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                      callUnlockVideoCategory
                                  ])
                                  
@@ -71923,7 +72360,7 @@ index ce8fcaf..7fe1f7a 100644
      
      if selfController.presentationInterfaceState.hasBirthdayToday {
 diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
-index 51ea8df..226e0f4 100644
+index 51ea8df..d2d6ed8 100644
 --- a/submodules/TelegramUI/Sources/ChatController.swift
 +++ b/submodules/TelegramUI/Sources/ChatController.swift
 @@ -158,6 +158,7 @@ import ChatMediaEditorScreen
@@ -72041,7 +72478,11 @@ index 51ea8df..226e0f4 100644
                  
          if self.willAppear {
              self.chatDisplayNode.historyNode.refreshPollActionsForVisibleMessages()
-@@ -7765,6 +7790,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7762,9 +7787,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+     override public func viewDidAppear(_ animated: Bool) {
+         super.viewDidAppear(animated)
+         self.forwardSideListAppearance(.didAppear, animated: animated)
++        keyboardFrameLog("chat.appear responder=\(getFirstResponderAndAccessoryHeight(self.view).0.map { String(describing: type(of: $0)) } ?? "none")")
          self.prewarmSideListPanel()
          // The chat's unread counters are on screen again: asked again if it was away.
          self.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: true)
@@ -72049,7 +72490,7 @@ index 51ea8df..226e0f4 100644
          
          self.didAppear = true
          
-@@ -7772,6 +7798,49 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7772,6 +7799,49 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              self.startCompanionEvents()
          }
          
@@ -72099,7 +72540,7 @@ index 51ea8df..226e0f4 100644
          self.chatDisplayNode.historyNode.experimentalSnapScrollToItem = false
          self.chatDisplayNode.historyNode.canReadHistory.set(self.computedCanReadHistoryPromise.get())
          self.isAppeared = true
-@@ -8221,8 +8290,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8221,8 +8291,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      override public func viewWillDisappear(_ animated: Bool) {
          super.viewWillDisappear(animated)
          self.forwardSideListAppearance(.willDisappear, animated: animated)
@@ -72116,7 +72557,7 @@ index 51ea8df..226e0f4 100644
          
          if #available(iOS 18.0, *) {
          } else {
-@@ -8230,10 +8307,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8230,10 +8308,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
          // Before endEditing, which can relayout the history with the keyboard's inset gone.
          self.chatDisplayNode.historyNode.readVisibleMessagesBeforeLeaving()
@@ -72132,12 +72573,15 @@ index 51ea8df..226e0f4 100644
          self.chatDisplayNode.historyNode.canReadHistory.set(.single(false))
          self.isAppeared = false
          self.historyReadsSuspendedWhileCovered = false
-@@ -8308,7 +8387,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8308,7 +8388,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          self.context.engine.peers.setPerstistentChatInterfaceState(peerId: peerId, state: CodableEntry(self.presentationInterfaceState.persistentData))
      }
          
++    override public var usesSystemKeyboardForInteractivePop: Bool {
++        return true
++    }
++
 +    override public func viewWillCommitInteractiveNavigationPop() {
-+        // NavigationContainer ends editing after the keyboard has moved out with the chat.
 +        self.chatDisplayNode.willNavigateAway()
 +    }
 +
@@ -72148,7 +72592,7 @@ index 51ea8df..226e0f4 100644
          self.chatDisplayNode.willNavigateAway()
      }
      
-@@ -8442,6 +8529,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8442,6 +8533,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
  
      private func chatContainerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
@@ -72162,7 +72606,7 @@ index 51ea8df..226e0f4 100644
          self.suspendNavigationBarLayout = true
          super.containerLayoutUpdated(layout, transition: transition)
          
-@@ -8518,6 +8612,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8518,6 +8616,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      func updateChatPresentationInterfaceState(transition: ContainedViewLayoutTransition, interactive: Bool, force: Bool = false, saveInterfaceState: Bool = false, _ f: (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState, completion: @escaping (ContainedViewLayoutTransition) -> Void = { _ in }) {
@@ -72171,7 +72615,7 @@ index 51ea8df..226e0f4 100644
          updateChatPresentationInterfaceStateImpl(
              selfController: self,
              transition: transition,
-@@ -9072,6 +9168,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9072,6 +9172,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
          
      func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
@@ -72190,7 +72634,7 @@ index 51ea8df..226e0f4 100644
          var defaultThreadId: Int64?
          var defaultSubChatThreadId: Int64?
          var defaultReplyMessageSubject: EngineMessageReplySubject?
-@@ -9133,8 +9241,116 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9133,8 +9245,116 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  }
              }
              
@@ -72307,7 +72751,7 @@ index 51ea8df..226e0f4 100644
                  
                  if let sendPaidMessageStars = self.presentationInterfaceState.sendPaidMessageStars {
                      var effectivePostpone = postpone
-@@ -9147,19 +9363,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9147,19 +9367,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                      attributes.append(PaidStarsMessageAttribute(stars: sendPaidMessageStars, postponeSending: effectivePostpone))
                  }
                  
@@ -72331,7 +72775,7 @@ index 51ea8df..226e0f4 100644
                      }
                  }
                  
-@@ -9202,6 +9418,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9202,6 +9422,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false) {
@@ -72341,7 +72785,7 @@ index 51ea8df..226e0f4 100644
          if case let .customChatContents(customChatContents) = self.subject {
              customChatContents.enqueueMessages(messages: messages)
              return
-@@ -9214,6 +9433,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9214,6 +9437,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
  
          let _ = (self.shouldDivertMessagesToScheduled(messages: messages)
          |> deliverOnMainQueue).startStandalone(next: { [weak self] shouldDivert in
@@ -72350,7 +72794,7 @@ index 51ea8df..226e0f4 100644
              guard let self else {
                  return
              }
-@@ -9355,7 +9576,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9355,7 +9580,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  
                  var skipAddingTransitions = false
                  
@@ -72361,7 +72805,7 @@ index 51ea8df..226e0f4 100644
                      skipAddingTransitions = true
                  }
                  if !animateTransition {
-@@ -9374,7 +9597,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9374,7 +9601,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                      
                      if let uniqueId = item.uniqueId, !item.isFile && !skipAddingTransitions {
                          let correlationId: Int64
@@ -72370,7 +72814,7 @@ index 51ea8df..226e0f4 100644
                          if let groupingKey = message.groupingKey {
                              if let existing = groupedCorrelationIds[groupingKey] {
                                  correlationId = existing
-@@ -9575,10 +9798,27 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9575,10 +9802,27 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let self else {
                  return
              }
@@ -72399,7 +72843,7 @@ index 51ea8df..226e0f4 100644
                  self.chatDisplayNode.setupSendActionOnViewUpdate({ [weak self] in
                      if let strongSelf = self {
                          strongSelf.chatDisplayNode.collapseInput()
-@@ -9714,12 +9954,38 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9714,12 +9958,38 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
      }
      
@@ -76711,7 +77155,7 @@ index 65615fd..98ff9ec 100644
          let buttonSize = CGSize(width: 64.0, height: 64.0)
          let buttonsWidth = min(width - leftInset - rightInset - sideButtonsInset * 2.0, 320.0)
 diff --git a/submodules/TelegramUI/Sources/SharedAccountContext.swift b/submodules/TelegramUI/Sources/SharedAccountContext.swift
-index 6182073..aa0702d 100644
+index 6182073..a572aef 100644
 --- a/submodules/TelegramUI/Sources/SharedAccountContext.swift
 +++ b/submodules/TelegramUI/Sources/SharedAccountContext.swift
 @@ -182,6 +182,11 @@ private enum AddedAccountsResult {
@@ -76789,7 +77233,15 @@ index 6182073..aa0702d 100644
              openMessageReactionContextMenu: { _, _, _, _ in
              },
              updateMessageReaction: { _, _, _, _ in },
-@@ -5498,13 +5523,15 @@ public final class SharedAccountContextImpl: SharedAccountContext {
+@@ -3119,6 +3144,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
+             stickerSettings: ChatInterfaceStickerSettings(),
+             presentationContext: ChatPresentationContext(context: context, backgroundNode: backgroundNode as? WallpaperBackgroundNode)
+         )
++        controllerInteraction.hasSettingsPreviewContextMenu = previewContextMenu != nil
+         // A feed search's result: its query highlighted in the text, as a chat's in-message search highlights it (the
+         // bubble reads it as it lays out).
+         if let searchTextHighlight = feedActions?.searchTextHighlight, !searchTextHighlight.isEmpty {
+@@ -5498,13 +5524,15 @@ public final class SharedAccountContextImpl: SharedAccountContext {
          mode: TextProcessingScreenMode,
          inputText: ComposedRichMessage,
          copyResult: ((ComposedRichMessage) -> Void)?,
