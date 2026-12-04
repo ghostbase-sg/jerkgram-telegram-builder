@@ -1,5 +1,5 @@
 """Check a Swift interface boundary in the configured Telegram iOS release graph."""
-from collections import Counter
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -176,30 +176,76 @@ def graph_actions(source, output):
     return len(parsed[193])
 
 
+def graph_coverage(graph):
+    fragments = {item["id"]: item for item in graph["pathFragments"]}
+    groups = {item["id"]: item for item in graph["depSetOfFiles"]}
+    targets = {item["id"]: item["label"].removeprefix("@@") for item in graph["targets"]}
+    suffixes = {
+        "core": "/TelegramCore.swiftmodule",
+        "interface": "/JerkgramForwardBoundary/policy_outs/JerkgramForwardPolicy.swiftmodule",
+        "implementation": "/JerkgramForwardBoundary/JerkgramForwardPolicy.swiftmodule",
+        "archive": "/JerkgramForwardBoundary/libprovider.a",
+    }
+
+    @cache
+    def path(fragment):
+        item = fragments[fragment]
+        parent = item.get("parentId")
+        return f'{path(parent)}/{item["label"]}' if parent else item["label"]
+
+    # Keep only artifacts relevant to the check. Bazel shares most input
+    # depsets between actions, so each depset is reduced just once.
+    matching = {}
+    for artifact in graph["artifacts"]:
+        filename = fragments[artifact["pathFragmentId"]]["label"]
+        if filename in ("TelegramCore.swiftmodule", "JerkgramForwardPolicy.swiftmodule", "libprovider.a"):
+            full_path = path(artifact["pathFragmentId"])
+            for name, suffix in suffixes.items():
+                if full_path.endswith(suffix):
+                    matching[artifact["id"]] = name
+
+    @cache
+    def matched_depset(group_id):
+        group = groups[group_id]
+        matches = {matching[item] for item in group.get("directArtifactIds", []) if item in matching}
+        for child in group.get("transitiveDepSetIds", []):
+            matches.update(matched_depset(child))
+        return frozenset(matches)
+
+    results = {name: [] for name in ("consumers", "with_interface", "implementation_module",
+                                      "linking", "missing_interface")}
+    for action in graph["actions"]:
+        inputs = set().union(*(matched_depset(group) for group in action.get("inputDepSetIds", [])))
+        row = {"target": targets[action["targetId"]], "key": action["actionKey"],
+               "inputs": sorted(inputs)}
+        if action["mnemonic"] == "SwiftCompile":
+            if "core" in inputs:
+                results["consumers"].append(row)
+                key = "with_interface" if "interface" in inputs else "missing_interface"
+                results[key].append(row)
+            if "implementation" in inputs:
+                results["implementation_module"].append(row)
+        elif "archive" in inputs:
+            results["linking"].append(row)
+    return results
+
+
 def boundary_consumers(source, output):
     """Verify compiler and linker inputs throughout the device release closure."""
     output.mkdir()
-    swift = f'mnemonic("^SwiftCompile$", deps({APP}))'
-    consumers = f'inputs("/TelegramCore[.]swiftmodule$", {swift})'
-    imported = f'inputs("/JerkgramForwardBoundary/policy_outs/JerkgramForwardPolicy[.]swiftmodule$", {consumers})'
-    implementation = f'inputs("/JerkgramForwardBoundary/JerkgramForwardPolicy[.]swiftmodule$", {swift})'
-    linking = f'mnemonic("^(ObjcLink|CppLink)$", inputs("/JerkgramForwardBoundary/libprovider[.]a$", deps({APP})))'
-    keys = {}
-    for name, expression in (("consumers", consumers), ("with_interface", imported),
-                             ("implementation_module", implementation), ("linking", linking)):
-        path = output / f"{name}.json"
-        run(source, path, "aquery", release_flags(), "--output=jsonproto", "--include_artifacts=false",
-            "--include_commandline=false", expression)
-        data = json.loads(path.read_text())
-        targets = {target["id"]: target["label"].removeprefix("@@") for target in data.get("targets", [])}
-        keys[name] = Counter((targets[action["targetId"]], action["actionKey"])
-                             for action in data.get("actions", []))
-    keys["missing_interface"] = keys["consumers"] - keys["with_interface"]
-    results = {name: sorted(label for label, _ in actions.elements()) for name, actions in keys.items()}
+    graph = output / "configured-actions.json"
+    expression = f'mnemonic("^(SwiftCompile|ObjcLink|CppLink)$", deps({APP}))'
+    run(source, graph, "aquery", release_flags(), "--output=jsonproto",
+        "--include_artifacts=true", "--include_commandline=false", expression)
+    results = graph_coverage(json.loads(graph.read_text()))
     (output / "coverage.json").write_text(json.dumps(results, indent=2) + "\n")
-    if (len(results["consumers"]) < 500 or "//submodules/WidgetItemsUtils:WidgetItemsUtils" not in results["consumers"]
+    graph.unlink()
+    if (len(results["consumers"]) < 500
+            or not any(row["target"] == "//submodules/WidgetItemsUtils:WidgetItemsUtils"
+                       for row in results["consumers"])
             or results["missing_interface"] or results["implementation_module"] or not results["linking"]):
-        raise RuntimeError("The stable policy module or its archive is wired incorrectly in the release graph")
+        counts = {name: len(rows) for name, rows in results.items()}
+        raise RuntimeError(f"The stable policy module or its archive is wired incorrectly: {counts}")
     print(f"Verified stable interface visibility for {len(results['consumers'])} TelegramCore compile consumers")
 
 
