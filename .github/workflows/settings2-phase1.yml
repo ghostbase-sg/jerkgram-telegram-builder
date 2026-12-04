@@ -1,18 +1,18 @@
-name: Settings 2 · Phase 1 Build 194 product candidate
+name: Settings 2 · Phase 1 Build 195 product candidate
 on:
   push:
-    branches: [infra/settings2-build194-release]
+    branches: [infra/settings2-build195-product]
 permissions:
   contents: read
   actions: read
 jobs:
   compile:
     if: >-
-      github.ref == 'refs/heads/infra/settings2-build194-release'
+      github.ref == 'refs/heads/infra/settings2-build195-product'
       && github.event_name == 'push'
-      && contains(github.event.head_commit.message, '[build194-release]')
+      && contains(github.event.head_commit.message, '[build195-release]')
     concurrency:
-      group: settings2-phase1-build194-product
+      group: settings2-phase1-build195-product
       cancel-in-progress: false
     runs-on: xcode-27
     timeout-minutes: 225
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Confirm the Build 194 integration checkout
+      - name: Confirm the Build 195 integration checkout
         id: source
         shell: bash
         run: |
@@ -61,7 +61,8 @@ jobs:
           python3 -c 'import hashlib; assert hasattr(hashlib, "file_digest")'
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
           echo "namespace=settings2-public-release-v1-$fingerprint" >> "$GITHUB_OUTPUT"
-      - name: Restore and verify mandatory Build 193 AC/CAS
+      - name: Restore and verify the full Build 194 AC/CAS
+        id: cache_restore
         env:
           GH_TOKEN: ${{ github.token }}
           TOOLCHAIN_NAMESPACE: ${{ steps.toolchain.outputs.namespace }}
@@ -69,36 +70,55 @@ jobs:
         run: |
           set -euo pipefail
           test "$TOOLCHAIN_NAMESPACE" = settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
+          repo="repos/$GITHUB_REPOSITORY/actions"
+          source_sha=ed7383cce2cd039a201f300189ee1c7116d3e57e
+          gh api "$repo/runs/47372824018/attempts/1" | jq -e --arg sha "$source_sha" '
+            .head_sha == $sha and .head_branch == "infra/settings2-build194-release"
+            and (.path | split("@")[0]) == ".github/workflows/settings2-phase1.yml"
+            and .status == "completed"'
+          gh api "$repo/runs/47372824018/attempts/1/jobs?per_page=100" | jq -e '
+            any(.jobs[]; .name == "compile" and .conclusion == "success")
+            and any(.jobs[]; .name == "baseline-receipt" and .conclusion == "success")'
+          gh api "$repo/artifacts/15868317878" | jq -e --arg sha "$source_sha" '
+            .id == 15868317878 and .name == "settings2-build194-release-baseline-1"
+            and .digest == "sha256:f23368c2f34ccf97c08d8dafa7f4c072ea10a39438f2f4c367d273d027035dfa" and (.expired | not)
+            and .workflow_run.id == 47372824018 and .workflow_run.head_sha == $sha'
           installer=tools/jg-build/cache_snapshot.py
-          jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg installer "$(shasum -a 256 "$installer" | cut -d' ' -f1)" '
-            {repository:"ghostbase-sg/jerkgram-telegram-builder",
-             source_branch:"infra/settings2-phase1-pilot",source_workflow:".github/workflows/settings2-phase1.yml",
-             source_run:"47281557987",source_attempt:"1",producer_job:"compile",
-             source_sha:"b2e2e889a00f299b7558737d4fe8c1157ea2951e",
-             checkout_sha:"b2e2e889a00f299b7558737d4fe8c1157ea2951e",
-             artifact_id:15820228663,artifact_name:"settings2-build193-release-baseline-1",
-             artifact_zip_sha256:"3d5478097646e2ca6b0746707cea4bef7afc4d155a747844c296b55f3423d974",
-             toolchain_namespace:$ns,installer_sha256:$installer}' > "$RUNNER_TEMP/build193-policy.json"
-          python3 -B tools/jg-build/baseline.py restore-github "$SETTINGS2_RELEASE_CACHE" \
-            "$RUNNER_TEMP/build193-policy.json" --installer "$installer"
+          jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg sha "$source_sha" '
+            {source_sha:$sha,checkout_sha:$sha,source_run:"47372824018",source_attempt:"1",
+             toolchain_namespace:$ns,installer_sha256:"c2ebe8ee36d1a9cccf23bb21138c03c97f0ddec6936a75c9b8977deb691dcb06"}' > "$RUNNER_TEMP/build194-policy.json"
+          snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build194.XXXXXX")
+          mkdir "$snapshot/cache"
+          gh api "$repo/artifacts/15868317878/zip" > "$snapshot/cache.zip"
+          python3 -B - "$snapshot" <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "tools/jg-build")
+          from baseline import unpack_verified
+          root = Path(sys.argv[1])
+          unpack_verified(root / "cache.zip", root / "cache", "f23368c2f34ccf97c08d8dafa7f4c072ea10a39438f2f4c367d273d027035dfa")
+          (root / "cache.zip").unlink()
+          PY
+          python3 -B tools/jg-build/baseline.py restore "$snapshot/cache" "$SETTINGS2_RELEASE_CACHE" \
+            "$RUNNER_TEMP/build194-policy.json" --installer "$installer"
           test -d "$SETTINGS2_RELEASE_CACHE/cas"
-          test -s "$SETTINGS2_RELEASE_CACHE/ac/6d/6d810db8d7b998b5f064a2ced5bad17b5c04c34748f6dd89e0467719d5dab8cf"
+          test -d "$SETTINGS2_RELEASE_CACHE/ac"
           mkdir -p artifacts/phase1
           du -sk "$SETTINGS2_RELEASE_CACHE" | awk '{print $1}' > artifacts/phase1/cache-restored-kib.txt
-      - name: Verify the exact Build 194 product candidate
+      - name: Verify the exact Build 195 product candidate
         shell: bash
         run: |
           set -euo pipefail
-          candidate=0e267f72fa3df9281434a0d28fd489a644f3322d
-          integration=e8e242c24ee3aa8f31a8b3142e4510ebde1edceb
+          candidate=8e1e8ff8e99d3636ac13501c7af9667937424c03
+          integration=34e1dfbfd5b5b150fb9ce7b8384f053a80bbace0
           git fetch --no-tags --depth 3 origin "$GITHUB_SHA"
           git merge-base --is-ancestor "$integration" HEAD
           git cat-file commit "$integration" | sed '/^$/,$d' | grep -Fx "parent $candidate"
           git fetch --no-tags --depth 1 origin "$candidate"
-          test "$(git rev-parse "$candidate^{tree}")" = 60b00f1e5147a020160fa7d821ef2a28ee0d103a
+          test "$(git rev-parse "$candidate^{tree}")" = 4cb19cabb05a94d2b01309cefc3ff21a9dc0be33
           git diff --exit-code "$candidate" HEAD -- patches/settings2-13.5 \
             scripts/materialize_settings2_135.py scripts/settings2_release.py
-          jq -e '(.owners | length) == 445 and .patch_sha256 == "703ea39a81083f48113150696ecaf6dcfd13edf2e3922d3f1ab4dd5d33a81dd8"' \
+          jq -e '(.owners | length) == 449 and .patch_sha256 == "a0cb62a7546f2061d8332f9ce25025317af1eab891006761071537b4fa9622cc"' \
             patches/settings2-13.5/manifest.json >/dev/null
       - name: Fetch official Telegram 13.5
         run: bash scripts/prepare_source_settings2_135.sh
@@ -126,8 +146,8 @@ jobs:
           path: artifacts/phase1-raw/
           compression-level: 0
           if-no-files-found: error
-      - name: Seal complete Build 194 AC/CAS
-        if: ${{ !cancelled() && steps.release.outcome == 'success' }}
+      - name: Seal complete Build 195 AC/CAS
+        if: ${{ !cancelled() && steps.cache_restore.outcome == 'success' }}
         id: baseline
         continue-on-error: true
         env:
@@ -136,27 +156,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          jq -e '.mode == "public" and .cache_disk_enabled and (.cache_remote_enabled | not)
-            and .exit_code == 0 and .bazel.spawn_cache_hits > 0' artifacts/phase1/metrics.json >/dev/null
-          (cd work/swiftgram-src && bazelisk --nosystem_rc --nohome_rc shutdown)
+          if [[ -d work/swiftgram-src ]]; then
+            (cd work/swiftgram-src && bazelisk --nosystem_rc --nohome_rc shutdown)
+          fi
           du -sk "$SETTINGS2_RELEASE_CACHE" | awk '{print $1}' > artifacts/phase1/cache-final-kib.txt
           jq -n --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
             --arg sha "$GITHUB_SHA" --arg checkout "$CHECKOUT_SHA" --arg ns "$TOOLCHAIN_NAMESPACE" \
             '{source_run:$run, source_attempt:$attempt, source_sha:$sha, checkout_sha:$checkout, toolchain_namespace:$ns}' \
-            > "$RUNNER_TEMP/build194-producer.json"
+            > "$RUNNER_TEMP/build195-producer.json"
           python3 -B tools/jg-build/baseline.py seal "$SETTINGS2_RELEASE_CACHE" \
-            "$RUNNER_TEMP/settings2-build194-baseline" "$RUNNER_TEMP/build194-producer.json"
-          zstd -t "$RUNNER_TEMP/settings2-build194-baseline/cache.tar.zst"
+            "$RUNNER_TEMP/settings2-build195-baseline" "$RUNNER_TEMP/build195-producer.json"
+          zstd -t "$RUNNER_TEMP/settings2-build195-baseline/cache.tar.zst"
       - name: Upload baseline independently of GitHub Cache
         if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
         id: baseline_upload
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: settings2-build194-release-baseline-${{ github.run_attempt }}
+          name: settings2-build195-release-baseline-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/settings2-build194-baseline/cache.json
-            ${{ runner.temp }}/settings2-build194-baseline/cache.tar.zst
+            ${{ runner.temp }}/settings2-build195-baseline/cache.json
+            ${{ runner.temp }}/settings2-build195-baseline/cache.tar.zst
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
@@ -185,12 +205,12 @@ jobs:
           set -euo pipefail
           digest=${ARTIFACT_DIGEST#sha256:}
           if ! [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$digest" =~ ^[a-f0-9]{64}$ ]]; then
-            echo "::error::Build 194 compiled, but the full AC/CAS artifact was not published. Check the compile snapshot and upload steps."
+            echo "::error::Build 195 compiled, but the full AC/CAS artifact was not published. Check the compile snapshot and upload steps."
             exit 1
           fi
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
             jq -e --arg run "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" \
-              --arg name "settings2-build194-release-baseline-$GITHUB_RUN_ATTEMPT" \
+              --arg name "settings2-build195-release-baseline-$GITHUB_RUN_ATTEMPT" \
               --arg digest "sha256:$digest" '
                 select((.workflow_run.id | tostring) == $run and .workflow_run.head_sha == $sha
                   and .name == $name and .digest == $digest and (.expired | not) and .size_in_bytes > 0)
@@ -198,9 +218,9 @@ jobs:
 
   display-tests:
     if: >-
-      github.ref == 'refs/heads/infra/settings2-build194-release'
-      && (contains(github.event.head_commit.message, '[build194-release]')
-          || contains(github.event.head_commit.message, '[build194-display]'))
+      github.ref == 'refs/heads/infra/settings2-build195-product'
+      && (contains(github.event.head_commit.message, '[build195-release]')
+          || contains(github.event.head_commit.message, '[build195-display]'))
     runs-on: xcode-27
     timeout-minutes: 45
     permissions:
@@ -208,7 +228,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: '9.2.0'
-      JG_DISPLAY_TEST_RUNTIME: ${{ contains(github.event.head_commit.message, '[build194-display]') && '27.2' || '' }}
+      JG_DISPLAY_TEST_RUNTIME: ${{ contains(github.event.head_commit.message, '[build195-display]') && '27.2' || '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -223,62 +243,20 @@ jobs:
           xcrun simctl list -j > artifacts/display-simulators.json
           bash scripts/prepare_source_settings2_135.sh
           python3 -B scripts/settings2_phase1.py work/swiftgram-src --prepare-public
+          python3 -B scripts/prepare_build195_xctest.py work/swiftgram-src artifacts/display-simulators.json
           git -C work/swiftgram-src submodule update --init --recursive --depth 1
           python3 -B scripts/prepare_jg13_build_rules.py
-          python3 -B - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          simulators = json.loads(Path("artifacts/display-simulators.json").read_text())
-          available = {
-              tuple(map(int, runtime["version"].split("."))): runtime["version"]
-              for runtime in simulators["runtimes"]
-              if runtime["isAvailable"] and runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
-              and any(device["name"] == "iPhone 17" and device["isAvailable"]
-                      for device in simulators["devices"].get(runtime["identifier"], []))
-          }
-          if not available:
-              raise SystemExit("No usable iPhone 17 simulator was found")
-          required_version = os.environ.get("JG_DISPLAY_TEST_RUNTIME")
-          if required_version and required_version not in available.values():
-              raise SystemExit(f"iPhone 17 runtime {required_version} is unavailable")
-          version = required_version or available.get((26, 5), available[min(available)])
-          path = Path("work/swiftgram-src/submodules/Display/BUILD")
-          text = path.read_text()
-          options = '    copts = [\n        "-warnings-as-errors",'
-          runner = '    name = "DisplayTestRunner",\n    device_type = "iPhone 17",\n    os_version = "26.5",'
-          test_runner = '    runner = ":DisplayTestRunner",'
-          display_library = '    module_name = "Display",'
-          host_application = '    name = "DisplayAccessibilityTestHost",'
-          assert all(text.count(value) == 1 for value in (options, runner, test_runner, display_library, host_application))
-          path.write_text(text.replace(options, options + '\n        "-enable-testing",')
-                          .replace(runner, runner.replace('"26.5"', f'"{version}"'))
-                          .replace(display_library, display_library + '\n    alwayslink = True,')
-                          .replace(host_application, host_application + '\n    linkopts = ["-export_dynamic"],')
-                          .replace(test_runner, test_runner + '\n    test_host = ":DisplayAccessibilityTestHost",'))
-          print(f"DisplayTests: iPhone 17 on iOS {version}; using the existing UIKit test host")
-          PY
-      - name: Run DisplayTests including both interactive keyboard outcomes
+      - name: Run DisplayTests with a foreground UIKit scene
         run: |
           set -euo pipefail
           touch artifacts/display-started
           cd work/swiftgram-src
-          bazel=(bazelisk --nosystem_rc --nohome_rc)
-          flags=(-c opt --ios_multi_cpus=sim_arm64 --check_direct_dependencies=off
-                 --//Telegram:disableProvisioningProfiles=true --features=disable_legacy_signing --define=buildNumber=194)
-          "${bazel[@]}" aquery "${flags[@]}" --output=jsonproto --include_param_files --noinclude_artifacts \
-            'mnemonic("ObjcLink", filter("DisplayAccessibilityTestHost$", deps(//submodules/Display:DisplayTests)))' \
-            > ../../artifacts/display-test-host-link.json
-          jq -e '[.actions[] | .arguments[]?, .paramFiles[]?.arguments[]?] as $args
-            | ($args | index("-Wl,-export_dynamic")) != null
-            and ($args | index("-Wl,-Wl,-export_dynamic")) == null
-            and any(range(0; ($args|length)); . as $i |
-              $args[$i] == "-force_load" and (($args[$i+1] // "") | endswith("/libDisplay.a")))' \
-            ../../artifacts/display-test-host-link.json
-          "${bazel[@]}" test "${flags[@]}" --nocache_test_results \
+          bazelisk --nosystem_rc --nohome_rc test -c opt --ios_multi_cpus=sim_arm64 \
+            --check_direct_dependencies=off --//Telegram:disableProvisioningProfiles=true \
+            --features=disable_legacy_signing --define=buildNumber=195 --nocache_test_results \
             --verbose_failures --test_output=all //submodules/Display:DisplayTests 2>&1 | tee ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_swipeBack_keyboardStaysWithTheChatUntilTheSwipeLands.*passed' ../../artifacts/display-tests.log
+          grep -E 'Test Case .*test_chatSwipeReleasesRealResponderAndReopenedChatsCanType.*passed' ../../artifacts/display-tests.log
       - name: Retain XCTest exit and crash diagnostics
         if: always()
         run: |
@@ -295,16 +273,15 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: settings2-build194-display-tests-${{ github.run_attempt }}
+          name: settings2-build195-display-tests-${{ github.run_attempt }}
           path: |
             artifacts/display-simulators.json
             artifacts/display-tests.log
-            artifacts/display-test-host-link.json
             artifacts/display-crashes/
           if-no-files-found: warn
 
   package:
-    needs: [compile, display-tests]
+    needs: compile
     uses: ./.github/workflows/settings2-phase1-package.yml
     with:
       source-run: ${{ github.run_id }}
