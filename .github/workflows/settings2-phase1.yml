@@ -199,7 +199,8 @@ jobs:
   display-tests:
     if: >-
       github.ref == 'refs/heads/infra/settings2-build194-release'
-      && contains(github.event.head_commit.message, '[build194-release]')
+      && (contains(github.event.head_commit.message, '[build194-release]')
+          || contains(github.event.head_commit.message, '[build194-display]'))
     runs-on: xcode-27
     timeout-minutes: 45
     permissions:
@@ -207,6 +208,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: '9.2.0'
+      JG_DISPLAY_TEST_RUNTIME: ${{ contains(github.event.head_commit.message, '[build194-display]') && '27.2' || '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -225,6 +227,7 @@ jobs:
           python3 -B scripts/prepare_jg13_build_rules.py
           python3 -B - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           simulators = json.loads(Path("artifacts/display-simulators.json").read_text())
@@ -237,7 +240,10 @@ jobs:
           }
           if not available:
               raise SystemExit("No usable iPhone 17 simulator was found")
-          version = available[(26, 5)] if (26, 5) in available else available[min(available)]
+          required_version = os.environ.get("JG_DISPLAY_TEST_RUNTIME")
+          if required_version and required_version not in available.values():
+              raise SystemExit(f"iPhone 17 runtime {required_version} is unavailable")
+          version = required_version or available.get((26, 5), available[min(available)])
           path = Path("work/swiftgram-src/submodules/Display/BUILD")
           text = path.read_text()
           options = '    copts = [\n        "-warnings-as-errors",'
@@ -250,12 +256,25 @@ jobs:
       - name: Run DisplayTests including both interactive keyboard outcomes
         run: |
           set -euo pipefail
+          touch artifacts/display-started
           cd work/swiftgram-src
           bazelisk --nosystem_rc --nohome_rc test -c opt --ios_multi_cpus=sim_arm64 \
             --check_direct_dependencies=off --//Telegram:disableProvisioningProfiles=true \
             --features=disable_legacy_signing --define=buildNumber=194 --nocache_test_results \
-            --test_output=all //submodules/Display:DisplayTests 2>&1 | tee ../../artifacts/display-tests.log
+            --verbose_failures --test_output=all //submodules/Display:DisplayTests 2>&1 | tee ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_swipeBack_keyboardStaysWithTheChatUntilTheSwipeLands.*passed' ../../artifacts/display-tests.log
+      - name: Retain XCTest exit and crash diagnostics
+        if: always()
+        run: |
+          mkdir -p artifacts/display-crashes
+          if [[ -f artifacts/display-started && -d "$HOME/Library/Logs/DiagnosticReports" ]]; then
+            find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -type f -newer artifacts/display-started \
+              \( -iname '*xctest*.ips' -o -iname '*DisplayTests*.ips' \) \
+              -exec cp {} artifacts/display-crashes/ \;
+          fi
+          /usr/bin/log show --last 12m --style compact \
+            --predicate 'process == "xctest" OR process == "ReportCrash" OR process == "testmanagerd"' \
+            > artifacts/display-crashes/unified.log || true
       - name: Retain DisplayTests evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -264,6 +283,7 @@ jobs:
           path: |
             artifacts/display-simulators.json
             artifacts/display-tests.log
+            artifacts/display-crashes/
           if-no-files-found: warn
 
   package:
