@@ -71,6 +71,10 @@ def seal(cache, output, producer_path):
 def restore(bundle, destination, policy, installer):
     expected = {key: policy[key] for key in ("source_sha", "source_run", "source_attempt", "toolchain_namespace")}
     check_producer(expected)
+    if "checkout_sha" in policy:
+        if not re.fullmatch(r"[a-f0-9]{40}", policy["checkout_sha"]):
+            raise ValueError("Invalid pinned checkout SHA")
+        expected["checkout_sha"] = policy["checkout_sha"]
     if sha256(installer) != policy["installer_sha256"]:
         raise ValueError("Cache installer is not the pinned version")
     manifest = read_json(bundle / "cache.json")
@@ -140,6 +144,7 @@ def restore_github(destination, policy, installer):
         with zip_path.open("xb") as stream:
             subprocess.run(["gh", "api", path + "/zip"], stdout=stream, check=True)
         unpack_verified(zip_path, bundle, policy["artifact_zip_sha256"])
+        zip_path.unlink()
         restore(bundle, destination, policy, installer)
 
 
