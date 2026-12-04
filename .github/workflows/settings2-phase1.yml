@@ -248,10 +248,12 @@ jobs:
           text = path.read_text()
           options = '    copts = [\n        "-warnings-as-errors",'
           runner = '    name = "DisplayTestRunner",\n    device_type = "iPhone 17",\n    os_version = "26.5",'
-          assert text.count(options) == 1 and text.count(runner) == 1
+          test_runner = '    runner = ":DisplayTestRunner",'
+          assert text.count(options) == 1 and text.count(runner) == 1 and text.count(test_runner) == 1
           path.write_text(text.replace(options, options + '\n        "-enable-testing",')
-                          .replace(runner, runner.replace('"26.5"', f'"{version}"')))
-          print(f"DisplayTests: iPhone 17 on iOS {version}; Display enables @testable for this job")
+                          .replace(runner, runner.replace('"26.5"', f'"{version}"'))
+                          .replace(test_runner, test_runner + '\n    test_host = ":DisplayAccessibilityTestHost",'))
+          print(f"DisplayTests: iPhone 17 on iOS {version}; using the existing UIKit test host")
           PY
       - name: Run DisplayTests including both interactive keyboard outcomes
         run: |
@@ -269,11 +271,11 @@ jobs:
           mkdir -p artifacts/display-crashes
           if [[ -f artifacts/display-started && -d "$HOME/Library/Logs/DiagnosticReports" ]]; then
             find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -type f -newer artifacts/display-started \
-              \( -iname '*xctest*.ips' -o -iname '*DisplayTests*.ips' \) \
+              \( -iname '*xctest*.ips' -o -iname '*DisplayTests*.ips' -o -iname '*DisplayAccessibilityTestHost*.ips' \) \
               -exec cp {} artifacts/display-crashes/ \;
           fi
           /usr/bin/log show --last 12m --style compact \
-            --predicate 'process == "xctest" OR process == "ReportCrash" OR process == "testmanagerd"' \
+            --predicate 'process == "xctest" OR process == "ReportCrash" OR process == "testmanagerd" OR process == "DisplayAccessibilityTestHost"' \
             > artifacts/display-crashes/unified.log || true
       - name: Retain DisplayTests evidence
         if: always()
