@@ -10,7 +10,7 @@ import sys
 import time
 import zipfile
 
-from settings2_apple_boundary import PACKAGE, flags_for_number, install, replace
+from settings2_apple_boundary import PACKAGE, boundary_consumers, flags_for_number, install, replace
 from settings2_compact_log import fields, first, swift_actions, varint
 from settings2_phase1 import APP, ROOT, configured_coverage, verify_public_source
 from settings2_version_boundary import IDENTITY, runtime_identity
@@ -84,6 +84,7 @@ def main():
     # All original candidate owners remain covered by the configured app, the
     # standard native checks are run by the workflow before the overlay.
     results.mkdir(parents=True, exist_ok=True)
+    boundary_consumers(source, results / "release-graph")
     configured_coverage(source, "bazelisk", flags_for_number(193), results)
     reports = {}
     keys_by_case = {}

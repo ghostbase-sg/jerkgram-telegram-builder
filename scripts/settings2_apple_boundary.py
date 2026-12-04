@@ -111,10 +111,7 @@ def install(source, *, controls=True):
     directory = source / PACKAGE
     directory.mkdir()
     build = BUILD
-    dependencies = f'        "//{PACKAGE}:policy",\n'
-    if controls:
-        dependencies += f'        "//{PACKAGE}:consumer",\n'
-    else:
+    if not controls:
         start = build.index('swift_library(\n    name = "shape",')
         end = build.index('swift_library(\n    name = "provider",')
         build = build[:start] + build[end:]
@@ -126,9 +123,16 @@ def install(source, *, controls=True):
     for name, content in (("BUILD", build), ("exports.bzl", EXPORTS)):
         (directory / name).write_text(content)
     core = source / CORE
-    core.write_text(replace(core.read_text(), '    module_name = "TelegramCore",',
-                            '    module_name = "TelegramCore",\n    private_deps = [\n'
-                            + dependencies + '    ],'))
+    text = core.read_text()
+    if controls:
+        text = replace(text, '    module_name = "TelegramCore",',
+                       f'    module_name = "TelegramCore",\n    private_deps = ["//{PACKAGE}:consumer"],')
+    # Swift serializes the internal import of the policy in this non-resilient
+    # module. Propagate its interface module to the downstream compiler actions.
+    first_dependency = '    deps = [\n        "//submodules/TelegramCore/SyncCore:LeanSyncCoreC",'
+    core.write_text(replace(text, first_dependency,
+                            f'    deps = [\n        "//{PACKAGE}:policy",\n'
+                            + first_dependency.removeprefix('    deps = [\n')))
     enqueue = source / ENQUEUE
     text = enqueue.read_text()
     text = replace(text, "import Foundation\n", "import Foundation\ninternal import JerkgramForwardPolicy\n")
@@ -169,6 +173,30 @@ def graph_actions(source, output):
     if parsed[193] != parsed[194]:
         raise RuntimeError("Build number changed analyzed Swift action keys")
     return len(parsed[193])
+
+
+def boundary_consumers(source, output):
+    """Verify compiler and linker inputs throughout the device release closure."""
+    output.mkdir()
+    swift = f'mnemonic("^SwiftCompile$", deps({APP}))'
+    consumers = f'inputs("/TelegramCore[.]swiftmodule$", {swift})'
+    imported = f'inputs("/JerkgramForwardBoundary/policy_outs/JerkgramForwardPolicy[.]swiftmodule$", {consumers})'
+    implementation = f'inputs("/JerkgramForwardBoundary/JerkgramForwardPolicy[.]swiftmodule$", {swift})'
+    linking = f'mnemonic("^(ObjcLink|CppLink)$", inputs("/JerkgramForwardBoundary/libprovider[.]a$", deps({APP})))'
+    results = {}
+    for name, expression in (("consumers", consumers), ("missing_interface", f"{consumers} except {imported}"),
+                             ("implementation_module", implementation), ("linking", linking)):
+        path = output / f"{name}.json"
+        run(source, path, "aquery", release_flags(), "--output=jsonproto", "--include_artifacts=false",
+            "--include_commandline=false", expression)
+        data = json.loads(path.read_text())
+        targets = {target["id"]: target["label"].removeprefix("@@") for target in data.get("targets", [])}
+        results[name] = sorted(targets[action["targetId"]] for action in data.get("actions", []))
+    (output / "coverage.json").write_text(json.dumps(results, indent=2) + "\n")
+    if (len(results["consumers"]) < 500 or "//submodules/WidgetItemsUtils:WidgetItemsUtils" not in results["consumers"]
+            or results["missing_interface"] or results["implementation_module"] or not results["linking"]):
+        raise RuntimeError("The stable policy module or its archive is wired incorrectly in the release graph")
+    print(f"Verified stable interface visibility for {len(results['consumers'])} TelegramCore compile consumers")
 
 
 def case_text(variant):
@@ -305,6 +333,9 @@ def main():
     count = graph_actions(source, output)
     (output / "ordinal.json").write_text(json.dumps(dict(analyzed_swift_actions=count, build_numbers=[193, 194])))
     directory = install(source)
+    for name, text in case_text("base").items():
+        (directory / name).write_text(text)
+    boundary_consumers(source, output / "release-graph")
     measured_graph(source, output, directory, temporary)
     print(f"Apple Swift boundary passed, {count} analyzed Swift actions stable across ordinal change.")
 
