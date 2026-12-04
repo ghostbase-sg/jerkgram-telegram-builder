@@ -40,7 +40,7 @@ def document_bundles(ipa, ordinal):
 
 
 def swift_spawns(path):
-    rows = []
+    swift, links = [], []
     with subprocess.Popen(["zstd", "-dc", str(path)], stdout=subprocess.PIPE) as process:
         while (size := varint(process.stdout)) is not None:
             payload = process.stdout.read(size)
@@ -49,12 +49,14 @@ def swift_spawns(path):
             entry = fields(payload)
             if entry[7]:
                 spawn = fields(first(entry, 7))
-                if first(spawn, 8) == b"SwiftCompile":
-                    rows.append((first(spawn, 7).decode(), first(fields(first(spawn, 16)), 1).decode(),
-                                 bool(first(spawn, 12, 0))))
-        if process.wait() or len(rows) < 600 or any(not digest for _, digest, _ in rows):
-            raise RuntimeError(f"Incomplete Swift execution evidence in {path}")
-    return rows
+                mnemonic = first(spawn, 8)
+                if mnemonic in (b"SwiftCompile", b"ObjcLink", b"CppLink"):
+                    result = swift if mnemonic == b"SwiftCompile" else links
+                    result.append((first(spawn, 7).decode(), first(fields(first(spawn, 16)), 1).decode(),
+                                   bool(first(spawn, 12, 0))))
+        if process.wait() or len(swift) < 600 or not links or any(not digest for _, digest, _ in swift + links):
+            raise RuntimeError(f"Incomplete Swift or linker execution evidence in {path}")
+    return swift, links
 
 
 def compile_case(source, output, cache, ordinal, timeout):
@@ -70,7 +72,8 @@ def compile_case(source, output, cache, ordinal, timeout):
     compiled = source / "bazel-bin/Telegram/Telegram.ipa"
     (output / "bundle-ordinals.json").write_text(json.dumps(document_bundles(compiled, ordinal), indent=2) + "\n")
     shutil.copyfile(compiled, output / "Telegram.ipa")
-    return {"wall_seconds": round(time.monotonic() - start, 3), "swift": swift_spawns(log)}
+    swift, links = swift_spawns(log)
+    return {"wall_seconds": round(time.monotonic() - start, 3), "swift": swift, "links": links}
 
 
 def main():
@@ -96,10 +99,13 @@ def main():
         case_dir = results / case
         case_report = compile_case(source, case_dir, cache, ordinal, timeout)
         rows = case_report.pop("swift")
+        links = case_report.pop("links")
+        (case_dir / "link-keys.json").write_text(json.dumps(links, indent=2) + "\n")
         keys_by_case[case] = Counter((label, digest) for label, digest, _ in rows)
         (case_dir / "swift-keys.json").write_text(json.dumps(rows, indent=2) + "\n")
         producer = swift_actions(case_dir / "spawn.zst", [PRODUCER])[PRODUCER]
-        case_report.update(swift_count=len(rows), misses=[label for label, _, hit in rows if not hit], provider=producer)
+        case_report.update(swift_count=len(rows), misses=[label for label, _, hit in rows if not hit], provider=producer,
+                           link_misses=[label for label, _, hit in links if not hit])
         reports[case] = case_report
         (results / "comparison.json").write_text(json.dumps(reports, indent=2) + "\n")
         if case == "ordinal":
@@ -109,6 +115,8 @@ def main():
             changed = set(label.removeprefix("@@") for label, _ in keys_by_case[case] - keys_by_case["ordinal"])
             if changed != {PRODUCER} or [label.removeprefix("@@") for label in case_report["misses"]] != [PRODUCER] or producer["hit"]:
                 raise RuntimeError("Body-only iteration recompiled a Swift consumer or reused a stale producer")
+            if producer["outputs"] == reports["ordinal"]["provider"]["outputs"] or not case_report["link_misses"]:
+                raise RuntimeError("Body-only iteration did not demonstrate changed output and relinking")
 
 
 if __name__ == "__main__":
