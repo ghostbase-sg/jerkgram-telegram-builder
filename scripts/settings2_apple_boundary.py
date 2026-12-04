@@ -1,4 +1,5 @@
 """Check a Swift interface boundary in the configured Telegram iOS release graph."""
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -183,15 +184,18 @@ def boundary_consumers(source, output):
     imported = f'inputs("/JerkgramForwardBoundary/policy_outs/JerkgramForwardPolicy[.]swiftmodule$", {consumers})'
     implementation = f'inputs("/JerkgramForwardBoundary/JerkgramForwardPolicy[.]swiftmodule$", {swift})'
     linking = f'mnemonic("^(ObjcLink|CppLink)$", inputs("/JerkgramForwardBoundary/libprovider[.]a$", deps({APP})))'
-    results = {}
-    for name, expression in (("consumers", consumers), ("missing_interface", f"{consumers} except {imported}"),
+    keys = {}
+    for name, expression in (("consumers", consumers), ("with_interface", imported),
                              ("implementation_module", implementation), ("linking", linking)):
         path = output / f"{name}.json"
         run(source, path, "aquery", release_flags(), "--output=jsonproto", "--include_artifacts=false",
             "--include_commandline=false", expression)
         data = json.loads(path.read_text())
         targets = {target["id"]: target["label"].removeprefix("@@") for target in data.get("targets", [])}
-        results[name] = sorted(targets[action["targetId"]] for action in data.get("actions", []))
+        keys[name] = Counter((targets[action["targetId"]], action["actionKey"])
+                             for action in data.get("actions", []))
+    keys["missing_interface"] = keys["consumers"] - keys["with_interface"]
+    results = {name: sorted(label for label, _ in actions.elements()) for name, actions in keys.items()}
     (output / "coverage.json").write_text(json.dumps(results, indent=2) + "\n")
     if (len(results["consumers"]) < 500 or "//submodules/WidgetItemsUtils:WidgetItemsUtils" not in results["consumers"]
             or results["missing_interface"] or results["implementation_module"] or not results["linking"]):
