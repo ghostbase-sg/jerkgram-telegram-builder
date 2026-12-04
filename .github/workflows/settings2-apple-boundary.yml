@@ -26,6 +26,9 @@ jobs:
           python3 -B tools/jg-build/check_version.py --directory tools/jg-build --lock tools/jg-build/release-lock.json
           mkdir -p artifacts/apple-boundary
           { xcodebuild -version; xcrun swiftc --version; bazelisk --version; } > artifacts/apple-boundary/toolchain.txt
+      - name: Relink Apple Swift objects and check ABI
+        run: |
+          PYTHONPATH=scripts python3 -B -c 'from pathlib import Path; from settings2_apple_boundary import apple_relink; apple_relink(Path("artifacts/apple-boundary/apple-relink").resolve())'
       - name: Materialize the exact Build 193 source in the runner workspace
         run: |
           set -euo pipefail

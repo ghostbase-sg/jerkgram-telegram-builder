@@ -19,7 +19,7 @@ CONSUMER = f"//{PACKAGE}:consumer"
 CORE = Path("submodules/TelegramCore/BUILD")
 ENQUEUE = CORE.parent / "Sources/PendingMessages/EnqueueMessage.swift"
 PREDICATE = "!hideNames || (ownsSource && !channelRestricted && cached?.flags.contains(.copyProtectionEnabled) != true)"
-BRIDGED = "JerkgramForwardPolicy.mayUseProtectedCopy(hideNames, ownsSource, channelRestricted, cached?.flags.contains(.copyProtectionEnabled))"
+BRIDGED = "ForwardCopyDecision.mayUseProtectedCopy(hideNames, ownsSource, channelRestricted, cached?.flags.contains(.copyProtectionEnabled))"
 
 EXPORTS = '''load("@build_bazel_rules_swift//swift:providers.bzl", "SwiftInfo")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -74,7 +74,7 @@ swift_library(
 
 POLICY = '''public import JerkgramBoundaryShape
 
-public enum JerkgramForwardPolicy {
+public enum ForwardCopyDecision {
     public static func mayUseProtectedCopy(_ hideNames: Bool, _ ownsSource: Bool, _ channelRestricted: Bool,
                                            _ copyProtectionEnabled: Bool?) -> Bool {
         return !hideNames || (ownsSource && !channelRestricted && copyProtectionEnabled != true)
@@ -88,10 +88,10 @@ CONSUMER_TEXT = '''import JerkgramForwardPolicy
 import JerkgramBoundaryShape
 
 public func decision(_ hideNames: Bool, _ ownsSource: Bool, _ channelRestricted: Bool, _ cached: Bool?) -> Bool {
-    JerkgramForwardPolicy.mayUseProtectedCopy(hideNames, ownsSource, channelRestricted, cached)
+    ForwardCopyDecision.mayUseProtectedCopy(hideNames, ownsSource, channelRestricted, cached)
 }
-public func sentinel() -> Int { JerkgramForwardPolicy.marker() }
-public func boundaryType(_ value: BoundaryInput) -> Int { JerkgramForwardPolicy.boundaryValue(value) }
+public func sentinel() -> Int { ForwardCopyDecision.marker() }
+public func boundaryType(_ value: BoundaryInput) -> Int { ForwardCopyDecision.boundaryValue(value) }
 '''
 
 SHAPE = '''public struct BoundaryInput {
@@ -192,7 +192,9 @@ def apple_relink(output):
     output.mkdir()
     scratch = output / "objects"
     scratch.mkdir()
-    native = ["xcrun", "swiftc", "-O", "-whole-module-optimization"]
+    sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
+    swift = ["xcrun", "swiftc"]
+    native = [*swift, "-sdk", sdk, "-swift-version", "5", "-O", "-whole-module-optimization"]
     main = """import JerkgramBoundaryShape
 print(sentinel())
 print(boundaryType(BoundaryInput(7)))
@@ -213,7 +215,8 @@ for hide in [false, true] {
             result = subprocess.run(args, cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             stream.write(result.stdout)
         if error_pattern is None:
-            result.check_returncode()
+            if result.returncode:
+                raise RuntimeError(f"Swift relink step failed in {logfile}:\n{result.stdout}")
         elif result.returncode == 0 or not any(pattern in result.stdout for pattern in error_pattern):
             raise RuntimeError(f"Unexpected success or error in {logfile}: {result.stdout}")
         return result.stdout
@@ -225,9 +228,10 @@ for hide in [false, true] {
             execute([*native, "-enable-library-evolution", "-parse-as-library", "-module-name", "JerkgramBoundaryShape",
                      "-emit-object", "-emit-module", "Shape.swift", "-o", "Shape.o"], "shape.log")
         execute([*native, "-enable-library-evolution", "-parse-as-library", "-module-name", "JerkgramForwardPolicy",
+                 "-emit-module", "-emit-module-path", "provider.swiftmodule",
                  "-emit-object", "-emit-module-interface-path", "JerkgramForwardPolicy.swiftinterface",
                  "-I", ".", "Policy.swift", "-o", "Policy.o"], f"{variant}-provider.log")
-        execute(["xcrun", "swiftc", "-frontend", "-compile-module-from-interface", "-module-name", "JerkgramForwardPolicy",
+        execute([*swift, "-frontend", "-sdk", sdk, "-compile-module-from-interface", "-module-name", "JerkgramForwardPolicy",
                  "-I", ".", "JerkgramForwardPolicy.swiftinterface", "-o", "JerkgramForwardPolicy.swiftmodule"],
                 f"{variant}-interface.log")
         if variant == "base":
@@ -296,7 +300,6 @@ def main():
     temporary = Path(os.environ["RUNNER_TEMP"]) / "apple-jg-boundary"
     temporary.mkdir()
     test_apple_runtime(source, output / "identity")
-    apple_relink(output / "apple-relink")
     path = source / IDENTITY
     path.write_text(runtime_identity(path.read_text()))
     count = graph_actions(source, output)
