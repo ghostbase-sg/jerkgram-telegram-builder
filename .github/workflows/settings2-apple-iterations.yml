@@ -75,6 +75,31 @@ jobs:
             artifacts/iteration/
             !artifacts/iteration/**/*.ipa
           if-no-files-found: warn
+      - name: Seal the isolated post-migration cache
+        if: ${{ !cancelled() }}
+        id: pilot-cache
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [[ ! -s artifacts/iteration/migration/bundle-ordinals.json ]]; then exit 0; fi
+          (cd work/swiftgram-src && bazelisk --nosystem_rc --nohome_rc shutdown)
+          jq -n --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg sha "$GITHUB_SHA" \
+            --arg namespace "$(jq -r '.toolchain_namespace' "$BASELINE_POLICY")" \
+            '{source_run:$run, source_attempt:$attempt, source_sha:$sha, checkout_sha:$sha, toolchain_namespace:$namespace}' \
+            > "$RUNNER_TEMP/iteration-producer.json"
+          python3 -B tools/jg-build/baseline.py seal "$RUNNER_TEMP/iteration-ac-cas" \
+            "$RUNNER_TEMP/apple-iteration-baseline" "$RUNNER_TEMP/iteration-producer.json"
+          echo 'sealed=true' >> "$GITHUB_OUTPUT"
+      - name: Retain the separate experiment AC/CAS
+        if: ${{ !cancelled() && steps.pilot-cache.outputs.sealed == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        continue-on-error: true
+        with:
+          name: settings2-apple-iteration-baseline-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apple-iteration-baseline/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
       - name: Upload sealed unsigned IPA per control case
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
