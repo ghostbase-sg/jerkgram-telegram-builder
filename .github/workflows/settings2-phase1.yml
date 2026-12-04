@@ -255,7 +255,7 @@ jobs:
           path.write_text(text.replace(options, options + '\n        "-enable-testing",')
                           .replace(runner, runner.replace('"26.5"', f'"{version}"'))
                           .replace(display_library, display_library + '\n    alwayslink = True,')
-                          .replace(host_application, host_application + '\n    linkopts = ["-Wl,-export_dynamic"],')
+                          .replace(host_application, host_application + '\n    linkopts = ["-export_dynamic"],')
                           .replace(test_runner, test_runner + '\n    test_host = ":DisplayAccessibilityTestHost",'))
           print(f"DisplayTests: iPhone 17 on iOS {version}; using the existing UIKit test host")
           PY
@@ -264,9 +264,19 @@ jobs:
           set -euo pipefail
           touch artifacts/display-started
           cd work/swiftgram-src
-          bazelisk --nosystem_rc --nohome_rc test -c opt --ios_multi_cpus=sim_arm64 \
-            --check_direct_dependencies=off --//Telegram:disableProvisioningProfiles=true \
-            --features=disable_legacy_signing --define=buildNumber=194 --nocache_test_results \
+          bazel=(bazelisk --nosystem_rc --nohome_rc)
+          flags=(-c opt --ios_multi_cpus=sim_arm64 --check_direct_dependencies=off
+                 --//Telegram:disableProvisioningProfiles=true --features=disable_legacy_signing --define=buildNumber=194)
+          "${bazel[@]}" aquery "${flags[@]}" --output=jsonproto --include_param_files --noinclude_artifacts \
+            'mnemonic("ObjcLink", filter("DisplayAccessibilityTestHost$", deps(//submodules/Display:DisplayTests)))' \
+            > ../../artifacts/display-test-host-link.json
+          jq -e '[.actions[] | .arguments[]?, .paramFiles[]?.arguments[]?] as $args
+            | ($args | index("-Wl,-export_dynamic")) != null
+            and ($args | index("-Wl,-Wl,-export_dynamic")) == null
+            and any(range(0; ($args|length)); . as $i |
+              $args[$i] == "-force_load" and (($args[$i+1] // "") | endswith("/libDisplay.a")))' \
+            ../../artifacts/display-test-host-link.json
+          "${bazel[@]}" test "${flags[@]}" --nocache_test_results \
             --verbose_failures --test_output=all //submodules/Display:DisplayTests 2>&1 | tee ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_swipeBack_keyboardStaysWithTheChatUntilTheSwipeLands.*passed' ../../artifacts/display-tests.log
       - name: Retain XCTest exit and crash diagnostics
@@ -289,6 +299,7 @@ jobs:
           path: |
             artifacts/display-simulators.json
             artifacts/display-tests.log
+            artifacts/display-test-host-link.json
             artifacts/display-crashes/
           if-no-files-found: warn
 
