@@ -31495,6 +31495,23 @@ index 5d31a8e..6953a76 100644
      }
  
      public func setCanPlaybackWithoutHierarchy(_ canPlaybackWithoutHierarchy: Bool) {
+diff --git a/submodules/PeerInfoAvatarListNode/Sources/PeerInfoAvatarListNode.swift b/submodules/PeerInfoAvatarListNode/Sources/PeerInfoAvatarListNode.swift
+index 1e09c3f..e308989 100644
+--- a/submodules/PeerInfoAvatarListNode/Sources/PeerInfoAvatarListNode.swift
++++ b/submodules/PeerInfoAvatarListNode/Sources/PeerInfoAvatarListNode.swift
+@@ -211,6 +211,12 @@ public final class PeerInfoAvatarListItemNode: ASDisplayNode {
+     private let peer: EnginePeer
+     public let imageNode: TransformImageNode
+     private var videoNode: UniversalVideoNode?
++    public var jerkgramBackdropVideoNode: UniversalVideoNode? { return self.videoNode }
++    public var jerkgramBackdropVideo: Signal<UniversalVideoNode?, NoError> {
++        return self.mediaStatus
++        |> map { [weak self] _ in self?.videoNode }
++        |> distinctUntilChanged(isEqual: { $0 === $1 })
++    }
+     private var videoContent: NativeVideoContent?
+     private var videoStartTimestamp: Double?
+     private let playbackStartDisposable = MetaDisposable()
 diff --git a/submodules/Postbox/Sources/LocalSavedTagsTable.swift b/submodules/Postbox/Sources/LocalSavedTagsTable.swift
 new file mode 100644
 index 0000000..f9f3b27
@@ -32694,10 +32711,10 @@ index 588fc00..d9c5e2f 100644
          let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: deleteAccountOptionsEntries(presentationData: presentationData, canAddAccounts: canAddAccounts, hasTwoStepAuth: hasTwoStepAuth, hasPasscode: hasPasscode), style: .blocks)
 diff --git a/submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift b/submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift
 new file mode 100644
-index 0000000..d96a7bb
+index 0000000..54b1618
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift
-@@ -0,0 +1,4425 @@
+@@ -0,0 +1,4414 @@
 +import Foundation
 +import JerkgramCore
 +import AsyncDisplayKit
@@ -33766,7 +33783,6 @@ index 0000000..d96a7bb
 +
 +private enum GhostBaseSettingsEntry: ItemListNodeEntry {
 +    case messagesPreview(Int32, Bool, Bool, Bool, Bool)
-+    case historyPreviewBack(Int32)
 +    case mediaAnimation(Int32)
 +    case aboutIdentity(Int32)
 +    case aboutValue(Int32, Int32, String, String)
@@ -33789,7 +33805,6 @@ index 0000000..d96a7bb
 +    var section: ItemListSectionId {
 +        switch self {
 +        case let .messagesPreview(section, _, _, _, _): return section
-+        case let .historyPreviewBack(section): return section
 +        case let .mediaAnimation(section): return section
 +        case let .aboutIdentity(section): return section
 +        case let .header(section, _):
@@ -33830,7 +33845,6 @@ index 0000000..d96a7bb
 +    var stableId: Int32 {
 +        switch self {
 +        case let .messagesPreview(section, _, _, _, showingHistory): return section * 1000 + (showingHistory ? 3 : 1)
-+        case let .historyPreviewBack(section): return section * 1000 + 2
 +        case let .mediaAnimation(section): return section * 1000 - 1
 +        case let .aboutIdentity(section): return section * 1000 - 1
 +        case let .header(section, _):
@@ -33870,9 +33884,6 @@ index 0000000..d96a7bb
 +
 +    static func ==(lhs: GhostBaseSettingsEntry, rhs: GhostBaseSettingsEntry) -> Bool {
 +        switch lhs {
-+        case let .historyPreviewBack(section):
-+            if case let .historyPreviewBack(otherSection) = rhs { return section == otherSection }
-+            return false
 +        case let .messagesPreview(section, deleted, edited, portable, showingHistory):
 +            if case let .messagesPreview(otherSection, otherDeleted, otherEdited, otherPortable, otherHistory) = rhs {
 +                return section == otherSection && deleted == otherDeleted && edited == otherEdited && portable == otherPortable && showingHistory == otherHistory
@@ -33981,8 +33992,6 @@ index 0000000..d96a7bb
 +        let arguments = arguments as! GhostBaseSettingsArguments
 +
 +        switch self {
-+        case .historyPreviewBack:
-+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: navigationBarBackArrowImage(color: presentationData.theme.list.itemAccentColor), title: presentationData.strings.Common_Back, titleColor: .accent, label: "", sectionId: self.section, style: .blocks, disclosureStyle: .none, action: { arguments.toggleInlineDisclosure("messages.history") })
 +        case let .messagesPreview(_, deleted, edited, portable, showingHistory):
 +            return JerkgramMessagesPreviewItem(context: arguments.context, presentationData: arguments.context.sharedContext.currentPresentationData.with { $0 }.withUpdated(theme: presentationData.theme), showDeleted: deleted, showEditHistory: edited, portableReply: portable, sectionId: self.section, presentController: arguments.presentPreviewController, showingHistory: showingHistory, openHistory: { arguments.toggleInlineDisclosure("messages.history") })
 +        case .aboutIdentity:
@@ -35126,9 +35135,6 @@ index 0000000..d96a7bb
 +        var preview: [GhostBaseSettingsEntry] = [
 +            .header(0, showingHistory ? strings.messageHistory : (ru ? "Пример сообщений" : "Message Preview"))
 +        ]
-+        if showingHistory {
-+            preview.append(.historyPreviewBack(0))
-+        }
 +        preview.append(.messagesPreview(0, state.showDeleted, state.showEditHistory, state.deletedPortableReplies, showingHistory))
 +        if !showingHistory {
 +            preview.append(.info(0, ru ? "Удерживайте изменённое сообщение, чтобы открыть историю изменений." : "Touch and hold the edited message to open its edit history."))
@@ -38985,10 +38991,10 @@ index 0000000..c8e9284
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift
 new file mode 100644
-index 0000000..f46fdbc
+index 0000000..ac3c771
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift
-@@ -0,0 +1,377 @@
+@@ -0,0 +1,380 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -39330,6 +39336,9 @@ index 0000000..f46fdbc
 +}
 +
 +private final class JerkgramDonationController: ViewControllerComponentContainer {
++    // The sheet and its controls own a native modal material and fill.
++    override var jerkgramAcceptsSettingsSurface: Bool { return false }
++
 +    public init(
 +        context: AccountContext
 +    ) {
@@ -40128,7 +40137,7 @@ index 0000000..cb7aeeb
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift
 new file mode 100644
-index 0000000..432d8c3
+index 0000000..cfed058
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramMessagesPreviewItem.swift
 @@ -0,0 +1,124 @@
@@ -40174,7 +40183,7 @@ index 0000000..432d8c3
 +        let samples = self.sampleMessages()
 +        if self.showingHistory, let message = samples.first(where: { $0.id.id == 2 }) {
 +            let history = self.context.sharedContext.jerkgramPreviewEditHistoryMessages(message: message)
-+            return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: history, joinsPreviousRow: true)
++            return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: history, closeHistory: self.openHistory)
 +        }
 +        return jerkgramQuickReactionPreviewItem(context: self.context, presentationData: self.presentationData, sectionId: self.sectionId, messages: samples, contextMenu: { [self] message, selectAll, node, _, gesture, _ in
 +            guard message.id.id == 2 && self.showEditHistory else { return }
@@ -45452,7 +45461,7 @@ index 1072269..13d99a4 100644
      }
      
 diff --git a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
-index 3c5082c..31e5090 100644
+index 3c5082c..65e1da6 100644
 --- a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
 +++ b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
 @@ -1,5 +1,7 @@
@@ -45463,7 +45472,7 @@ index 3c5082c..31e5090 100644
  internal import TelegramApi
  import SwiftSignalKit
  import Emoji
-@@ -734,6 +736,1453 @@ func forwardSourceId(transaction: Transaction, sourceMessage: Message) -> Messag
+@@ -734,6 +736,1454 @@ func forwardSourceId(transaction: Transaction, sourceMessage: Message) -> Messag
      return nil
  }
  
@@ -46201,7 +46210,8 @@ index 3c5082c..31e5090 100644
 +}
 +
 +private func ghostBaseOriginalPortableEntities(
-+    source: Message
++    source: Message,
++    allowBlockQuotes: Bool = false
 +) -> [MessageTextEntity] {
 +    guard !source.text.isEmpty else {
 +        return []
@@ -46232,7 +46242,7 @@ index 3c5082c..31e5090 100644
 +        range: NSRange(location: 0, length: length),
 +        onlyQuoteable: false
 +    ).filter { entity in
-+        if case .BlockQuote = entity.type {
++        if !allowBlockQuotes, case .BlockQuote = entity.type {
 +            return false
 +        }
 +        return true
@@ -46917,7 +46927,7 @@ index 3c5082c..31e5090 100644
  private func opportunisticallyTransformOutgoingMedia(network: Network, postbox: Postbox, transformOutgoingMessageMedia: TransformOutgoingMessageMedia, messages: [EnqueueMessage], userInteractive: Bool) -> Signal<[(Bool, EnqueueMessage)], NoError> {
      var hasMedia = false
      loop: for message in messages {
-@@ -771,7 +2220,7 @@ private func opportunisticallyTransformOutgoingMedia(network: Network, postbox:
+@@ -771,7 +2221,7 @@ private func opportunisticallyTransformOutgoingMedia(network: Network, postbox:
      return combineLatest(signals)
  }
  
@@ -46926,7 +46936,7 @@ index 3c5082c..31e5090 100644
      let scheduledBatch = messages.allSatisfy { message in
          message.attributes.contains { attribute in
              guard let schedule = attribute as? OutgoingScheduleInfoMessageAttribute else { return false }
-@@ -855,6 +2304,241 @@ public func enqueueWelcomeMessages(account: Account, peerId: PeerId, messages: [
+@@ -855,6 +2305,257 @@ public func enqueueWelcomeMessages(account: Account, peerId: PeerId, messages: [
      }
  }
  
@@ -46950,7 +46960,12 @@ index 3c5082c..31e5090 100644
 +}
 +
 +private func ghostBaseProtectedForwardText(title: String, link: String?, mentionPeerId: PeerId?, body: String, bodyEntities: [MessageTextEntity], hideNames: Bool, limit: Int, languageCode: String) -> (text: String, entities: [MessageTextEntity]) {
-+    let header = hideNames ? "" : title
++    if hideNames {
++        let fitted = JerkgramDeletedReplyText.fittedQuote(body, reply: "", limit: limit, languageCode: languageCode)
++        let entities = messageTextEntitiesInRange(entities: bodyEntities, range: NSRange(location: 0, length: fitted.retainedLength), onlyQuoteable: false)
++        return (fitted.text, entities)
++    }
++    let header = title
 +    let separator = header.isEmpty || body.isEmpty ? "" : "\n"
 +    let prefix = header + separator
 +    let fitted = JerkgramDeletedReplyText.fittedQuote(prefix + body, reply: "", limit: limit, languageCode: languageCode)
@@ -46987,7 +47002,8 @@ index 3c5082c..31e5090 100644
 +    let quoteBody = binaryMedia ? GhostBaseDeletedQuoteBody(text: source.text, originalTextOffset: source.text.isEmpty ? nil : 0, entities: []) : ghostBaseQuoteBody(source: source, recoveredMedia: mediaReference != nil, languageCode: languageCode)
 +    var bodyEntities = quoteBody.entities
 +    if let offset = quoteBody.originalTextOffset {
-+        bodyEntities.append(contentsOf: ghostBaseShiftEntities(ghostBaseOriginalPortableEntities(source: source), by: offset))
++        let sourceEntities = hideNames ? ghostBaseOriginalPortableEntities(source: source, allowBlockQuotes: true) : ghostBaseOriginalPortableEntities(source: source)
++        bodyEntities.append(contentsOf: ghostBaseShiftEntities(sourceEntities, by: offset))
 +    }
 +    let text = ghostBaseProtectedForwardText(title: title, link: attributionLink, mentionPeerId: mentionPeerId,
 +        body: hideCaptions ? "" : quoteBody.text, bodyEntities: hideCaptions ? [] : bodyEntities, hideNames: hideNames,
@@ -47100,7 +47116,7 @@ index 3c5082c..31e5090 100644
 +        }
 +        var groupingKeys: [Int64: Int64] = [:]
 +        return messages.map { outgoing in
-+            guard case let .forward(id, _, grouping, _, _) = outgoing, id.namespace == Namespaces.Message.Cloud,
++            guard case let .forward(id, _, grouping, attributes, _) = outgoing, id.namespace == Namespaces.Message.Cloud,
 +                id.peerId.namespace != Namespaces.Peer.SecretChat, let source = transaction.getMessage(id),
 +                !source.containsSecretMedia, !source.media.contains(where: { $0 is TelegramMediaPaidContent || $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) else { return (outgoing, nil, nil, limits, polls, todos, nil) }
 +            let cached = transaction.getPeerCachedData(peerId: source.id.peerId) as? CachedUserData
@@ -47108,7 +47124,17 @@ index 3c5082c..31e5090 100644
 +            let actualPeer = transaction.getPeer(source.id.peerId) ?? source.peers[source.id.peerId]
 +            let sourceChannel = actualPeer as? TelegramChannel
 +            let channelRestricted = sourceChannel.map { $0.flags.contains(.isScam) || $0.flags.contains(.isFake) } ?? false
-+            let protected = ghostBaseProtectedForwardEnabled(enabled: enabled, chatForward: chatForward,
++            let hideNames = attributes.compactMap { $0 as? ForwardOptionsMessageAttribute }.last?.hideNames == true
++            let ownsSource: Bool
++            if let sourceChannel {
++                ownsSource = sourceChannel.flags.contains(.isCreator)
++            } else if let group = actualPeer as? TelegramGroup, case .creator = group.role {
++                ownsSource = true
++            } else {
++                ownsSource = cached?.flags.contains(.myCopyProtectionEnabled) == true && source.author?.id == account.peerId
++            }
++            let mayUseProtectedCopy = !hideNames || (ownsSource && !channelRestricted && cached?.flags.contains(.copyProtectionEnabled) != true)
++            let protected = mayUseProtectedCopy && ghostBaseProtectedForwardEnabled(enabled: enabled, chatForward: chatForward,
 +                messageProtected: source.isCopyProtected(), peerProtected: actualPeer?.isCopyProtectionEnabled == true,
 +                dmProtected: dmProtected, myDmProtected: false, channelRestricted: channelRestricted)
 +            // Forwarding OUT of retained history uses the existing portable copy transport.
@@ -47168,7 +47194,7 @@ index 3c5082c..31e5090 100644
  public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<Void, NoError> {
      return account.postbox.transaction { transaction -> Void in
          var removeMessageIds: [MessageId] = []
-@@ -915,6 +2599,10 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
+@@ -915,6 +2616,10 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
  }
  
  func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
@@ -56424,7 +56450,7 @@ index 0000000..ed10aab
 +}
 diff --git a/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 new file mode 100644
-index 0000000..0a0bb18
+index 0000000..639b9b4
 --- /dev/null
 +++ b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 @@ -0,0 +1,1060 @@
@@ -57424,7 +57450,7 @@ index 0000000..0a0bb18
 +public enum JerkgramReleaseIdentity {
 +    public static let displayVersion = "1.3.0 beta 1"
 +    public static let technicalVersion = "1.3.0-beta.1"
-+    public static let build = "192"
++    public static let build = "193"
 +    public static let telegramBase = "13.5"
 +
 +    public static var aboutText: String {
@@ -61811,7 +61837,7 @@ index bf53620..50cca3b 100644
      
      public func findLoadedMessage(id: EngineMessage.Id) -> EngineMessage? {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift
-index 0abed92..a194937 100644
+index 0abed92..a8dd9b9 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes/Sources/PeerInfoPaneContainerNode.swift
 @@ -29,6 +29,8 @@ public final class PeerInfoPaneWrapper {
@@ -61935,16 +61961,21 @@ index 0abed92..a194937 100644
          case .polls:
              let chatPaneNode = PeerInfoChatPaneNode(context: context, chatLocation: .peer(id: peerId), tag: .polls, externalWallpaper: chatExternalWallpaper, navigationController: chatControllerInteraction.navigationController)
              chatPaneNode.expandIfNeeded = {
-@@ -605,6 +641,8 @@ private final class PeerInfoPendingPane {
+@@ -605,6 +641,13 @@ private final class PeerInfoPendingPane {
  }
  
  public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizerDelegate {
 +    private var ghostBaseGlassEnabled: Bool
++    public var usesNativeGiftAppearance = false
++
++    private func usesJerkgramGlass(for key: PeerInfoPaneKey) -> Bool {
++        return self.ghostBaseGlassEnabled && !(self.usesNativeGiftAppearance && key == .gifts)
++    }
 +    private var jerkgramVisualRevision: UInt64 = 0
      private let context: AccountContext
      private let peerId: EnginePeer.Id
      private let chatLocation: ChatLocation
-@@ -772,7 +810,22 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -772,7 +815,22 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
      
      private let initialPaneKey: PeerInfoPaneKey?
      
@@ -61955,11 +61986,11 @@ index 0abed92..a194937 100644
 +        }
 +        self.ghostBaseGlassEnabled = glassEnabled
 +        self.jerkgramVisualRevision = revision
-+        for pane in self.currentPanes.values {
-+            pane.updateJerkgramVisualState(glassEnabled: glassEnabled, revision: revision)
++        for (key, pane) in self.currentPanes {
++            pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: revision)
 +        }
-+        for pane in self.pendingPanes.values {
-+            pane.pane.updateJerkgramVisualState(glassEnabled: glassEnabled, revision: revision)
++        for (key, pane) in self.pendingPanes {
++            pane.pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: revision)
 +        }
 +    }
 +
@@ -61968,50 +61999,50 @@ index 0abed92..a194937 100644
          self.context = context
          self.updatedPresentationData = updatedPresentationData
          self.peerId = peerId
-@@ -1107,7 +1160,9 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1107,7 +1165,9 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
              }
          }
          
 -        if self.drawsBackground {
-+        if self.ghostBaseGlassEnabled {
++        if self.currentPaneKey.map({ self.usesJerkgramGlass(for: $0) }) ?? self.ghostBaseGlassEnabled {
 +            self.backgroundColor = .clear
 +        } else if self.drawsBackground {
              self.backgroundColor = backgroundColor
          } else if self.backgroundColor != nil {
              self.backgroundColor = nil
-@@ -1197,6 +1252,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1197,6 +1257,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                      initialStoryFolderId: initialStoryFolderId,
                      initialGiftCollectionId: initialGiftCollectionId,
                      switchToMediaTarget: switchToMediaTarget,
-+                    ghostBaseGlassEnabled: self.ghostBaseGlassEnabled,
++                    ghostBaseGlassEnabled: self.usesJerkgramGlass(for: key),
                      key: key,
                      hasBecomeReady: { [weak self] key in
                          let apply: () -> Void = {
-@@ -1277,6 +1333,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1277,6 +1338,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                      }
                  }
                  pane.pane.node.frame = paneFrame
-+                pane.pane.updateJerkgramVisualState(glassEnabled: self.ghostBaseGlassEnabled, revision: self.jerkgramVisualRevision)
++                pane.pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: self.jerkgramVisualRevision)
                  pane.pane.update(size: paneFrame.size, topInset: topInset + effectiveTabsHeight, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: true, transition: .immediate)
                  let paneNode = pane.pane.node
                  pane.pane.node.tabBarOffsetUpdated = { [weak self, weak paneNode] transition in
-@@ -1293,6 +1350,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1293,6 +1355,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
          
          for (key, pane) in self.pendingPanes {
              pane.pane.node.frame = paneFrame
-+            pane.pane.updateJerkgramVisualState(glassEnabled: self.ghostBaseGlassEnabled, revision: self.jerkgramVisualRevision)
++            pane.pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: self.jerkgramVisualRevision)
              pane.pane.update(size: paneFrame.size, topInset: effectiveTabsHeight + topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: self.currentPaneKey == nil, transition: .immediate)
              
              if pane.isReady {
-@@ -1391,6 +1449,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1391,6 +1454,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                          paneCompletion()
                      })
                  }
-+                pane.updateJerkgramVisualState(glassEnabled: self.ghostBaseGlassEnabled, revision: self.jerkgramVisualRevision)
++                pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: self.jerkgramVisualRevision)
                  pane.update(size: paneFrame.size, topInset: effectiveTabsHeight + topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: paneWasAdded, transition: paneTransition)
              }
          }
-@@ -1484,6 +1543,14 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1484,6 +1548,14 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                              GiftsTabItemComponent(context: self.context, icons: icons, title: presentationData.strings.PeerInfo_PaneGifts, theme: presentationData.theme, tintsTitle: self.tintsTabTitles)
                          ))
                          canReorder = true
@@ -62026,20 +62057,33 @@ index 0abed92..a194937 100644
                      case .polls:
                          content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.PeerInfo_PanePolls, entities: [], enableAnimations: false))
                      }
-@@ -1580,6 +1647,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
+@@ -1580,6 +1652,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
              pane.pane.node.accessibilityElementsHidden = true
              let paneTransition: ContainedViewLayoutTransition = .immediate
              paneTransition.updateFrame(node: pane.pane.node, frame: paneFrame)
-+            pane.pane.updateJerkgramVisualState(glassEnabled: self.ghostBaseGlassEnabled, revision: self.jerkgramVisualRevision)
++            pane.pane.updateJerkgramVisualState(glassEnabled: self.usesJerkgramGlass(for: key), revision: self.jerkgramVisualRevision)
              pane.pane.update(size: paneFrame.size, topInset: effectiveTabsHeight + topInset, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expansionFraction, navigationHeight: navigationHeight, presentationData: self.paneLayoutPresentationData(key, presentationData), synchronous: true, transition: paneTransition)
          }
          
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
+index 422acfb..21984ad 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
+@@ -85,6 +85,8 @@ swift_library(
+         "//submodules/TelegramUI/Components/PeerAllowedReactionsScreen",
+         "//submodules/PeerAvatarGalleryUI",
+         "//submodules/PeerInfoAvatarListNode",
++        "//submodules/WallpaperBackgroundNode",
++        "//submodules/Emoji",
+         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoStoryGridScreen",
+         "//submodules/TelegramUI/Components/QrStudioScreen",
+         "//submodules/PeerInfoUI",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
 new file mode 100644
-index 0000000..9889c0f
+index 0000000..16a8911
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
-@@ -0,0 +1,2214 @@
+@@ -0,0 +1,2035 @@
 +import Foundation
 +import UIKit
 +import AVFoundation
@@ -62052,6 +62096,8 @@ index 0000000..9889c0f
 +import TelegramPresentationData
 +import PhotoResources
 +import PeerInfoAvatarListNode
++import WallpaperBackgroundNode
++import Emoji
 +
 +
 +// Temporary P0 diagnostics: fixed counters, main-thread timings, lifecycle summaries.
@@ -62197,7 +62243,6 @@ index 0000000..9889c0f
 +
 +private enum GhostBaseProfileBackgroundSourceKind: Int {
 +    case personalWallpaper
-+    case globalWallpaper
 +    case premiumProfile
 +    case avatar
 +    case placeholder
@@ -62339,9 +62384,6 @@ index 0000000..9889c0f
 +        }
 +        if self.retainedSource == nil { self.retainedSource = source }
 +        if self.outputs.isEmpty {
-+            // The retained avatar is a visual source. Explicitly keep its shared
-+            // player silent before granting playback outside the avatar hierarchy.
-+            source.setSoundEnabled(false)
 +            source.setCanPlaybackWithoutHierarchy(true)
 +            source.play()
 +        }
@@ -62354,8 +62396,35 @@ index 0000000..9889c0f
 +}
 +// JG174 playback session end
 +
++private final class JerkgramChatWallpaperView: UIView {
++    private var node: WallpaperBackgroundNode?
++    private var wallpaper: TelegramWallpaper?
++
++    func update(context: AccountContext, wallpaper: TelegramWallpaper?) {
++        guard self.wallpaper != wallpaper else { return }
++        self.wallpaper = wallpaper
++        self.node?.view.removeFromSuperview()
++        self.node = nil
++        guard let wallpaper else { return }
++        let node = createWallpaperBackgroundNode(context: context, forChatDisplay: false)
++        self.node = node
++        node.view.isUserInteractionEnabled = false
++        self.addSubview(node.view)
++        node.update(wallpaper: wallpaper, animated: false)
++        self.setNeedsLayout()
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        guard let node = self.node, !self.bounds.isEmpty else { return }
++        node.frame = self.bounds
++        node.updateLayout(size: self.bounds.size, displayMode: .aspectFill, transition: .immediate)
++    }
++}
++
 +private final class JerkgramSettingsBackdropView: UIView {
 +    let imageView = UIImageView()
++    let chatWallpaperView = JerkgramChatWallpaperView()
 +    let mirrorVideoView = GhostBaseProfileMirrorVideoView(frame: .zero)
 +    let blurView = UIVisualEffectView(effect: nil)
 +    let tintView = UIView()
@@ -62370,6 +62439,7 @@ index 0000000..9889c0f
 +        self.imageView.contentMode = .scaleAspectFill
 +        self.imageView.clipsToBounds = true
 +        self.addSubview(self.imageView)
++        self.addSubview(self.chatWallpaperView)
 +        self.addSubview(self.mirrorVideoView)
 +        self.addSubview(self.blurView)
 +        self.addSubview(self.tintView)
@@ -62414,6 +62484,7 @@ index 0000000..9889c0f
 +    override func layoutSubviews() {
 +        super.layoutSubviews()
 +        self.imageView.frame = self.bounds
++        self.chatWallpaperView.frame = self.bounds
 +        self.mirrorVideoView.frame = self.bounds
 +        self.blurView.frame = self.bounds
 +        self.tintView.frame = self.bounds
@@ -62731,6 +62802,7 @@ index 0000000..9889c0f
 +    private func updateSettingsBackdrop(_ backdrop: JerkgramSettingsBackdropView) {
 +        backdrop.backgroundColor = self.backgroundColor
 +        backdrop.imageView.image = self.imageView.image
++        backdrop.chatWallpaperView.update(context: self.context, wallpaper: self.renderedChatWallpaper)
 +        backdrop.blurView.effect = self.blurView.effect
 +        backdrop.blurView.alpha = self.blurView.alpha
 +        backdrop.tintView.backgroundColor = self.tintView.backgroundColor
@@ -62751,6 +62823,13 @@ index 0000000..9889c0f
 +    }
 +
 +    private let imageView: UIImageView
++    private let chatWallpaperView = JerkgramChatWallpaperView()
++    private var renderedChatWallpaper: TelegramWallpaper?
++
++    private func setChatWallpaper(_ wallpaper: TelegramWallpaper?) {
++        self.renderedChatWallpaper = wallpaper
++        self.chatWallpaperView.update(context: self.context, wallpaper: wallpaper)
++    }
 +    private let blurView: UIVisualEffectView
 +    private var lastMaterialStyle: UIBlurEffect.Style?
 +    private var preferredMaterialStyle: UIBlurEffect.Style?
@@ -62807,6 +62886,7 @@ index 0000000..9889c0f
 +        self.clipsToBounds = true
 +        self.isUserInteractionEnabled = false
 +        self.addSubview(self.imageView)
++        self.addSubview(self.chatWallpaperView)
 +        self.addSubview(self.mirrorVideoView)
 +        self.addSubview(self.blurView)
 +        self.addSubview(self.tintView)
@@ -62901,6 +62981,7 @@ index 0000000..9889c0f
 +        self.clearAnimatedMedia()
 +
 +        self.imageView.image = nil
++        self.setChatWallpaper(nil)
 +        self.blurView.effect = nil
 +        self.lastMaterialStyle = nil
 +
@@ -62983,6 +63064,7 @@ index 0000000..9889c0f
 +        // UserDefaults access, source selection or signal creation occurs here.
 +        let bounds = self.bounds
 +        self.imageView.frame = bounds
++        self.chatWallpaperView.frame = bounds
 +        self.mirrorVideoView.frame = bounds
 +        self.blurView.frame = bounds
 +        self.tintView.frame = bounds
@@ -63428,17 +63510,14 @@ index 0000000..9889c0f
 +    }
 +
 +    func refreshAnimatedVideoOwner(_ videoNode: UniversalVideoNode?) {
-+        self.lastAvatarVideoNode = videoNode
-+        self.settingsPlaybackSession?.updateSource(videoNode)
-+
-+        guard
-+            self.isSceneActive,
-+            self.window != nil,
-+            self.desiredVideoIdentity != nil,
-+            let videoNode
-+        else {
-+            return
++        guard self.desiredVideoIdentity != nil, let videoNode else { return }
++        if self.lastAvatarVideoNode !== videoNode {
++            self.secondaryVideoDisposable?.dispose()
++            self.secondaryVideoDisposable = nil
++            self.lastAvatarVideoNode = videoNode
 +        }
++        self.settingsPlaybackSession?.updateSource(videoNode)
++        guard self.isSceneActive, self.window != nil else { return }
 +
 +        if self.secondaryVideoDisposable == nil {
 +            let timing = self.beginPerformanceSpan(.attach)
@@ -63461,6 +63540,7 @@ index 0000000..9889c0f
 +        defer { self.updateSettingsBackdrops() }
 +        self.setSourceSubscription(nil)
 +        self.currentLoadKey = nil
++        if case .wallpaper = source {} else { self.setChatWallpaper(nil) }
 +
 +        let isDark = presentationData.theme.overallDarkAppearance
 +        let reduced = self.settings.reducedBlur
@@ -63477,42 +63557,33 @@ index 0000000..9889c0f
 +        self.blurView.alpha = 1.0
 +
 +        switch source {
-+        case let .wallpaper(wallpaper, kind):
++        case let .wallpaper(wallpaper, _):
 +            self.clearAnimatedMedia()
 +            self.usesCustomBackground = true
++            self.imageView.image = nil
 +            let fallback = presentationData.theme.list.itemBlocksBackgroundColor
 +            let metadataTint = Self.wallpaperTint(wallpaper, fallback: fallback)
-+            self.applyTint(metadataTint, fallback: fallback, isDark: isDark, reduced: reduced)
 +            self.backgroundColor = metadataTint
++            self.applyTint(metadataTint, fallback: fallback, isDark: isDark, reduced: reduced)
++            // Chat wallpaper already applies its own blur, pattern and intensity.
++            self.preferredMaterialStyle = nil
++            self.reconcileMaterial()
 +
-+            let cacheKey = "wallpaper:\(kind.rawValue):\(String(reflecting: wallpaper))" as NSString
-+            if let cached = Self.imageCache.object(forKey: cacheKey) {
-+                self.imageView.image = cached.image
-+                self.applyTint(cached.tint, fallback: metadataTint, isDark: isDark, reduced: reduced)
-+                return
++            if case let .emoticon(emoticon) = wallpaper {
++                self.setChatWallpaper(nil)
++                let baseTheme = presentationData.theme.referenceTheme.baseTheme
++                self.setSourceSubscription((self.context.engine.themes.getChatThemes(accountManager: self.context.sharedContext.accountManager, onlyCached: true)
++                |> deliverOnMainQueue).start(next: { [weak self] themes in
++                    guard let self, self.currentStateKey == stateKey,
++                          let theme = themes.first(where: { $0.emoticon?.strippedEmoji == emoticon.strippedEmoji }),
++                          let resolved = (theme.settings?.first(where: { $0.baseTheme == baseTheme }) ?? theme.settings?.first)?.wallpaper else { return }
++                    if case .emoticon = resolved { return }
++                    self.setChatWallpaper(resolved)
++                    self.updateSettingsBackdrops()
++                }))
++            } else {
++                self.setChatWallpaper(wallpaper)
 +            }
-+
-+            // Never generate wallpaper pixels from PeerInfoScreenNode layout.
-+            // A metadata color is enough for the immediate fallback; any image
-+            // decode or generated gradient runs on the concurrent image path.
-+            self.imageView.image = nil
-+            let loadKey = cacheKey as String
-+            self.currentLoadKey = loadKey
-+            self.setSourceSubscription((self.wallpaperEntrySignal(
-+                wallpaper: wallpaper,
-+                fallback: metadataTint,
-+                identity: loadKey
-+            )
-+            |> deliverOnMainQueue).start(next: { [weak self] entry in
-+                guard let self, self.currentLoadKey == loadKey, let entry else {
-+                    return
-+                }
-+                self.recordSourceReady()
-+                Self.imageCache.setObject(entry, forKey: cacheKey)
-+                self.imageView.image = entry.image
-+                self.applyTint(entry.tint, fallback: metadataTint, isDark: isDark, reduced: reduced)
-+                self.requestSceneUpdate()
-+            }))
 +
 +        case let .premium(main, secondary, identity):
 +            self.clearAnimatedMedia()
@@ -63844,77 +63915,6 @@ index 0000000..9889c0f
 +        }
 +    }
 +
-+    private func wallpaperEntrySignal(
-+        wallpaper: TelegramWallpaper,
-+        fallback: UIColor,
-+        identity: String
-+    ) -> Signal<GhostBaseProfileBackgroundCacheEntry?, NoError> {
-+        switch wallpaper {
-+        case let .image(representations, _):
-+            guard let representation =
-+                largestImageRepresentation(
-+                    representations
-+                ) else {
-+                return .single(nil)
-+            }
-+
-+            return self.resourceEntrySignal(
-+                resource:
-+                    representation.resource,
-+                identity:
-+                    identity,
-+                fallback:
-+                    fallback
-+            )
-+
-+        case let .file(file):
-+            if wallpaper.isPattern {
-+                return .single(nil)
-+            }
-+
-+            return self.resourceEntrySignal(
-+                resource:
-+                    file.file.resource,
-+                identity:
-+                    identity,
-+                fallback:
-+                    fallback
-+            )
-+
-+        default:
-+            let colors =
-+                Self.wallpaperColors(
-+                    wallpaper
-+                )
-+
-+            let tint =
-+                Self.wallpaperTint(
-+                    wallpaper,
-+                    fallback: fallback
-+                )
-+
-+            return deferred {
-+                guard let image =
-+                    Self.generatedWallpaperImage(
-+                        colors: colors,
-+                        fallback: tint
-+                    ) else {
-+                    return .single(nil)
-+                }
-+
-+                return .single(
-+                    GhostBaseProfileBackgroundCacheEntry(
-+                        image: image,
-+                        tint: tint
-+                    )
-+                )
-+            }
-+            |> runOn(
-+                Queue.concurrentDefaultQueue()
-+            )
-+        }
-+    }
-+
 +    private func avatarEntrySignal(
 +        peer: EnginePeer,
 +        representation: TelegramMediaImageRepresentation,
@@ -63975,111 +63975,6 @@ index 0000000..9889c0f
 +        |> runOn(Queue.concurrentDefaultQueue())
 +    }
 +
-+    private func resourceEntrySignal(
-+        resource: MediaResource,
-+        identity: String,
-+        fallback: UIColor,
-+        alwaysSampleTint: Bool = false
-+    ) -> Signal<GhostBaseProfileBackgroundCacheEntry?, NoError> {
-+        let mediaBox =
-+            self.context.account.postbox.mediaBox
-+
-+        return Signal {
-+            subscriber in
-+
-+            let fetchDisposable =
-+                mediaBox
-+                    .fetchedResource(
-+                        resource,
-+                        parameters: nil
-+                    )
-+                    .start()
-+
-+            let dataDisposable =
-+                (
-+                    mediaBox
-+                        .resourceData(
-+                            resource
-+                        )
-+                    |> filter {
-+                        $0.complete
-+                    }
-+                    |> take(1)
-+                    |> mapToSignal {
-+                        data
-+                        -> Signal<GhostBaseProfileBackgroundCacheEntry?, NoError>
-+                        in
-+
-+                        return deferred {
-+                            guard let image =
-+                                UIImage(
-+                                    contentsOfFile:
-+                                        data.path
-+                                ) else {
-+                                return .single(nil)
-+                            }
-+
-+                            let tint: UIColor
-+
-+                            if alwaysSampleTint {
-+                                // A decoded static avatar is authoritative.
-+                                // Never let an old persisted tone turn reopen
-+                                // into a grey/flat plate.
-+                                tint = Self.sampledTint(
-+                                    from: image,
-+                                    fallback: fallback
-+                                )
-+                                Self.storePersistentTint(
-+                                    tint,
-+                                    identity: identity
-+                                )
-+                            } else if let persisted = Self.persistentTint(
-+                                identity: identity
-+                            ) {
-+                                tint = persisted
-+                            } else {
-+                                tint = Self.sampledTint(
-+                                    from: image,
-+                                    fallback: fallback
-+                                )
-+                                Self.storePersistentTint(
-+                                    tint,
-+                                    identity: identity
-+                                )
-+                            }
-+
-+                            return .single(
-+                                GhostBaseProfileBackgroundCacheEntry(
-+                                    image: image,
-+                                    tint: tint
-+                                )
-+                            )
-+                        }
-+                        |> runOn(
-+                            Queue.concurrentDefaultQueue()
-+                        )
-+                    }
-+                )
-+                .start(
-+                    next: {
-+                        entry in
-+
-+                        subscriber.putNext(
-+                            entry
-+                        )
-+                    },
-+                    completed: {
-+                        subscriber.putCompletion()
-+                    }
-+                )
-+
-+            return ActionDisposable {
-+                fetchDisposable.dispose()
-+                dataDisposable.dispose()
-+            }
-+        }
-+    }
-+
 +    private static func wallpaperColors(_ wallpaper: TelegramWallpaper) -> [UInt32] {
 +        switch wallpaper {
 +        case let .color(value):
@@ -64109,50 +64004,6 @@ index 0000000..9889c0f
 +            }
 +        }
 +        return result
-+    }
-+
-+    private static func generatedWallpaperImage(colors: [UInt32], fallback: UIColor) -> UIImage? {
-+        let perfStart = JerkgramPerformanceDiagnostics.shared.isRecording ? ProcessInfo.processInfo.systemUptime : nil
-+        defer { if let perfStart { JerkgramPerformanceDiagnostics.shared.measure((Thread.isMainThread ? "main." : "worker.") + "wallpaperImage", milliseconds: (ProcessInfo.processInfo.systemUptime - perfStart) * 1000.0) } }
-+        let resolvedColors: [UIColor]
-+        if colors.isEmpty {
-+            resolvedColors = [fallback, fallback]
-+        } else if colors.count == 1 {
-+            let color = UIColor(argb: colors[0])
-+            resolvedColors = [color, color]
-+        } else {
-+            resolvedColors = colors.map { UIColor(argb: $0) }
-+        }
-+
-+        return generateImage(
-+            CGSize(width: 48.0, height: 48.0),
-+            contextGenerator: { size, context in
-+                let colorSpace = CGColorSpaceCreateDeviceRGB()
-+                var locations: [CGFloat] = resolvedColors.indices.map { index in
-+                    if resolvedColors.count <= 1 {
-+                        return 0.0
-+                    }
-+                    return CGFloat(index) / CGFloat(resolvedColors.count - 1)
-+                }
-+                guard let gradient = CGGradient(
-+                    colorsSpace: colorSpace,
-+                    colors: resolvedColors.map { $0.cgColor } as CFArray,
-+                    locations: &locations
-+                ) else {
-+                    context.setFillColor(fallback.cgColor)
-+                    context.fill(CGRect(origin: .zero, size: size))
-+                    return
-+                }
-+                context.drawLinearGradient(
-+                    gradient,
-+                    start: CGPoint(x: 0.0, y: 0.0),
-+                    end: CGPoint(x: size.width, y: size.height),
-+                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
-+                )
-+            },
-+            opaque: true,
-+            scale: 1.0
-+        )
 +    }
 +
 +    private static func generatedGradientImage(colors: [UIColor]) -> UIImage? {
@@ -64233,6 +64084,10 @@ index 0000000..9889c0f
 +
 +public final class JerkgramProfileBackdrop {
 +    private let background: GhostBaseProfileBackgroundView
++    private weak var avatarNode: PeerInfoAvatarListItemNode?
++    private let avatarVideoDisposable = MetaDisposable()
++
++    deinit { self.avatarVideoDisposable.dispose() }
 +
 +    public var view: UIView { self.background }
 +    public var usesCustomBackground: Bool { self.background.usesCustomBackground }
@@ -64246,8 +64101,18 @@ index 0000000..9889c0f
 +        self.background.setSceneActive(visible)
 +    }
 +
-+    public func update(peer: EnginePeer?, cachedData: EngineCachedPeerData?, presentationData: PresentationData, isSettings: Bool, avatarItem: PeerInfoAvatarListItem?) {
-+        self.background.update(peer: peer, cachedData: cachedData, presentationData: presentationData, isSettings: isSettings, avatarItem: avatarItem)
++    public func update(peer: EnginePeer?, cachedData: EngineCachedPeerData?, presentationData: PresentationData, isSettings: Bool, avatarNode: PeerInfoAvatarListItemNode?) {
++        self.background.update(peer: peer, cachedData: cachedData, presentationData: presentationData, isSettings: isSettings, avatarItem: avatarNode?.item)
++        if self.avatarNode !== avatarNode {
++            self.avatarNode = avatarNode
++            self.avatarVideoDisposable.set(avatarNode.map { itemNode in
++                return (itemNode.jerkgramBackdropVideo |> deliverOnMainQueue).start(next: { [weak self, weak itemNode] videoNode in
++                    guard let self, let itemNode, self.avatarNode === itemNode else { return }
++                    self.background.refreshAnimatedVideoOwner(videoNode)
++                })
++            })
++        }
++        self.background.refreshAnimatedVideoOwner(avatarNode?.jerkgramBackdropVideoNode)
 +    }
 +
 +    public func makeSettingsBackdropView(existing: UIView?) -> UIView? {
@@ -64923,7 +64788,7 @@ index 3bdc198..a731f1b 100644
          
          self.textNode.isUserInteractionEnabled = isEnabled
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
-index 7dcf0dc..c10b196 100644
+index 7dcf0dc..6c995ca 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
 @@ -18,6 +18,78 @@ import PeerNameColorItem
@@ -65105,7 +64970,7 @@ index 7dcf0dc..c10b196 100644
  ) -> [(AnyHashable, [PeerInfoScreenItem])] {
      guard let data = data else {
          return []
-@@ -77,7 +225,26 @@ func infoItems(
+@@ -77,7 +225,22 @@ func infoItems(
      for section in InfoSection.allCases {
          items[section] = []
      }
@@ -65115,16 +64980,12 @@ index 7dcf0dc..c10b196 100644
 +    if let peer = data.peer {
 +        let metrics = jerkgramProfileMetrics(settings: ghostBaseMetricsSettings, peer: peer, cachedData: data.cachedData, accountPeerId: context.account.peerId, strings: presentationData.strings)
 +        for metric in metrics {
-+            let isTelegramId = metric.id == "id"
-+            let copy: ((ASDisplayNode) -> Void)? = metric.copyable && !isTelegramId ? { sourceNode in
-+                interaction.openPeerInfoContextMenu(.copyValue(metric.value), sourceNode, nil)
-+            } : nil
-+            let idMenu: ((ASDisplayNode, ContextGesture?, CGPoint?) -> Void)? = isTelegramId ? { sourceNode, gesture, _ in
-+                interaction.openPeerInfoContextMenu(.copyTelegramId(metric.value, gesture), sourceNode, nil)
++            let copyMenu: ((ASDisplayNode, ContextGesture?, CGPoint?) -> Void)? = metric.copyable ? { sourceNode, gesture, _ in
++                interaction.openPeerInfoContextMenu(.copyJerkgramMetric(metric.value, gesture), sourceNode, nil)
 +            } : nil
 +            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(
 +                id: "jerkgram.\(metric.id)", label: metric.label, text: metric.value,
-+                textColor: .primary, action: nil, longTapAction: copy, contextAction: idMenu,
++                textColor: .primary, action: nil, contextAction: copyMenu,
 +                requestLayout: { _ in interaction.requestLayout(false) }
 +            ))
 +        }
@@ -65133,7 +64994,7 @@ index 7dcf0dc..c10b196 100644
      let bioContextAction: (ASDisplayNode, ContextGesture?, CGPoint?) -> Void = { node, gesture, _ in
          interaction.openBioContextMenu(node, gesture)
      }
-@@ -137,7 +304,7 @@ func infoItems(
+@@ -137,7 +300,7 @@ func infoItems(
          let ItemCommunity = 10000
          
          if let cachedUserData = data.cachedData as? CachedUserData, cachedUserData.flags.contains(.unofficialSecurityRisk) {
@@ -65142,7 +65003,7 @@ index 7dcf0dc..c10b196 100644
          }
          
          if !callMessages.isEmpty {
-@@ -180,7 +347,9 @@ func infoItems(
+@@ -180,7 +343,9 @@ func infoItems(
              ))
          }
          
@@ -65153,7 +65014,7 @@ index 7dcf0dc..c10b196 100644
              let formattedPhone = formatPhoneNumber(context: context, number: phone)
              let label: String
              if formattedPhone.hasPrefix("+888 ") {
-@@ -975,6 +1144,7 @@ func infoItems(
+@@ -975,6 +1140,7 @@ func infoItems(
          }
      }
      
@@ -65162,14 +65023,14 @@ index 7dcf0dc..c10b196 100644
      for section in InfoSection.allCases {
          if let sectionItems = items[section], !sectionItems.isEmpty {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-index 939eafa..2685f6b 100644
+index 939eafa..975d972 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 @@ -156,6 +156,8 @@ enum PeerInfoMemberAction {
  }
  
  enum PeerInfoContextSubject {
-+    case copyTelegramId(String, ContextGesture?)
++    case copyJerkgramMetric(String, ContextGesture?)
 +    case copyValue(String)
      case bio
      case phone(String)
@@ -66250,7 +66111,7 @@ index 979741f..36a5db5 100644
          self.bottomSeparatorNode.isHidden = hasBottomCorners
          
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenOpenPeerInfoContextMenu.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenOpenPeerInfoContextMenu.swift
-index 0bddb60..1762f7b 100644
+index 0bddb60..b4b882f 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenOpenPeerInfoContextMenu.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenOpenPeerInfoContextMenu.swift
 @@ -6,6 +6,7 @@ import SwiftSignalKit
@@ -66265,7 +66126,7 @@ index 0bddb60..1762f7b 100644
          }
          let context = self.context
          switch subject {
-+        case let .copyTelegramId(text, gesture):
++        case let .copyJerkgramMetric(text, gesture):
 +            guard let source = sourceNode as? ContextExtractedContentContainingNode else {
 +                gesture?.cancel()
 +                return
@@ -66614,6 +66475,25 @@ index ce92654..3eb024a 100644
          let contentHeight = self.giftsListView.update(size: size, sideInset: sideInset, bottomInset: bottomInset, deviceMetrics: deviceMetrics, visibleHeight: visibleHeight - self.frame.minY, isScrollingLockedAtTop: isScrollingLockedAtTop, expandProgress: expandProgress, presentationData: presentationData, synchronous: synchronous, visibleBounds: visibleBounds, transition: transition)
          transition.updateFrame(view: self.giftsListView, frame: CGRect(origin: CGPoint(), size: CGSize(width: size.width, height: max(size.height, contentHeight))))
          
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoMediaGridPaneNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoMediaGridPaneNode.swift
+index 0cd8059..309b9f7 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoMediaGridPaneNode.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoMediaGridPaneNode.swift
+@@ -1,5 +1,6 @@
+ import Foundation
+ import UIKit
++import UIKitRuntimeUtils
+ import AsyncDisplayKit
+ import Display
+ import SwiftSignalKit
+@@ -144,6 +145,7 @@ public final class PeerInfoMediaGridPaneNode: ASDisplayNode, PeerInfoVisualMedia
+         }
+ 
+         super.init()
++        setLayerDisableScreenshots(self.layer, captureProtected)
+ 
+         cellProvider = { [weak self] in
+             return self
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoStoryPaneNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoStoryPaneNode.swift
 index affd21e..f334358 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoStoryPaneNode.swift
@@ -66628,9 +66508,18 @@ index affd21e..f334358 100644
              setLayerDisableScreenshots(layer, true)
              return layer
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoVisualMediaPaneNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoVisualMediaPaneNode.swift
-index c7e6afb..2fbd57b 100644
+index c7e6afb..4e2aa52 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoVisualMediaPaneNode.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/PeerInfoVisualMediaPaneNode.swift
+@@ -795,7 +795,7 @@ private final class SparseItemGridBindingImpl: SparseItemGridBinding, ListShimme
+         self.listItemInteraction = listItemInteraction
+         self.chatControllerInteraction = chatControllerInteraction
+         self.directMediaImageCache = directMediaImageCache
+-        self.captureProtected = false //captureProtected
++        self.captureProtected = captureProtected
+ 
+         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+         self.strings = presentationData.strings
 @@ -1253,6 +1253,8 @@ public final class PeerInfoVisualMediaPaneNode: ASDisplayNode, PeerInfoPaneNode,
      private let contextGestureContainerNode: ContextControllerSourceNode
      private let itemGrid: SparseItemGrid
@@ -66722,19 +66611,21 @@ index c7e6afb..2fbd57b 100644
                  self.updateListBackground(transition: transition)
              }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
-index 91b084c..217f808 100644
+index 91b084c..8cd2f73 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
-@@ -168,6 +168,7 @@ public enum ProfileAction: Equatable {
+@@ -168,7 +168,9 @@ public enum ProfileAction: Equatable {
      // The tabs' messages (report K §1.2–§1.4, §5.3)
      case viewMessageInChat(ProfileMessageRef)
      case copyLink(String)
 +    case copyJerkgramProfileValue(String)
      case forwardMessages([ProfileMessageRef])
++    case forwardMessagesWithoutAuthor([ProfileMessageRef])
      case deleteMessages([ProfileMessageRef], forEveryone: Bool)
      case selectMessage(ProfileMessageRef)
+     case shareMessages([ProfileMessageRef])
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
-index a454034..573a16f 100644
+index a454034..4757222 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
 @@ -96,6 +96,7 @@ public enum ProfileMenuItemKind: Equatable {
@@ -66745,6 +66636,67 @@ index a454034..573a16f 100644
      case copyBusinessHours
      case openLocationInMaps
      case copyLocation
+@@ -104,6 +105,7 @@ public enum ProfileMenuItemKind: Equatable {
+     case viewInChat
+     case copyLink
+     case forward
++    case forwardWithoutAuthor
+     /// Delete, whose options replace the menu.
+     case delete
+     /// "Delete for <name>": the user the messages are with.
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMessageMenus.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMessageMenus.swift
+index 4f04958..e06ecf0 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMessageMenus.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMessageMenus.swift
+@@ -33,8 +33,9 @@ public struct ProfileMessageMenuInput: Equatable {
+     public var deleteNaming: ProfileDeleteNaming?
+     /// The in-profile search is open: a list row offers no Select.
+     public var isSearching: Bool
++    public var canForwardWithoutAuthor: Bool
+ 
+-    public init(message: ProfileMessageRef, style: ProfileMessageMenuStyle, linkForCopying: String?, isCopyProtected: Bool, isSecretChat: Bool, hasAutoremoveTimeout: Bool, containsSecretMedia: Bool, canDeleteGlobally: Bool, canDeleteLocally: Bool, deleteNaming: ProfileDeleteNaming?, isSearching: Bool) {
++    public init(message: ProfileMessageRef, style: ProfileMessageMenuStyle, linkForCopying: String?, isCopyProtected: Bool, isSecretChat: Bool, hasAutoremoveTimeout: Bool, containsSecretMedia: Bool, canDeleteGlobally: Bool, canDeleteLocally: Bool, deleteNaming: ProfileDeleteNaming?, isSearching: Bool, canForwardWithoutAuthor: Bool = false) {
+         self.message = message
+         self.style = style
+         self.linkForCopying = linkForCopying
+@@ -46,6 +47,7 @@ public struct ProfileMessageMenuInput: Equatable {
+         self.canDeleteLocally = canDeleteLocally
+         self.deleteNaming = deleteNaming
+         self.isSearching = isSearching
++        self.canForwardWithoutAuthor = canForwardWithoutAuthor
+     }
+ }
+ 
+@@ -69,6 +71,9 @@ public func profileMessageMenu(_ input: ProfileMessageMenuInput) -> [ProfileMenu
+     }
+     if canForward {
+         entries.append(.item(ProfileMenuItem(kind: .forward, action: .forwardMessages([message]))))
++        if input.canForwardWithoutAuthor {
++            entries.append(.item(ProfileMenuItem(kind: .forwardWithoutAuthor, action: .forwardMessagesWithoutAuthor([message]))))
++        }
+     }
+ 
+     let deleteOptions = input.deleteNaming.flatMap { naming in
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Tests/ProfileMessageMenusTests.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Tests/ProfileMessageMenusTests.swift
+index 843b40a..e6a8707 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Tests/ProfileMessageMenusTests.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Tests/ProfileMessageMenusTests.swift
+@@ -65,6 +65,15 @@ final class ProfileMessageMenusTests: XCTestCase {
+         XCTAssertEqual(self.kinds(entries), [.viewInChat, .forward, .delete])
+     }
+ 
++    func test_noAuthorMediaActionKeepsNativeRestrictions() {
++        var input = self.input(style: .gridPreview)
++        XCTAssertNil(self.item(.forwardWithoutAuthor, in: profileMessageMenu(input)))
++        input.canForwardWithoutAuthor = true
++        XCTAssertEqual(self.item(.forwardWithoutAuthor, in: profileMessageMenu(input))?.action, .forwardMessagesWithoutAuthor([self.message]))
++        input.isCopyProtected = true
++        XCTAssertNil(self.item(.forwardWithoutAuthor, in: profileMessageMenu(input)))
++    }
++
+     // MARK: Grid previews (K §1.4)
+ 
+     func test_gridPreview_items() {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD
 index 1028a87..2782cf3 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/BUILD
@@ -66758,7 +66710,7 @@ index 1028a87..2782cf3 100644
          "//submodules/TelegramUI/Components/MessageWidget/MessageWidgetStorage",
          "//submodules/TelegramUI/Components/Chat/ChatMessageWidgetBubbleContentNode",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
-index 58fa87d..b131506 100644
+index 58fa87d..a5f8c16 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
 @@ -235,6 +235,8 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
@@ -66770,11 +66722,20 @@ index 58fa87d..b131506 100644
      case .copyDescription:
          // Today's group or channel description (`PeerInfoScreenOpenBio.swift`).
          return ProfileMenuItemAppearance(text: strings.ChannelProfile_AboutActionCopy, icon: contextIcon("Copy"), actsAfterDismissal: true)
+@@ -256,6 +258,8 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
+         return ProfileMenuItemAppearance(text: strings.SharedMedia_ViewInChat, icon: contextIcon("GoToMessage"), actsAfterDismissal: true)
+     case .copyLink:
+         return ProfileMenuItemAppearance(text: strings.Conversation_ContextMenuCopyLink, icon: contextIcon("Copy"), dismissesWithoutContent: false)
++    case .forwardWithoutAuthor:
++        return ProfileMenuItemAppearance(text: strings.jerkgram.forwardWithoutAuthor, icon: contextIcon("Forward"), actsAfterDismissal: true)
+     case .forward:
+         return ProfileMenuItemAppearance(text: strings.Conversation_ContextMenuForward, icon: contextIcon("Forward"), actsAfterDismissal: true)
+     case .delete:
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
-index e0ea476..03dc642 100644
+index e0ea476..43ae2fe 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
-@@ -57,6 +57,10 @@ final class ProfileMessageActions: ProfileActionHandler {
+@@ -57,12 +57,18 @@ final class ProfileMessageActions: ProfileActionHandler {
          switch action {
          case let .viewMessageInChat(message):
              self.openSharedMediaMessageInChat(id: message.messageId)
@@ -66785,8 +66746,128 @@ index e0ea476..03dc642 100644
          case let .copyLink(link):
              UIPasteboard.general.string = link
              let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+             self.environment.controller?.present(UndoOverlayController(presentationData: presentationData, content: .linkCopied(title: nil, text: presentationData.strings.Conversation_LinkCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+         case let .forwardMessages(messages):
+             self.forwardMessages(Set(messages.map(\.messageId)))
++        case let .forwardMessagesWithoutAuthor(messages):
++            self.forwardMessages(Set(messages.map(\.messageId)), options: ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false))
+         case let .deleteMessages(messages, forEveryone):
+             self.router?.perform(.selectionDone)
+             let _ = self.context.engine.messages.deleteMessagesInteractively(messageIds: messages.map(\.messageId), type: forEveryone ? .forEveryone : .forLocalPeer).startStandalone()
+@@ -96,18 +102,24 @@ final class ProfileMessageActions: ProfileActionHandler {
+         default:
+             deleteNaming = .other
+         }
++        let key = "jerkgram.Messages.ForwardWithoutAuthor"
++        let scopedKey = "jerkgram.account.\(self.context.account.peerId.toInt64()).setting.\(key)"
++        let defaults = UserDefaults.standard
++        let anonymousForwardEnabled = (defaults.object(forKey: scopedKey) as? Bool) ?? (defaults.object(forKey: key) as? Bool) ?? true
++        let canForwardWithoutAuthor = anonymousForwardEnabled && actions.options.contains(.forward) && !actions.isCopyProtected && !message.containsSecretMedia && rawMessage.minAutoremoveOrClearTimeout == nil && rawMessage.media.contains(where: { $0 is TelegramMediaImage || ($0 as? TelegramMediaFile)?.isVideo == true }) && rawMessage.paidContent == nil
+         return ProfileMessageMenuInput(
+             message: ProfileMessageRef(message.id),
+             style: style,
+             linkForCopying: linkForCopying,
+-            isCopyProtected: rawMessage.isCopyProtected() || isScreenCopyProtected,
++            isCopyProtected: rawMessage.isCopyProtected() || isScreenCopyProtected || messagePeer?.isCopyProtectionEnabled == true,
+             isSecretChat: message.id.peerId.namespace == Namespaces.Peer.SecretChat,
+             hasAutoremoveTimeout: rawMessage.minAutoremoveOrClearTimeout != nil,
+             containsSecretMedia: message.containsSecretMedia,
+             canDeleteGlobally: actions.options.contains(.deleteGlobally),
+             canDeleteLocally: actions.options.contains(.deleteLocally),
+             deleteNaming: deleteNaming,
+-            isSearching: self.environment.isSearching
++            isSearching: self.environment.isSearching,
++            canForwardWithoutAuthor: canForwardWithoutAuthor
+         )
+     }
+ 
+@@ -309,12 +321,12 @@ final class ProfileMessageActions: ProfileActionHandler {
+ 
+     /// Today's `forwardMessages`: the chat picker; several chats get the messages with the comment and a toast (the
+     /// selection stays), Saved Messages gets them with a toast, and another chat opens with them attached.
+-    func forwardMessages(_ messageIds: Set<EngineMessage.Id>) {
++    func forwardMessages(_ messageIds: Set<EngineMessage.Id>, options: ChatInterfaceForwardOptionsState? = nil) {
+         guard !messageIds.isEmpty else {
+             return
+         }
+         let context = self.context
+-        let peerSelectionController = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, updatedPresentationData: self.environment.updatedPresentationData, filter: [.onlyWriteable, .excludeDisabled, .displaySearchPeerDetails, .displayChatListRows], hasFilters: true, multipleSelection: true, selectForumThreads: true))
++        let peerSelectionController = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, updatedPresentationData: self.environment.updatedPresentationData, filter: [.onlyWriteable, .excludeDisabled, .displaySearchPeerDetails, .displayChatListRows], hasFilters: true, multipleSelection: true, forwardedMessageIds: options == nil ? [] : Array(messageIds), selectForumThreads: true))
+         peerSelectionController.multiplePeersSelected = { [weak self, weak peerSelectionController] peers, peerMap, messageText, _, forwardOptions, _ in
+             guard let self, let peerSelectionController else {
+                 return
+@@ -337,7 +349,7 @@ final class ProfileMessageActions: ProfileActionHandler {
+             }
+ 
+             var attributes: [EngineMessage.Attribute] = []
+-            attributes.append(ForwardOptionsMessageAttribute(hideNames: forwardOptions?.hideNames == true, hideCaptions: forwardOptions?.hideCaptions == true))
++            attributes.append(ForwardOptionsMessageAttribute(hideNames: options?.hideNames == true || forwardOptions?.hideNames == true, hideCaptions: options?.hideCaptions == true || forwardOptions?.hideCaptions == true))
+             result.append(contentsOf: messageIds.map { messageId -> EnqueueMessage in
+                 return .forward(source: messageId, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
+             })
+@@ -408,7 +420,8 @@ final class ProfileMessageActions: ProfileActionHandler {
+                 self.router?.perform(.selectionDone)
+ 
+                 let _ = (enqueueMessages(account: context.account, peerId: peerId, messages: messageIds.map { id -> EnqueueMessage in
+-                    return .forward(source: id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
++                    let attributes: [EngineMessage.Attribute] = options.map { [ForwardOptionsMessageAttribute(hideNames: $0.hideNames, hideCaptions: $0.hideCaptions)] } ?? []
++                    return .forward(source: id, threadId: nil, grouping: .auto, attributes: attributes, correlationId: nil)
+                 })
+                 |> deliverOnMainQueue).startStandalone(next: { [weak self] messageIds in
+                     guard let self else {
+@@ -420,7 +433,8 @@ final class ProfileMessageActions: ProfileActionHandler {
+                 peerSelectionController?.dismiss()
+             } else {
+                 let _ = (ChatInterfaceState.update(engine: context.engine, peerId: peerId, threadId: threadId, { currentState in
+-                    return currentState.withUpdatedForwardMessageIds(Array(messageIds))
++                    let withMessages = currentState.withUpdatedForwardMessageIds(Array(messageIds))
++                    return options.map { withMessages.withUpdatedForwardOptionsState($0) } ?? withMessages
+                 })
+                 |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
+                     guard let self else {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMyProfileHandler.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMyProfileHandler.swift
+index 2f4d7fb..8e7c276 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMyProfileHandler.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMyProfileHandler.swift
+@@ -97,7 +97,7 @@ final class ProfileMyProfileHandler: ProfileActionHandler {
+             guard let environment else {
+                 return
+             }
+-            environment.push(PeerSelectionScreen(context: context, initialData: initialData, updatedPresentationData: environment.updatedPresentationData, completion: { [weak environment] channel in
++            let picker = PeerSelectionScreen(context: context, initialData: initialData, updatedPresentationData: environment.updatedPresentationData, completion: { [weak environment] channel in
+                 guard let environment else {
+                     return
+                 }
+@@ -115,7 +115,14 @@ final class ProfileMyProfileHandler: ProfileActionHandler {
+                 }
+                 let _ = context.engine.accountData.updatePersonalChannel(personalChannel: mappedChannel).startStandalone()
+                 environment.toast(.actionSucceeded(title: nil, text: toastText, cancel: nil, destructive: false))
+-            }))
++            })
++            if let controller = environment.controller {
++                picker.jerkgramSettingsBackdropProvider = { [weak controller] existing in
++                    return controller?.makeJerkgramPersonalChannelBackdrop(existing: existing)
++                }
++                picker.jerkgramSettingsScope = true
++            }
++            environment.push(picker)
+         })
+     }
+ 
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
+index 7c29a49..6942b09 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
+@@ -208,6 +208,7 @@ extension ProfilePageCore {
+         self.photoView.updateStories(self.photoStoryParams(peer: self.peer))
+         let reachesScreenTop = page.reachesScreenTop
+         self.photoView.update(context: context, peer: self.peer, width: bandWidth, statusBarHeight: page.statusBarHeight, cutoutBottom: reachesScreenTop ? cutout?.frame.maxY : nil, isExpanded: self.isPhotoExpanded)
++        self.updateJerkgramBackdropSource()
+         self.updateAvatarHasMenu()
+         self.photoView.listContainer?.view.isUserInteractionEnabled = self.isPhotoExpanded
+         let restCollapse = profileCollapse(restGeometry)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
-index beaf876..fe4735f 100644
+index beaf876..6eacbe4 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
 @@ -9,6 +9,7 @@ import ComponentFlow
@@ -66797,25 +66878,31 @@ index beaf876..fe4735f 100644
  import ProfileModel
  import ProfileMotion
  import TelegramPresentationData
-@@ -98,6 +99,7 @@ final class ProfilePageCore {
+@@ -98,6 +99,10 @@ final class ProfilePageCore {
      /// The bar's glass for the look, and the one over the photo.
      var ownGlass: PeerInfoNavigationGlass = .plain
      let backdropView: ProfileBackdropView
 +    private var jerkgramBackdrop: JerkgramProfileBackdrop?
++    private var jerkgramBackdropIsSettings = false
++    private var jerkgramBackdropCachedData: EngineCachedPeerData?
++    private var jerkgramBackdropVisible = false
      let headerView: ProfileHeaderView
      /// The peer's active stories (slice 2c, today's `PeerInfoScreen.swift:2657-2730`): the ring, the avatar's tap and
      /// the expanded photo's story-set indicator read them.
-@@ -218,6 +220,40 @@ final class ProfilePageCore {
+@@ -218,6 +223,49 @@ final class ProfilePageCore {
          self.motionDriver = ProfileMotionDriver(motion: self.motion)
      }
  
 +    func updateJerkgramBackdrop(size: CGSize, cachedData: EngineCachedPeerData?, isSettings: Bool, visible: Bool) -> Bool {
-+        guard GhostBaseGlassStyle.allowsTransparentSurfaces, let settings = GhostBaseProfileBlurSettings.loadEnabled(), let context = self.context, let presentationData = self.presentationData else {
++        guard GhostBaseGlassStyle.allowsTransparentSurfaces, let settings = GhostBaseProfileBlurSettings.loadEnabled(), let context = self.context, self.presentationData != nil else {
 +            self.jerkgramBackdrop?.setVisible(false)
 +            self.jerkgramBackdrop?.view.removeFromSuperview()
 +            self.jerkgramBackdrop = nil
 +            return false
 +        }
++        self.jerkgramBackdropVisible = visible
++        self.jerkgramBackdropIsSettings = isSettings
++        self.jerkgramBackdropCachedData = cachedData
 +        if self.jerkgramBackdrop == nil, visible {
 +            let backdrop = JerkgramProfileBackdrop(context: context, settings: settings, requestUpdate: { [weak self] in
 +                DispatchQueue.main.async { [weak self] in
@@ -66828,14 +66915,20 @@ index beaf876..fe4735f 100644
 +        if let backdrop = self.jerkgramBackdrop {
 +            backdrop.setVisible(visible)
 +            backdrop.view.frame = CGRect(origin: .zero, size: size)
-+            backdrop.update(peer: self.peer, cachedData: cachedData, presentationData: presentationData, isSettings: isSettings, avatarItem: self.photoView.listContainer?.currentItemNode?.item)
++            self.updateJerkgramBackdropSource()
 +        }
 +        // A pre-layout preceding viewWillAppear should already choose the neutral
 +        // palette, but only a visible owner should start loading the scene.
 +        return self.jerkgramBackdrop?.usesCustomBackground == true || (!visible && self.peer != nil)
 +    }
 +
++    func updateJerkgramBackdropSource() {
++        guard self.jerkgramBackdropVisible, let backdrop = self.jerkgramBackdrop, let presentationData = self.presentationData else { return }
++        backdrop.update(peer: self.peer, cachedData: self.jerkgramBackdropCachedData, presentationData: presentationData, isSettings: self.jerkgramBackdropIsSettings, avatarNode: self.photoView.listContainer?.currentItemNode)
++    }
++
 +    func suspendJerkgramBackdrop() {
++        self.jerkgramBackdropVisible = false
 +        self.jerkgramBackdrop?.setVisible(false)
 +    }
 +
@@ -66846,8 +66939,16 @@ index beaf876..fe4735f 100644
      deinit {
          self.storyListDisposable?.dispose()
      }
+@@ -261,6 +309,7 @@ final class ProfilePageCore {
+             self?.openGallery(fromExpandedPhoto: true)
+         }
+         self.photoView.onListChanged = { [weak self] in
++            self?.updateJerkgramBackdropSource()
+             self?.updateAvatarHasMenu()
+         }
+         self.headerView.onAvatarLongPress = { [weak self] sourceView, gesture in
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift
-index a1e90cd..1ba2f04 100644
+index a1e90cd..1f6a5f3 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift
 @@ -298,6 +298,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
@@ -66858,7 +66959,18 @@ index a1e90cd..1ba2f04 100644
  
          selection.updated = { [weak self] transition in
              self?.pageView?.relayout(transition: transition)
-@@ -618,6 +619,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+@@ -553,6 +554,10 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+         self.pageView?.setHeaderButtonHighlighted(kind)
+     }
+ 
++    func makeJerkgramPersonalChannelBackdrop(existing: UIView?) -> UIView? {
++        return self.pageView?.core.makeJerkgramSettingsBackdropView(existing: existing)
++    }
++
+     private var pageView: ProfileScreenComponent.View? {
+         guard self.isNodeLoaded else {
+             return nil
+@@ -618,6 +623,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
      /// Between `viewWillDisappear` and the next appearance (a swipe back holding the push, an expansion's close): no intro
      /// starts, and the open's hand-off timer leaves the landing to `viewDidAppear`.
      private var isDisappearing = false
@@ -66866,7 +66978,7 @@ index a1e90cd..1ba2f04 100644
  
      /// The open looks landed (its hand-off time, `viewDidAppear` at the latest, or the chat-title expansion returning the
      /// page): the live orbit takes over from the baked spring. Once; `relayout` false when the caller lays the page out
-@@ -997,7 +999,13 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+@@ -997,7 +1003,13 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
          self.dismissAllTooltips()
      }
  
@@ -66880,7 +66992,7 @@ index a1e90cd..1ba2f04 100644
          super.viewWillAppear(animated)
          #if DEBUG
          if profileGiftsLogEnabled {
-@@ -1005,6 +1013,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+@@ -1005,6 +1017,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
          }
          #endif
          self.isDisappearing = false
@@ -66889,7 +67001,7 @@ index a1e90cd..1ba2f04 100644
          // The gifts' orbits move while the page is on screen (slice 8a).
          self.pageView?.setGiftOrbitsVisible(true)
          // The gifts spring in with the push (`startOrbitIntro`); a chat-title expansion's loan, in this same turn, starts
-@@ -1060,6 +1070,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
+@@ -1060,6 +1074,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
      override public func viewDidDisappear(_ animated: Bool) {
          super.viewDidDisappear(animated)
          self.pageView?.setGiftOrbitsVisible(false)
@@ -66899,7 +67011,7 @@ index a1e90cd..1ba2f04 100644
  
      private var personalChannelsDisposable: Disposable?
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
-index 2ed1688..2ff3297 100644
+index 2ed1688..0b06ac9 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 @@ -17,6 +17,7 @@ import EncryptionKeyVisualization
@@ -67016,6 +67128,14 @@ index 2ed1688..2ff3297 100644
                  self.pocketContent = (pageColor, CGRect(origin: CGPoint(), size: CGSize(width: availableSize.width, height: self.pocketHeight)))
                  self.headerColorPocketColor = UIColor(headerColorGradient.top)
              } else {
+@@ -4271,6 +4298,7 @@ final class ProfileScreenComponent: Component {
+             // A coloured profile's colour reaches every tab but the chat panes (the user's decision of 2026-11-12): they
+             // are created on the colours' signal and laid out in them; the chat panes keep the theme's own.
+             paneContainer.drawsBackground = false
++            paneContainer.usesNativeGiftAppearance = true
+             paneContainer.panesFollowLayoutPresentationData = true
+             // The tab titles' colour animates on the look switch (no cross-fade).
+             paneContainer.tintsTabTitles = true
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSectionStackView.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSectionStackView.swift
 index 20f0dca..1a2b027 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSectionStackView.swift
@@ -67444,22 +67564,67 @@ index 606b876..0347dd2 100644
          ), navigationBarAppearance: .default, theme: .default, updatedPresentationData: updatedPresentationData)
  
          self.automaticallyControlPresentationContextLayout = false
+diff --git a/submodules/TelegramUI/Components/Settings/PeerSelectionScreen/Sources/PeerSelectionScreen.swift b/submodules/TelegramUI/Components/Settings/PeerSelectionScreen/Sources/PeerSelectionScreen.swift
+index 8f4d468..3b57a74 100644
+--- a/submodules/TelegramUI/Components/Settings/PeerSelectionScreen/Sources/PeerSelectionScreen.swift
++++ b/submodules/TelegramUI/Components/Settings/PeerSelectionScreen/Sources/PeerSelectionScreen.swift
+@@ -248,8 +248,10 @@ final class PeerSelectionScreenComponent: Component {
+             )
+         }
+         
+-        func setEntries(entries: [ContentEntry], animated: Bool) {
+-            let (deleteIndices, indicesAndItems, updateIndices) = mergeListsStableWithUpdates(leftList: self.currentEntries, rightList: entries)
++        func setEntries(entries: [ContentEntry], presentationData: PresentationData, animated: Bool) {
++            let themeChanged = self.presentationData.theme !== presentationData.theme || self.presentationData.strings !== presentationData.strings
++            self.presentationData = presentationData
++            let (deleteIndices, indicesAndItems, updateIndices) = mergeListsStableWithUpdates(leftList: self.currentEntries, rightList: entries, allUpdated: themeChanged)
+             self.currentEntries = entries
+             
+             let deletions = deleteIndices.map { ListViewDeleteItem(index: $0, directionHint: nil) }
+@@ -780,7 +782,8 @@ final class PeerSelectionScreenComponent: Component {
+                     entries.append(.item(peer: channel.peer, subscriberCount: channel.subscriberCount, sortIndex: entries.count))
+                 }
+             }
+-            contentListNode.setEntries(entries: entries, animated: !transition.animation.isImmediate)
++            let listPresentation = component.context.sharedContext.currentPresentationData.with { $0 }.withUpdated(theme: environment.theme)
++            contentListNode.setEntries(entries: entries, presentationData: listPresentation, animated: !transition.animation.isImmediate)
+             
+             if !self.searchQuery.isEmpty && entries.isEmpty {
+                 var emptySearchStateTransition = transition
+diff --git a/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/BUILD b/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/BUILD
+index 0b86f9b..c570ba1 100644
+--- a/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/BUILD
++++ b/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/BUILD
+@@ -14,6 +14,8 @@ swift_library(
+         "//submodules/TelegramUI/Components/AnimationCache",
+         "//submodules/AsyncDisplayKit",
+         "//submodules/ComponentFlow",
++        "//submodules/Components/BundleIconComponent",
++        "//submodules/TelegramUI/Components/GlassBarButtonComponent",
+         "//submodules/Display",
+         "//submodules/TelegramUI/Components/EmojiStatusComponent",
+         "//submodules/TelegramUI/Components/EmojiStatusSelectionComponent",
 diff --git a/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift b/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
-index d978864..06b4920 100644
+index d978864..7945ead 100644
 --- a/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
 +++ b/submodules/TelegramUI/Components/Settings/QuickReactionSetupController/Sources/ReactionChatPreviewItem.swift
-@@ -14,6 +14,10 @@ import ReactionSelectionNode
+@@ -12,8 +12,15 @@ import AccountContext
+ import WallpaperBackgroundNode
+ import ReactionSelectionNode
  import AnimationCache
++import ComponentFlow
++import BundleIconComponent
++import GlassBarButtonComponent
  
  class ReactionChatPreviewItem: ListViewItem, ItemListItem {
 +    var previewMessages: [EngineMessage]?
 +    var previewContextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)?
 +    var previewAllowsMessageInteraction = false
-+    var previewJoinsPreviousRow = false
++    var closeHistory: (() -> Void)?
      let context: AccountContext
      let theme: PresentationTheme
      let strings: PresentationStrings
-@@ -49,26 +53,22 @@ class ReactionChatPreviewItem: ListViewItem, ItemListItem {
+@@ -49,26 +56,22 @@ class ReactionChatPreviewItem: ListViewItem, ItemListItem {
      func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
          Queue.mainQueue().async {
              let node = ReactionChatPreviewItemNode()
@@ -67496,8 +67661,11 @@ index d978864..06b4920 100644
              }
          }
      }
-@@ -84,6 +84,8 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -82,8 +85,11 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+     
+     private let clippingNode: ASDisplayNode
      private let containerNode: ASDisplayNode
++    private var historyBackButton: ComponentView<Empty>?
      
      private var messageNode: ListViewItemNode?
 +    private var previewNodes: [ListViewItemNode] = []
@@ -67505,7 +67673,7 @@ index d978864..06b4920 100644
      
      private var item: ReactionChatPreviewItem?
      private(set) weak var standaloneReactionAnimation: StandaloneReactionAnimation?
-@@ -101,6 +103,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -101,6 +107,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
          self.bottomStripeNode.isLayerBacked = true
          
          self.maskNode = ASImageNode()
@@ -67513,7 +67681,7 @@ index d978864..06b4920 100644
          
          self.clippingNode = ASDisplayNode()
          self.clippingNode.clipsToBounds = true
-@@ -123,12 +126,100 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -123,12 +130,100 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
          super.didLoad()
          
          let recognizer = TapLongTapOrDoubleTapGestureRecognizer(target: self, action: #selector(self.tapLongTapOrDoubleTapGesture(_:)))
@@ -67616,7 +67784,7 @@ index d978864..06b4920 100644
      @objc private func tapLongTapOrDoubleTapGesture(_ recognizer: TapLongTapOrDoubleTapGestureRecognizer) {
          switch recognizer.state {
          case .ended:
-@@ -146,6 +237,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -146,6 +241,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
      }
      
      override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -67624,7 +67792,7 @@ index d978864..06b4920 100644
          if self.bounds.contains(point) {
              return self.view
          } else {
-@@ -277,7 +369,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -277,7 +373,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
          }
      }
      
@@ -67633,7 +67801,7 @@ index d978864..06b4920 100644
          let currentNode = self.messageNode
  
          let previousItem = self.item
-@@ -317,6 +409,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -317,6 +413,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
              let messageItem = item.context.sharedContext.makeChatMessagePreviewItem(context: item.context, messages: [EngineMessage(EngineRawMessage(stableId: 1, stableVersion: 0, id: EngineMessage.Id(peerId: chatPeerId, namespace: 0, id: 1), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 66000, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: peers[userPeerId], text: messageText, attributes: attributes, media: [], peers: peers, associatedMessages: messages, associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:]))], theme: item.theme, strings: item.strings, wallpaper: item.wallpaper, fontSize: item.fontSize, chatBubbleCorners: item.chatBubbleCorners, dateTimeFormat: item.dateTimeFormat, nameOrder: item.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: currentBackgroundNode, availableReactions: item.availableReactions, accountPeer: item.accountPeer.flatMap(EnginePeer.init), isCentered: true, isPreview: item.reaction == nil, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
              
              var node: ListViewItemNode?
@@ -67641,16 +67809,18 @@ index d978864..06b4920 100644
              if let current = currentNode {
                  node = current
                  messageItem.updateNode(async: { $0() }, node: { return current }, params: params, neighbors: .none, animation: .System(duration: 0.4, transition: ControlledTransition(duration: 0.4, curve: .spring, interactive: false)), completion: { (layout, apply) in
-@@ -337,6 +430,8 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -337,13 +434,17 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
                  node?.isUserInteractionEnabled = false
              }
              
+-            var contentSize = CGSize(width: params.width, height: 16.0 + 16.0)
 +            }
 +            let previewNodes = item.previewMessages == nil ? [] : preparedPreviewNodes
-             var contentSize = CGSize(width: params.width, height: 16.0 + 16.0)
++            let historyBackSize: CGFloat = item.closeHistory == nil ? 0.0 : 44.0
++            var contentSize = CGSize(width: params.width, height: 16.0 + 16.0 + historyBackSize)
              if let node = node {
                  contentSize.height += node.frame.size.height
-@@ -344,6 +439,7 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+             }
              if item.reaction == nil {
                  //contentSize.height += 34.0
              }
@@ -67658,7 +67828,7 @@ index d978864..06b4920 100644
              insets = itemListNeighborsGroupedInsets(neighbors, params)
              
              let layout = ListViewItemNodeLayout(contentSize: contentSize, insets: insets)
-@@ -361,13 +457,14 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -361,13 +462,14 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
                      }
                         
                      strongSelf.item = item
@@ -67674,7 +67844,33 @@ index d978864..06b4920 100644
                          strongSelf.loadNextGenericReactionEffect(context: item.context)
                      }
                      
-@@ -386,12 +483,23 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -375,7 +477,24 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+                     
+                     animation.animator.updateFrame(layer: strongSelf.clippingNode.layer, frame: CGRect(origin: CGPoint(), size: contentSize), completion: nil)
+                     
+-                    var topOffset: CGFloat = 16.0
++                    if let closeHistory = item.closeHistory {
++                        let button = strongSelf.historyBackButton ?? ComponentView<Empty>()
++                        strongSelf.historyBackButton = button
++                        let size = CGSize(width: historyBackSize, height: historyBackSize)
++                        let _ = button.update(transition: .immediate, component: AnyComponent(GlassBarButtonComponent(
++                            size: size, backgroundColor: nil, isDark: true, state: .glass,
++                            component: AnyComponentWithIdentity(id: "historyBack", component: AnyComponent(BundleIconComponent(name: "Navigation/Back", tintColor: .white))), action: { _ in closeHistory() }
++                        )), environment: {}, containerSize: size)
++                        if let view = button.view {
++                            strongSelf.clippingNode.view.addSubview(view)
++                            view.frame = CGRect(x: params.leftInset + 24.0, y: 8.0, width: size.width, height: size.height)
++                            view.accessibilityLabel = item.strings.Common_Back
++                        }
++                    } else if let button = strongSelf.historyBackButton {
++                        button.view?.removeFromSuperview()
++                        strongSelf.historyBackButton = nil
++                    }
++                    var topOffset = 16.0 + historyBackSize
+                     if let node = node {
+                         strongSelf.messageNode = node
+                         if node.supernode == nil {
+@@ -386,12 +505,23 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
                          topOffset += node.frame.size.height
                      }
  
@@ -67700,36 +67896,17 @@ index d978864..06b4920 100644
                      }
  
                      if strongSelf.topStripeNode.supernode == nil {
-@@ -427,6 +535,18 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
-                             strongSelf.bottomStripeNode.isHidden = hasCorners
-                     }
-                     
-+                    if item.previewJoinsPreviousRow {
-+                        var roundedCorners: CACornerMask = []
-+                        if hasCorners && hasTopCorners {
-+                            roundedCorners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner])
-+                        }
-+                        if hasCorners && hasBottomCorners {
-+                            roundedCorners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner])
-+                        }
-+                        strongSelf.clippingNode.layer.maskedCorners = roundedCorners
-+                    } else {
-+                        strongSelf.clippingNode.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-+                    }
-                     strongSelf.maskNode.image = hasCorners ? PresentationResourcesItemList.cornersImage(item.theme, top: hasTopCorners, bottom: hasBottomCorners, glass: item.systemStyle == .glass) : nil
-                     
-                     let backgroundFrame = CGRect(origin: CGPoint(x: 0.0, y: -min(insets.top, separatorHeight)), size: CGSize(width: params.width, height: contentSize.height + min(insets.top, separatorHeight) + min(insets.bottom, separatorHeight)))
-@@ -474,3 +594,13 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
+@@ -474,3 +604,13 @@ class ReactionChatPreviewItemNode: ListViewItemNode {
          self.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.15, removeOnCompletion: false)
      }
  }
 +
 +// Reuses the actual Quick Reaction item and its node/layout/gesture pipeline.
-+public func jerkgramQuickReactionPreviewItem(context: AccountContext, presentationData: PresentationData, sectionId: ItemListSectionId, messages: [EngineMessage], allowsMessageInteraction: Bool = false, joinsPreviousRow: Bool = false, contextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)? = nil) -> ListViewItem {
++public func jerkgramQuickReactionPreviewItem(context: AccountContext, presentationData: PresentationData, sectionId: ItemListSectionId, messages: [EngineMessage], allowsMessageInteraction: Bool = false, closeHistory: (() -> Void)? = nil, contextMenu: ((EngineMessage, Bool, ASDisplayNode, CGRect, UIGestureRecognizer?, CGPoint?) -> Void)? = nil) -> ListViewItem {
 +    let item = ReactionChatPreviewItem(context: context, theme: presentationData.theme, strings: presentationData.strings, systemStyle: .glass, sectionId: sectionId, fontSize: presentationData.chatFontSize, chatBubbleCorners: presentationData.chatBubbleCorners, wallpaper: presentationData.chatWallpaper, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, availableReactions: nil, reaction: nil, accountPeer: nil, toggleReaction: {})
 +    item.previewMessages = messages
 +    item.previewAllowsMessageInteraction = allowsMessageInteraction
-+    item.previewJoinsPreviousRow = joinsPreviousRow
++    item.closeHistory = closeHistory
 +    item.previewContextMenu = contextMenu
 +    return item
 +}
@@ -72432,7 +72609,7 @@ index 7fe0789..e02f7c1 100644
                      isPossibleIntroLoaded = .single(true)
                  }
 diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
-index 43adb0d..7157580 100644
+index 43adb0d..9b5e2c0 100644
 --- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 +++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 @@ -1,4 +1,5 @@
@@ -72488,7 +72665,7 @@ index 43adb0d..7157580 100644
          var isPinnedMessages = false
          if case .pinnedMessages = chatPresentationInterfaceState.subject {
              isPinnedMessages = true
-@@ -1262,6 +1278,82 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1262,6 +1278,85 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
              })))
          }
          
@@ -72523,8 +72700,11 @@ index 43adb0d..7157580 100644
 +        // neighbour was expired or unsupported.
 +        let jerkgramForwardWithoutAuthorTargets = selectAll ? messages : [message]
 +        if ghostBaseForwardWithoutAuthor,
++           !chatPresentationInterfaceState.copyProtectionEnabled,
 +           jerkgramForwardWithoutAuthorTargets.allSatisfy({ message in
 +               message.id.peerId.namespace != Namespaces.Peer.SecretChat
++               && !message.isCopyProtected()
++               && !message.containsSecretMedia
 +               && !message.media.contains(where: {
 +                   $0 is TelegramMediaPaidContent
 +                   || $0 is TelegramMediaAction
@@ -72571,7 +72751,7 @@ index 43adb0d..7157580 100644
          if data.messageActions.options.contains(.sendScheduledNow) {
              actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.ScheduledMessages_SendNow, icon: { theme in
                  return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Resend"), color: theme.actionSheet.primaryTextColor)
-@@ -1371,7 +1463,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1371,7 +1466,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
          if !messageText.isEmpty || richMessageMarkdown != nil || (resourceAvailable && isImage) || diceEmoji != nil {
              if !isExpired {
                  if !isPoll {
@@ -72581,7 +72761,7 @@ index 43adb0d..7157580 100644
                          actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
                              return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
                          }, action: { _, f in
-@@ -1414,7 +1507,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1414,7 +1510,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                                          }
                                          if controllerInteraction.summarizedMessageIds.contains(message.id), let attribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, let summary = attribute.summaryForLang(translateToLang) {
                                              storeMessageTextInPasteboard(summary.text, entities: summary.entities)
@@ -72590,7 +72770,7 @@ index 43adb0d..7157580 100644
                                              storeMessageTextInPasteboard(translation.text, entities: translation.entities)
                                          } else {
                                              storeMessageTextInPasteboard(messageText, entities: messageEntities)
-@@ -1527,7 +1620,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1527,7 +1623,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                          }
                          if controllerInteraction.summarizedMessageIds.contains(message.id), let attribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, let summary = attribute.summaryForLang(translateToLang) {
                              text = summary.text
@@ -72599,7 +72779,7 @@ index 43adb0d..7157580 100644
                              text = translation.text
                          }
                          
-@@ -1538,7 +1631,13 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1538,7 +1634,13 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
              }
          }
          
@@ -72614,7 +72794,7 @@ index 43adb0d..7157580 100644
              var mediaReference: AnyMediaReference?
              var isVideo = false
              for media in message.effectiveMedia {
-@@ -1990,7 +2089,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1990,7 +2092,8 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
          }
  
          if data.messageActions.options.contains(.forward) {
@@ -72624,7 +72804,7 @@ index 43adb0d..7157580 100644
                  actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
                      return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
                  }, action: { _, f in
-@@ -2458,7 +2558,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -2458,7 +2561,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                              }
                              if controllerInteraction.summarizedMessageIds.contains(message.id), let attribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, let summary = attribute.summaryForLang(translateToLang) {
                                  storeMessageTextInPasteboard(summary.text, entities: summary.entities)
@@ -72633,7 +72813,7 @@ index 43adb0d..7157580 100644
                                  storeMessageTextInPasteboard(translation.text, entities: translation.entities)
                              } else {
                                  storeMessageTextInPasteboard(message.text, entities: messageEntities)
-@@ -2667,6 +2767,13 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2667,6 +2770,13 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                  optionsMap[id] = []
              }
              if let message = getMessage(id) {
@@ -72647,7 +72827,7 @@ index 43adb0d..7157580 100644
                  if message.areReactionsTags(accountPeerId: accountPeerId) {
                      setTag = true
                      
-@@ -2727,7 +2834,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2727,7 +2837,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                      let isForwardingDisabled = (message.attributes.first(where: { $0 is EphemeralMessageAttribute }) as? EphemeralMessageAttribute)?.isForwardingDisabled ?? false
                      let isAction = message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent })
                      if !isForwardingDisabled && !message.containsSecretMedia && !isAction && !isCopyProtected && !isShareProtected && !(message.flags.isSending || message.flags.contains(.Failed)) {
@@ -72656,7 +72836,7 @@ index 43adb0d..7157580 100644
                      }
                      optionsMap[id]!.insert(.deleteLocally)
                      if message.flags.contains(.Incoming), message.attributes.contains(where: { $0 is EphemeralMessageAttribute }) {
-@@ -2754,7 +2861,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2754,7 +2864,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                      }
                  } else if id.peerId == accountPeerId {
                      if !(message.flags.isSending || message.flags.contains(.Failed)) && !isShareProtected {
@@ -72665,7 +72845,7 @@ index 43adb0d..7157580 100644
                      }
                      optionsMap[id]!.insert(.deleteLocally)
                  } else if let peer = getPeer(id.peerId) {
-@@ -2808,9 +2915,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2808,9 +2918,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                              }
                          }
                          if !message.containsSecretMedia && !isAction && !isShareProtected {
@@ -72677,7 +72857,7 @@ index 43adb0d..7157580 100644
                                  }
                              }
                          }
-@@ -2824,9 +2931,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2824,9 +2934,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                          }
                      } else if let group = peer as? TelegramGroup {
                          if message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.containsSecretMedia {
@@ -72689,7 +72869,7 @@ index 43adb0d..7157580 100644
                                  }
                              }
                          }
-@@ -2843,9 +2950,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
+@@ -2843,9 +2953,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                              optionsMap[id]!.insert(.report)
                          }
                      } else if let user = peer as? TelegramUser {
@@ -72701,7 +72881,7 @@ index 43adb0d..7157580 100644
                              }
                          }
                          optionsMap[id]!.insert(.deleteLocally)
-@@ -4198,4 +4305,212 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
+@@ -4198,4 +4308,212 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
      func actionNode(at point: CGPoint) -> ContextActionNodeProtocol {
          return self
      }
