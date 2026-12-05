@@ -63048,10 +63048,10 @@ index 422acfb..21984ad 100644
          "//submodules/PeerInfoUI",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
 new file mode 100644
-index 0000000..45f1747
+index 0000000..e6d1eba
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
-@@ -0,0 +1,2089 @@
+@@ -0,0 +1,2101 @@
 +import Foundation
 +import UIKit
 +import AVFoundation
@@ -63398,7 +63398,8 @@ index 0000000..45f1747
 +    let imageView = UIImageView()
 +    let chatWallpaperView = JerkgramChatWallpaperView()
 +    let mirrorVideoView = GhostBaseProfileMirrorVideoView(frame: .zero)
-+    let blurView = UIVisualEffectView(effect: nil)
++    private let blurView = UIVisualEffectView(effect: nil)
++    private var blurEffect: UIBlurEffect?
 +    let tintView = UIView()
 +    private var playbackSession: JerkgramSettingsPlaybackSession?
 +    private var playbackDisposable: Disposable?
@@ -63420,6 +63421,12 @@ index 0000000..45f1747
 +    required init?(coder: NSCoder) { preconditionFailure("init(coder:) has not been implemented") }
 +
 +    deinit { self.playbackDisposable?.dispose() }
++
++    func setBlurEffect(_ effect: UIBlurEffect?) {
++        guard self.blurEffect !== effect else { return }
++        self.blurEffect = effect
++        self.blurView.effect = effect
++    }
 +
 +    func setPlaybackSession(_ session: JerkgramSettingsPlaybackSession?) {
 +        guard self.playbackSession !== session else { return }
@@ -63772,11 +63779,10 @@ index 0000000..45f1747
 +    }
 +
 +    private func updateSettingsBackdrop(_ backdrop: JerkgramSettingsBackdropView) {
++        backdrop.setBlurEffect(self.materialEffect)
 +        backdrop.backgroundColor = self.backgroundColor
 +        backdrop.imageView.image = self.imageView.image
 +        backdrop.chatWallpaperView.update(context: self.context, wallpaper: self.renderedChatWallpaper)
-+        backdrop.blurView.effect = self.blurView.effect
-+        backdrop.blurView.alpha = self.blurView.alpha
 +        backdrop.tintView.backgroundColor = self.tintView.backgroundColor
 +        backdrop.tintView.alpha = self.tintView.alpha
 +        let session: JerkgramSettingsPlaybackSession?
@@ -63846,14 +63852,26 @@ index 0000000..45f1747
 +    }
 +
 +    private let blurView: UIVisualEffectView
-+    private var lastMaterialStyle: UIBlurEffect.Style?
-+    private var preferredMaterialStyle: UIBlurEffect.Style?
-+    private func reconcileMaterial() {
-+        let admittedStyle = GhostBaseGlassStyle.allowsMaterial && !self.settings.reducedBlur ? self.preferredMaterialStyle : nil
-+        guard self.lastMaterialStyle != admittedStyle else { return }
-+        self.lastMaterialStyle = admittedStyle
-+        self.blurView.effect = admittedStyle.map { UIBlurEffect(style: $0) }
-+        if admittedStyle != nil { JerkgramWave1Instrumentation.add("materialEffectCreations") }
++    private var materialStyle: UIBlurEffect.Style?
++    private var materialEffect: UIBlurEffect?
++
++    private func setMaterialStyle(_ style: UIBlurEffect.Style?) {
++        guard self.materialStyle != style else { return }
++        self.materialStyle = style
++        self.materialEffect = style.map { UIBlurEffect(style: $0) }
++        self.blurView.effect = self.materialEffect
++        if style != nil { JerkgramWave1Instrumentation.add("materialEffectCreations") }
++        self.recordMaterialState("effectChanged")
++    }
++
++    private func recordMaterialState(_ phase: String) {
++        let diagnostics = JerkgramPerformanceDiagnostics.shared
++        guard diagnostics.isRecording else { return }
++        let fadedView = sequence(first: self.blurView as UIView, next: { $0.superview }).first {
++            ($0.layer.presentation()?.opacity ?? $0.layer.opacity) < 1.0
++        }
++        let fadedViewType = fadedView.map { String(describing: type(of: $0)) } ?? "none"
++        diagnostics.record("profileBackdropMaterial phase=\(phase) screen=\(self.performanceProbe.context) effect=\(self.materialStyle?.rawValue ?? -1) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled) reduceTransparency=\(UIAccessibility.isReduceTransparencyEnabled) fadedView=\(fadedViewType)")
 +    }
 +    private let tintView: UIView
 +
@@ -63898,6 +63916,7 @@ index 0000000..45f1747
 +
 +        super.init(frame: .zero)
 +
++        self.isHidden = true
 +        self.clipsToBounds = true
 +        self.isUserInteractionEnabled = false
 +        self.addSubview(self.imageView)
@@ -63929,6 +63948,9 @@ index 0000000..45f1747
 +                    self.isApplicationActive = name == UIApplication.didBecomeActiveNotification
 +                    GhostBaseGlassStyle.invalidateVisualEnvironment()
 +                    self.setSceneActive(self.isControllerVisible)
++                    if self.isApplicationActive, self.window != nil {
++                        self.recordMaterialState("foreground")
++                    }
 +                }
 +            ))
 +        }
@@ -63998,8 +64020,7 @@ index 0000000..45f1747
 +
 +        self.imageView.image = nil
 +        self.setChatWallpaper(nil)
-+        self.blurView.effect = nil
-+        self.lastMaterialStyle = nil
++        self.setMaterialStyle(nil)
 +
 +        self.tintView.backgroundColor =
 +            .clear
@@ -64051,8 +64072,6 @@ index 0000000..45f1747
 +            self.tearDownForDisabledSettings()
 +            return
 +        }
-+        self.isHidden = false
-+
 +        if !settings
 +            .animatedBackgroundEnabled {
 +
@@ -64060,8 +64079,6 @@ index 0000000..45f1747
 +        }
 +
 +        self.currentStateKey = nil
-+        // Admission can change while the root is hidden under a Settings child.
-+        self.reconcileMaterial()
 +        self.updateSettingsBackdrops()
 +        guard self.isSceneActive else {
 +            // A visible descendant can refresh its source without laying out the
@@ -64100,6 +64117,7 @@ index 0000000..45f1747
 +            self.mirrorVideoView.isHidden = true
 +        } else {
 +            self.refreshAnimatedVideoOwner(self.lastAvatarVideoNode)
++            self.recordMaterialState("attached")
 +        }
 +    }
 +
@@ -64133,8 +64151,6 @@ index 0000000..45f1747
 +            self.tearDownForDisabledSettings()
 +            return
 +        }
-+        self.isHidden = false
-+
 +        let resolveTiming = self.beginPerformanceSpan(.bgResolve)
 +        let source = self.resolveSource(
 +            peer: peer,
@@ -64558,10 +64574,12 @@ index 0000000..45f1747
 +        stateKey: GhostBaseProfileBackgroundStateKey,
 +        presentationData: PresentationData
 +    ) {
-+        defer { self.updateSettingsBackdrops() }
++        defer {
++            self.isHidden = false
++            self.updateSettingsBackdrops()
++        }
 +        self.setSourceSubscription(nil)
 +        self.currentLoadKey = nil
-+        if case .wallpaper = source {} else { self.setChatWallpaper(nil) }
 +
 +        let isDark = presentationData.theme.overallDarkAppearance
 +        let reduced = self.settings.reducedBlur
@@ -64572,15 +64590,16 @@ index 0000000..45f1747
 +        let effectStyle: UIBlurEffect.Style = isDark
 +            ? .systemUltraThinMaterialDark
 +            : .systemUltraThinMaterialLight
-+        if case .wallpaper = source {
-+            // The chat renderer already applies blur and pattern intensity.
-+            self.preferredMaterialStyle = nil
-+        } else {
-+            self.preferredMaterialStyle = effectStyle
++        switch source {
++        case .wallpaper:
++            // The native renderer owns the chat wallpaper's blur and pattern intensity.
++            self.setMaterialStyle(nil)
++        default:
++            // The static material is independent of the motion and tint policies.
++            // Install it before publishing an image or attaching secondary video.
++            self.setMaterialStyle(effectStyle)
++            self.setChatWallpaper(nil)
 +        }
-+        self.reconcileMaterial()
-+        // Reset for every source; only static avatars lower intensity.
-+        self.blurView.alpha = 1.0
 +
 +        switch source {
 +        case let .wallpaper(wallpaper, _):
@@ -64655,13 +64674,6 @@ index 0000000..45f1747
 +            animatedSource
 +        ):
 +            self.usesCustomBackground = true
-+
-+            // does not lower blur intensity: it exposes the sharp stretched
-+            // image beneath it. Keep the persistent blur owner fully opaque.
-+            //
-+            // Reduced mode still affects the existing tint/cost policy; it
-+            // must not turn the scene back into an almost-unblurred avatar.
-+            self.blurView.alpha = 1.0
 +
 +            let fallback =
 +                presentationData

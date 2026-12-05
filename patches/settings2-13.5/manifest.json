@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "198d3daf02cf6b342cb4a58ce1638c7bf8733eba6bdd5cb0d84c853a4516aec4",
+  "patch_sha256": "6621954c81097592c1c2e322fcb7271c8b8c88e828ecd10c94a32c0fed455b2e",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -1630,7 +1630,7 @@
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift": {
       "before_sha256": null,
-      "after_sha256": "53d99f9f71f3ed34865328a5b5da0754c0da916a0084041aebfafa5418c09f7c",
+      "after_sha256": "5a4a5da29fb5ce9321de12efb4c613ce4622f0bde4fff016440de27b9578dc8a",
       "upstream_blob": null
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/ListItems/PeerInfoScreenCommentItem.swift": {
