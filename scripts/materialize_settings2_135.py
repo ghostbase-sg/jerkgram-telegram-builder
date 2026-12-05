@@ -33,7 +33,7 @@ def verify(source, final):
             raise RuntimeError('Unexpected source owner ' + name)
     if final:
         identity = (source / 'submodules/TelegramPresentationData/Sources/JerkgramStrings.swift').read_text()
-        for value in ('displayVersion = "1.3.0"', 'technicalVersion = "1.3.0"', 'build = "197"', 'telegramBase = "13.5"'):
+        for value in ('displayVersion = "1.3.0 Beta 2"', 'technicalVersion = "1.3.0-beta.2"', 'build = "197"', 'telegramBase = "13.5"'):
             if value not in identity:
                 raise RuntimeError('Wrong Build197 identity ' + value)
         if 'static let productionTransportEnabled = true' not in (source / 'submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift').read_text():

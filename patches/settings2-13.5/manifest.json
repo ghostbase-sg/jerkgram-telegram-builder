@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "f1fc8cb5f762711e109a585cd85368dd5ba39019cdc3d12b2f9b2462f5e5bd3b",
+  "patch_sha256": "930ff9c24f1664b75439b8758f2d54b0214a13adc43b52b4d3279cd488a6dcbf",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -1405,7 +1405,7 @@
     },
     "submodules/TelegramPresentationData/Sources/JerkgramStrings.swift": {
       "before_sha256": null,
-      "after_sha256": "c12374bdec0d03aa9bbe7e1f8962619dc2d3945f59009efe623d3f54b951de87",
+      "after_sha256": "02a62fe3e744c5c65448d56bf1eb89d9bcf7af1b8ce59cf291a50f0bd0efb5ba",
       "upstream_blob": null
     },
     "submodules/TelegramPresentationData/Sources/PresentationTheme.swift": {
