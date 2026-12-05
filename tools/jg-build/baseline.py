@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import zipfile
 
+from cache_snapshot import MAX_UNPACKED_BYTES
+
 
 SNAPSHOT = "jerkgram-public-bazel-disk-cache-v1"
 MAX_ARCHIVE_BYTES = 12 << 30
@@ -40,16 +42,22 @@ def seal(cache, output, producer_path):
     check_producer(producer)
     if output.exists() or output.is_symlink():
         raise ValueError("Choose a fresh snapshot destination")
+    total_bytes = 0
     for kind in ("ac", "cas"):
         directory = cache / kind
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError(f"Missing cache directory: {kind}")
         files = 0
         for path in directory.rglob("*"):
-            mode = path.lstat().st_mode
+            attributes = path.lstat()
+            mode = attributes.st_mode
             if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
                 raise ValueError(f"Unexpected cache file type: {kind}")
-            files += stat.S_ISREG(mode)
+            if stat.S_ISREG(mode):
+                files += 1
+                total_bytes += attributes.st_size
+                if total_bytes > MAX_UNPACKED_BYTES:
+                    raise ValueError(f"Cache exceeds the {MAX_UNPACKED_BYTES}-byte uncompressed size budget")
         if not files:
             raise ValueError(f"Empty cache directory: {kind}")
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:

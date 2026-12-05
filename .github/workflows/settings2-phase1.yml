@@ -86,7 +86,7 @@ jobs:
           installer=tools/jg-build/cache_snapshot.py
           jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg sha "$source_sha" '
             {source_sha:$sha,checkout_sha:$sha,source_run:"47503877707",source_attempt:"1",
-             toolchain_namespace:$ns,installer_sha256:"c2ebe8ee36d1a9cccf23bb21138c03c97f0ddec6936a75c9b8977deb691dcb06"}' > "$RUNNER_TEMP/build196-policy.json"
+             toolchain_namespace:$ns,installer_sha256:"b6a37bb64bbce175be39719ac86521b151d83c85bbac96579b3db08f1b89a4c4"}' > "$RUNNER_TEMP/build196-policy.json"
           snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build196.XXXXXX")
           mkdir "$snapshot/cache"
           gh api "$repo/artifacts/15927579381/zip" > "$snapshot/cache.zip"

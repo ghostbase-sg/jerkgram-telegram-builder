@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 
 KINDS = {"ac", "cas"}
+MAX_UNPACKED_BYTES = 16 << 30
 
 
 def file_sha256(path):
@@ -20,7 +21,7 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
-def install(archive, destination, manifest, expected, limit=12 << 30):
+def install(archive, destination, manifest, expected, limit=MAX_UNPACKED_BYTES):
     if any(manifest.get(name) != value for name, value in expected.items()):
         raise ValueError("Unexpected public cache snapshot provenance")
     if manifest.get("archive_sha256") != file_sha256(archive):
@@ -47,7 +48,7 @@ def install(archive, destination, manifest, expected, limit=12 << 30):
                             continue
                         total += member.size
                         if total > limit:
-                            raise ValueError("Public cache snapshot exceeds the uncompressed size budget")
+                            raise ValueError(f"Public cache snapshot exceeds the {limit}-byte uncompressed size budget")
                         out.parent.mkdir(parents=True, exist_ok=True)
                         with tar.extractfile(member) as content, out.open("xb") as target:
                             shutil.copyfileobj(content, target)
