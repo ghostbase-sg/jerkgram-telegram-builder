@@ -161,10 +161,10 @@ def compile_app(source):
             "--profile", str(evidence / "bazel.profile.gz"),
             "--execution-log", str(evidence / "spawn.zst")]
     if cache := os.environ.get("SETTINGS2_RELEASE_CACHE"):
-        args += ["--disk-cache", cache, "--cache-size", "6G"]
+        args += ["--disk-cache", cache]
     if endpoint := os.environ.get("SETTINGS2_PUBLIC_CACHE_ENDPOINT"):
         args += ["--remote-cache", endpoint]
-    return subprocess.call([*args, "--", *flags, "--nokeep_going",
+    return subprocess.call([*args, "--", *flags, "--keep_going",
                             "--experimental_profile_additional_tasks=worker_execution",
                             "--experimental_profile_additional_tasks=worker_setup",
                             "--experimental_profile_additional_tasks=worker_borrow",

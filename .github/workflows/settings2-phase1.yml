@@ -61,7 +61,7 @@ jobs:
           python3 -c 'import hashlib; assert hasattr(hashlib, "file_digest")'
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
           echo "namespace=settings2-public-release-v1-$fingerprint" >> "$GITHUB_OUTPUT"
-      - name: Restore and verify the full Build 196 AC/CAS
+      - name: Restore and verify the full AC/CAS from the previous Build 197 compile
         id: cache_restore
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,36 +71,39 @@ jobs:
           set -euo pipefail
           test "$TOOLCHAIN_NAMESPACE" = settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
           repo="repos/$GITHUB_REPOSITORY/actions"
-          source_sha=d5629a011dd5595224ee9ff626551080c5b3b61d
-          gh api "$repo/runs/47503877707/attempts/1" | jq -e --arg sha "$source_sha" '
-            .head_sha == $sha and .head_branch == "infra/settings2-build196-product"
+          source_sha=45454bdb721c086af93d5d40bb0f559d941006cd
+          gh api "$repo/runs/47529476395/attempts/1" | jq -e --arg sha "$source_sha" --arg repository "$GITHUB_REPOSITORY" '
+            .head_sha == $sha and .head_branch == "infra/settings2-build197-product"
+            and .repository.full_name == $repository and .head_repository.full_name == $repository
             and (.path | split("@")[0]) == ".github/workflows/settings2-phase1.yml"
-            and .status == "completed"'
-          gh api "$repo/runs/47503877707/attempts/1/jobs?per_page=100" | jq -e '
-            any(.jobs[]; .name == "compile" and .conclusion == "success")
-            and any(.jobs[]; .name == "baseline-receipt" and .conclusion == "success")'
-          gh api "$repo/artifacts/15927579381" | jq -e --arg sha "$source_sha" '
-            .id == 15927579381 and .name == "settings2-build196-release-baseline-1"
-            and .digest == "sha256:ea50e4c4270fdb81073ecf2cb97eb642f17c201f302d776226162ee0074b8ac2" and (.expired | not)
-            and .workflow_run.id == 47503877707 and .workflow_run.head_sha == $sha'
+            and .status == "completed" and .event == "push" and .run_attempt == 1'
+          gh api "$repo/runs/47529476395/attempts/1/jobs?per_page=100" | jq -e '
+            any(.jobs[]; .id == 145703223031 and .name == "compile" and .conclusion == "failure"
+              and any(.steps[]; .name == "Verify native coverage and compile the app once" and .conclusion == "failure")
+              and any(.steps[]; .name == "Seal complete Build 197 AC/CAS" and .conclusion == "success")
+              and any(.steps[]; .name == "Upload baseline independently of GitHub Cache" and .conclusion == "success"))'
+          gh api "$repo/artifacts/15939092859" | jq -e --arg sha "$source_sha" '
+            .id == 15939092859 and .name == "settings2-build197-release-baseline-1"
+            and .digest == "sha256:f731aae0ce4d6dcbb464f67f85a8c8c14758a38402a9195ff5915decb13d173e" and (.expired | not)
+            and .workflow_run.id == 47529476395 and .workflow_run.head_sha == $sha'
           installer=tools/jg-build/cache_snapshot.py
           jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg sha "$source_sha" '
-            {source_sha:$sha,checkout_sha:$sha,source_run:"47503877707",source_attempt:"1",
-             toolchain_namespace:$ns,installer_sha256:"b6a37bb64bbce175be39719ac86521b151d83c85bbac96579b3db08f1b89a4c4"}' > "$RUNNER_TEMP/build196-policy.json"
-          snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build196.XXXXXX")
+            {source_sha:$sha,checkout_sha:$sha,source_run:"47529476395",source_attempt:"1",
+             toolchain_namespace:$ns,installer_sha256:"b6a37bb64bbce175be39719ac86521b151d83c85bbac96579b3db08f1b89a4c4"}' > "$RUNNER_TEMP/build197-seed-policy.json"
+          snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build197-seed.XXXXXX")
           mkdir "$snapshot/cache"
-          gh api "$repo/artifacts/15927579381/zip" > "$snapshot/cache.zip"
+          gh api "$repo/artifacts/15939092859/zip" > "$snapshot/cache.zip"
           python3 -B - "$snapshot" <<'PY'
           from pathlib import Path
           import sys
           sys.path.insert(0, "tools/jg-build")
           from baseline import unpack_verified
           root = Path(sys.argv[1])
-          unpack_verified(root / "cache.zip", root / "cache", "ea50e4c4270fdb81073ecf2cb97eb642f17c201f302d776226162ee0074b8ac2")
+          unpack_verified(root / "cache.zip", root / "cache", "f731aae0ce4d6dcbb464f67f85a8c8c14758a38402a9195ff5915decb13d173e")
           (root / "cache.zip").unlink()
           PY
           python3 -B tools/jg-build/baseline.py restore "$snapshot/cache" "$SETTINGS2_RELEASE_CACHE" \
-            "$RUNNER_TEMP/build196-policy.json" --installer "$installer"
+            "$RUNNER_TEMP/build197-seed-policy.json" --installer "$installer"
           test -d "$SETTINGS2_RELEASE_CACHE/cas"
           test -d "$SETTINGS2_RELEASE_CACHE/ac"
           mkdir -p artifacts/phase1
@@ -111,14 +114,17 @@ jobs:
           set -euo pipefail
           candidate=2d4503ca7034ff9d74da72dcbe51cd37627cc39f
           integration=4f07b330c47797aa07db4bf75a2e92b8bb98f91b
-          git fetch --no-tags --depth 3 origin "$GITHUB_SHA"
+          correction=c99f22f47198f54010431e779ee638965c609462
+          git fetch --no-tags --depth 8 origin "$GITHUB_SHA"
           git merge-base --is-ancestor "$integration" HEAD
+          git merge-base --is-ancestor "$correction" HEAD
           git cat-file commit "$integration" | sed '/^$/,$d' | grep -Fx "parent $candidate"
           git fetch --no-tags --depth 1 origin "$candidate"
           test "$(git rev-parse "$candidate^{tree}")" = 155effd583b5500ac1b2dbd63b7a27a9cfcdd1cf
-          git diff --exit-code "$candidate" HEAD -- patches/settings2-13.5 \
+          test "$(git rev-parse "$correction^{tree}")" = 31771e84ddb5c3c4ffe20e249a9ecb410a15d175
+          git diff --exit-code "$correction" HEAD -- patches/settings2-13.5 \
             scripts/materialize_settings2_135.py scripts/settings2_release.py
-          jq -e '(.owners | length) == 463 and .patch_sha256 == "a6fd1a5700ff67d3e94870fa375eaddd88332b9e4b796e46ba8d153cd6ab4865"' \
+          jq -e '(.owners | length) == 463 and .patch_sha256 == "5fe3cac3fc5fcd7b30340419930790af57b88ccc618aa6284a6897645c010093"' \
             patches/settings2-13.5/manifest.json >/dev/null
       - name: Fetch official Telegram 13.5
         run: bash scripts/prepare_source_settings2_135.sh
