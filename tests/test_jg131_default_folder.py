@@ -22,8 +22,23 @@ class DefaultFolderPolicy(unittest.TestCase):
         return (TREE / 'submodules' / owner).read_text()
     def test_native_stock_sections_remain_exact(self):
         fixtures = pathlib.Path(__file__).parent / 'fixtures/default-folder'
+        local_folders = 'public var isJerkgramLocal: Bool' in SOURCE.read_text()
         for item in json.loads((fixtures / 'stock-sections.json').read_text()):
-            self.assertIn(item['text'], self.read(item['file']), item['file'])
+            body = self.read(item['file'])
+            if local_folders and item.get('localFoldersAbsent'):
+                self.assertNotIn(item['text'], body, item['file'])
+            else:
+                expected = item.get('localFoldersText', item['text']) if local_folders else item['text']
+                self.assertIn(expected, body, item['file'])
+        if local_folders:
+            editor = self.read('ChatListUI/Sources/ChatListFilterPresetController.swift')
+            presets = self.read('ChatListUI/Sources/ChatListFilterPresetListController.swift')
+            source = SOURCE.read_text()
+            self.assertIn('createJerkgramChatFolder(title: state.name', editor)
+            self.assertIn('createJerkgramChatFolder(title: title', presets)
+            self.assertIn('let localFilters = settings.filters.filter { !$0.isJerkgramLocal }', source)
+            self.assertIn('guard id >= 0, filter?.isJerkgramLocal != true', source)
+            self.assertIn('jerkgramPlaceLocalFolders(backup.folders, in: folders.filter { !$0.isJerkgramLocal }', source)
         helper = self.read('ChatListUI/Sources/TabBarChatListFilterController.swift')
         body = helper.split('    |> distinctUntilChanged', 1)[1].split('// Metadata and unread tuples', 1)[0].rstrip()
         from jg132_baseline import enabled
@@ -56,7 +71,8 @@ class DefaultFolderPolicy(unittest.TestCase):
             self.assertIn('updateJerkgramChatListFilterOrder(ids:', source)
             self.assertIn('updateChatListFiltersInteractively {', source)
         fallback = root.split('if !resolvedItems.contains(where:', 1)[1]
-        self.assertLess(fallback.index('if snapshot.localActive'), fallback.index('(0 ..< index - 1).reversed()'))
+        previous_indices = '(0 ..< index).reversed()' if 'jerkgramChatFolderTabs(' in root else '(0 ..< index - 1).reversed()'
+        self.assertLess(fallback.index('if snapshot.localActive'), fallback.index(previous_indices))
         self.assertIn('combinedView(keys: [preferencesKey, peerKey])', SOURCE.read_text())
     def test_native_production_fixtures(self):
         policy = self.policy()

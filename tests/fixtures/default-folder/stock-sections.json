@@ -9,19 +9,23 @@
   },
   {
     "file": "ChatListUI/Sources/ChatListFilterPresetListController.swift",
-    "text": "isDisabled: !isPremium && folderCount > limits.maxFoldersCount"
+    "text": "isDisabled: !isPremium && folderCount > limits.maxFoldersCount",
+    "localFoldersText": "isDisabled: !filter.isJerkgramLocal && !isPremium && folderCount > limits.maxFoldersCount"
   },
   {
     "file": "ChatListUI/Sources/ChatListFilterPresetListController.swift",
-    "text": "if filters.count >= premiumLimit {"
+    "text": "if filters.count >= premiumLimit {",
+    "localFoldersAbsent": true
   },
   {
     "file": "ChatListUI/Sources/ChatListFilterPresetListController.swift",
-    "text": "} else if filters.count >= limit && !isPremium {"
+    "text": "} else if filters.count >= limit && !isPremium {",
+    "localFoldersAbsent": true
   },
   {
     "file": "ChatListUI/Sources/ChatListController.swift",
-    "text": "let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil"
+    "text": "let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil",
+    "localFoldersText": "let (items, filtersLimit) = jerkgramChatFolderTabs(countAndFilterItems.1, cloudLimit: isPremium == false ? limits.maxFoldersCount : nil)"
   },
   {
     "file": "ChatListUI/Sources/ChatListController.swift",
