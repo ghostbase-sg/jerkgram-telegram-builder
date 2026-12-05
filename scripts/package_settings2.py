@@ -8,7 +8,8 @@ from settings2_release import configuration
 
 
 if __name__ == '__main__':
-    config = configuration()
+    beta = os.getenv("JG_SETTINGS2_PACKAGE_BETA")
+    config = configuration(beta=beta) if beta else configuration()
     if len(sys.argv) == 3 and sys.argv[1] == '--preserve-only':
         source = Path(sys.argv[2])
         if source.is_file():

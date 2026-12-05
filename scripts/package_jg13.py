@@ -14,6 +14,7 @@ import jerkgram_finalize_build126_keychain_package1 as keychain
 import jerkgram_finalize_build128_file_picker_package1 as picker
 
 ROOT = Path(__file__).resolve().parents[1]
+RELEASE_METADATA_KEY = "JerkgramReleaseMetadataVersion"
 EXTENSIONS = {
     "BroadcastUploadExtension.appex": "BroadcastUpload",
     "IntentsExtension.appex": "SiriIntents",
@@ -38,6 +39,23 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def release_metadata(config):
+    if not config.get("release_identity_in_plist"):
+        return {}
+    return {
+        "JerkgramProductDisplayVersion": config["product_display_version"],
+        "JerkgramProductTechnicalVersion": config["product_technical_version"],
+    }
+
+
+def update_release_metadata(plist, config):
+    values = release_metadata(config)
+    if values:
+        require(type(plist.get(RELEASE_METADATA_KEY)) is int and plist[RELEASE_METADATA_KEY] == 1,
+                "RAW app does not support release identity from Info.plist")
+        plist.update(values)
+
+
 def verify(ipa, config, packaged_api_hash=None):
     with zipfile.ZipFile(ipa) as z:
         mains = [n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist") and n.count("/") == 2]
@@ -46,6 +64,8 @@ def verify(ipa, config, packaged_api_hash=None):
         main = plistlib.loads(z.read(mains[0]))
         require(main["CFBundleIdentifier"] == config["bundle_id"], "Wrong main Bundle ID")
         require(main["CFBundleDisplayName"] == "Jerkgram", "Wrong branding")
+        for key, value in release_metadata(config).items():
+            require(main.get(key) == value, "Wrong packaged release metadata: " + key)
         infos = {n.split("/")[-2]: n for n in z.namelist() if n.startswith(app + "PlugIns/") and n.endswith(".appex/Info.plist") and n.count("/") == 4}
         require(set(infos) == set(EXTENSIONS), "Stable extension topology lost")
         for name, suffix in EXTENSIONS.items():
@@ -122,6 +142,7 @@ def main(config=None, *, packaged_api_hash=None):
             require(data["CFBundleShortVersionString"] == config["bundle_short_version"], "Bundle version was not set by source pipeline")
             if bundle == app:
                 data["CFBundleName"] = data["CFBundleDisplayName"] = "Jerkgram"
+                update_release_metadata(data, config)
             if packaged_api_hash is not None:
                 require(not (app / "Watch").exists(), "Unexpected Watch app in packaged API profile")
                 data["JerkgramTelegramAPIHash"] = packaged_api_hash

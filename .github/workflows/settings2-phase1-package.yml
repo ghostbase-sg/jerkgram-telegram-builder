@@ -17,6 +17,9 @@ on:
       raw-name:
         type: string
         required: true
+      beta:
+        type: string
+        required: false
       storage-probe:
         type: boolean
         default: false
@@ -42,6 +45,9 @@ on:
       raw-name:
         type: string
         required: true
+      beta:
+        type: string
+        required: false
 permissions:
   contents: read
   actions: read
@@ -105,6 +111,7 @@ jobs:
           SOURCE_RUN: ${{ inputs.source-run }}
           SOURCE_ATTEMPT: ${{ inputs.source-attempt }}
           SOURCE_SHA: ${{ inputs.source-sha }}
+          JG_SETTINGS2_PACKAGE_BETA: ${{ inputs.beta }}
           JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
           JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
         run: |

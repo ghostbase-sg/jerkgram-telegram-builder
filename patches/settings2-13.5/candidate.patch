@@ -1,5 +1,5 @@
 diff --git a/Telegram/BUILD b/Telegram/BUILD
-index 5092781..b18c7ef 100644
+index 5092781..c66892e 100644
 --- a/Telegram/BUILD
 +++ b/Telegram/BUILD
 @@ -329,6 +329,14 @@ filegroup(
@@ -62,7 +62,16 @@ index 5092781..b18c7ef 100644
  """
  carplay_fragment = official_carplay_fragment if telegram_bundle_id in official_bundle_ids else ""
  
-@@ -1968,7 +1985,7 @@ plist_fragment(
+@@ -1810,6 +1827,8 @@ plist_fragment(
+     <string>Telegram</string>
+     <key>CFBundlePackageType</key>
+     <string>APPL</string>
++    <key>JerkgramReleaseMetadataVersion</key>
++    <integer>1</integer>
+     <key>CFBundleSignature</key>
+     <string>????</string>
+     <key>ITSAppUsesNonExemptEncryption</key>
+@@ -1968,7 +1987,7 @@ plist_fragment(
                  <string>BlueIcon@3x.png</string>
              </array>
              <key>UTTypeIdentifier</key>
@@ -71,7 +80,7 @@ index 5092781..b18c7ef 100644
              <key>UTTypeTagSpecification</key>
              <dict>
                  <key>public.filename-extension</key>
-@@ -2050,11 +2067,13 @@ ios_application(
+@@ -2050,11 +2069,13 @@ ios_application(
          ":UrlTypesInfoPlist",
      ],
      app_icons = [ ":{}_icon".format(name) for name in composer_icon_folders ],
@@ -85,7 +94,7 @@ index 5092781..b18c7ef 100644
          #":DefaultAppIcon",
      ] + ([":WidgetRuntimeExtension_ExtensionPoint"] if telegram_has_widget_runtime_extension else []),
      frameworks = [
-@@ -2135,7 +2154,7 @@ swift_library(
+@@ -2135,7 +2156,7 @@ swift_library(
  
  ios_ui_test_suite(
      name = "iOSAppUITestSuite",
@@ -57825,7 +57834,7 @@ index 0000000..ed10aab
 +}
 diff --git a/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 new file mode 100644
-index 0000000..277416c
+index 0000000..e2e78d3
 --- /dev/null
 +++ b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 @@ -0,0 +1,1092 @@
@@ -58855,8 +58864,8 @@ index 0000000..277416c
 +}
 +
 +public enum JerkgramReleaseIdentity {
-+    public static let displayVersion = "1.3.0 Beta 2"
-+    public static let technicalVersion = "1.3.0-beta.2"
++    public static let displayVersion = Bundle.main.object(forInfoDictionaryKey: "JerkgramProductDisplayVersion") as? String ?? "1.3.0"
++    public static let technicalVersion = Bundle.main.object(forInfoDictionaryKey: "JerkgramProductTechnicalVersion") as? String ?? "1.3.0"
 +    public static let build = "197"
 +    public static let telegramBase = "13.5"
 +

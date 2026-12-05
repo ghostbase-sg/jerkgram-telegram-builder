@@ -33,9 +33,13 @@ def verify(source, final):
             raise RuntimeError('Unexpected source owner ' + name)
     if final:
         identity = (source / 'submodules/TelegramPresentationData/Sources/JerkgramStrings.swift').read_text()
-        for value in ('displayVersion = "1.3.0 Beta 2"', 'technicalVersion = "1.3.0-beta.2"', 'build = "197"', 'telegramBase = "13.5"'):
+        for value in ('displayVersion = Bundle.main.object(forInfoDictionaryKey: "JerkgramProductDisplayVersion")',
+                      'technicalVersion = Bundle.main.object(forInfoDictionaryKey: "JerkgramProductTechnicalVersion")',
+                      'build = "197"', 'telegramBase = "13.5"'):
             if value not in identity:
                 raise RuntimeError('Wrong Build197 identity ' + value)
+        if '<key>JerkgramReleaseMetadataVersion</key>\n    <integer>1</integer>' not in (source / 'Telegram/BUILD').read_text():
+            raise RuntimeError('Missing runtime release identity marker in the app plist')
         if 'static let productionTransportEnabled = true' not in (source / 'submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift').read_text():
             raise RuntimeError('Analytics delivery disabled')
     print(f'Build197 official 13.5 {"final" if final else "parent"} source owners verified: {len(manifest["owners"])}', flush=True)
