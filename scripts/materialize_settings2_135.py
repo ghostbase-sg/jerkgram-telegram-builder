@@ -35,14 +35,14 @@ def verify(source, final):
         identity = (source / 'submodules/TelegramPresentationData/Sources/JerkgramStrings.swift').read_text()
         for value in ('displayVersion = Bundle.main.object(forInfoDictionaryKey: "JerkgramProductDisplayVersion")',
                       'technicalVersion = Bundle.main.object(forInfoDictionaryKey: "JerkgramProductTechnicalVersion")',
-                      'build = "197"', 'telegramBase = "13.5"'):
+                      'build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion")', 'telegramBase = "13.5"'):
             if value not in identity:
-                raise RuntimeError('Wrong Build197 identity ' + value)
+                raise RuntimeError('Wrong Settings 2 release identity ' + value)
         if '<key>JerkgramReleaseMetadataVersion</key>\n    <integer>1</integer>' not in (source / 'Telegram/BUILD').read_text():
             raise RuntimeError('Missing runtime release identity marker in the app plist')
         if 'static let productionTransportEnabled = true' not in (source / 'submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift').read_text():
             raise RuntimeError('Analytics delivery disabled')
-    print(f'Build197 official 13.5 {"final" if final else "parent"} source owners verified: {len(manifest["owners"])}', flush=True)
+    print(f'Official 13.5 {"final" if final else "parent"} source owners verified: {len(manifest["owners"])}', flush=True)
 
 
 def configure_synthetic_inputs(source):
