@@ -76,7 +76,7 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
           gh api "$repo" | jq -e --arg sha "$SOURCE_SHA" --arg workflow "$SOURCE_WORKFLOW" '
             .head_sha == $sha and .head_branch == (if $workflow == ".github/workflows/settings2-phase1.yml"
-              then "infra/settings2-build197-product" else "infra/settings2-phase1-pilot" end)
+              then "infra/settings2-build198-product" else "infra/settings2-phase1-pilot" end)
             and (.path | split("@")[0]) == $workflow
             and (.event == "push" or .event == "workflow_dispatch")'
           gh api "$repo/attempts/$SOURCE_ATTEMPT/jobs" | jq -e '
@@ -118,7 +118,7 @@ jobs:
           python3 -B tools/jg-build/build.py repack raw --repository "$GITHUB_REPOSITORY" \
             --source-sha "$SOURCE_SHA" --run-id "$SOURCE_RUN" --run-attempt "$SOURCE_ATTEMPT" \
             --variant settings2-135 -- python3 scripts/package_settings2.py --packaged-api
-      - name: Verify the Build 197 IPA archive and executable bundle versions
+      - name: Verify the Build 198 IPA archive and executable bundle versions
         if: ${{ !inputs.storage-probe }}
         run: |
           python3 -B - <<'PY'
@@ -127,7 +127,7 @@ jobs:
           import plistlib
           import zipfile
 
-          ipa, = Path("artifacts").glob("*-Build197-TEST.ipa")
+          ipa, = Path("artifacts").glob("*-Build198-TEST.ipa")
           bundles = Counter()
           with zipfile.ZipFile(ipa) as archive:
               if archive.testzip() is not None:
@@ -139,12 +139,12 @@ jobs:
                   kind = plist.get("CFBundlePackageType")
                   if kind not in {"APPL", "XPC!", "FMWK"}:
                       continue
-                  if plist.get("CFBundleVersion") != "197" or plist.get("CFBundleShortVersionString") != "13.5":
+                  if plist.get("CFBundleVersion") != "198" or plist.get("CFBundleShortVersionString") != "13.5":
                       raise SystemExit(f"Incorrect executable bundle identity: {name}")
                   bundles[kind] += 1
           if bundles != {"APPL": 1, "XPC!": 6, "FMWK": 6}:
               raise SystemExit(f"Incorrect executable bundle topology: {bundles}")
-          print("Build 197 IPA ZIP and all 13 executable bundle versions verified")
+          print("Build 198 IPA ZIP and all 13 executable bundle versions verified")
           PY
       - name: Upload verified IPA
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

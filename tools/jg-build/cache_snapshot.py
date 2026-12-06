@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 
 KINDS = {"ac", "cas"}
-MAX_UNPACKED_BYTES = 16 << 30
+MAX_UNPACKED_BYTES = 20 << 30
 
 
 def file_sha256(path):
