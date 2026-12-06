@@ -32413,7 +32413,7 @@ index 5d31a8e..6953a76 100644
  
      public func setCanPlaybackWithoutHierarchy(_ canPlaybackWithoutHierarchy: Bool) {
 diff --git a/submodules/PeerInfoAvatarListNode/Sources/PeerInfoAvatarListNode.swift b/submodules/PeerInfoAvatarListNode/Sources/PeerInfoAvatarListNode.swift
-index 1e09c3f..e1c38ce 100644
+index 1e09c3f..128cf98 100644
 --- a/submodules/PeerInfoAvatarListNode/Sources/PeerInfoAvatarListNode.swift
 +++ b/submodules/PeerInfoAvatarListNode/Sources/PeerInfoAvatarListNode.swift
 @@ -210,7 +210,20 @@ public final class PeerInfoAvatarListItemNode: ASDisplayNode {
@@ -32438,7 +32438,7 @@ index 1e09c3f..e1c38ce 100644
      private var videoContent: NativeVideoContent?
      private var videoStartTimestamp: Double?
      private let playbackStartDisposable = MetaDisposable()
-@@ -513,6 +526,16 @@ public final class PeerInfoAvatarListItemNode: ASDisplayNode {
+@@ -513,6 +526,19 @@ public final class PeerInfoAvatarListItemNode: ASDisplayNode {
              }
              markup = markupValue
          }
@@ -32449,13 +32449,16 @@ index 1e09c3f..e1c38ce 100644
 +            self.jerkgramImageSource.set(.single(image))
 +            if usesImageReadiness && !self.didSetReady {
 +                self.didSetReady = true
-+                self.isReady.set(.single(true))
++                // Cached images can arrive inside setSignal while the pager is binding this item.
++                DispatchQueue.main.async { [weak self] in
++                    self?.isReady.set(.single(true))
++                }
 +            }
 +        }
          self.imageNode.setSignal(chatAvatarGalleryPhoto(account: self.context.account, representations: representations, immediateThumbnailData: immediateThumbnailData, autoFetchFullSize: true, attemptSynchronously: synchronous, skipThumbnail: fullSizeOnly, skipBlurIfLarge: isMain), attemptSynchronously: synchronous, dispatchOnDisplayLink: false)
          
          if let markup {
-@@ -541,11 +564,13 @@ public final class PeerInfoAvatarListItemNode: ASDisplayNode {
+@@ -541,11 +567,13 @@ public final class PeerInfoAvatarListItemNode: ASDisplayNode {
                  self.didSetReady = true
                  self.isReady.set(.single(true))
              }
@@ -32470,7 +32473,7 @@ index 1e09c3f..e1c38ce 100644
                  self.videoContent = videoContent
                  self.videoStartTimestamp = video.representation.startTimestamp
                  self.setupVideoPlayback()
-@@ -562,15 +587,6 @@ public final class PeerInfoAvatarListItemNode: ASDisplayNode {
+@@ -562,15 +590,6 @@ public final class PeerInfoAvatarListItemNode: ASDisplayNode {
              self.statusPromise.set(.single(nil))
              self.statusDisposable.set(nil)
              
@@ -33675,6 +33678,21 @@ index 026ef03..cf17742 100644
          "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
          "//submodules/AsyncDisplayKit:AsyncDisplayKit",
          "//submodules/Display:Display",
+diff --git a/submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift b/submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift
+index e42e4d6..18d1d25 100644
+--- a/submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift	
++++ b/submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift	
+@@ -228,8 +228,8 @@ private enum ProxySettingsControllerEntry: ItemListNodeEntry {
+                 return ProxySettingsActionItem(presentationData: presentationData, systemStyle: .glass, title: text, icon: .add, sectionId: self.section, editing: false, action: {
+                     arguments.addNewServer()
+                 })
+-            case let .server(_, theme, strings, settings, active, status, editing, enabled):
+-                return ProxySettingsServerItem(theme: theme, strings: strings, systemStyle: .glass, server: settings, activity: status.activity, active: active, color: enabled ? .accent : .secondary, label: status.text, labelAccent: status.textActive, editing: editing, sectionId: self.section, action: {
++            case let .server(_, _, strings, settings, active, status, editing, enabled):
++                return ProxySettingsServerItem(theme: presentationData.theme, strings: strings, systemStyle: .glass, server: settings, activity: status.activity, active: active, color: enabled ? .accent : .secondary, label: status.text, labelAccent: status.textActive, editing: editing, sectionId: self.section, action: {
+                     arguments.activateServer(settings)
+                 }, infoAction: {
+                     arguments.editServer(settings)
 diff --git a/submodules/SettingsUI/Sources/DeleteAccountOptionsController.swift b/submodules/SettingsUI/Sources/DeleteAccountOptionsController.swift
 index 588fc00..d9c5e2f 100644
 --- a/submodules/SettingsUI/Sources/DeleteAccountOptionsController.swift
@@ -63970,10 +63988,10 @@ index 422acfb..21984ad 100644
          "//submodules/PeerInfoUI",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
 new file mode 100644
-index 0000000..6e28842
+index 0000000..6f3c6c2
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
-@@ -0,0 +1,2154 @@
+@@ -0,0 +1,2167 @@
 +import Foundation
 +import UIKit
 +import AVFoundation
@@ -64809,10 +64827,12 @@ index 0000000..6e28842
 +
 +    // One native Telegram decoder/timeline owns playback.
 +    // The fullscreen backdrop is a secondary render output.
-+    private let mirrorVideoView: GhostBaseProfileMirrorVideoView
++    private var mirrorVideoView: GhostBaseProfileMirrorVideoView?
 +    private var desiredVideoIdentity: String?
 +    private var secondaryVideoDisposable: Disposable?
 +    private weak var lastAvatarVideoNode: UniversalVideoNode?
++    private weak var attachedAvatarVideoNode: UniversalVideoNode?
++    private var videoOutputUpdatePending = false
 +
 +
 +    private let sourceDisposable = MetaDisposable()
@@ -64839,8 +64859,6 @@ index 0000000..6e28842
 +        self.imageView.contentMode = .scaleAspectFill
 +        self.imageView.clipsToBounds = true
 +
-+        self.mirrorVideoView = GhostBaseProfileMirrorVideoView(frame: .zero)
-+
 +        self.blurView = UIVisualEffectView(effect: nil)
 +        self.blurView.isUserInteractionEnabled = false
 +
@@ -64854,10 +64872,8 @@ index 0000000..6e28842
 +        self.isUserInteractionEnabled = false
 +        self.addSubview(self.imageView)
 +        self.addSubview(self.chatWallpaperView)
-+        self.addSubview(self.mirrorVideoView)
 +        self.addSubview(self.blurView)
 +        self.addSubview(self.tintView)
-+        self.performanceProbe.outputIdentity = String(describing: ObjectIdentifier(self.mirrorVideoView.videoLayer))
 +
 +        self.visualSettingsObserver =
 +            NotificationCenter.default.addObserver(
@@ -64982,10 +64998,7 @@ index 0000000..6e28842
 +        } else {
 +            let detach = self.beginPerformanceSpan(.detach)
 +            self.setSourceSubscription(nil)
-+            self.secondaryVideoDisposable?.dispose()
-+            self.secondaryVideoDisposable = nil
-+            self.mirrorVideoView.isHidden = true
-+            self.mirrorVideoView.videoLayer.flushAndRemoveImage()
++            self.detachAnimatedVideoOutput()
 +            self.endPerformanceSpan(.detach, detach)
 +            self.performanceProbe.summary("inactive", sourceRetained: self.sourceSubscriptionRetained, outputRetained: self.secondaryVideoDisposable != nil)
 +        }
@@ -65031,7 +65044,7 @@ index 0000000..6e28842
 +        let bounds = self.bounds
 +        self.imageView.frame = bounds
 +        self.chatWallpaperView.frame = bounds
-+        self.mirrorVideoView.frame = bounds
++        self.mirrorVideoView?.frame = bounds
 +        self.blurView.frame = bounds
 +        self.tintView.frame = bounds
 +        if self.pendingWallpaperSurfaceDiagnostic != nil {
@@ -65045,9 +65058,7 @@ index 0000000..6e28842
 +        super.didMoveToWindow()
 +
 +        if self.window == nil {
-+            self.secondaryVideoDisposable?.dispose()
-+            self.secondaryVideoDisposable = nil
-+            self.mirrorVideoView.isHidden = true
++            self.detachAnimatedVideoOutput()
 +        } else {
 +            self.refreshAnimatedVideoOwner(self.lastAvatarVideoNode)
 +            self.recordMaterialState("attached")
@@ -65439,60 +65450,80 @@ index 0000000..6e28842
 +    }
 +
 +    private func clearAnimatedMedia() {
-+        self.settingsPlaybackSession?.invalidate()
-+        self.settingsPlaybackSession = nil
-+        for backdrop in self.settingsBackdrops.allObjects { backdrop.setPlaybackSession(nil) }
-+        self.secondaryVideoDisposable?.dispose()
-+        self.secondaryVideoDisposable = nil
-+        self.lastAvatarVideoNode = nil
-+        self.desiredVideoIdentity = nil
-+        self.mirrorVideoView.isHidden = true
-+        self.mirrorVideoView.videoLayer.flushAndRemoveImage()
++        self.applyAnimatedMedia(nil)
 +    }
 +
 +    private func applyAnimatedMedia(_ source: GhostBaseAnimatedMediaSource?) {
-+        let updatedIdentity = source?.identity
++        let identity = source?.identity
++        guard self.desiredVideoIdentity != identity else { return }
 +
-+        if self.desiredVideoIdentity != updatedIdentity {
-+            self.settingsPlaybackSession?.invalidate()
-+            self.settingsPlaybackSession = nil
-+            for backdrop in self.settingsBackdrops.allObjects { backdrop.setPlaybackSession(nil) }
-+            self.secondaryVideoDisposable?.dispose()
-+            self.secondaryVideoDisposable = nil
-+            self.lastAvatarVideoNode = nil
-+            self.mirrorVideoView.videoLayer.flushAndRemoveImage()
-+            self.mirrorVideoView.isHidden = true
-+            self.desiredVideoIdentity = updatedIdentity
-+        }
-+
-+        if updatedIdentity == nil {
-+            self.mirrorVideoView.isHidden = true
++        self.desiredVideoIdentity = identity
++        self.lastAvatarVideoNode = nil
++        self.settingsPlaybackSession?.invalidate()
++        self.settingsPlaybackSession = nil
++        for backdrop in self.settingsBackdrops.allObjects { backdrop.setPlaybackSession(nil) }
++        if let mirrorVideoView = self.mirrorVideoView {
++            mirrorVideoView.isHidden = true
++            self.scheduleAnimatedVideoOutputUpdate()
 +        }
 +    }
 +
 +    func refreshAnimatedVideoOwner(_ videoNode: UniversalVideoNode?) {
 +        guard self.desiredVideoIdentity != nil else { return }
-+        if self.lastAvatarVideoNode !== videoNode {
-+            self.secondaryVideoDisposable?.dispose()
-+            self.secondaryVideoDisposable = nil
-+            self.lastAvatarVideoNode = videoNode
-+            self.mirrorVideoView.videoLayer.flushAndRemoveImage()
-+            self.mirrorVideoView.isHidden = true
++        self.lastAvatarVideoNode = videoNode
++        if self.attachedAvatarVideoNode !== videoNode {
++            self.mirrorVideoView?.isHidden = true
 +        }
-+        self.settingsPlaybackSession?.updateSource(videoNode)
-+        guard let videoNode, self.isSceneActive, self.window != nil else { return }
++        if let videoNode, self.attachedAvatarVideoNode === videoNode, self.mirrorVideoView?.isHidden == false {
++            return
++        }
++        if videoNode != nil || self.mirrorVideoView != nil {
++            self.scheduleAnimatedVideoOutputUpdate()
++        }
++    }
 +
-+        if self.secondaryVideoDisposable == nil {
-+            let timing = self.beginPerformanceSpan(.attach)
-+            defer { self.endPerformanceSpan(.attach, timing) }
-+            self.secondaryVideoDisposable =
-+                videoNode.registerSecondaryVideoLayer(
-+                    self.mirrorVideoView.videoLayer
-+                )
++    private func scheduleAnimatedVideoOutputUpdate() {
++        guard !self.videoOutputUpdatePending else { return }
++        self.videoOutputUpdatePending = true
++        // Source and layout callbacks can arrive before the native avatar pager finishes binding.
++        DispatchQueue.main.async { [weak self] in
++            guard let self else { return }
++            self.videoOutputUpdatePending = false
++            self.updateAnimatedVideoOutput()
++        }
++    }
++
++    private func updateAnimatedVideoOutput() {
++        self.settingsPlaybackSession?.updateSource(self.lastAvatarVideoNode)
++        guard self.isSceneActive, self.window != nil, self.desiredVideoIdentity != nil, let videoNode = self.lastAvatarVideoNode else {
++            self.detachAnimatedVideoOutput()
++            return
++        }
++        if self.attachedAvatarVideoNode === videoNode, let mirrorVideoView = self.mirrorVideoView {
++            mirrorVideoView.isHidden = false
++            return
 +        }
 +
-+        self.mirrorVideoView.isHidden =
-+            self.secondaryVideoDisposable == nil
++        self.detachAnimatedVideoOutput()
++        // A removed layer may still be associated with the previous synchronizer.
++        let mirrorVideoView = GhostBaseProfileMirrorVideoView(frame: self.bounds)
++        self.insertSubview(mirrorVideoView, belowSubview: self.blurView)
++        self.mirrorVideoView = mirrorVideoView
++        self.attachedAvatarVideoNode = videoNode
++        self.performanceProbe.outputIdentity = String(describing: ObjectIdentifier(mirrorVideoView.videoLayer))
++        let timing = self.beginPerformanceSpan(.attach)
++        self.secondaryVideoDisposable = videoNode.registerSecondaryVideoLayer(mirrorVideoView.videoLayer)
++        self.endPerformanceSpan(.attach, timing)
++        mirrorVideoView.isHidden = self.secondaryVideoDisposable == nil
++    }
++
++    private func detachAnimatedVideoOutput() {
++        self.mirrorVideoView?.removeFromSuperview()
++        self.mirrorVideoView = nil
++        self.attachedAvatarVideoNode = nil
++        let disposable = self.secondaryVideoDisposable
++        self.secondaryVideoDisposable = nil
++        disposable?.dispose()
 +    }
 +
 +    private func apply(
@@ -67066,7 +67097,7 @@ index 7dcf0dc..6c995ca 100644
      for section in InfoSection.allCases {
          if let sectionItems = items[section], !sectionItems.isEmpty {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-index 939eafa..ba55102 100644
+index 939eafa..6d4453c 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 @@ -156,6 +156,8 @@ enum PeerInfoMemberAction {
@@ -67369,18 +67400,21 @@ index 939eafa..ba55102 100644
                  let source: Signal<PremiumSource, NoError>
                  if let peerStatus = peerStatus {
                      source = emojiStatusFileAndPack
-@@ -2581,6 +2758,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2580,7 +2757,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+         }
          
          self.headerNode.avatarListNode.listContainerNode.currentIndexUpdated = { [weak self] in
-             self?.updateNavigation(transition: .immediate, additive: true, animateHeader: true)
-+            // The native pager creates and binds its page nodes after notifying the index.
+-            self?.updateNavigation(transition: .immediate, additive: true, animateHeader: true)
++            // The pager binds its selected item after notifying the index change.
 +            DispatchQueue.main.async { [weak self] in
-+                self?.updateJerkgramProfileBackground()
++                guard let self, self.headerNode.isAvatarExpanded, !self.isLentToExpansion else { return }
++                self.updateNavigation(transition: .immediate, additive: true, animateHeader: true)
++                self.updateJerkgramProfileBackground()
 +            }
          }
          
          let reactionSourceMessage: Signal<EngineMessage?, NoError>
-@@ -2590,9 +2771,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2590,9 +2772,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              reactionSourceMessage = .single(nil)
          }
  
@@ -67407,7 +67441,7 @@ index 939eafa..ba55102 100644
              self.forceIsContactPromise.get(),
              reactionSourceMessage
          ).startStrict(next: { [weak self] data, forceIsContact, reactionSourceMessage in
-@@ -2864,6 +3061,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2864,6 +3062,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
      private var didPreloadShareTheme = false
  
      private func updateData(_ data: PeerInfoScreenData) {
@@ -67416,7 +67450,7 @@ index 939eafa..ba55102 100644
          let previousData = self.data
          if !self.didPreloadShareTheme, let peer = data.peer, peer.id != self.context.account.peerId, let addressName = peer.addressName, !addressName.isEmpty {
              self.didPreloadShareTheme = true
-@@ -2881,6 +3080,24 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2881,6 +3081,24 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              }
          }
          self.data = data
@@ -67441,7 +67475,7 @@ index 939eafa..ba55102 100644
          if previousData?.members?.membersContext !== data.members?.membersContext {
              if let peer = data.peer, let _ = data.members {
                  self.groupMembersSearchContext = GroupMembersSearchContext(context: self.context, peerId: peer.id)
-@@ -3020,7 +3237,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -3020,7 +3238,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              }
          }
          
@@ -67450,7 +67484,7 @@ index 939eafa..ba55102 100644
      }
      
      func scrollToTop() {
-@@ -3237,6 +3454,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -3237,6 +3455,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      playlistLocation: playlistLocation,
                      parentNavigationController: self.controller?.navigationController as? NavigationController
                  )
@@ -67458,7 +67492,7 @@ index 939eafa..ba55102 100644
                  musicController.navigationPresentation = .flatModal
                  self.controller?.push(musicController)
              }
-@@ -4133,7 +4351,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -4133,7 +4352,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              return
          }
          if self.peerId == self.context.account.peerId {
@@ -67467,7 +67501,7 @@ index 939eafa..ba55102 100644
          } else if case .channel = self.data?.peer {
              controller.push(ChannelAppearanceScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, peerId: self.peerId, boostStatus: self.boostStatus))
          }
-@@ -5658,7 +5876,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5658,7 +5877,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
  
      func updatePresentationData(_ presentationData: PresentationData) {
          self.presentationData = presentationData
@@ -67478,7 +67512,7 @@ index 939eafa..ba55102 100644
          self.updateBackgroundColor()
      
          
-@@ -5694,12 +5914,35 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5694,12 +5915,35 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          actions.forEach { $0() }
      }
  
@@ -67514,7 +67548,7 @@ index 939eafa..ba55102 100644
          
          self.headerNode.customNavigationContentNode = self.paneContainerNode.currentPane?.node.navigationContentNode
          
-@@ -5732,7 +5975,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5732,7 +5976,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              let edgeEffectHeight: CGFloat = layout.intrinsicInsets.bottom
              let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: layout.size.height - edgeEffectHeight), size: CGSize(width: layout.size.width, height: edgeEffectHeight))
              transition.updateFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
@@ -67537,7 +67571,7 @@ index 939eafa..ba55102 100644
          }
          
          let sectionSpacing: CGFloat = 24.0
-@@ -5743,7 +6000,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5743,7 +6001,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          let headerInset = sideInsets.base
          
          let _ = self.updateNavigationButtonSets(layout: layout)
@@ -67548,7 +67582,7 @@ index 939eafa..ba55102 100644
          
          let headerFrame = CGRect(origin: CGPoint(x: 0.0, y: contentHeight), size: CGSize(width: layout.size.width, height: layout.size.height))
          if additive {
-@@ -5757,11 +6017,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5757,11 +6018,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          
          var validRegularSections: [AnyHashable] = []
          if !self.isMediaOnly {
@@ -67563,7 +67597,7 @@ index 939eafa..ba55102 100644
              
              contentHeight += headerHeight
              if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {
-@@ -5779,11 +6041,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5779,11 +6042,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  if let current = self.regularSections[sectionId] {
                      sectionNode = current
                  } else {
@@ -67577,7 +67611,7 @@ index 939eafa..ba55102 100644
                  
                  let fadesIn = wasAdded && transition.isAnimated && (self.isSettings || self.isMyProfile || sectionId == AnyHashable(InfoSection.agentProviders)) && !self.state.isEditing
                  if fadesIn {
-@@ -5797,7 +6060,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5797,7 +6061,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                          contentHeight -= 16.0
                      }
                  }
@@ -67587,7 +67621,7 @@ index 939eafa..ba55102 100644
                  let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                  if fadesIn {
                      sectionNode.frame = sectionFrame
-@@ -5810,11 +6074,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5810,11 +6075,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  if !fadesIn {
                      transition.updateAlpha(node: sectionNode, alpha: self.state.isEditing ? 0.0 : self.underHeaderContentsAlpha)
                  }
@@ -67601,7 +67635,7 @@ index 939eafa..ba55102 100644
              var removeRegularSections: [AnyHashable] = []
              for (sectionId, _) in self.regularSections {
                  if !validRegularSections.contains(sectionId) {
-@@ -5837,8 +6103,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5837,8 +6104,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  }
              }
              
@@ -67612,7 +67646,7 @@ index 939eafa..ba55102 100644
  
              for (sectionId, sectionItems) in editItems {
                  var insets = UIEdgeInsets()
-@@ -5853,13 +6120,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5853,13 +6121,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      sectionNode = current
                  } else {
                      wasAdded = true
@@ -67629,7 +67663,7 @@ index 939eafa..ba55102 100644
                  let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                  
                  if wasAdded {
-@@ -5873,11 +6141,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5873,11 +6142,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      }
                      transition.updateAlpha(node: sectionNode, alpha: self.state.isEditing ? 1.0 : 0.0)
                  }
@@ -67643,7 +67677,7 @@ index 939eafa..ba55102 100644
              var removeEditingSections: [AnyHashable] = []
              for (sectionId, _) in self.editingSections {
                  if !validEditingSections.contains(sectionId) {
-@@ -5889,8 +6159,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5889,8 +6160,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      sectionNode.removeFromSupernode()
                  }
              }
@@ -67656,7 +67690,7 @@ index 939eafa..ba55102 100644
          let paneContainerSize = CGSize(width: layout.size.width, height: layout.size.height - navigationHeight)
          var restoreContentOffset: CGPoint?
          if additive {
-@@ -5949,11 +6223,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5949,11 +6224,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                              }).map({ $0._asMessage() })), shareAsLink: false)
                          }
                      })
@@ -67670,7 +67704,7 @@ index 939eafa..ba55102 100644
                  }, reportMessages: { [weak self] in
                      guard let strongSelf = self, let messageIds = strongSelf.state.selectedMessageIds, !messageIds.isEmpty else {
                          return
-@@ -6108,6 +6382,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6108,6 +6383,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
      }
      
      private func updateBackgroundColor() {
@@ -67681,7 +67715,7 @@ index 939eafa..ba55102 100644
          let color: UIColor
          if self.paneContainerNode.currentPaneKey == .gifts {
              color = self.presentationData.theme.list.blocksBackgroundColor
-@@ -6121,12 +6399,22 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6121,12 +6400,22 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          self.backgroundColor = color
      }
          
@@ -67704,7 +67738,7 @@ index 939eafa..ba55102 100644
          let offsetY = self.scrollNode.view.contentOffset.y
          
          if self.isSettings, !(self.controller?.movingInHierarchy == true) {
-@@ -6162,7 +6450,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6162,7 +6451,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  let sideInsets = peerInfoSideInsets(layout: layout)
                  let headerInset = sideInsets.base
  
@@ -67714,7 +67748,7 @@ index 939eafa..ba55102 100644
              }
              
              let paneAreaExpansionDistance: CGFloat = 32.0
-@@ -6198,10 +6488,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6198,10 +6489,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              // iPhone Duo: the panes and tabs stay out of the side strip; the container stays full width.
              let paneSideInsets = peerInfoSideInsets(layout: layout)
              self.paneContainerNode.stripInsets = (paneSideInsets.stripLeft, paneSideInsets.stripRight)
@@ -67727,7 +67761,7 @@ index 939eafa..ba55102 100644
            
              // iPhone Duo unfolded portrait: the search field ends left of the status island.
              let navigationButtonsWidth = layout.size.width - layout.safeInsets.left - layout.safeInsets.right - layout.navigationBarTrailingButtonsInset
-@@ -6617,6 +6909,8 @@ public enum PeerInfoSwitchToGiftsTarget {
+@@ -6617,6 +6910,8 @@ public enum PeerInfoSwitchToGiftsTarget {
  }
  
  public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortcutResponder {
@@ -67736,7 +67770,7 @@ index 939eafa..ba55102 100644
      let context: AccountContext
      let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?
      public let peerId: EnginePeer.Id
-@@ -6796,8 +7090,15 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -6796,8 +7091,15 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
          ))
          
          self._hasGlassStyle = true
@@ -67754,7 +67788,7 @@ index 939eafa..ba55102 100644
          if isSettings || isMyProfile {
              let activeSessionsContextAndCountSignal = deferred { () -> Signal<(ActiveSessionsContext, Int, WebSessionsContext)?, NoError> in
                  let activeSessionsContext = context.engine.privacy.activeSessions()
-@@ -7069,6 +7370,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7069,6 +7371,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                  
                  if previousTheme !== presentationData.theme || previousStrings !== presentationData.strings {
                      strongSelf.controllerNode.updatePresentationData(strongSelf.presentationData)
@@ -67764,7 +67798,7 @@ index 939eafa..ba55102 100644
                      
                      if strongSelf.navigationItem.backBarButtonItem != nil {
                          strongSelf.navigationItem.backBarButtonItem = UIBarButtonItem(title: strongSelf.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
-@@ -7211,8 +7515,20 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7211,8 +7516,20 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
          super.present(controller, in: context, with: arguments, blockInteraction: blockInteraction, completion: completion)
      }
      
@@ -67785,7 +67819,7 @@ index 939eafa..ba55102 100644
          
          if self.resetsHeaderExpansionOnDisappear {
              self.resetsHeaderExpansionOnDisappear = false
-@@ -7224,6 +7540,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7224,6 +7541,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
      
      override public func viewWillDisappear(_ animated: Bool) {
          super.viewWillDisappear(animated)
@@ -67793,7 +67827,7 @@ index 939eafa..ba55102 100644
  
          self.controllerNode.logoutConfirmationDisposable.set(nil)
          
-@@ -7304,6 +7621,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7304,6 +7622,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
      
      override public func viewDidAppear(_ animated: Bool) {
          super.viewDidAppear(animated)
@@ -67801,7 +67835,7 @@ index 939eafa..ba55102 100644
          
          DispatchQueue.main.async { [weak self] in
              self?.didAppear = true
-@@ -7543,6 +7861,214 @@ func getUserPeer(engine: TelegramEngine, peerId: EnginePeer.Id) -> Signal<Engine
+@@ -7543,6 +7862,214 @@ func getUserPeer(engine: TelegramEngine, peerId: EnginePeer.Id) -> Signal<Engine
      }
  }
  
@@ -69204,7 +69238,7 @@ index dc1114d..2d8dc99 100644
          view.update(inputs: ProfileHeaderPatternView.Inputs(
              center: collapse.avatarCenter,
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
-index beaf876..9ef623a 100644
+index beaf876..db2da9f 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
 @@ -9,6 +9,8 @@ import ComponentFlow
@@ -69237,7 +69271,7 @@ index beaf876..9ef623a 100644
      /// The gifts' recognizer's target (`wireGifts(on:)`): a recognizer holds its target weakly.
      var giftsGestureTarget: AnyObject?
      var giftOrbitsVisible = true
-@@ -218,7 +227,75 @@ final class ProfilePageCore {
+@@ -218,7 +227,74 @@ final class ProfilePageCore {
          self.motionDriver = ProfileMotionDriver(motion: self.motion)
      }
  
@@ -69285,7 +69319,6 @@ index beaf876..9ef623a 100644
 +        let compactOwner = !self.isPhotoExpanded && list?.currentIndex == 0 ? page : nil
 +        if self.jerkgramCompactAvatarOwner !== compactOwner {
 +            self.jerkgramCompactAvatarOwner = compactOwner
-+            self.headerView.updateAvatarVideoSource(nil)
 +            self.jerkgramCompactAvatarSubscription.set(compactOwner.flatMap { owner in
 +                return (owner.jerkgramBackdropVideo |> deliverOnMainQueue).start(next: { [weak self, weak owner] source in
 +                    guard let self, let owner, self.jerkgramCompactAvatarOwner === owner else { return }
@@ -69313,7 +69346,7 @@ index beaf876..9ef623a 100644
          self.storyListDisposable?.dispose()
      }
  
-@@ -262,6 +339,9 @@ final class ProfilePageCore {
+@@ -262,6 +338,9 @@ final class ProfilePageCore {
          }
          self.photoView.onListChanged = { [weak self] in
              self?.updateAvatarHasMenu()
@@ -69324,7 +69357,7 @@ index beaf876..9ef623a 100644
          self.headerView.onAvatarLongPress = { [weak self] sourceView, gesture in
              guard let self, self.snapshot?.isMediaOnly != true else {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
-index 9981ee4..c1e3b75 100644
+index 9981ee4..7b6d1f6 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
 @@ -1,4 +1,6 @@
@@ -69346,7 +69379,7 @@ index 9981ee4..c1e3b75 100644
  final class ProfileHeaderView: UIView {
      struct Colors: Equatable {
          var name: UIColor
-@@ -48,6 +55,41 @@ final class ProfileHeaderView: UIView {
+@@ -48,6 +55,37 @@ final class ProfileHeaderView: UIView {
      /// The avatar as the chat's expansion lends it: framed to the circle on screen, the 120 pt avatar inside scaled to
      /// it (slice 2a's suction), so its bounds are always its on-screen size.
      let avatarContainer = ContextControllerSourceView()
@@ -69362,27 +69395,23 @@ index 9981ee4..c1e3b75 100644
 +        guard self.avatarVideoSource !== source
 +            || (source != nil && self.avatarVideoView == nil)
 +            || (source == nil && self.avatarVideoView != nil) else { return }
++        self.avatarVideoView?.removeFromSuperview()
++        self.avatarVideoView = nil
 +        self.avatarVideoOutput?.dispose()
 +        self.avatarVideoOutput = nil
 +        self.avatarVideoSource = source
 +        if let source, let avatarView = self.avatar.view {
-+            let videoView = self.avatarVideoView ?? ProfileAvatarVideoView(frame: avatarView.bounds)
-+            videoView.videoLayer.flushAndRemoveImage()
++            // Renderer removal can finish after a different source starts attaching.
++            let videoView = ProfileAvatarVideoView(frame: avatarView.bounds)
 +            videoView.videoLayer.videoGravity = .resizeAspectFill
 +            videoView.isUserInteractionEnabled = false
 +            videoView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 +            videoView.clipsToBounds = true
 +            videoView.frame = avatarView.bounds
 +            videoView.layer.cornerRadius = min(videoView.bounds.width, videoView.bounds.height) / 2.0
-+            if videoView.superview !== avatarView {
-+                avatarView.addSubview(videoView)
-+            }
++            avatarView.addSubview(videoView)
 +            self.avatarVideoView = videoView
 +            self.avatarVideoOutput = source.registerSecondaryVideoLayer(videoView.videoLayer)
-+        } else {
-+            self.avatarVideoView?.videoLayer.flushAndRemoveImage()
-+            self.avatarVideoView?.removeFromSuperview()
-+            self.avatarVideoView = nil
 +        }
 +    }
      /// The avatar's beat (slice 8c, `Club.swift:75-104`): a scale about its centre over everything inside it (the photo,
