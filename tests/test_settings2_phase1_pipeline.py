@@ -8,6 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tools/jg-build")]
 import settings2_phase1 as phase1
+from package_jg13 import release_metadata
 from profile_report import summarize
 from check_version import check
 import json
@@ -35,6 +36,18 @@ class Settings2PipelineTests(unittest.TestCase):
         self.assertIn("--//Telegram:disableExtensions=false", flags)
         self.assertIn("--//Telegram:embedWatchApp=false", flags)
         self.assertIn("--features=disable_legacy_signing", flags)
+
+    def test_stable_build_200_identity_is_packaging_metadata(self):
+        config = phase1.configuration()
+        self.assertEqual(config["build_number"], 200)
+        self.assertEqual(config["release_type"], "Stable")
+        self.assertEqual(config["product_version"], "1.3.0")
+        self.assertEqual(config["bundle_short_version"], "13.5")
+        self.assertEqual(config["artifact_suffix"], "")
+        self.assertEqual(release_metadata(config), {
+            "JerkgramProductDisplayVersion": "1.3.0", "JerkgramProductTechnicalVersion": "1.3.0"})
+        self.assertIn("--define=buildNumber=200", phase1.release_flags())
+        self.assertFalse(any("1.3.0" in flag for flag in phase1.release_flags()))
 
     def test_cquery_preserves_swift_source_path_spaces(self):
         path = "//submodules/SettingsUI:Sources/Privacy and Security/PrivacyIntroController.swift"

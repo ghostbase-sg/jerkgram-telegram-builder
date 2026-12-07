@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "8a2327fbaf099ba4cb5777ac163249fbdfed4a4707397c86192d23ebdb28500c",
+  "patch_sha256": "18ee28c0b01e3da40b6dcff641762c96d8154a57906194041f92973a19d72f46",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -565,7 +565,7 @@
     },
     "submodules/Display/Source/Navigation/NavigationContainer.swift": {
       "before_sha256": "ae205d23b09195b42b8f524ef820a66c33658559f22d75eed0d2bfdaace393a3",
-      "after_sha256": "7912a5f3e753a74204fe56fdf70a3681905692ecde864ef0a2b022b194d9145e",
+      "after_sha256": "62e7f616756018eccbad45fa270e211472ffc987c0843762dead58ee850fc577",
       "upstream_blob": "c5c693a5ed344d414f318dc328053366ed2ed961"
     },
     "submodules/Display/Source/Navigation/NavigationController.swift": {
@@ -585,7 +585,7 @@
     },
     "submodules/Display/Tests/NavigationTransitionSteeringTests.swift": {
       "before_sha256": "d97d1b86be41d19ef20f5a4b39e665069747460b501fa6d6705eac75a0933174",
-      "after_sha256": "ce10d2ed7654c05030e961a97f7c0846f47f54437071517b62d987378a46940d",
+      "after_sha256": "221446d1e513973f41113b819c62ec883587d32c84179b769938a9bde64b8503",
       "upstream_blob": "676dd4b26ea31065461bd6ea9a5723980db39e6f"
     },
     "submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift": {
@@ -1545,7 +1545,7 @@
     },
     "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift": {
       "before_sha256": "0b65cfad66e7d670ccb46c7f00caa908435296b55871d6f4f854b43dfe0397be",
-      "after_sha256": "8253c1beb737c5bccbd88151fc819161f88d34f0a892d3e4b51aad36ae770ce4",
+      "after_sha256": "ec72d8ccec63c4244f0f33a7a525b8a15cef5905f242eec5537133796222bec0",
       "upstream_blob": "22e73b77c090cb7be5d80cd8308ab6849fc151a7"
     },
     "submodules/TelegramUI/Components/Chat/EditableTokenListNode/Sources/EditableTokenListNode.swift": {
@@ -1617,6 +1617,11 @@
       "before_sha256": "ea71022218d37aa5c17ab1723feb79b7c4898f0c6a4f09c859cf8eae7a1dafa2",
       "after_sha256": "477d44a4fb5ef6d27536b4727d3865ca1498dba0f564a3b29209bf6b4d09c927",
       "upstream_blob": "83e77f03f0b4d67bffba8616272d4a408fe1af63"
+    },
+    "submodules/TelegramUI/Components/PeerInfo/MessagePriceItem/Sources/MessagePriceItem.swift": {
+      "before_sha256": "3a841f55e2fc4f895802a435673ac725101d572510c1382611c8acd79c08f26d",
+      "after_sha256": "e71825ead0d4c67280c33c930fbcaf91a2009508ca0456e18fbee0ea800fe0f5",
+      "upstream_blob": "6525c6aa9ea648b74ff28f81cb7d2542e13deb50"
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift": {
       "before_sha256": "bcd19fe857edb600e08fba981ff5f9f1bc40a6fa52960d9336ac68cea283ef5e",
@@ -2115,7 +2120,7 @@
     },
     "submodules/TelegramUI/Sources/ChatController.swift": {
       "before_sha256": "bee4d7e1a9c439c32c213df31501932a22aa396e611b563adfd315ea30fb06a4",
-      "after_sha256": "9dbb9098e07da9bb56f0010357e617e519ec3a8b1d09cc21202a7f69b6e1d3fe",
+      "after_sha256": "581431374eb76b89543f9683ef3524e4ce101fa7b37d8a4668a6946c0f38b30b",
       "upstream_blob": "51ea8df48173b5d055124954a6daafd2b450f026"
     },
     "submodules/TelegramUI/Sources/ChatControllerContentData.swift": {
@@ -2130,7 +2135,7 @@
     },
     "submodules/TelegramUI/Sources/ChatControllerNode.swift": {
       "before_sha256": "cd3576c721b73cd96e09a69f3d3c33dd93d04230b47bd20f8d42e0ac87a4882c",
-      "after_sha256": "7c98ed660e7ece443feded1839b49e99ac319ec7cbd15f5dc9df56097e0d5882",
+      "after_sha256": "848963fbc3f2fd18eb90008ffbf7bb19b5aa646fb585d3760e0a8a4a7af38b83",
       "upstream_blob": "ea9b3ab668867a02f2bade8296db21b88cdae45c"
     },
     "submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift": {
@@ -2250,7 +2255,7 @@
     },
     "submodules/TelegramUI/Sources/OverlayAudioPlayerControllerNode.swift": {
       "before_sha256": "890a4de7ac3f089462dd339d606c080c3bc69d325c9203d141ae69b4aff27330",
-      "after_sha256": "b6775f6e0644b6874c70324fbb48902a6559a073186d06531966c6802d9690cb",
+      "after_sha256": "f88a30609ce2faf7b349101fb4c468279e3a6229d50a6533033da1d6bfc47e37",
       "upstream_blob": "14821932aafbc7539380329e7278b9079f080e99"
     },
     "submodules/TelegramUI/Sources/OverlayAudioPlayerControlsNode.swift": {

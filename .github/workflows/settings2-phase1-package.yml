@@ -17,9 +17,6 @@ on:
       raw-name:
         type: string
         required: true
-      beta:
-        type: string
-        required: false
       storage-probe:
         type: boolean
         default: false
@@ -45,9 +42,6 @@ on:
       raw-name:
         type: string
         required: true
-      beta:
-        type: string
-        required: false
 permissions:
   contents: read
   actions: read
@@ -76,11 +70,15 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
           gh api "$repo" | jq -e --arg sha "$SOURCE_SHA" --arg workflow "$SOURCE_WORKFLOW" '
             .head_sha == $sha and .head_branch == (if $workflow == ".github/workflows/settings2-phase1.yml"
-              then "infra/settings2-build199-product" else "infra/settings2-phase1-pilot" end)
+              then "infra/settings2-build200-product" else "infra/settings2-phase1-pilot" end)
             and (.path | split("@")[0]) == $workflow
             and (.event == "push" or .event == "workflow_dispatch")'
-          gh api "$repo/attempts/$SOURCE_ATTEMPT/jobs" | jq -e '
-            any(.jobs[]; .name == "compile" and .conclusion == "success")'
+          gh api "$repo/attempts/$SOURCE_ATTEMPT/jobs" | jq -e --arg workflow "$SOURCE_WORKFLOW" '
+            any(.jobs[]; .name == "compile" and .conclusion == "success")
+            and (if $workflow == ".github/workflows/settings2-phase1.yml" then
+              any(.jobs[]; .name == "display-tests" and .conclusion == "success")
+              and any(.jobs[]; .name == "baseline-receipt" and .conclusion == "success")
+            else true end)'
           if [[ -n "$CHECKOUT_SHA" ]]; then
             [[ "$CHECKOUT_SHA" =~ ^[a-f0-9]{40}$ ]]
             gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA" | jq -e --arg checkout "$CHECKOUT_SHA" '
@@ -111,14 +109,13 @@ jobs:
           SOURCE_RUN: ${{ inputs.source-run }}
           SOURCE_ATTEMPT: ${{ inputs.source-attempt }}
           SOURCE_SHA: ${{ inputs.source-sha }}
-          JG_SETTINGS2_PACKAGE_BETA: ${{ inputs.beta }}
           JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
           JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
         run: |
           python3 -B tools/jg-build/build.py repack raw --repository "$GITHUB_REPOSITORY" \
             --source-sha "$SOURCE_SHA" --run-id "$SOURCE_RUN" --run-attempt "$SOURCE_ATTEMPT" \
             --variant settings2-135 -- python3 scripts/package_settings2.py --packaged-api
-      - name: Verify the Build 199 IPA archive and executable bundle versions
+      - name: Verify the Build 200 IPA archive and executable bundle versions
         if: ${{ !inputs.storage-probe }}
         run: |
           python3 -B - <<'PY'
@@ -127,7 +124,7 @@ jobs:
           import plistlib
           import zipfile
 
-          ipa, = Path("artifacts").glob("*-Build199-TEST.ipa")
+          ipa, = Path("artifacts").glob("Jerkgram-1.3.0-Build200.ipa")
           bundles = Counter()
           with zipfile.ZipFile(ipa) as archive:
               if archive.testzip() is not None:
@@ -139,18 +136,23 @@ jobs:
                   kind = plist.get("CFBundlePackageType")
                   if kind not in {"APPL", "XPC!", "FMWK"}:
                       continue
-                  if plist.get("CFBundleVersion") != "199" or plist.get("CFBundleShortVersionString") != "13.5":
+                  if plist.get("CFBundleVersion") != "200" or plist.get("CFBundleShortVersionString") != "13.5":
                       raise SystemExit(f"Incorrect executable bundle identity: {name}")
+                  if kind == "APPL" and (plist.get("JerkgramProductDisplayVersion") != "1.3.0"
+                          or plist.get("JerkgramProductTechnicalVersion") != "1.3.0"):
+                      raise SystemExit("Packaged product identity is not Stable 1.3.0")
                   bundles[kind] += 1
           if bundles != {"APPL": 1, "XPC!": 6, "FMWK": 6}:
               raise SystemExit(f"Incorrect executable bundle topology: {bundles}")
-          print("Build 199 IPA ZIP and all 13 executable bundle versions verified")
+          print("Build 200 IPA ZIP and all 13 executable bundle versions verified")
           PY
       - name: Upload verified IPA
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: settings2-phase1-verified-${{ github.run_attempt }}
           path: |
-            artifacts/*-TEST.ipa
-            artifacts/*-TEST.json
+            artifacts/Jerkgram-1.3.0-Build200.ipa
+            artifacts/Jerkgram-1.3.0-Build200.json
+            ${{ inputs.storage-probe && 'artifacts/*-TEST.ipa' || '' }}
+            ${{ inputs.storage-probe && 'artifacts/*-TEST.json' || '' }}
           if-no-files-found: error
