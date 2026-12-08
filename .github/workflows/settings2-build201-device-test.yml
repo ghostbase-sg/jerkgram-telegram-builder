@@ -1,0 +1,20 @@
+name: Build 201 · Package compiled RAW for device testing
+on:
+  push:
+    branches: [infra/settings2-build201-product]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  device-test-package:
+    if: contains(github.event.head_commit.message, '[build201-device-test]')
+    uses: ./.github/workflows/settings2-phase1-package.yml
+    with:
+      source-run: '48061600341'
+      source-attempt: '2'
+      source-sha: '84999ce79f1e2cb5e214c8b48f4c5e79c7243e8d'
+      raw-name: settings2-raw-2
+      device-test-only: true
+    secrets:
+      JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+      JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
