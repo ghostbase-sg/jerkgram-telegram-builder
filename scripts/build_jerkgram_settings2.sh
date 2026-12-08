@@ -6,14 +6,44 @@ export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
 export USE_BAZEL_VERSION=9.2.0
 test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
 product_build=$(python3 -c 'import sys; sys.path.insert(0,"scripts"); from settings2_release import configuration; print(configuration()["build_number"])')
-if [[ "${JG_SETTINGS2_PHASE1:-}" = 1 ]]; then
-  python3 -B scripts/settings2_phase1.py work/swiftgram-src --prepare-public
+stage=${1:-all}
+case "$stage" in
+  all) ;;
+  --preflight-only|--compile-prepared)
+    test "${JG_SETTINGS2_PHASE1:-}" = 1
+    ;;
+  *) echo "Unexpected build stage: $stage" >&2; exit 1 ;;
+esac
+[[ $# -le 1 ]]
+receipt="$PWD/artifacts/phase1/native-preflight.receipt"
+receipt_identity() {
+  git rev-parse HEAD
+  shasum -a 256 patches/settings2-13.5/candidate.patch | awk '{print $1}'
+}
+if [[ "$stage" = --compile-prepared ]]; then
+  # The preceding stage passed on this exact checkout and source projection.
+  # Reverify all owned files before allowing the expensive compile to begin.
+  test -f "$receipt"
+  test "$(cat "$receipt")" = "$(receipt_identity)"
+  python3 -B scripts/settings2_phase1.py work/swiftgram-src --verify-public
 else
-  python3 scripts/materialize_settings2_135.py
+  if [[ "$stage" = --preflight-only ]]; then
+    mkdir -p "$(dirname "$receipt")"
+    rm -f "$receipt"
+  fi
+  if [[ "${JG_SETTINGS2_PHASE1:-}" = 1 ]]; then
+    python3 -B scripts/settings2_phase1.py work/swiftgram-src --prepare-public
+  else
+    python3 scripts/materialize_settings2_135.py
+  fi
+  python3 tests/run_settings2_native.py --source-root "$PWD/work/swiftgram-src"
+  python3 tests/settings2_archive_native/check_bounded_zip.py --source-root "$PWD/work/swiftgram-src"
+  python3 tests/settings2_archive_native/check_profile_archive.py --source-root "$PWD/work/swiftgram-src"
+  if [[ "$stage" = --preflight-only ]]; then
+    receipt_identity > "$receipt"
+    exit 0
+  fi
 fi
-python3 tests/run_settings2_native.py --source-root "$PWD/work/swiftgram-src"
-python3 tests/settings2_archive_native/check_bounded_zip.py --source-root "$PWD/work/swiftgram-src"
-python3 tests/settings2_archive_native/check_profile_archive.py --source-root "$PWD/work/swiftgram-src"
 cd work/swiftgram-src
 git submodule sync --recursive
 git submodule update --init --recursive --depth 1

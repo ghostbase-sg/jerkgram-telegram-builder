@@ -117,7 +117,16 @@ def run(source):
         policy = retention.split('public enum JerkgramHistoryDuration', 1)[1].split('public final class JerkgramRetentionStore', 1)[0]
         planner = '/// Actual retained-file limits.' + retention.split('/// Actual retained-file limits.', 1)[1]
         prune = 'private func ghostBasePruneEmptyDeletedMediaDirectories' + enqueue.split('private func ghostBasePruneEmptyDeletedMediaDirectories', 1)[1].split('private enum GhostBaseDeletedMediaCache', 1)[0]
-        code = (ROOT / 'tests/settings2_native_cleanup/main.swift').read_text().replace('// PRODUCTION_BOUNDARY', boundary).replace('// PRODUCTION_PRUNE', prune.replace('Darwin.rmdir', 'rmdir'))
+        # Use the actual production root too: Foundation distinguishes file
+        # and directory URL representations on Darwin. A hand-written root
+        # double can invalidate otherwise safe owner-path checks.
+        cache = enqueue.split('private enum GhostBaseDeletedMediaCache {', 1)[1]
+        root_signature = '    static func root(mediaBox: MediaBox) -> URL {'
+        assert cache.count(root_signature) == 1
+        root = root_signature + cache.split(root_signature, 1)[1].split('    private static func safe(', 1)[0]
+        code = (ROOT / 'tests/settings2_native_cleanup/main.swift').read_text()
+        assert code.count('// PRODUCTION_ROOT') == 1
+        code = code.replace('// PRODUCTION_ROOT', root).replace('// PRODUCTION_BOUNDARY', boundary).replace('// PRODUCTION_PRUNE', prune.replace('Darwin.rmdir', 'rmdir'))
         folder = directory / 'native-media'; folder.mkdir()
         main = folder / 'main.swift'
         main.write_text('import Foundation\npublic enum JerkgramHistoryDuration' + policy + '\n' + planner + '\n' + code)

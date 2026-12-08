@@ -49,6 +49,15 @@ class Settings2PipelineTests(unittest.TestCase):
         self.assertIn("--define=buildNumber=201", phase1.release_flags())
         self.assertFalse(any("1.3.0" in flag for flag in phase1.release_flags()))
 
+    def test_native_preflight_precedes_cache_and_requires_exact_receipt(self):
+        workflow = (ROOT / ".github/workflows/settings2-phase1.yml").read_text()
+        self.assertLess(workflow.index("--preflight-only"), workflow.index("Restore and verify the full AC/CAS from Build 200"))
+        self.assertLess(workflow.index("Restore and verify the full AC/CAS from Build 200"), workflow.index("--compile-prepared"))
+        runner = (ROOT / "scripts/build_jerkgram_settings2.sh").read_text()
+        self.assertIn('test "$(cat "$receipt")" = "$(receipt_identity)"', runner)
+        self.assertIn("--verify-public", runner)
+        self.assertLess(runner.index("check_profile_archive.py"), runner.index('receipt_identity > "$receipt"'))
+
     def test_cquery_preserves_swift_source_path_spaces(self):
         path = "//submodules/SettingsUI:Sources/Privacy and Security/PrivacyIntroController.swift"
         self.assertEqual(phase1.configured_labels(path + " (null)\n@@//Telegram:Telegram (6f11bcd)\n"),
