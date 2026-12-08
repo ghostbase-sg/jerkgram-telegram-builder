@@ -11,6 +11,17 @@ private func check(_ condition: @autoclosure () -> Bool, _ message: @autoclosure
         exit(EXIT_FAILURE)
     }
 }
+// The same existing file may be reported by Foundation via /var or
+// /private/var on macOS. Compare resolved filesystem names while the file
+// still exists; lexical URL standardization does not establish identity.
+private func filesystemPath(_ url: URL) -> String {
+    guard let resolved = url.path.withCString({ realpath($0, nil) }) else {
+        FileHandle.standardError.write(Data("FAIL native-media-queue: realpath failed for \(url.path)\n".utf8))
+        exit(EXIT_FAILURE)
+    }
+    defer { free(resolved) }
+    return String(cString: resolved)
+}
 // UI/account doubles provide only the production boundary's required account identity/path.
 struct PeerId { let value: Int64; func toInt64() -> Int64 { value } }
 struct MediaBox { let basePath: String }
@@ -41,7 +52,7 @@ private enum Cache {
     static var protectionRequests: Set<String> = []
     static func protectRetained(_ url: URL) throws {
         check(DispatchQueue.getSpecific(key: queueKey) == true)
-        protectionRequests.insert(url.path)
+        protectionRequests.insert(filesystemPath(url))
     }
     // PRODUCTION_BOUNDARY
     static func cleanupWithInjectedFailure(account: Account, configuration: JerkgramRetentionConfiguration, error: JerkgramCoreError, onAttempt: () -> Void) throws -> Int {
@@ -52,9 +63,8 @@ private enum Cache {
         }
     }
 }
-// Darwin's temporary directory may have a /var -> /private/var alias.
-// All fixture URLs use the same real directory so protection-request path
-// comparisons and enumerated-parent comparisons do not depend on the OS spelling.
+// Preserve an ordinary temporary directory. The protection assertions use
+// filesystemPath, since even resolvingSymlinksInPath may retain Darwin aliases.
 let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString, isDirectory: true)
 try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: base) }
@@ -71,6 +81,18 @@ func write(_ folder: String, _ name: String = "a.bin", ageDays: Double = 100) th
 let expired = try write("2_0_1")
 let protected = try write("3_0_1")
 let unknown = try write("unknown")
+// Record expected identities *before* cleanup may unlink/prune them.
+let expiredIdentity = filesystemPath(expired)
+let protectedIdentity = filesystemPath(protected)
+let unknownIdentity = filesystemPath(unknown)
+// Exercise two different path spellings of the same retained file on every
+// platform, not just hosts with /var -> /private/var.
+let alias = base.appendingPathComponent("alias-root")
+try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
+let aliasedProtected = alias.appendingPathComponent("3_0_1").appendingPathComponent("a.bin")
+check(aliasedProtected.path != protected.path)
+check(filesystemPath(aliasedProtected) == protectedIdentity, "parent alias changed file identity")
+try FileManager.default.removeItem(at: alias)
 let foreign = JerkgramRetentionConfiguration(accountPeerId: 99, accountPolicy: JerkgramRetentionPolicy(historyDuration: .disabled, mediaByteLimit: .disabled))
 do { _ = try Cache.cleanupManually(account: account, configuration: foreign); fatalError("foreign config accepted") } catch {}
 check(FileManager.default.fileExists(atPath: expired.path))
@@ -80,9 +102,9 @@ check(removed0 == 1, "first cleanup should remove exactly one file; found \(remo
 check(!FileManager.default.fileExists(atPath: expired.path))
 check(FileManager.default.fileExists(atPath: protected.path))
 check(FileManager.default.fileExists(atPath: unknown.path))
-check(Cache.protectionRequests.contains(expired.path), "expired file protection request missing: \(expired.path); actual=\(Cache.protectionRequests.sorted())")
-check(Cache.protectionRequests.contains(protected.path), "retained file protection request missing: \(protected.path); actual=\(Cache.protectionRequests.sorted())")
-check(!Cache.protectionRequests.contains(unknown.path), "unknown owner must not be attributed to this policy")
+check(Cache.protectionRequests.contains(expiredIdentity), "expired file protection request missing: \(expiredIdentity); actual=\(Cache.protectionRequests.sorted())")
+check(Cache.protectionRequests.contains(protectedIdentity), "retained file protection request missing: \(protectedIdentity); actual=\(Cache.protectionRequests.sorted())")
+check(!Cache.protectionRequests.contains(unknownIdentity), "unknown owner must not be attributed to this policy")
 // Manual cleanup must not throttle a second immediately-created eligible file.
 _ = try write("2_0_1")
 let removed1 = try Cache.cleanupManually(account: account, configuration: configuration)
