@@ -334,11 +334,13 @@ do {
     if case let .data(bytes) = store.load() {
         let saved = try! JSONSerialization.jsonObject(with: bytes) as! [String: Any]
         expect((saved["events"] as! [Any]).isEmpty && saved["session"] == nil, "OFF clears durable file events/session")
-        expect(saved["installationId"] as? String == identity, "OFF preserves install receipt")
+        expect(saved["installationId"] == nil, "OFF removes the durable pseudonymous installation identity")
+        expect(saved["evidence"] != nil, "OFF keeps only the non-identifying install receipt boundary")
     } else { preconditionFailure("OFF state must be persisted") }
     let restarted = w.core(storage: store)
     restarted.initialize(enabled: true, evidence: .fresh); restarted.didBecomeActive()
     expect(w.count("install_registered") == 0, "restart after OFF does not register another install")
+    expect(w.persisted["installationId"] as? String != identity && UUID(uuidString: w.persisted["installationId"] as? String ?? "") != nil, "ON creates a fresh pseudonym rather than restoring the revoked identity")
 }
 do {
     let w = World(); var core: JerkgramAnalyticsV3Core? = w.core()
@@ -377,7 +379,8 @@ do {
     try! FileManager.default.moveItem(at: backup, to: directory)
     let reloaded = w.core(storage: storage, markerDefaults: UserDefaults(suiteName: suite)!)
     reloaded.initialize(enabled: true, evidence: .fresh)
-    expect(w.events.isEmpty && w.persisted["installationId"] as? String == originalId, "recovery drops pre-OFF events while preserving receipt")
+    expect(w.events.isEmpty && w.persisted["installationId"] as? String != originalId && UUID(uuidString: w.persisted["installationId"] as? String ?? "") != nil, "recovery drops pre-OFF events and rotates the revoked pseudonym")
+    expect(w.count("install_registered") == 0, "recovery preserves the non-identifying install receipt boundary")
     expect(!defaults.bool(forKey: "revoked"), "marker clears only after clean queue commit")
     reloaded.didBecomeActive(); w.advance(60)
     let body = try! JSONSerialization.jsonObject(with: w.requests[0].data) as! [String: Any]
