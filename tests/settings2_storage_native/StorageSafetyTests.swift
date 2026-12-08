@@ -16,7 +16,7 @@ private final class Store: JerkgramEventStore {
 private func require(_ value: Bool, _ message: String) { precondition(value, message) }
 private func rejected(_ body: () throws -> Void) { do { try body(); fatalError("expected rejection") } catch {} }
 private func event(_ id: String, account: Int64 = 1, path: String? = "shared.bin") -> JerkgramCanonicalEvent {
-    JerkgramCanonicalEvent(accountPeerId: account, chatPeerId: 2, eventId: JerkgramEventId(rawValue: id), sequence: 1, kind: .recoveredMedia, senderPeerId: nil, messageNamespace: nil, messageId: nil, observedAtMs: 0, payload: JerkgramEventPayload(mediaRelativePath: path, mediaByteCount: 4))
+    JerkgramCanonicalEvent(accountPeerId: account, chatPeerId: 2, eventId: JerkgramEventId(rawValue: id), sequence: 1, kind: .recoveredMedia, senderPeerId: nil, messageNamespace: nil, messageId: nil, observedAtMs: 1, payload: JerkgramEventPayload(mediaRelativePath: path, mediaByteCount: 4))
 }
 @main struct StorageSafetyTests {
     static func main() throws {

@@ -122,4 +122,20 @@ let duplicate = policy.retain(accountPeerId: 1000)
 registrations.removeAll()
 expect(policy.shouldSuppress(accountPeerId: 1000, flag: .readMessages), "duplicate account registration pins until last release")
 withExtendedLifetime(duplicate) {}
+// A separate configured account distinguishes cached policy from a live,
+// valid registration. Malformed settings remain visible but not effective.
+let readinessAccount: Int64 = 987
+policy.reload(accountPeerId: readinessAccount)
+expect(!policy.isReady(accountPeerId: readinessAccount), "cache alone is not readiness")
+var readinessRegistration: JerkgramGhostModePolicy.Registration? = policy.retain(accountPeerId: readinessAccount)
+expect(readinessRegistration != nil && policy.isReady(accountPeerId: readinessAccount), "live valid account ready")
+defaults.set("invalid", forKey: "jerkgram.account.987.setting.jerkgram.GhostMode.ReadMessages")
+policy.reload(accountPeerId: readinessAccount)
+expect(!policy.isReady(accountPeerId: readinessAccount), "invalid config explicitly not ready")
+expect(!policy.shouldSuppress(accountPeerId: readinessAccount, flag: .readMessages), "existing behavior unchanged for invalid config")
+defaults.set(true, forKey: "jerkgram.account.987.setting.jerkgram.GhostMode.ReadMessages")
+policy.reload(accountPeerId: readinessAccount)
+expect(policy.isReady(accountPeerId: readinessAccount), "valid repaired policy ready")
+readinessRegistration = nil
+expect(!policy.isReady(accountPeerId: readinessAccount), "released account not ready")
 print("PASS: Settings2 ghost production policy: isolation, master, tri-state, global flags, corruption, cache, concurrency")

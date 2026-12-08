@@ -41,7 +41,7 @@ private func event(_ id: String, sequence: Int64) -> JerkgramCanonicalEvent {
         try JerkgramArchiveTransaction.apply(
             selectedAccountPeerIds: [1], availableAccountPeerIds: [1],
             incomingEvents: [1: [event("imported", sequence: 2)]],
-            incomingSettings: [:], confirmSettingsChanges: false,
+            incomingSettings: [1: JerkgramSettingsSnapshot(accountPeerId: 1)], confirmSettingsChanges: true,
             eventStore: store, settingsStore: gate
         )
         precondition(finished.wait(timeout: .now() + 5) == .success, "append did not resume after commit")

@@ -33,7 +33,11 @@ def run(source):
         execute('analytics-enabled-core', [analytics, main])
 
         observer = (source / 'submodules/TelegramCore/Sources/JerkgramProfileObserver.swift').read_text()
-        archive_method = '    func archivePerform<T>' + observer.split('    func archivePerform<T>', 1)[1].split('    private func persistGap', 1)[0]
+        # The later clearHistory method owns a distinct multi-owner lifecycle.
+        # Extract only the archive queue operation that this fixture exercises.
+        assert observer.count('    func archivePerform<T>') == 1
+        assert observer.count('    func clearHistory(account: Account, completion:') == 1
+        archive_method = '    func archivePerform<T>' + observer.split('    func archivePerform<T>', 1)[1].split('    func clearHistory(account: Account, completion:', 1)[0]
         folder = directory / 'observer-archive'; folder.mkdir()
         main = folder / 'main.swift'
         main.write_text((ROOT / 'tests/settings2_observer_archive_native/main.swift').read_text().replace('    // PRODUCTION_ARCHIVE_PERFORM', archive_method))
@@ -97,7 +101,13 @@ def run(source):
         driver.write_text('@main struct Settings2StorageDriver { static func main() throws {\n' + calls + '\n} }\n')
         execute('storage-regressions', [*sorted((source / 'submodules/JerkgramCore/Sources').glob('*.swift')), *copies, driver])
         flow = (source / 'submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift').read_text()
-        helpers = flow.split('private func jerkgramArchiveFileDigest', 1)[1].split('// This bridge is used only', 1)[0]
+        # The portable native-reference validator depends on Postbox Namespaces
+        # and is compiled by the real app graph, not this Foundation-only fixture.
+        assert flow.count('private func jerkgramArchiveFileDigest') == 1
+        assert flow.count('private func jerkgramValidatePortableMediaEvents') == 1
+        assert flow.count('private func jerkgramArchiveMediaPath') == 1
+        helpers = flow.split('private func jerkgramArchiveFileDigest', 1)[1].split('private func jerkgramValidatePortableMediaEvents', 1)[0]
+        helpers += 'private func jerkgramArchiveMediaPath' + flow.split('private func jerkgramArchiveMediaPath', 1)[1].split('// This bridge is used only', 1)[0]
         safety = directory / 'ArchiveFileSafetyTests.swift'
         safety.write_text('import Foundation\nimport CryptoKit\nprivate func jerkgramArchiveFileDigest' + helpers + (ROOT / 'tests/settings2_archive_native/FileSafetyTests.swift').read_text())
         execute('archive-file-safety', [*sorted((source / 'submodules/JerkgramCore/Sources').glob('*.swift')), safety])

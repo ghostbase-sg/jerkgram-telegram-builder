@@ -8,7 +8,11 @@ struct PeerId { let value: Int64; func toInt64() -> Int64 { value } }
 struct MediaBox { let basePath: String }
 struct Postbox { let mediaBox: MediaBox }
 struct Account { let peerId: PeerId; let postbox: Postbox }
-enum JerkgramCoreError: Error { case accountScopeMismatch(expected: Int64, actual: Int64) }
+enum JerkgramCoreError: Error, Equatable {
+    case accountScopeMismatch(expected: Int64, actual: Int64)
+    case archiveOwnerUnavailable
+    case retentionPolicyChanged
+}
 enum JerkgramRetentionRuntime {
     static var current = JerkgramRetentionConfiguration(accountPeerId: 1)
     static var compatibilityPolicy = JerkgramNativeMediaRetentionPolicy(policy: JerkgramRetentionPolicy())
@@ -26,7 +30,21 @@ private enum Cache {
     static func root(mediaBox: MediaBox) -> URL {
         URL(fileURLWithPath: mediaBox.basePath).appendingPathComponent("ghostbase-deleted-media")
     }
+    // Platform DP/backup APIs are outside this queue/retention fixture.
+    // Record protection requests and require that they stay on the owner queue.
+    static var protectionRequests: Set<String> = []
+    static func protectRetained(_ url: URL) throws {
+        precondition(DispatchQueue.getSpecific(key: queueKey) == true)
+        protectionRequests.insert(url.path)
+    }
     // PRODUCTION_BOUNDARY
+    static func cleanupWithInjectedFailure(account: Account, configuration: JerkgramRetentionConfiguration, error: JerkgramCoreError, onAttempt: () -> Void) throws -> Int {
+        try withExclusiveAccess {
+            try cleanupFiles(mediaBox: account.postbox.mediaBox, configuration: configuration,
+                accountPolicy: JerkgramNativeMediaRetentionPolicy(policy: configuration.accountPolicy),
+                now: Date().timeIntervalSince1970, removeFile: { _ in onAttempt(); throw error })
+        }
+    }
 }
 let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -53,6 +71,9 @@ precondition(removed0 == 1)
 precondition(!FileManager.default.fileExists(atPath: expired.path))
 precondition(FileManager.default.fileExists(atPath: protected.path))
 precondition(FileManager.default.fileExists(atPath: unknown.path))
+precondition(Cache.protectionRequests.contains(expired.path))
+precondition(Cache.protectionRequests.contains(protected.path))
+precondition(!Cache.protectionRequests.contains(unknown.path))
 // Manual cleanup must not throttle a second immediately-created eligible file.
 _ = try write("2_0_1")
 let removed1 = try Cache.cleanupManually(account: account, configuration: configuration)
@@ -61,6 +82,22 @@ configuration.accountPolicy.historyDuration = .forever
 configuration.chatOverrides = [JerkgramChatRetentionOverride(chatPeerId: 3, historyDuration: .days7)]
 let removed2 = try Cache.cleanupManually(account: account, configuration: configuration)
 precondition(removed2 == 1)
+// A fenced native owner/retention change stops the remaining removal loop.
+let fencedA = try write("7_0_1")
+let fencedB = try write("8_0_1")
+let fenceConfig = JerkgramRetentionConfiguration(accountPeerId: 1, accountPolicy: JerkgramRetentionPolicy(historyDuration: .days7, mediaByteLimit: .unlimited))
+for reason: JerkgramCoreError in [.archiveOwnerUnavailable, .retentionPolicyChanged] {
+    var attempts = 0
+    do {
+        _ = try Cache.cleanupWithInjectedFailure(account: account, configuration: fenceConfig, error: reason, onAttempt: { attempts += 1 })
+        fatalError("fenced removal accepted")
+    } catch let error as JerkgramCoreError {
+        precondition(error == reason && attempts == 1)
+    }
+    precondition(FileManager.default.fileExists(atPath: fencedA.path) && FileManager.default.fileExists(atPath: fencedB.path))
+}
+try FileManager.default.removeItem(at: fencedA)
+try FileManager.default.removeItem(at: fencedB)
 let outside = base.appendingPathComponent("outside.bin")
 try Data([9]).write(to: outside)
 let linkedDirectory = root.appendingPathComponent("4_0_1")
