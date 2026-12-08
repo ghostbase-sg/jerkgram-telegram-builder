@@ -73543,7 +73543,7 @@ index 7dcf0dc..6c995ca 100644
      for section in InfoSection.allCases {
          if let sectionItems = items[section], !sectionItems.isEmpty {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-index 939eafa..ba796c7 100644
+index 939eafa..6c5d71d 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 @@ -156,6 +156,8 @@ enum PeerInfoMemberAction {
@@ -73919,7 +73919,7 @@ index 939eafa..ba796c7 100644
 +            }
 +            let oldChannel = previousData?.personalChannel
 +            let currentChannel = data.personalChannel
-+            if firstAdmittedObservation || previousPeer?.id != peer.id || oldChannel?.peer.peer.id != currentChannel?.peer.peer.id || oldChannel?.peer.peer.compactDisplayTitle != currentChannel?.peer.peer.compactDisplayTitle || oldChannel?.peer.peer.addressName != currentChannel?.peer.peer.addressName || oldChannel?.subscriberCount != currentChannel?.subscriberCount || oldChannel?.topMessages.first?.id.id != currentChannel?.topMessages.first?.id.id {
++            if firstAdmittedObservation || previousPeer?.id != peer.id || oldChannel?.peer.peer?.id != currentChannel?.peer.peer?.id || oldChannel?.peer.peer?.compactDisplayTitle != currentChannel?.peer.peer?.compactDisplayTitle || oldChannel?.peer.peer?.addressName != currentChannel?.peer.peer?.addressName || oldChannel?.subscriberCount != currentChannel?.subscriberCount || oldChannel?.topMessages.first?.id.id != currentChannel?.topMessages.first?.id.id {
 +                ghostBaseRecordPersonalChannelObservationV11G(historyToken: historyToken, targetPeerId: peer.id, personalChannel: currentChannel)
 +            }
 +        }

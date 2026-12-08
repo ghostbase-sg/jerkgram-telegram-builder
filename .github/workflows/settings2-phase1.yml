@@ -76,7 +76,7 @@ jobs:
             fi
           fi
           git merge-base --is-ancestor 6bdcf0688637b0bc2c2b1614ef46931ab5ad9487 HEAD
-          jq -e '(.owners | length) == 506 and .patch_sha256 == "ec88fe538746ec99de80c5389e74e09467b978ca93577513e5d8c94ad46fe1b7"' \
+          jq -e '(.owners | length) == 506 and .patch_sha256 == "c736c8ca3b02e444b0565f0e4d2d03ddd0a2804ab0b9431b8f958f30e2ec57fa"' \
             patches/settings2-13.5/manifest.json >/dev/null
           python3 -B tests/test_settings2_phase1_pipeline.py
           python3 -B scripts/settings2_release.py | jq -e '.build_number == 201 and .bundle_short_version == "13.5" and .product_display_version == "1.3.0" and .product_technical_version == "1.3.0" and .release_type == "Stable"'
@@ -88,7 +88,7 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           bash scripts/build_jerkgram_settings2.sh --preflight-only 2>&1 | tee artifacts/settings2-phase1.log
-      - name: Restore and verify the full AC/CAS from Build 200
+      - name: Restore and verify the full AC/CAS from the previous Build 201 attempt
         id: cache_restore
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,22 +98,27 @@ jobs:
           set -euo pipefail
           test "$TOOLCHAIN_NAMESPACE" = settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
           repo="repos/$GITHUB_REPOSITORY/actions"
-          source_run=47911074311
-          source_sha=6bdcf0688637b0bc2c2b1614ef46931ab5ad9487
-          seed_id=16105264054
-          seed_digest=c25dc90ad8cbaa2b875e806dc946e8a0783e4533158db09311b6a5cc6a2eecb0
+          source_run=48045283219
+          source_sha=bd6e4564e6f31fd7bc87d785f25ec2e211375327
+          seed_id=16167673647
+          seed_digest=ac1602d35c26f342493e475b5082745d1a279b4f8f41d4d298960743905416b5
           gh api "$repo/runs/$source_run/attempts/1" | jq -e --arg sha "$source_sha" --arg repository "$GITHUB_REPOSITORY" '
-            .head_sha == $sha and .head_branch == "infra/settings2-build200-product"
+            .head_sha == $sha and .head_branch == "infra/settings2-build201-product"
             and .repository.full_name == $repository and .head_repository.full_name == $repository
             and (.path | split("@")[0]) == ".github/workflows/settings2-phase1.yml"
-            and .event == "push" and .run_attempt == 1 and .status == "completed"'
+            and .event == "push" and .run_attempt == 1 and .status == "completed" and .conclusion == "failure"'
+          # This exact attempt reached the Bazel build and failed at the final
+          # PeerInfoScreen compile. Its successful AC/CAS seal is reusable:
+          # failed actions do not become cache hits, and Bazel checks every key.
           gh api "$repo/runs/$source_run/attempts/1/jobs?per_page=100" | jq -e '
-            any(.jobs[]; .id == 146948371100 and .name == "compile" and .conclusion == "success"
-              and any(.steps[]; .name == "Seal complete Build 200 AC/CAS" and .conclusion == "success")
+            any(.jobs[]; .id == 147404783937 and .name == "compile" and .conclusion == "failure"
+              and any(.steps[]; .name == "Run native preflight before restoring AC/CAS" and .conclusion == "success")
+              and any(.steps[]; .name == "Verify native coverage and compile the app once" and .conclusion == "failure")
+              and any(.steps[]; .name == "Seal complete Build 201 AC/CAS" and .conclusion == "success")
               and any(.steps[]; .name == "Upload baseline independently of GitHub Cache" and .conclusion == "success"))
-            and any(.jobs[]; .id == 146997235020 and .name == "baseline-receipt" and .conclusion == "success")'
+            and any(.jobs[]; .id == 147404784297 and .name == "display-tests" and .conclusion == "success")'
           gh api "$repo/artifacts/$seed_id" | jq -e --arg sha "$source_sha" --argjson run "$source_run" --arg digest "sha256:$seed_digest" '
-            .name == "settings2-build200-release-baseline-1" and .digest == $digest and (.expired | not)
+            .name == "settings2-build201-release-baseline-1" and .digest == $digest and (.expired | not)
             and .workflow_run.id == $run and .workflow_run.head_sha == $sha'
           installer=tools/jg-build/cache_snapshot.py
           jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg sha "$source_sha" --arg run "$source_run" '

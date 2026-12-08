@@ -51,8 +51,8 @@ class Settings2PipelineTests(unittest.TestCase):
 
     def test_native_preflight_precedes_cache_and_requires_exact_receipt(self):
         workflow = (ROOT / ".github/workflows/settings2-phase1.yml").read_text()
-        self.assertLess(workflow.index("--preflight-only"), workflow.index("Restore and verify the full AC/CAS from Build 200"))
-        self.assertLess(workflow.index("Restore and verify the full AC/CAS from Build 200"), workflow.index("--compile-prepared"))
+        self.assertLess(workflow.index("--preflight-only"), workflow.index("Restore and verify the full AC/CAS"))
+        self.assertLess(workflow.index("Restore and verify the full AC/CAS"), workflow.index("--compile-prepared"))
         runner = (ROOT / "scripts/build_jerkgram_settings2.sh").read_text()
         self.assertIn('test "$(cat "$receipt")" = "$(receipt_identity)"', runner)
         self.assertIn("--verify-public", runner)
