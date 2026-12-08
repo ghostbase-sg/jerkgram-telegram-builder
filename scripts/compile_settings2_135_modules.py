@@ -10,8 +10,55 @@ import xml.etree.ElementTree as ET
 from materialize_settings2_135 import BASE, verify
 from settings2_release import configuration
 
-LIBRARIES = {'swift_library', 'objc_library', 'cc_library', 'swift_c_module'}
+LIBRARIES = {'swift_library', 'objc_library', 'cc_library', 'swift_c_module', 'apple_static_xcframework_import'}
 SOURCES = {'.swift', '.h', '.m', '.mm', '.c', '.cc', '.cpp'}
+
+# Test owners are verified in their real test suites, not required to be
+# transitively linked into the shipped application.
+TEST_PACKAGES = {
+    'submodules/Display': ('DisplayTestsLib', 'DisplayTests'),
+    'submodules/Postbox': ('PostboxTestsLib', 'PostboxTests'),
+    'submodules/TelegramCore': ('TelegramCoreTestsLib', 'TelegramCoreTests'),
+    'submodules/TelegramUI/Components/PeerInfo/ProfileModel': ('ProfileModelTestsLib', 'ProfileModelTests'),
+}
+RESOURCE_OWNERS = {
+    'third-party/recaptcha/BUILD': '//third-party/recaptcha:RecaptchaEnterprisePrivacyBundle',
+    'third-party/webrtc/absl/BUILD': '//third-party/webrtc/absl:AbseilPrivacyBundle',
+}
+
+
+def split_test_owners(owners):
+    product, tests = {}, {}
+    for name, digest in owners.items():
+        if '/Tests/' not in name:
+            product[name] = digest
+            continue
+        package, path = name.split('/Tests/', 1)
+        if package not in TEST_PACKAGES or not path.endswith('.swift'):
+            raise RuntimeError(f'Unknown test owner {name}; review its target')
+        library, suite = TEST_PACKAGES[package]
+        tests[f'//{package}:Tests/{path}'] = (f'//{package}:{library}', f'//{package}:{suite}')
+    return product, tests
+
+
+def verify_test_owners(source, bazel, tests):
+    covered = {}
+    groups = {}
+    for label, pair in tests.items():
+        groups.setdefault(pair, set()).add(label)
+    for (library, suite), expected in groups.items():
+        for expr, required in ((f'labels(srcs, {library})', expected),
+                               (f'deps({suite})', expected | {library, suite})):
+            output = subprocess.check_output([bazel, 'query', '--output=label', expr], cwd=source, text=True)
+            if missing := required - set(output.splitlines()):
+                raise RuntimeError(f'Missing test target coverage in {expr}: {sorted(missing)}')
+        for label in sorted(expected):
+            covered[label] = {'library': library, 'suite': suite}
+    return covered
+
+
+def resource_targets(owners):
+    return {label for owner, label in RESOURCE_OWNERS.items() if owner in owners}
 
 
 def owner_packages(source, owners):
@@ -60,6 +107,11 @@ def product_graph_targets(source, bazel, owners, *, with_libraries=False):
     packages, source_labels = owner_packages(source, owners)
     product_graph = 'deps(//Telegram:Telegram)'
     owners_targets = select_targets(query(product_graph, 'label_kind'), packages)
+    resources = resource_targets(owners)
+    if resources:
+        missing_resources = resources - set(query(product_graph, 'label').splitlines())
+        if missing_resources:
+            raise RuntimeError(f'No resource target coverage for {sorted(missing_resources)}')
     target_set = 'set(' + ' '.join(owners_targets) + ')'
     consumers = ET.fromstring(query(f'rdeps({product_graph}, {target_set})', 'xml'))
     by_label = {node.attrib['name']: node for node in consumers if 'name' in node.attrib}
@@ -87,6 +139,7 @@ def product_graph_targets(source, bazel, owners, *, with_libraries=False):
         raise RuntimeError(f'No input target coverage for {sorted(missing)}')
     print(f'{len(source_labels)} changed code inputs covered in the product graph', flush=True)
     print(f'Compiling {len(targets)} root targets covering {len(libraries)} affected libraries, including {len(owners_targets)} libraries in {len(packages)} changed packages', flush=True)
+    targets = sorted(set(targets) | resources)
     return (targets, libraries) if with_libraries else targets
 
 
@@ -103,7 +156,9 @@ def main():
     source = args.source_root.resolve()
     verify(source, True)
     owners = json.loads((BASE / 'manifest.json').read_text())['owners']
-    targets = product_graph_targets(source, args.bazel, owners)
+    product, tests = split_test_owners(owners)
+    verify_test_owners(source, args.bazel, tests)
+    targets = product_graph_targets(source, args.bazel, product)
     args.targets_file.write_text('\n'.join(targets) + '\n')
     build_number = configuration()['build_number']
     flags = [
