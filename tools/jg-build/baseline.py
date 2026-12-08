@@ -60,6 +60,7 @@ def seal(cache, output, producer_path):
                     raise ValueError(f"Cache exceeds the {MAX_UNPACKED_BYTES}-byte uncompressed size budget")
         if not files:
             raise ValueError(f"Empty cache directory: {kind}")
+    print(f"Verified AC/CAS uncompressed bytes: {total_bytes} / {MAX_UNPACKED_BYTES}", flush=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         snapshot = Path(temp) / "snapshot"
         snapshot.mkdir()
@@ -69,8 +70,10 @@ def seal(cache, output, producer_path):
             tar.stdout.close()
             if tar.wait() or compress.returncode:
                 raise ValueError("Unable to archive the cache")
-        if archive.stat().st_size > MAX_ARCHIVE_BYTES:
-            raise ValueError("Compressed cache exceeds the size budget")
+        compressed_bytes = archive.stat().st_size
+        if compressed_bytes > MAX_ARCHIVE_BYTES:
+            raise ValueError(f"Compressed cache exceeds the {MAX_ARCHIVE_BYTES}-byte size budget")
+        print(f"Verified AC/CAS compressed bytes: {compressed_bytes} / {MAX_ARCHIVE_BYTES}", flush=True)
         manifest = {**producer, "type": SNAPSHOT, "archive_sha256": sha256(archive)}
         (snapshot / "cache.json").write_text(json.dumps(manifest, indent=2) + "\n")
         snapshot.rename(output)

@@ -123,7 +123,7 @@ jobs:
           installer=tools/jg-build/cache_snapshot.py
           jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg sha "$source_sha" --arg run "$source_run" '
             {source_sha:$sha,checkout_sha:$sha,source_run:$run,source_attempt:"1",
-             toolchain_namespace:$ns,installer_sha256:"5789f908f3f7b14d89c5d3e1c10fd24db056d152005a8b581d3466d9a2204819"}' > "$RUNNER_TEMP/build201-seed-policy.json"
+             toolchain_namespace:$ns,installer_sha256:"1bf94b003f9e4ec959f4b7300a385e85b8978f26f6a174a7c83cb9516220639d"}' > "$RUNNER_TEMP/build201-seed-policy.json"
           snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build201-seed.XXXXXX")
           mkdir "$snapshot/cache"
           gh api "$repo/artifacts/$seed_id/zip" > "$snapshot/cache.zip"
@@ -244,7 +244,9 @@ jobs:
           || contains(github.event.head_commit.message, '[build201-display]')
           || contains(github.event.head_commit.message, '[build201-version]'))
     runs-on: xcode-27
-    timeout-minutes: 45
+    # The simulator boot and teardown are part of the test action's time.
+    # Leave room for the longer Bazel test timeout plus cold setup and reports.
+    timeout-minutes: 75
     permissions:
       contents: read
     env:
@@ -275,7 +277,7 @@ jobs:
           cd work/swiftgram-src
           bazelisk --nosystem_rc --nohome_rc test -c opt --ios_multi_cpus=sim_arm64 \
             --check_direct_dependencies=off --//Telegram:disableProvisioningProfiles=true \
-            --features=disable_legacy_signing --define=buildNumber=201 --nocache_test_results --test_timeout=900 \
+            --features=disable_legacy_signing --define=buildNumber=201 --nocache_test_results --test_timeout=1800 \
             --verbose_failures --test_output=all //submodules/Display:DisplayTests 2>&1 | tee ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_swipeBack_keyboardStaysWithTheChatUntilTheSwipeLands.*passed' ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_chatSwipeReleasesRealResponderAndReopenedChatsCanType.*passed' ../../artifacts/display-tests.log

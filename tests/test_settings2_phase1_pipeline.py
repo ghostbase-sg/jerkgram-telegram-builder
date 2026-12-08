@@ -8,6 +8,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tools/jg-build")]
 import settings2_phase1 as phase1
+import baseline
+import cache_snapshot
+import hashlib
 from package_jg13 import release_metadata
 from profile_report import summarize
 from check_version import check
@@ -57,6 +60,48 @@ class Settings2PipelineTests(unittest.TestCase):
         self.assertIn('test "$(cat "$receipt")" = "$(receipt_identity)"', runner)
         self.assertIn("--verify-public", runner)
         self.assertLess(runner.index("check_profile_archive.py"), runner.index('receipt_identity > "$receipt"'))
+
+    def test_cache_budget_and_display_timeout_have_headroom(self):
+        self.assertEqual(cache_snapshot.MAX_UNPACKED_BYTES, 24 << 30)
+        self.assertEqual(baseline.MAX_UNPACKED_BYTES, cache_snapshot.MAX_UNPACKED_BYTES)
+        self.assertGreater(cache_snapshot.MAX_UNPACKED_BYTES, 21_455_940 * 1024)
+        self.assertEqual(baseline.MAX_ARCHIVE_BYTES, 12 << 30)
+        installer = ROOT / "tools/jg-build/cache_snapshot.py"
+        workflow = (ROOT / ".github/workflows/settings2-phase1.yml").read_text()
+        self.assertIn(hashlib.sha256(installer.read_bytes()).hexdigest(), workflow)
+        display = workflow.split("  display-tests:\n", 1)[1].split("  repack-source:\n", 1)[0]
+        self.assertIn("--test_timeout=1800", display)
+        self.assertIn("timeout-minutes: 75", display)
+        self.assertIn("--nocache_test_results", display)
+        self.assertIn("//submodules/Display:DisplayTests", display)
+
+    def test_cache_roundtrip_and_rejects_over_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            (source / "ac").mkdir(parents=True)
+            (source / "cas").mkdir()
+            (source / "ac/key").write_bytes(b"ac record")
+            (source / "cas/content").write_bytes(b"blob")
+            producer = dict(source_run="1", source_attempt="1", source_sha="a" * 40,
+                            checkout_sha="a" * 40, toolchain_namespace="settings2-public-release-v1-" + "b" * 64)
+            producer_path = root / "producer.json"
+            producer_path.write_text(json.dumps(producer))
+            with patch.object(baseline, "MAX_UNPACKED_BYTES", 4):
+                with self.assertRaisesRegex(ValueError, "uncompressed size budget"):
+                    baseline.seal(source, root / "too-large", producer_path)
+            snapshot = root / "snapshot"
+            baseline.seal(source, snapshot, producer_path)
+            manifest = json.loads((snapshot / "cache.json").read_text())
+            expected = {key: manifest[key] for key in ("source_sha", "toolchain_namespace", "type")}
+            with self.assertRaisesRegex(ValueError, "uncompressed size budget"):
+                cache_snapshot.install(snapshot / "cache.tar.zst", root / "rejected", manifest, expected, limit=4)
+            self.assertFalse((root / "rejected").exists())
+            installer = ROOT / "tools/jg-build/cache_snapshot.py"
+            policy = {**producer, "installer_sha256": hashlib.sha256(installer.read_bytes()).hexdigest()}
+            baseline.restore(snapshot, root / "restored", policy, installer)
+            self.assertEqual((root / "restored/ac/key").read_bytes(), b"ac record")
+            self.assertEqual((root / "restored/cas/content").read_bytes(), b"blob")
 
     def test_cquery_preserves_swift_source_path_spaces(self):
         path = "//submodules/SettingsUI:Sources/Privacy and Security/PrivacyIntroController.swift"

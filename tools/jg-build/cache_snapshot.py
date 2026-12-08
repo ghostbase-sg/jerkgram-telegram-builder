@@ -10,7 +10,9 @@ import tarfile
 import tempfile
 
 KINDS = {"ac", "cas"}
-MAX_UNPACKED_BYTES = 20 << 30
+# One shared budget for both seal and safe extraction. Build 201 crossed
+# the old 20 GiB cap (20.46 GiB); 24 GiB keeps bounded validation and headroom.
+MAX_UNPACKED_BYTES = 24 << 30
 
 
 def file_sha256(path):
