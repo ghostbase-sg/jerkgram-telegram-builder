@@ -30604,7 +30604,7 @@ index 0000000..cafec58
 +#endif
 diff --git a/submodules/JerkgramCore/Sources/JerkgramIndex.swift b/submodules/JerkgramCore/Sources/JerkgramIndex.swift
 new file mode 100644
-index 0000000..1bdd4ab
+index 0000000000000000000000000000000000000000..0d49139312c27fb1da991f7ff552be97fc7c287f
 --- /dev/null
 +++ b/submodules/JerkgramCore/Sources/JerkgramIndex.swift
 @@ -0,0 +1,59 @@
@@ -30625,7 +30625,7 @@ index 0000000..1bdd4ab
 +    }
 +}
 +
-+public struct JerkgramTimeMachineIndexRecord: Codable, Equatable {
++public struct JerkgramCanonicalEventIndexRecord: Codable, Equatable {
 +    public let accountPeerId: Int64
 +    public let chatPeerId: Int64
 +    public let eventId: JerkgramEventId
@@ -32051,10 +32051,10 @@ index 0000000..5e5c3f4
 +}
 diff --git a/submodules/JerkgramCore/Sources/JerkgramStore.swift b/submodules/JerkgramCore/Sources/JerkgramStore.swift
 new file mode 100644
-index 0000000..5b32bc8
+index 0000000000000000000000000000000000000000..ed20672ce0b5282fea957db89129dea9a5004083
 --- /dev/null
 +++ b/submodules/JerkgramCore/Sources/JerkgramStore.swift
-@@ -0,0 +1,1867 @@
+@@ -0,0 +1,1770 @@
 +import Foundation
 +#if os(iOS)
 +import CryptoKit
@@ -32191,15 +32191,6 @@ index 0000000..5b32bc8
 +                _ = repair(account.appendingPathComponent("events.index.jsonl"), type: .typeRegular, backup: .disposable)
 +            }
 +        }
-+        let watermarks = root.appendingPathComponent("visit-watermarks", isDirectory: true)
-+        if repair(watermarks, type: .typeDirectory, backup: .durable) {
-+            for account in children(watermarks) where Int64(account.lastPathComponent) != nil {
-+                guard repair(account, type: .typeDirectory, backup: .durable) else { continue }
-+                for entry in children(account) where entry.pathExtension == "txt" && Int64(entry.deletingPathExtension().lastPathComponent) != nil {
-+                    _ = repair(entry, type: .typeRegular, backup: .durable)
-+                }
-+            }
-+        }
 +        #endif
 +    }
 +
@@ -32315,9 +32306,9 @@ index 0000000..5b32bc8
 +
 +public final class JerkgramJSONLEventStore: JerkgramEventStore {
 +    private struct AccountIndexState {
-+        var records: [JerkgramTimeMachineIndexRecord]
-+        var recordsByEventId: [JerkgramEventId: JerkgramTimeMachineIndexRecord]
-+        var recordsByChat: [Int64: [JerkgramTimeMachineIndexRecord]]
++        var records: [JerkgramCanonicalEventIndexRecord]
++        var recordsByEventId: [JerkgramEventId: JerkgramCanonicalEventIndexRecord]
++        var recordsByChat: [Int64: [JerkgramCanonicalEventIndexRecord]]
 +        var canonicalLength: UInt64
 +    }
 +
@@ -32436,7 +32427,7 @@ index 0000000..5b32bc8
 +        chatPeerId: Int64,
 +        afterSequence: Int64? = nil,
 +        throughSequence: Int64? = nil
-+    ) throws -> [JerkgramTimeMachineIndexRecord] {
++    ) throws -> [JerkgramCanonicalEventIndexRecord] {
 +        Self.sharedLock.lock()
 +        defer { Self.sharedLock.unlock() }
 +        let state = try self.ensureIndexLocked(accountPeerId)
@@ -32453,7 +32444,7 @@ index 0000000..5b32bc8
 +        chatPeerId: Int64,
 +        afterSequence: Int64? = nil,
 +        throughSequence: Int64? = nil
-+    ) throws -> [JerkgramTimeMachineIndexRecord] {
++    ) throws -> [JerkgramCanonicalEventIndexRecord] {
 +        Self.sharedLock.lock()
 +        defer { Self.sharedLock.unlock() }
 +        guard let state = try self.readyIndexLocked(accountPeerId) else {
@@ -32467,29 +32458,16 @@ index 0000000..5b32bc8
 +        )
 +    }
 +
-+    fileprivate func inMemoryIndexRecords(accountPeerId: Int64, chatPeerId: Int64, afterSequence: Int64?, throughSequence: Int64?) throws -> [JerkgramTimeMachineIndexRecord] {
-+        if self.requiresActiveOwner && !JerkgramArchiveOwnerRegistry.shared.allowsAccess(accountPeerId: accountPeerId) {
-+            throw JerkgramCoreError.archiveOwnerUnavailable
-+        }
-+        guard Self.sharedLock.try() else { throw JerkgramCoreError.indexNotReady(accountPeerId) }
-+        defer { Self.sharedLock.unlock() }
-+        guard let state = Self.sharedIndexStates[self.stateKey(accountPeerId)] else {
-+            throw JerkgramCoreError.indexNotReady(accountPeerId)
-+        }
-+        return self.filteredRecords(state.recordsByChat[chatPeerId] ?? [], chatPeerId: chatPeerId,
-+            afterSequence: afterSequence, throughSequence: throughSequence)
-+    }
-+
 +    private func filteredRecords(
-+        _ records: [JerkgramTimeMachineIndexRecord],
++        _ records: [JerkgramCanonicalEventIndexRecord],
 +        chatPeerId: Int64,
 +        afterSequence: Int64?,
 +        throughSequence: Int64?
-+    ) -> [JerkgramTimeMachineIndexRecord] {
++    ) -> [JerkgramCanonicalEventIndexRecord] {
 +        // All callers pass one account's recordsByChat bucket. Construction,
 +        // index reload and append/merge maintain (sequence, eventId) ordering.
 +        // Reuse that ordering and avoid rescanning/sorting an unchanged prefix
-+        // on every visit-watermark request. Persistent data is untouched.
++        // for canonical index range queries. Persistent data is untouched.
 +        let lower = afterSequence.map { self.sequenceUpperBound(records, $0) } ?? 0
 +        let upper = throughSequence.map { self.sequenceUpperBound(records, $0) } ?? records.count
 +        guard lower < upper else { return [] }
@@ -32497,7 +32475,7 @@ index 0000000..5b32bc8
 +    }
 +
 +    private func sequenceUpperBound(
-+        _ records: [JerkgramTimeMachineIndexRecord],
++        _ records: [JerkgramCanonicalEventIndexRecord],
 +        _ sequence: Int64
 +    ) -> Int {
 +        var lower = 0
@@ -32656,7 +32634,7 @@ index 0000000..5b32bc8
 +        }
 +
 +        var canonicalAppend = Data()
-+        var newRecords: [JerkgramTimeMachineIndexRecord] = []
++        var newRecords: [JerkgramCanonicalEventIndexRecord] = []
 +        var nextOffset = state.canonicalLength
 +        for event in newEvents {
 +            let line = try self.encodeLine(event, accountPeerId: accountPeerId, index: false)
@@ -32779,8 +32757,8 @@ index 0000000..5b32bc8
 +    }
 +
 +    private func buildIndexState(accountPeerId: Int64, canonicalData: Data) throws -> AccountIndexState {
-+        var records: [JerkgramTimeMachineIndexRecord] = []
-+        var identities: [JerkgramEventId: JerkgramTimeMachineIndexRecord] = [:]
++        var records: [JerkgramCanonicalEventIndexRecord] = []
++        var identities: [JerkgramEventId: JerkgramCanonicalEventIndexRecord] = [:]
 +        var completeLength: UInt64 = 0
 +        for range in self.completeLineRanges(canonicalData) {
 +            let line = canonicalData.subdata(in: range)
@@ -32818,9 +32796,9 @@ index 0000000..5b32bc8
 +    }
 +
 +    private func groupedRecordsByChat(
-+        _ records: [JerkgramTimeMachineIndexRecord]
-+    ) -> [Int64: [JerkgramTimeMachineIndexRecord]] {
-+        var result: [Int64: [JerkgramTimeMachineIndexRecord]] = [:]
++        _ records: [JerkgramCanonicalEventIndexRecord]
++    ) -> [Int64: [JerkgramCanonicalEventIndexRecord]] {
++        var result: [Int64: [JerkgramCanonicalEventIndexRecord]] = [:]
 +        for record in records {
 +            result[record.chatPeerId, default: []].append(record)
 +        }
@@ -32831,10 +32809,10 @@ index 0000000..5b32bc8
 +    }
 +
 +    private func mergeAscending(
-+        _ lhs: [JerkgramTimeMachineIndexRecord],
-+        _ rhs: [JerkgramTimeMachineIndexRecord]
-+    ) -> [JerkgramTimeMachineIndexRecord] {
-+        var result: [JerkgramTimeMachineIndexRecord] = []
++        _ lhs: [JerkgramCanonicalEventIndexRecord],
++        _ rhs: [JerkgramCanonicalEventIndexRecord]
++    ) -> [JerkgramCanonicalEventIndexRecord] {
++        var result: [JerkgramCanonicalEventIndexRecord] = []
 +        result.reserveCapacity(lhs.count + rhs.count)
 +        var lhsIndex = 0
 +        var rhsIndex = 0
@@ -32853,7 +32831,7 @@ index 0000000..5b32bc8
 +    }
 +
 +    private func pageUpperBound(
-+        records: [JerkgramTimeMachineIndexRecord],
++        records: [JerkgramCanonicalEventIndexRecord],
 +        beforeSequence: Int64?,
 +        beforeEventId: JerkgramEventId?
 +    ) -> Int {
@@ -32881,8 +32859,8 @@ index 0000000..5b32bc8
 +    }
 +
 +    private func recordComesEarlier(
-+        _ lhs: JerkgramTimeMachineIndexRecord,
-+        _ rhs: JerkgramTimeMachineIndexRecord
++        _ lhs: JerkgramCanonicalEventIndexRecord,
++        _ rhs: JerkgramCanonicalEventIndexRecord
 +    ) -> Bool {
 +        if lhs.sequence != rhs.sequence { return lhs.sequence < rhs.sequence }
 +        return lhs.eventId < rhs.eventId
@@ -32909,8 +32887,8 @@ index 0000000..5b32bc8
 +        event: JerkgramCanonicalEvent,
 +        byteOffset: UInt64,
 +        byteLength: UInt64
-+    ) throws -> JerkgramTimeMachineIndexRecord {
-+        return JerkgramTimeMachineIndexRecord(
++    ) throws -> JerkgramCanonicalEventIndexRecord {
++        return JerkgramCanonicalEventIndexRecord(
 +            accountPeerId: event.accountPeerId,
 +            chatPeerId: event.chatPeerId,
 +            eventId: event.eventId,
@@ -32932,7 +32910,7 @@ index 0000000..5b32bc8
 +
 +    private func readEvent(
 +        accountPeerId: Int64,
-+        record: JerkgramTimeMachineIndexRecord
++        record: JerkgramCanonicalEventIndexRecord
 +    ) throws -> JerkgramCanonicalEvent {
 +        let handle = try FileHandle(forReadingFrom: self.accountURL(accountPeerId))
 +        defer { try? handle.close() }
@@ -32941,7 +32919,7 @@ index 0000000..5b32bc8
 +
 +    private func readEvent(
 +        handle: FileHandle,
-+        record: JerkgramTimeMachineIndexRecord
++        record: JerkgramCanonicalEventIndexRecord
 +    ) throws -> JerkgramCanonicalEvent {
 +        guard record.byteLength <= UInt64(Int.max) else {
 +            throw JerkgramCoreError.invalidIndexRange
@@ -33020,15 +32998,15 @@ index 0000000..5b32bc8
 +        return events
 +    }
 +
-+    private func loadIndex(accountPeerId: Int64) throws -> [JerkgramTimeMachineIndexRecord] {
++    private func loadIndex(accountPeerId: Int64) throws -> [JerkgramCanonicalEventIndexRecord] {
 +        let url = self.indexURL(accountPeerId)
 +        let data = try Data(contentsOf: url, options: .mappedIfSafe)
 +        return try self.completeLineRanges(data).map { range in
-+            try self.decodeLine(JerkgramTimeMachineIndexRecord.self, data.subdata(in: range), accountPeerId: accountPeerId, index: true)
++            try self.decodeLine(JerkgramCanonicalEventIndexRecord.self, data.subdata(in: range), accountPeerId: accountPeerId, index: true)
 +        }
 +    }
 +
-+    private func appendIndexLocked(accountPeerId: Int64, records: [JerkgramTimeMachineIndexRecord]) throws {
++    private func appendIndexLocked(accountPeerId: Int64, records: [JerkgramCanonicalEventIndexRecord]) throws {
 +        let url = self.indexURL(accountPeerId)
 +        if try JerkgramPrivateStorage.fileSize(url) == nil {
 +            try JerkgramPrivateStorage.write(Data(), to: url, backup: .disposable)
@@ -33048,7 +33026,7 @@ index 0000000..5b32bc8
 +        }
 +    }
 +
-+    private func publishIndexLocked(accountPeerId: Int64, records: [JerkgramTimeMachineIndexRecord]) throws {
++    private func publishIndexLocked(accountPeerId: Int64, records: [JerkgramCanonicalEventIndexRecord]) throws {
 +        let url = self.indexURL(accountPeerId)
 +        var data = Data()
 +        for record in records {
@@ -33059,7 +33037,7 @@ index 0000000..5b32bc8
 +
 +    private func canonicalDataAndIndex(events: [JerkgramCanonicalEvent], accountPeerId: Int64) throws -> (Data, AccountIndexState) {
 +        var data = Data()
-+        var records: [JerkgramTimeMachineIndexRecord] = []
++        var records: [JerkgramCanonicalEventIndexRecord] = []
 +        for event in events {
 +            guard event.schemaVersion == 1 else {
 +                throw JerkgramCoreError.unsupportedSchemaVersion(event.schemaVersion)
@@ -33074,7 +33052,7 @@ index 0000000..5b32bc8
 +    }
 +
 +    private func isCompleteIndex(
-+        _ records: [JerkgramTimeMachineIndexRecord],
++        _ records: [JerkgramCanonicalEventIndexRecord],
 +        canonicalLength: UInt64
 +    ) -> Bool {
 +        var nextOffset: UInt64 = 0
@@ -33219,43 +33197,6 @@ index 0000000..5b32bc8
 +    private func indexURL(_ accountPeerId: Int64) -> URL {
 +        return self.accountDirectoryURL(accountPeerId)
 +            .appendingPathComponent("events.index.jsonl", isDirectory: false)
-+    }
-+}
-+
-+// Transaction boundaries call this lightweight serial recorder. The event id
-+// is generated once before enqueueing; equal text never participates in identity.
-+// A visit is owned by its visible chat, not by a blocked worker/controller closure.
-+public final class JerkgramArchiveVisitRequest {
-+    private let lock = NSLock()
-+    private var cancelled = false
-+
-+    public func cancel() {
-+        self.lock.lock()
-+        self.cancelled = true
-+        self.lock.unlock()
-+    }
-+
-+    fileprivate var isCancelled: Bool {
-+        self.lock.lock()
-+        defer { self.lock.unlock() }
-+        return self.cancelled
-+    }
-+
-+    fileprivate static func schedule(
-+        on queue: DispatchQueue,
-+        work: @escaping (JerkgramArchiveVisitRequest) -> JerkgramChangesSinceLastOpening?,
-+        completion: @escaping (JerkgramChangesSinceLastOpening) -> Void
-+    ) -> JerkgramArchiveVisitRequest {
-+        let request = JerkgramArchiveVisitRequest()
-+        queue.async { [weak request] in
-+            guard let request, !request.isCancelled else { return }
-+            guard let result = work(request), !request.isCancelled else { return }
-+            DispatchQueue.main.async { [weak request] in
-+                guard let request, !request.isCancelled else { return }
-+                completion(result)
-+            }
-+        }
-+        return request
 +    }
 +}
 +
@@ -33553,15 +33494,6 @@ index 0000000..5b32bc8
 +}
 +
 +public enum JerkgramCaptureRecorder {
-+    public static let archiveInvalidationNotification = Notification.Name("JerkgramArchiveDidInvalidate")
-+
-+    private static func notifyInvalidation(accountPeerId: Int64) {
-+        DispatchQueue.main.async {
-+            NotificationCenter.default.post(name: self.archiveInvalidationNotification, object: nil,
-+                userInfo: ["accountPeerId": NSNumber(value: accountPeerId)])
-+        }
-+    }
-+
 +    private static let queueKey = DispatchSpecificKey<Void>()
 +    private static let queue: DispatchQueue = {
 +        let queue = DispatchQueue(label: "jerkgram.capture.recorder", qos: .utility)
@@ -33608,7 +33540,6 @@ index 0000000..5b32bc8
 +        let id = JerkgramArchiveOwnerRegistry.shared.register(namespace: namespace, recordId: recordId,
 +            storageOwner: storageOwner, mediaOwner: mediaOwner, accountPeerId: accountPeerId, testing: testing, supplementary: supplementary)
 +        let result = JerkgramArchiveAccountRegistration(id: id)
-+        if !result.allowsAccess { self.notifyInvalidation(accountPeerId: accountPeerId) }
 +        if result.allowsAccess {
 +            self.scheduleArchiveProtection(accountPeerId: accountPeerId)
 +            self.requestRetentionMaintenance(accountPeerId: accountPeerId)
@@ -33630,7 +33561,6 @@ index 0000000..5b32bc8
 +    }
 +
 +    private static func finishRetirement(accountPeerId: Int64) {
-+        self.notifyInvalidation(accountPeerId: accountPeerId)
 +        self.queue.async {
 +            if !JerkgramArchiveOwnerRegistry.shared.allowsAccess(accountPeerId: accountPeerId) {
 +                // Preserve committed archive and device key. Flush only
@@ -33737,13 +33667,12 @@ index 0000000..5b32bc8
 +        do {
 +            try self.drain(accountPeerId: accountPeerId)
 +            let now = Int64(Date().timeIntervalSince1970 * 1000)
-+            let changed = try self.store.expireHistory(accountPeerId: accountPeerId,
++            _ = try self.store.expireHistory(accountPeerId: accountPeerId,
 +                configuration: policy.configuration, nowMs: now, publish: { commit in
 +                    try JerkgramArchiveOwnerRegistry.shared.withCurrentAccess(accountPeerId: accountPeerId) {
 +                        try JerkgramRetentionRuntime.publishMaintenance(policy, commit)
 +                    }
 +                })
-+            if changed { self.notifyInvalidation(accountPeerId: accountPeerId) }
 +            self.setAvailability(accountPeerId: accountPeerId, unavailable: false)
 +        } catch {
 +            // No destructive fallback on unavailable key, corrupt source, or
@@ -33773,31 +33702,6 @@ index 0000000..5b32bc8
 +                NSLog("[Jerkgram archive] protection migration unavailable; source retained")
 +            }
 +        }
-+    }
-+
-+    public static func readyIndexRecords(accountPeerId: Int64, chatPeerId: Int64,
-+                                         afterSequence: Int64? = nil, throughSequence: Int64? = nil) throws -> [JerkgramTimeMachineIndexRecord] {
-+        guard JerkgramArchiveOwnerRegistry.shared.allowsAccess(accountPeerId: accountPeerId) else { throw JerkgramCoreError.archiveOwnerUnavailable }
-+        return try self.store.inMemoryIndexRecords(accountPeerId: accountPeerId, chatPeerId: chatPeerId,
-+            afterSequence: afterSequence, throughSequence: throughSequence)
-+    }
-+
-+    public static func requestChangesSinceLastOpening(accountPeerId: Int64, chatPeerId: Int64,
-+                                                        validateOwner: @escaping () -> Bool = { true },
-+                                                        completion: @escaping (JerkgramChangesSinceLastOpening) -> Void) -> JerkgramArchiveVisitRequest {
-+        return JerkgramArchiveVisitRequest.schedule(on: self.queue, work: { request in
-+            guard !request.isCancelled, validateOwner(),
-+                  JerkgramArchiveOwnerRegistry.shared.allowsAccess(accountPeerId: accountPeerId) else { return nil }
-+            let watermarkStore = JerkgramVisitWatermarkStore(rootURL: self.rootURL)
-+            let previousSequence = watermarkStore.previousSequence(accountPeerId: accountPeerId, chatPeerId: chatPeerId)
-+            guard let records = try? self.store.readyIndexRecords(accountPeerId: accountPeerId, chatPeerId: chatPeerId,
-+                afterSequence: previousSequence, throughSequence: nil), !request.isCancelled, validateOwner(),
-+                JerkgramArchiveOwnerRegistry.shared.allowsAccess(accountPeerId: accountPeerId) else { return nil }
-+            guard let changes = try? watermarkStore.snapshotChangesSinceLastOpening(accountPeerId: accountPeerId,
-+                chatPeerId: chatPeerId, records: records),
-+                changes.deletedCount + changes.editedCount + changes.recoveredMediaCount > 0 else { return nil }
-+            return changes
-+        }, completion: completion)
 +    }
 +
 +    private static func category(_ kind: JerkgramEventKind) -> JerkgramLocalDataCategory {
@@ -33902,7 +33806,6 @@ index 0000000..5b32bc8
 +        // may not recreate those rows; other categories continue normally.
 +        precondition(DispatchQueue.getSpecific(key: self.queueKey) != nil)
 +        let generation = JerkgramArchiveOwnerRegistry.shared.markCleared(accountPeerId: accountPeerId, categories: categories)
-+        self.notifyInvalidation(accountPeerId: accountPeerId)
 +        return generation
 +    }
 +
@@ -34016,199 +33919,6 @@ index 0000000..b9015b2
 +            }
 +        }
 +        return result
-+    }
-+}
-diff --git a/submodules/JerkgramCore/Sources/JerkgramTimeMachineIndex.swift b/submodules/JerkgramCore/Sources/JerkgramTimeMachineIndex.swift
-new file mode 100644
-index 0000000..121c0f6
---- /dev/null
-+++ b/submodules/JerkgramCore/Sources/JerkgramTimeMachineIndex.swift
-@@ -0,0 +1,187 @@
-+import Foundation
-+
-+public enum JerkgramTimeMachineFilter: String, Codable, CaseIterable {
-+    case deleted
-+    case edited
-+    case recoveredMedia
-+}
-+
-+public struct JerkgramTimeMachineQuery: Equatable {
-+    public let accountPeerId: Int64
-+    public let chatPeerId: Int64
-+    public let kinds: Set<JerkgramEventKind>
-+    public let senderPeerId: Int64?
-+    public let eventIds: Set<JerkgramEventId>?
-+
-+    public init(
-+        accountPeerId: Int64,
-+        chatPeerId: Int64,
-+        kinds: Set<JerkgramEventKind> = [],
-+        senderPeerId: Int64? = nil,
-+        eventIds: Set<JerkgramEventId>? = nil
-+    ) {
-+        self.accountPeerId = accountPeerId
-+        self.chatPeerId = chatPeerId
-+        self.kinds = kinds
-+        self.senderPeerId = senderPeerId
-+        self.eventIds = eventIds
-+    }
-+}
-+
-+public struct JerkgramTimeMachineResult: Equatable {
-+    public let eventId: JerkgramEventId
-+    public let sequence: Int64
-+    public let kind: JerkgramEventKind
-+    public let senderPeerId: Int64?
-+    public let observedAtMs: Int64
-+    public let locator: JerkgramCanonicalLocator
-+}
-+
-+public final class JerkgramTimeMachineIndex {
-+    private let records: [JerkgramTimeMachineIndexRecord]
-+
-+    public init(records: [JerkgramTimeMachineIndexRecord]) {
-+        // Identity is (accountPeerId, eventId). Equal text is intentionally
-+        // irrelevant and therefore never used as a deduplication key.
-+        var identities = Set<String>()
-+        self.records = records.filter { record in
-+            identities.insert("\(record.accountPeerId):\(record.eventId.rawValue)").inserted
-+        }
-+    }
-+
-+    public func query(_ query: JerkgramTimeMachineQuery) -> [JerkgramTimeMachineResult] {
-+        return self.records.lazy.filter { record in
-+            guard record.accountPeerId == query.accountPeerId,
-+                  record.chatPeerId == query.chatPeerId else {
-+                return false
-+            }
-+            if !query.kinds.isEmpty && !query.kinds.contains(record.kind) { return false }
-+            if let senderPeerId = query.senderPeerId, record.senderPeerId != senderPeerId { return false }
-+            if let eventIds = query.eventIds, !eventIds.contains(record.eventId) { return false }
-+            return true
-+        }.sorted { lhs, rhs in
-+            if lhs.sequence != rhs.sequence { return lhs.sequence > rhs.sequence }
-+            return lhs.eventId > rhs.eventId
-+        }.map { record in
-+            JerkgramTimeMachineResult(
-+                eventId: record.eventId,
-+                sequence: record.sequence,
-+                kind: record.kind,
-+                senderPeerId: record.senderPeerId,
-+                observedAtMs: record.observedAtMs,
-+                locator: record.locator
-+            )
-+        }
-+    }
-+}
-+
-+public struct JerkgramChangesSinceLastOpening: Equatable {
-+    public let upperSequence: Int64
-+    public let deletedCount: Int
-+    public let editedCount: Int
-+    public let recoveredMediaCount: Int
-+    public let eventIds: [JerkgramEventId]
-+}
-+
-+public final class JerkgramVisitWatermarkStore {
-+    private let rootURL: URL
-+    private let lock = NSLock()
-+
-+    public init(rootURL: URL) {
-+        self.rootURL = rootURL
-+    }
-+
-+    public func previousSequence(accountPeerId: Int64, chatPeerId: Int64) -> Int64? {
-+        self.lock.lock()
-+        defer { self.lock.unlock() }
-+        return (try? String(
-+            contentsOf: self.url(accountPeerId: accountPeerId, chatPeerId: chatPeerId),
-+            encoding: .utf8
-+        )).flatMap(Int64.init)
-+    }
-+
-+    public func snapshotChangesSinceLastOpening(
-+        accountPeerId: Int64,
-+        chatPeerId: Int64,
-+        records: [JerkgramTimeMachineIndexRecord]
-+    ) throws -> JerkgramChangesSinceLastOpening {
-+        self.lock.lock()
-+        defer { self.lock.unlock() }
-+        let url = self.url(accountPeerId: accountPeerId, chatPeerId: chatPeerId)
-+        let previousValue: Int64?
-+        if let size = try JerkgramPrivateStorage.fileSize(url) {
-+            guard size > 0, size <= 32,
-+                  let value = Int64(try String(contentsOf: url, encoding: .utf8)) else {
-+                throw JerkgramCoreError.invalidArchiveStorageFormat
-+            }
-+            previousValue = value
-+        } else {
-+            previousValue = nil
-+        }
-+        let previous = previousValue ?? 0
-+        let matching = records.filter {
-+            $0.accountPeerId == accountPeerId &&
-+            $0.chatPeerId == chatPeerId &&
-+            $0.sequence > previous
-+        }
-+        let upperSequence = matching.map(\.sequence).max() ?? previous
-+        try JerkgramPrivateStorage.directory(self.rootURL)
-+        try JerkgramPrivateStorage.directory(url.deletingLastPathComponent().deletingLastPathComponent())
-+        try JerkgramPrivateStorage.directory(url.deletingLastPathComponent())
-+        try JerkgramPrivateStorage.write(Data(String(upperSequence).utf8), to: url)
-+        if previousValue == nil {
-+            return JerkgramChangesSinceLastOpening(
-+                upperSequence: upperSequence,
-+                deletedCount: 0,
-+                editedCount: 0,
-+                recoveredMediaCount: 0,
-+                eventIds: []
-+            )
-+        }
-+        return JerkgramChangesSinceLastOpening(
-+            upperSequence: upperSequence,
-+            deletedCount: matching.filter { $0.kind == .deletedMessage || $0.kind == .deletedReply }.count,
-+            editedCount: matching.filter { $0.kind == .editedMessage }.count,
-+            recoveredMediaCount: matching.filter { $0.kind == .recoveredMedia }.count,
-+            eventIds: matching.sorted { $0.sequence < $1.sequence }.map(\.eventId)
-+        )
-+    }
-+
-+    public func snapshotChangesSinceLastOpening(
-+        accountPeerId: Int64,
-+        chatPeerId: Int64,
-+        events: [JerkgramCanonicalEvent]
-+    ) throws -> JerkgramChangesSinceLastOpening {
-+        let records = events.compactMap { event -> JerkgramTimeMachineIndexRecord? in
-+            guard event.accountPeerId == accountPeerId, event.chatPeerId == chatPeerId,
-+                  let locator = try? JerkgramCanonicalLocator(
-+                    kind: event.kind,
-+                    relativeFile: "accounts/\(accountPeerId)/events.jsonl",
-+                    eventId: event.eventId
-+                  ) else { return nil }
-+            return JerkgramTimeMachineIndexRecord(
-+                accountPeerId: event.accountPeerId,
-+                chatPeerId: event.chatPeerId,
-+                eventId: event.eventId,
-+                sequence: event.sequence,
-+                kind: event.kind,
-+                senderPeerId: event.senderPeerId,
-+                observedAtMs: event.observedAtMs,
-+                locator: locator
-+            )
-+        }
-+        return try self.snapshotChangesSinceLastOpening(
-+            accountPeerId: accountPeerId,
-+            chatPeerId: chatPeerId,
-+            records: records
-+        )
-+    }
-+
-+    private func url(accountPeerId: Int64, chatPeerId: Int64) -> URL {
-+        // Visit watermarks are local UI state and intentionally live outside
-+        // Archive v2 account payloads.
-+        return self.rootURL.appendingPathComponent("visit-watermarks", isDirectory: true)
-+            .appendingPathComponent(String(accountPeerId), isDirectory: true)
-+            .appendingPathComponent("\(chatPeerId).txt", isDirectory: false)
 +    }
 +}
 diff --git a/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift b/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift
@@ -49756,7 +49466,7 @@ index 0000000..951d525
 +}
 diff --git a/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift b/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
 new file mode 100644
-index 0000000..929830c
+index 0000000000000000000000000000000000000000..87e2a0c23cf4e28e29bd0926ccea18bfa3bac689
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/JerkgramProfileObserver.swift
 @@ -0,0 +1,660 @@
@@ -49765,7 +49475,7 @@ index 0000000..929830c
 +import SwiftSignalKit
 +internal import TelegramApi
 +
-+// MARK: Jerkgram PROFILE_TIME_MACHINE_OBSERVER_V1
++// MARK: Jerkgram PROFILE_HISTORY_OBSERVER_V1
 +// Foundation only: no UI/polling/notification/premium changes. Actual received
 +// values are observed, never inferred server-change times or continuous presence.
 +public enum JerkgramProfileObserverStorageStatus: Equatable {
@@ -64014,10 +63724,10 @@ index 0000000..ed10aab
 +}
 diff --git a/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
 new file mode 100644
-index 0000000..ff4ed64
+index 0000000000000000000000000000000000000000..37108120de2aa73e95fe21dd655e14893fdaf7b6
 --- /dev/null
 +++ b/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift
-@@ -0,0 +1,1092 @@
+@@ -0,0 +1,1049 @@
 +import Foundation
 +import PresentationStrings
 +
@@ -64759,31 +64469,6 @@ index 0000000..ff4ed64
 +
 +
 +public extension JerkgramStrings {
-+    var timeMachine: String { self.languageCode == "ru" ? "Машина времени" : "Time Machine" }
-+    var timeMachineFilters: String { self.languageCode == "ru" ? "Фильтры" : "Filters" }
-+    var timeMachineDeleted: String { self.languageCode == "ru" ? "Удалённые" : "Deleted" }
-+    var timeMachineEdited: String { self.languageCode == "ru" ? "Отредактированные" : "Edited" }
-+    var timeMachineMedia: String { self.languageCode == "ru" ? "Восстановленные медиа" : "Recovered Media" }
-+    var timeMachineAuthor: String { self.languageCode == "ru" ? "Автор" : "Author" }
-+    var timeMachineAllAuthors: String { self.languageCode == "ru" ? "Все" : "All" }
-+    var timeMachineResults: String { self.languageCode == "ru" ? "Результаты" : "Results" }
-+    var timeMachineEmpty: String { self.languageCode == "ru" ? "Локальных изменений не найдено." : "No local changes found." }
-+    var timeMachineLoadMore: String { self.languageCode == "ru" ? "Загрузить ещё" : "Load More" }
-+}
-+
-+
-+public extension JerkgramStrings {
-+    func changesSinceLastOpening(_ deleted: Int, _ edited: Int, _ media: Int) -> String {
-+        if self.languageCode == "ru" {
-+            return "С прошлого посещения: удалено \(deleted), изменено \(edited), медиа \(media)"
-+        } else {
-+            return "Since your last visit: \(deleted) deleted, \(edited) edited, \(media) media"
-+        }
-+    }
-+}
-+
-+
-+public extension JerkgramStrings {
 +    var build119Summary: String {
 +        self.languageCode == "ru"
 +            ? "Build 119 · Official Telegram 12.9.2"
@@ -64828,15 +64513,6 @@ index 0000000..ff4ed64
 +            return "\(duration) · \(mediaLimit) · ID \(accountPeerId)"
 +        } else {
 +            return "\(duration) · \(mediaLimit) · ID \(accountPeerId)"
-+        }
-+    }
-+    func build119TimeMachineSummary(_ loaded: Int, _ activeKinds: Int, _ authorScoped: Bool) -> String {
-+        if self.languageCode == "ru" {
-+            let author = authorScoped ? "автор выбран" : "все авторы"
-+            return "Загружено \(loaded) · фильтров \(activeKinds) · \(author)"
-+        } else {
-+            let author = authorScoped ? "author selected" : "all authors"
-+            return "\(loaded) loaded · \(activeKinds) filters · \(author)"
 +        }
 +    }
 +}
@@ -64920,15 +64596,6 @@ index 0000000..ff4ed64
 +        }
 +    }
 +
-+    func build124TimeMachineSummary(_ loaded: Int, _ activeKinds: Int, _ authorScoped: Bool) -> String {
-+        if self.languageCode == "ru" {
-+            let author = authorScoped ? "автор выбран" : "все авторы"
-+            return "Загружено \(loaded) · фильтров \(activeKinds) · \(author)"
-+        } else {
-+            let author = authorScoped ? "author selected" : "all authors"
-+            return "\(loaded) loaded · \(activeKinds) filters · \(author)"
-+        }
-+    }
 +}
 +
 +// Login controls must follow Telegram's selected interface language before an
@@ -66235,668 +65902,6 @@ index 4d13684..ed0fc37 100644
      public var contextMenuItemsProvider: ((_ defaultElements: [UIMenuElement]) -> [UIMenuElement])? {
          get { self.editorView.contextMenuItemsProvider }
          set { self.editorView.contextMenuItemsProvider = newValue }
-diff --git a/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/BUILD b/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/BUILD
-index aba5e2f..f6877da 100644
---- a/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/BUILD
-+++ b/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/BUILD
-@@ -10,6 +10,10 @@ swift_library(
-         "-warnings-as-errors",
-     ],
-     deps = [
-+        "//submodules/PresentationDataUtils:PresentationDataUtils",
-+        "//submodules/AlertUI:AlertUI",
-+        "//submodules/ItemListUI:ItemListUI",
-+        "//submodules/JerkgramCore:JerkgramCore",
-         "//submodules/AsyncDisplayKit",
-         "//submodules/Display",
-         "//submodules/TelegramPresentationData",
-diff --git a/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/Sources/ChatSearchNavigationContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/Sources/ChatSearchNavigationContentNode.swift
-index 5b255be..4f03f84 100644
---- a/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/Sources/ChatSearchNavigationContentNode.swift
-+++ b/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/Sources/ChatSearchNavigationContentNode.swift
-@@ -30,6 +30,8 @@ public final class ChatSearchNavigationContentNode: NavigationBarContentNode {
-     private let close: (background: GlassBackgroundView, icon: UIImageView)
-     
-     private let interaction: ChatPanelInterfaceInteraction
-+    private let jerkgramTimeMachineBackground: GlassBackgroundView
-+    private let jerkgramTimeMachineLabel: UILabel
-     
-     private var hasActivity: Bool = false
-     private var searchingActivityDisposable: Disposable?
-@@ -43,6 +45,10 @@ public final class ChatSearchNavigationContentNode: NavigationBarContentNode {
-         self.strings = strings
-         self.chatLocation = chatLocation
-         self.interaction = interaction
-+        self.jerkgramTimeMachineBackground = GlassBackgroundView()
-+        self.jerkgramTimeMachineLabel = UILabel()
-+        self.jerkgramTimeMachineLabel.textAlignment = .center
-+        self.jerkgramTimeMachineLabel.font = UIFont.systemFont(ofSize: 13.0, weight: .semibold)
-         
-         self.backgroundContainer = GlassBackgroundContainerView()
-         self.backgroundView = GlassBackgroundView()
-@@ -91,6 +97,13 @@ public final class ChatSearchNavigationContentNode: NavigationBarContentNode {
-         super.init()
-         
-         self.view.addSubview(self.backgroundContainer)
-+
-+        // Keep the Time Machine control above the full-size background container.
-+        self.view.addSubview(self.jerkgramTimeMachineBackground)
-+        self.jerkgramTimeMachineBackground.contentView.addSubview(self.jerkgramTimeMachineLabel)
-+        self.jerkgramTimeMachineBackground.contentView.addGestureRecognizer(
-+            UITapGestureRecognizer(target: self, action: #selector(self.jerkgramOpenTimeMachine))
-+        )
-         self.backgroundView.contentView.addSubview(self.searchBar.view)
-         
-         self.backgroundContainer.contentView.addSubview(self.close.background)
-@@ -140,7 +153,7 @@ public final class ChatSearchNavigationContentNode: NavigationBarContentNode {
-     }
-     
-     override public var nominalHeight: CGFloat {
--        return 60.0
-+        return 104.0
-     }
-     
-     @objc private func onCloseTapGesture(_ recognizer: UITapGestureRecognizer) {
-@@ -226,6 +239,23 @@ public final class ChatSearchNavigationContentNode: NavigationBarContentNode {
-         transition.setFrame(view: self.close.background, frame: closeFrame)
-         self.close.background.update(size: closeFrame.size, cornerRadius: closeFrame.height * 0.5, isDark: self.theme.overallDarkAppearance, tintColor: .init(kind: self.preferClearGlass ? .clear : .panel), isInteractive: true, transition: transition)
-         
-+        let timeMachineFrame = CGRect(
-+            x: leftInset + 16.0,
-+            y: 56.0,
-+            width: size.width - leftInset - rightInset - 32.0,
-+            height: 36.0
-+        )
-+        self.jerkgramTimeMachineLabel.text = self.strings.jerkgram.timeMachine
-+        self.jerkgramTimeMachineLabel.textColor = self.theme.chat.inputPanel.panelControlColor
-+        transition.setFrame(view: self.jerkgramTimeMachineBackground, frame: timeMachineFrame)
-+        self.jerkgramTimeMachineBackground.update(
-+            size: timeMachineFrame.size, cornerRadius: 18.0,
-+            isDark: self.theme.overallDarkAppearance,
-+            tintColor: .init(kind: self.preferClearGlass ? .clear : .panel),
-+            isInteractive: true, transition: transition
-+        )
-+        self.jerkgramTimeMachineLabel.frame = CGRect(origin: .zero, size: timeMachineFrame.size)
-+
-         return size
-     }
-     
-@@ -300,4 +330,20 @@ public final class ChatSearchNavigationContentNode: NavigationBarContentNode {
-             }
-         }
-     }
-+    @objc private func jerkgramOpenTimeMachine() {
-+        guard let chatPeerId = self.chatLocation.peerId else { return }
-+        let controller = jerkgramTimeMachineController(
-+            context: self.context,
-+            chatPeerId: chatPeerId.toInt64(),
-+            initialQuery: self.searchBar.text,
-+            navigateToMessage: { [weak self] messageId in
-+                self?.interaction.navigateToMessage(messageId, false, false, .generic)
-+            }
-+        )
-+        self.interaction.presentController(
-+            controller,
-+            ViewControllerPresentationArguments(presentationAnimation: .modalSheet)
-+        )
-+    }
-+
- }
-diff --git a/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/Sources/JerkgramTimeMachineController.swift b/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/Sources/JerkgramTimeMachineController.swift
-new file mode 100644
-index 0000000..d62167e
---- /dev/null
-+++ b/submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/Sources/JerkgramTimeMachineController.swift
-@@ -0,0 +1,549 @@
-+import Foundation
-+import UIKit
-+import CryptoKit
-+import Display
-+import SwiftSignalKit
-+import TelegramCore
-+import TelegramPresentationData
-+import PresentationDataUtils
-+import ItemListUI
-+import AccountContext
-+import AlertUI
-+import JerkgramCore
-+
-+private struct JerkgramTimeMachineUIState: Equatable {
-+    var kinds: Set<JerkgramEventKind>
-+    var senderPeerId: Int64?
-+}
-+
-+private struct JerkgramTimeMachinePageState: Equatable {
-+    var events: [JerkgramCanonicalEvent]
-+    var hasMore: Bool
-+    var storageUnavailable = false
-+    var generation: UInt64 = 0
-+}
-+
-+private final class JerkgramTimeMachineListController: ItemListController {
-+    var archiveObserver: NSObjectProtocol?
-+    deinit {
-+        if let archiveObserver { NotificationCenter.default.removeObserver(archiveObserver) }
-+    }
-+}
-+
-+private final class JerkgramTimeMachineUIArguments {
-+    let toggleKind: (JerkgramEventKind) -> Void
-+    let selectSender: () -> Void
-+    let selectEvent: (JerkgramCanonicalEvent) -> Void
-+    let loadMore: () -> Void
-+    init(
-+        toggleKind: @escaping (JerkgramEventKind) -> Void,
-+        selectSender: @escaping () -> Void,
-+        selectEvent: @escaping (JerkgramCanonicalEvent) -> Void,
-+        loadMore: @escaping () -> Void
-+    ) {
-+        self.toggleKind = toggleKind
-+        self.selectSender = selectSender
-+        self.selectEvent = selectEvent
-+        self.loadMore = loadMore
-+    }
-+}
-+
-+private enum JerkgramTimeMachineUIEntry: ItemListNodeEntry {
-+    case header(Int32, String)
-+    case summary(Int32, Int32, String, String)
-+    case filter(Int32, Int32, String, String, JerkgramEventKind?)
-+    case result(Int32, Int32, String, String, JerkgramCanonicalEvent)
-+    case info(Int32, String)
-+    case loadMore(Int32, String)
-+
-+    var section: ItemListSectionId {
-+        switch self {
-+        case let .header(section, _), let .summary(section, _, _, _), let .filter(section, _, _, _, _), let .result(section, _, _, _, _), let .info(section, _), let .loadMore(section, _): return section
-+        }
-+    }
-+    var stableId: Int32 {
-+        switch self {
-+        case let .header(section, _): return section * 1000
-+        case let .summary(section, index, _, _): return section * 1000 + index
-+        case let .filter(section, index, _, _, _), let .result(section, index, _, _, _): return section * 1000 + index
-+        case .info: return Int32.max - 1
-+        case .loadMore: return Int32.max
-+        }
-+    }
-+    static func == (lhs: Self, rhs: Self) -> Bool {
-+        switch (lhs, rhs) {
-+        case let (.header(ls, lt), .header(rs, rt)),
-+             let (.info(ls, lt), .info(rs, rt)),
-+             let (.loadMore(ls, lt), .loadMore(rs, rt)):
-+            return ls == rs && lt == rt
-+        case let (.summary(ls, li, lt, lv), .summary(rs, ri, rt, rv)):
-+            return ls == rs && li == ri && lt == rt && lv == rv
-+        case let (.filter(ls, li, lt, lv, lk), .filter(rs, ri, rt, rv, rk)):
-+            return ls == rs && li == ri && lt == rt && lv == rv && lk == rk
-+        case let (.result(ls, li, lt, lv, le), .result(rs, ri, rt, rv, re)):
-+            return ls == rs && li == ri && lt == rt && lv == rv && le == re
-+        default:
-+            return false
-+        }
-+    }
-+    static func < (lhs: Self, rhs: Self) -> Bool { return lhs.stableId < rhs.stableId }
-+
-+    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
-+        let arguments = arguments as! JerkgramTimeMachineUIArguments
-+        switch self {
-+        case let .header(_, text):
-+            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-+        case let .summary(_, _, title, value):
-+            return ItemListDisclosureItem(
-+                presentationData: presentationData, systemStyle: .glass,
-+                title: title, label: value, labelStyle: .text,
-+                sectionId: self.section, style: .blocks,
-+                disclosureStyle: .none, action: nil
-+            )
-+case let .filter(_, _, title, value, kind):
-+    if let kind {
-+        return ItemListSwitchItem(
-+            presentationData: presentationData, systemStyle: .glass,
-+            title: title, value: value == "✓",
-+            sectionId: self.section, style: .blocks,
-+            updated: { _ in arguments.toggleKind(kind) }
-+        )
-+    } else {
-+        return ItemListDisclosureItem(
-+            presentationData: presentationData, systemStyle: .glass,
-+            title: title, label: value, labelStyle: .text,
-+            sectionId: self.section, style: .blocks,
-+            disclosureStyle: .none,
-+            action: { arguments.selectSender() }
-+        )
-+    }
-+        case let .result(_, _, title, value, event):
-+            return ItemListDisclosureItem(
-+                presentationData: presentationData, systemStyle: .glass,
-+                title: title, label: value, labelStyle: .text,
-+                sectionId: self.section, style: .blocks,
-+                disclosureStyle: .arrow, action: { arguments.selectEvent(event) }
-+            )
-+        case let .info(_, text):
-+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-+        case let .loadMore(_, title):
-+            return ItemListActionItem(
-+                presentationData: presentationData, title: title,
-+                kind: .generic, alignment: .center,
-+                sectionId: self.section, style: .blocks,
-+                action: { arguments.loadMore() }
-+            )
-+        }
-+    }
-+}
-+
-+private func jerkgramTimeMachineDateText(_ timestampMs: Int64, formatter: DateFormatter) -> String {
-+    let timestamp = TimeInterval(timestampMs) / 1000.0
-+    guard timestamp > 0.0 else { return "" }
-+    return formatter.string(from: Date(timeIntervalSince1970: timestamp))
-+}
-+
-+private func jerkgramTimeMachineRootURL() -> URL {
-+    return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-+        .appendingPathComponent("Jerkgram", isDirectory: true)
-+}
-+
-+private func jerkgramEventKindTitle(_ kind: JerkgramEventKind, strings: JerkgramStrings) -> String {
-+    switch kind {
-+    case .deletedMessage, .deletedReply: return strings.timeMachineDeleted
-+    case .editedMessage: return strings.timeMachineEdited
-+    case .recoveredMedia: return strings.timeMachineMedia
-+    default: return kind.rawValue
-+    }
-+}
-+
-+private final class JerkgramRetainedShareLease {
-+    private let lock = NSLock()
-+    private var finished = false
-+    let directory: URL
-+    let accountId: Int64
-+    let lease: UUID
-+
-+    init(directory: URL, accountId: Int64, lease: UUID) {
-+        self.directory = directory; self.accountId = accountId; self.lease = lease
-+    }
-+
-+    func finish() {
-+        lock.lock()
-+        let shouldFinish = !finished; finished = true
-+        lock.unlock()
-+        guard shouldFinish else { return }
-+        let directory = self.directory, accountId = self.accountId, lease = self.lease
-+        Queue.concurrentDefaultQueue().async {
-+            try? FileManager.default.removeItem(at: directory)
-+            JerkgramArchiveStaging.release(directory)
-+            JerkgramLocalStorageOperations.end(accountPeerId: accountId, lease: lease)
-+        }
-+    }
-+
-+    deinit { finish() }
-+}
-+
-+/// Snapshot only the explicitly selected native retained file. The old
-+/// archive reference is not a general path capability. Work stays off main.
-+private func jerkgramSharePortableRetainedMedia(context: AccountContext, controller: ViewController,
-+                                                event: JerkgramCanonicalEvent) {
-+    let accountId = context.account.peerId.toInt64()
-+    guard context.account.jerkgramArchiveAccessAllowed(),
-+          let reference = try? JerkgramNativeRetainedMediaReference.from(event: event, accountPeerId: accountId),
-+          reference.namespace == Namespaces.Message.Cloud, EnginePeer.Id(reference.chatPeerId).namespace != Namespaces.Peer.SecretChat,
-+          let lease = JerkgramLocalStorageOperations.begin(accountPeerId: accountId) else { return }
-+    let temporaryRoot = FileManager.default.temporaryDirectory
-+    let directory = temporaryRoot.appendingPathComponent("jerkgram-export-" + UUID().uuidString, isDirectory: true)
-+    guard JerkgramArchiveStaging.register(directory, temporaryRoot: temporaryRoot) else {
-+        JerkgramLocalStorageOperations.end(accountPeerId: accountId, lease: lease); return
-+    }
-+    let operation = JerkgramRetainedShareLease(directory: directory, accountId: accountId, lease: lease)
-+    Queue.concurrentDefaultQueue().async {
-+        do {
-+            guard context.account.jerkgramArchiveAccessAllowed() else { throw CocoaError(.fileReadNoPermission) }
-+            let root = URL(fileURLWithPath: context.engine.resources.mediaBasePath, isDirectory: true)
-+                .appendingPathComponent("ghostbase-deleted-media", isDirectory: true)
-+            let source = root.appendingPathComponent(reference.relativePath)
-+            guard JerkgramRetainedMediaReadLookup.existingPath(root: root, file: source) != nil,
-+                let size = try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? NSNumber,
-+                size.int64Value == reference.byteCount else { throw CocoaError(.fileReadCorruptFile) }
-+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
-+                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-+            var protectedDirectory = directory
-+            var attributes = URLResourceValues(); attributes.isExcludedFromBackup = true
-+            try protectedDirectory.setResourceValues(attributes)
-+            let file = directory.appendingPathComponent(source.lastPathComponent)
-+            // The same media-owner queue excludes concurrent local cleanup
-+            // while reading; enforce the exact physical byte budget even if
-+            // another process changes a file. New private scratch only.
-+            try jerkgramWithRetainedMediaQueuePaused {
-+                guard context.account.jerkgramArchiveAccessAllowed(),
-+                    JerkgramRetainedMediaReadLookup.existingPath(root: root, file: source) != nil,
-+                    FileManager.default.createFile(atPath: file.path, contents: nil,
-+                        attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]) else { throw CocoaError(.fileReadNoPermission) }
-+                var protectedFile = file; try protectedFile.setResourceValues(attributes)
-+                let input = try FileHandle(forReadingFrom: source)
-+                defer { try? input.close() }
-+                let output = try FileHandle(forWritingTo: file)
-+                defer { try? output.close() }
-+                var digest = CryptoKit.SHA256(); var count: Int64 = 0
-+                while let bytes = try input.read(upToCount: 1024 * 1024), !bytes.isEmpty {
-+                    guard Int64(bytes.count) <= reference.byteCount - count else { throw CocoaError(.fileReadTooLarge) }
-+                    try output.write(contentsOf: bytes)
-+                    digest.update(data: bytes); count += Int64(bytes.count)
-+                }
-+                guard count == reference.byteCount, digest.finalize().map({ String(format: "%02x", $0) }).joined() == reference.sha256 else {
-+                    throw CocoaError(.fileReadCorruptFile)
-+                }
-+                try output.synchronize()
-+            }
-+            Queue.mainQueue().async {
-+                guard context.account.jerkgramArchiveAccessAllowed(), let window = context.sharedContext.mainWindow, controller.isNodeLoaded, controller.view.window != nil else { operation.finish(); return }
-+                // A detached media reference is not permission to bypass
-+                // current Telegram copy-protection. Unknown peer => no handoff.
-+                let peerId = EnginePeer.Id(reference.chatPeerId)
-+                let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId),
-+                    TelegramEngine.EngineData.Item.Peer.CopyProtectionEnabled(id: peerId),
-+                    TelegramEngine.EngineData.Item.Peer.MyCopyProtectionEnabled(id: peerId),
-+                    TelegramEngine.EngineData.Item.Messages.Message(id: EngineMessage.Id(peerId: peerId, namespace: reference.namespace, id: reference.messageId)),
-+                    TelegramEngine.EngineData.Item.Peer.CachedData(id: peerId))
-+                    |> take(1) |> timeout(5.0, queue: .mainQueue(), alternate: .single((nil, true, true, nil, nil)))
-+                    |> deliverOnMainQueue).start(next: { peer, protected, ownProtected, message, cached in
-+                    guard context.account.jerkgramArchiveAccessAllowed(), controller.isNodeLoaded, controller.view.window != nil else { operation.finish(); return }
-+                    let peerProtectionKnown: Bool
-+                    if case .user? = peer { peerProtectionKnown = cached != nil }
-+                    else { peerProtectionKnown = peer != nil }
-+                    guard peerProtectionKnown, !protected, !ownProtected,
-+                          message?._asMessage().isCopyProtected() != true, message?.containsSecretMedia != true else {
-+                        operation.finish()
-+                        let data = context.sharedContext.currentPresentationData.with { $0 }
-+                        let ru = data.strings.jerkgram.languageCode.hasPrefix("ru")
-+                        controller.present(textAlertController(context: context, title: data.strings.jerkgram.timeMachine,
-+                            text: ru ? "Сохранение файла недоступно для этого чата." : "Saving this file is unavailable for this chat.",
-+                            actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root), with: nil)
-+                        return
-+                    }
-+                    let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-+                    if let popover = share.popoverPresentationController {
-+                        popover.sourceView = controller.view
-+                        popover.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1, height: 1)
-+                    }
-+                    share.completionWithItemsHandler = { _, _, _, _ in operation.finish() }
-+                    window.presentNative(share)
-+                })
-+            }
-+        } catch {
-+            operation.finish()
-+            Queue.mainQueue().async {
-+                guard context.account.jerkgramArchiveAccessAllowed(), controller.isNodeLoaded, controller.view.window != nil else { return }
-+                let data = context.sharedContext.currentPresentationData.with { $0 }
-+                let ru = data.strings.jerkgram.languageCode.hasPrefix("ru")
-+                controller.present(textAlertController(context: context, title: data.strings.jerkgram.timeMachine,
-+                    text: ru ? "Сохранённая копия файла недоступна или изменена. История не удалена." : "The retained file is unavailable or has changed. History has not been removed.",
-+                    actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root), with: nil)
-+            }
-+        }
-+    }
-+}
-+
-+private func jerkgramPortableHistoryDetail(_ event: JerkgramCanonicalEvent) -> String {
-+    // Keep imported archive previews bounded on the UI thread. Full retained
-+    // text remains in the archive and is not truncated on disk.
-+    func bounded(_ value: String) -> String {
-+        if value.utf8.count <= 16_384 { return value }
-+        return String(decoding: value.utf8.prefix(16_384), as: UTF8.self) + "…"
-+    }
-+    if let previous = event.payload.previousText, let text = event.payload.text {
-+        return bounded(previous) + "\n→\n" + bounded(text)
-+    }
-+    return bounded(event.payload.text ?? event.payload.previousText ?? "")
-+}
-+
-+public func jerkgramTimeMachineController(
-+    context: AccountContext,
-+    chatPeerId: Int64,
-+    initialQuery: String,
-+    eventIds: Set<JerkgramEventId>? = nil,
-+    navigateToMessage: @escaping (EngineMessage.Id) -> Void
-+) -> ViewController {
-+    let accountPeerId = context.account.peerId.toInt64()
-+    let eventsValue = Atomic<[JerkgramCanonicalEvent]>(value: [])
-+    let eventsPromise = ValuePromise(
-+        JerkgramTimeMachinePageState(events: [], hasMore: true),
-+        ignoreRepeated: true
-+    )
-+    let pageLock = NSLock()
-+    var beforeSequence: Int64?
-+    var beforeEventId: JerkgramEventId?
-+    var hasMore = true
-+    var isLoading = false
-+    var pageGeneration: UInt64 = 0
-+    let loadNextPage: () -> Void = {
-+        pageLock.lock()
-+        guard hasMore && !isLoading else {
-+            pageLock.unlock()
-+            return
-+        }
-+        isLoading = true
-+        let cursorSequence = beforeSequence
-+        let cursorEventId = beforeEventId
-+        let generation = pageGeneration
-+        pageLock.unlock()
-+        Queue.concurrentDefaultQueue().async {
-+            let page: [JerkgramCanonicalEvent]?
-+            do {
-+                guard context.account.jerkgramArchiveAccessAllowed() else { throw JerkgramCoreError.archiveOwnerUnavailable }
-+                let store = JerkgramJSONLEventStore(rootURL: jerkgramTimeMachineRootURL())
-+                page = try store.eventPage(accountPeerId: accountPeerId, chatPeerId: chatPeerId,
-+                    beforeSequence: cursorSequence, beforeEventId: cursorEventId, limit: 250)
-+            } catch { page = nil }
-+            // Publish only on the UI queue, against this exact page generation
-+            // and live Account. An invalidated in-flight read cannot restore a
-+            // stale cached page after explicit clear, TTL, or logout.
-+            Queue.mainQueue().async {
-+                pageLock.lock()
-+                guard pageGeneration == generation else { pageLock.unlock(); return }
-+                if !context.account.jerkgramArchiveAccessAllowed() {
-+                    _ = eventsValue.swap([])
-+                    beforeSequence = nil
-+                    beforeEventId = nil
-+                    hasMore = true
-+                    isLoading = false
-+                    pageLock.unlock()
-+                    eventsPromise.set(JerkgramTimeMachinePageState(events: [], hasMore: true, storageUnavailable: true, generation: generation))
-+                    return
-+                }
-+                if let page {
-+                    let events = eventsValue.modify { $0 + page }
-+                    if let last = page.last {
-+                        beforeSequence = last.sequence
-+                        beforeEventId = last.eventId
-+                    }
-+                    hasMore = page.count == 250
-+                    isLoading = false
-+                    let pageHasMore = hasMore
-+                    pageLock.unlock()
-+                    eventsPromise.set(JerkgramTimeMachinePageState(events: events, hasMore: pageHasMore, generation: generation))
-+                } else {
-+                    isLoading = false
-+                    hasMore = true
-+                    let events = eventsValue.with { $0 }
-+                    pageLock.unlock()
-+                    eventsPromise.set(JerkgramTimeMachinePageState(events: events, hasMore: true, storageUnavailable: true, generation: generation))
-+                }
-+            }
-+        }
-+    }
-+    loadNextPage()
-+    let initial = JerkgramTimeMachineUIState(
-+        kinds: [.deletedMessage, .deletedReply, .editedMessage, .recoveredMedia],
-+        senderPeerId: nil
-+    )
-+    let stateValue = Atomic(value: initial)
-+    let statePromise = ValuePromise(initial, ignoreRepeated: true)
-+    var controller: JerkgramTimeMachineListController?
-+
-+    let arguments = JerkgramTimeMachineUIArguments(toggleKind: { kind in
-+        let value = stateValue.modify { current in
-+            var current = current
-+            if current.kinds.contains(kind) { current.kinds.remove(kind) } else { current.kinds.insert(kind) }
-+            return current
-+        }
-+        statePromise.set(value)
-+    }, selectSender: {
-+        let senders = Array(Set(eventsValue.with { $0.compactMap(\.senderPeerId) })).sorted()
-+        let value = stateValue.modify { current in
-+            var current = current
-+            if let sender = current.senderPeerId, let index = senders.firstIndex(of: sender), index + 1 < senders.count {
-+                current.senderPeerId = senders[index + 1]
-+            } else if current.senderPeerId == nil {
-+                current.senderPeerId = senders.first
-+            } else {
-+                current.senderPeerId = nil
-+            }
-+            return current
-+        }
-+        statePromise.set(value)
-+    }, selectEvent: { selected in
-+        guard context.account.jerkgramArchiveAccessAllowed(), selected.accountPeerId == accountPeerId,
-+              let event = eventsValue.with({ $0.first(where: { $0.eventId == selected.eventId }) }),
-+              let controller, controller.isNodeLoaded, controller.view.window != nil else { return }
-+        pageLock.lock()
-+        let selectedGeneration = pageGeneration
-+        pageLock.unlock()
-+        let selectionIsCurrent = {
-+            pageLock.lock(); let current = pageGeneration == selectedGeneration; pageLock.unlock()
-+            return current && context.account.jerkgramArchiveAccessAllowed() && controller.isNodeLoaded && controller.view.window != nil
-+        }
-+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-+        let ru = presentationData.strings.jerkgram.languageCode.hasPrefix("ru")
-+        let showDetail = {
-+            guard selectionIsCurrent() else { return }
-+            var actions = [TextAlertAction(type: .genericAction, title: presentationData.strings.Common_OK, action: {})]
-+            if (try? JerkgramNativeRetainedMediaReference.from(event: event, accountPeerId: accountPeerId)) != nil {
-+                actions.append(TextAlertAction(type: .defaultAction, title: ru ? "Сохранить файл" : "Save file", action: {
-+                    guard selectionIsCurrent() else { return }
-+                    jerkgramSharePortableRetainedMedia(context: context, controller: controller, event: event)
-+                }))
-+            } else if let namespace = event.messageNamespace, let id = event.messageId,
-+                      event.payload.metadata["portableNativeHistory"] == "1" {
-+                // Explicit navigation is still available; the detached
-+                // retained text is always readable without a native row.
-+                actions.append(TextAlertAction(type: .defaultAction, title: ru ? "К сообщению" : "Go to message", action: {
-+                    guard selectionIsCurrent() else { return }
-+                    navigateToMessage(EngineMessage.Id(peerId: EnginePeer.Id(event.chatPeerId), namespace: namespace, id: id))
-+                    controller.dismiss()
-+                }))
-+            }
-+            controller.present(textAlertController(context: context, title: presentationData.strings.jerkgram.timeMachine,
-+                text: jerkgramPortableHistoryDetail(event), actions: actions), in: .window(.root), with: nil)
-+        }
-+        if event.payload.metadata["portableNativeHistory"] == "1" || event.payload.metadata["portableNativeMedia"] == "1" {
-+            showDetail()
-+        } else if let namespace = event.messageNamespace, let id = event.messageId {
-+            let messageId = EngineMessage.Id(peerId: EnginePeer.Id(event.chatPeerId), namespace: namespace, id: id)
-+            // Do not navigate to a nonexistent native row after a portable
-+            // transfer. Query the local native view asynchronously.
-+            let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId))
-+                |> take(1) |> deliverOnMainQueue).start(next: { message in
-+                guard selectionIsCurrent() else { return }
-+                if message != nil { navigateToMessage(messageId); controller.dismiss() }
-+                else { showDetail() }
-+            })
-+        } else {
-+            showDetail()
-+        }
-+    }, loadMore: loadNextPage)
-+
-+    let filterQueue = Queue(name: "JerkgramTimeMachineFilter")
-+    let needle = initialQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-+    let signal = combineLatest(context.sharedContext.presentationData, statePromise.get(), eventsPromise.get())
-+    |> deliverOn(filterQueue)
-+    |> map { presentationData, state, page -> (PresentationData, JerkgramTimeMachineUIState, JerkgramTimeMachinePageState, [JerkgramCanonicalEvent]) in
-+        let results = page.events.filter { event in
-+            if let eventIds, !eventIds.contains(event.eventId) { return false }
-+            guard state.kinds.contains(event.kind) else { return false }
-+            if let senderPeerId = state.senderPeerId, event.senderPeerId != senderPeerId { return false }
-+            if !needle.isEmpty {
-+                let search = [event.payload.text, event.payload.previousText]
-+                    .compactMap { $0 }.joined(separator: " ").lowercased()
-+                if !search.contains(needle) { return false }
-+            }
-+            return true
-+        }.sorted { lhs, rhs in
-+            if lhs.sequence != rhs.sequence { return lhs.sequence > rhs.sequence }
-+            return lhs.eventId > rhs.eventId
-+        }
-+        return (presentationData, state, page, results)
-+    }
-+    |> deliverOnMainQueue
-+    |> filter { _, _, page, _ in
-+        pageLock.lock(); let current = pageGeneration == page.generation; pageLock.unlock()
-+        return current && (page.events.isEmpty || context.account.jerkgramArchiveAccessAllowed())
-+    }
-+    |> map { presentationData, state, page, results -> (ItemListControllerState, (ItemListNodeState, Any)) in
-+        let strings = presentationData.strings.jerkgram
-+        var entries: [JerkgramTimeMachineUIEntry] = [
-+            
-+            .header(1, strings.timeMachineFilters),
-+            .filter(1, 1, strings.timeMachineDeleted, state.kinds.contains(.deletedMessage) ? "✓" : "", .deletedMessage),
-+            .filter(1, 2, strings.timeMachineEdited, state.kinds.contains(.editedMessage) ? "✓" : "", .editedMessage),
-+            .filter(1, 3, strings.timeMachineMedia, state.kinds.contains(.recoveredMedia) ? "✓" : "", .recoveredMedia),
-+            .filter(1, 4, strings.timeMachineAuthor, state.senderPeerId.map(String.init) ?? strings.timeMachineAllAuthors, nil),
-+            .header(2, strings.timeMachineResults),
-+        ]
-+        let dateFormatter = DateFormatter()
-+        dateFormatter.locale = Locale(identifier: presentationData.strings.baseLanguageCode.replacingOccurrences(of: "-raw", with: ""))
-+        dateFormatter.dateStyle = .medium
-+        dateFormatter.timeStyle = .short
-+        for (index, event) in results.enumerated() {
-+            let text = event.payload.text ?? event.payload.previousText ?? event.eventId.rawValue
-+            let date = jerkgramTimeMachineDateText(event.observedAtMs, formatter: dateFormatter)
-+            let kind = jerkgramEventKindTitle(event.kind, strings: strings)
-+            let detail = date.isEmpty ? kind : "\(kind) · \(date)"
-+            entries.append(.result(2, Int32(index + 1), String(text.prefix(120)), detail, event))
-+        }
-+        let ru = strings.languageCode.hasPrefix("ru")
-+        if page.storageUnavailable {
-+            entries.append(.info(2, ru ? "Хранилище истории недоступно. Сохранённые данные не удалены." : "History storage is unavailable. Previously stored data has not been deleted."))
-+        } else if results.isEmpty { entries.append(.info(2, strings.timeMachineEmpty)) }
-+        if page.hasMore { entries.append(.loadMore(2, page.storageUnavailable ? (ru ? "Повторить" : "Retry") : strings.timeMachineLoadMore)) }
-+        return (
-+            ItemListControllerState(
-+                presentationData: ItemListPresentationData(presentationData),
-+                title: .text(strings.timeMachine),
-+                leftNavigationButton: ItemListNavigationButton(
-+                    content: .text("‹ " + presentationData.strings.Common_Back),
-+                    style: .regular,
-+                    enabled: true,
-+                    action: { controller?.dismiss() }
-+                ),
-+                rightNavigationButton: nil,
-+                backNavigationButton: nil
-+            ),
-+            (ItemListNodeState(
-+                presentationData: ItemListPresentationData(presentationData),
-+                entries: entries, style: .blocks, animateChanges: false
-+            ), arguments as Any)
-+        )
-+    }
-+    controller = JerkgramTimeMachineListController(context: context, state: signal)
-+    controller?.archiveObserver = NotificationCenter.default.addObserver(
-+        forName: JerkgramCaptureRecorder.archiveInvalidationNotification, object: nil, queue: .main
-+    ) { [weak controller] notification in
-+        guard controller != nil, (notification.userInfo?["accountPeerId"] as? NSNumber)?.int64Value == accountPeerId else { return }
-+        pageLock.lock()
-+        pageGeneration &+= 1
-+        let generation = pageGeneration
-+        beforeSequence = nil
-+        beforeEventId = nil
-+        hasMore = true
-+        isLoading = false
-+        _ = eventsValue.swap([])
-+        pageLock.unlock()
-+        eventsPromise.set(JerkgramTimeMachinePageState(events: [], hasMore: true, generation: generation))
-+        loadNextPage()
-+    }
-+    return controller!
-+}
 diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 index 22e73b7..2ff589d 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
@@ -80355,7 +79360,7 @@ index ce8fcaf..7fe1f7a 100644
      
      if selfController.presentationInterfaceState.hasBirthdayToday {
 diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
-index 51ea8df..9470fb2 100644
+index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154a4f9be01 100644
 --- a/submodules/TelegramUI/Sources/ChatController.swift
 +++ b/submodules/TelegramUI/Sources/ChatController.swift
 @@ -158,6 +158,7 @@ import ChatMediaEditorScreen
@@ -80366,18 +79371,17 @@ index 51ea8df..9470fb2 100644
  
  public final class ChatControllerOverlayPresentationData {
      public let expandData: (ASDisplayNode?, () -> Void)
-@@ -251,6 +252,10 @@ struct ScrolledToMessageId: Equatable {
+@@ -251,6 +252,9 @@ struct ScrolledToMessageId: Equatable {
  }
  
  public final class ChatControllerImpl: TelegramBaseController, ChatController, GalleryHiddenMediaTarget, UIDropInteractionDelegate, NotificationOpenHeldChat {    
 +    var jerkgramHistoryFilterRequestGeneration: UInt64 = 0
 +    public override var jerkgramAcceptsSettingsSurface: Bool { return false }
-+    private var jerkgramArchiveVisitRequest: JerkgramArchiveVisitRequest?
 +
      var validLayout: ContainerViewLayout?
      
      public weak var parentController: ViewController?
-@@ -681,6 +686,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -681,6 +685,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      
      weak var currentPaidMessageUndoController: UndoOverlayController?
      
@@ -80385,7 +79389,7 @@ index 51ea8df..9470fb2 100644
      let initTimestamp: Double
      
      public var alwaysShowSearchResultsAsList: Bool = false {
-@@ -830,6 +836,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -830,6 +835,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          
          super.init(context: context, navigationBarPresentationData: navigationBarPresentationData)
          
@@ -80401,7 +79405,7 @@ index 51ea8df..9470fb2 100644
          self._hasGlassStyle = true
          
          self.automaticallyControlPresentationContextLayout = false
-@@ -1657,7 +1672,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -1657,7 +1671,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  message: message,
                  mediaSubject: params.mediaSubject,
                  standalone: standalone,
@@ -80410,7 +79414,7 @@ index 51ea8df..9470fb2 100644
                  reverseMessageGalleryOrder: false,
                  mode: mode,
                  navigationController: self.effectiveNavigationController, dismissInput: { [weak self] in
-@@ -1988,6 +2003,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -1988,6 +2002,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let strongSelf = self else {
                  return
              }
@@ -80418,7 +79422,7 @@ index 51ea8df..9470fb2 100644
              guard !strongSelf.presentAccountFrozenInfoIfNeeded() else {
                  return
              }
-@@ -2483,8 +2499,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -2483,8 +2498,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  }
              }
  
@@ -80431,7 +79435,7 @@ index 51ea8df..9470fb2 100644
                  guard let strongSelf = self else {
                      return CGRect()
                  }
-@@ -4314,6 +4332,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -4314,6 +4331,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
                  return
              }
@@ -80439,7 +79443,7 @@ index 51ea8df..9470fb2 100644
              
              guard strongSelf.presentationInterfaceState.subject != .scheduledMessages else {
                  strongSelf.present(textAlertController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, title: nil, text: strongSelf.presentationData.strings.ScheduledMessages_PollUnavailable, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
-@@ -4447,6 +4466,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -4447,6 +4465,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
                  return
              }
@@ -80447,16 +79451,15 @@ index 51ea8df..9470fb2 100644
  
              guard strongSelf.presentationInterfaceState.subject != .scheduledMessages else {
                  strongSelf.present(textAlertController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, title: nil, text: strongSelf.presentationData.strings.ScheduledMessages_PollUnavailable, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
-@@ -6964,6 +6984,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -6964,6 +6983,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
  
      deinit {
          self.isOnScreenPromise.set(false)
 +        if let jerkgramPremiumObserver { NotificationCenter.default.removeObserver(jerkgramPremiumObserver) }
-+        self.jerkgramArchiveVisitRequest?.cancel()
          let _ = ChatControllerCount.modify { value in
              return value - 1
          }
-@@ -7574,6 +7596,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7574,6 +7594,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      override public func loadDisplayNode() {
@@ -80465,7 +79468,7 @@ index 51ea8df..9470fb2 100644
          self.loadDisplayNodeImpl()
          self.galleryPresentationContext.view = self.view
          self.galleryPresentationContext.controllersUpdated = { [weak self] _ in
-@@ -7584,7 +7608,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7584,7 +7606,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
      }
      
@@ -80477,7 +79480,7 @@ index 51ea8df..9470fb2 100644
          super.viewWillAppear(animated)
          self.forwardSideListAppearance(.willAppear, animated: animated)
  
-@@ -7594,6 +7622,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7594,6 +7620,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { itemNode in
              itemNode.unreadMessageRangeUpdated()
          }
@@ -80485,7 +79488,7 @@ index 51ea8df..9470fb2 100644
                  
          if self.willAppear {
              self.chatDisplayNode.historyNode.refreshPollActionsForVisibleMessages()
-@@ -7762,9 +7791,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7762,9 +7789,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      override public func viewDidAppear(_ animated: Bool) {
          super.viewDidAppear(animated)
          self.forwardSideListAppearance(.didAppear, animated: animated)
@@ -80497,58 +79500,7 @@ index 51ea8df..9470fb2 100644
          
          self.didAppear = true
          
-@@ -7772,6 +7803,50 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
-             self.startCompanionEvents()
-         }
-         
-+        self.jerkgramArchiveVisitRequest?.cancel()
-+        self.jerkgramArchiveVisitRequest = nil
-+        if self.context.account.jerkgramArchiveAccessAllowed(), case .standard(.default) = self.mode, let chatPeerId = self.chatLocation.peerId {
-+            let chatPeerIdValue = chatPeerId.toInt64()
-+            self.jerkgramArchiveVisitRequest = JerkgramCaptureRecorder.requestChangesSinceLastOpening(
-+                accountPeerId: self.context.account.peerId.toInt64(),
-+                chatPeerId: chatPeerIdValue,
-+                validateOwner: { [weak account = self.context.account] in account?.jerkgramArchiveAccessAllowed() == true },
-+                completion: { [weak self] changes in
-+                    guard let self, self.viewIfLoaded?.window != nil, self.context.account.jerkgramArchiveAccessAllowed() else { return }
-+                    let text = self.presentationData.strings.jerkgram.changesSinceLastOpening(
-+                        changes.deletedCount,
-+                        changes.editedCount,
-+                        changes.recoveredMediaCount
-+                    )
-+                    self.present(UndoOverlayController(
-+                        presentationData: self.presentationData,
-+                        content: .info(
-+                            title: nil,
-+                            text: text,
-+                            timeout: 6.0,
-+                            customUndoText: self.presentationData.strings.jerkgram.timeMachine
-+                        ),
-+                        elevatedLayout: false,
-+                        position: .top,
-+                        action: { [weak self] action in
-+                            guard case .undo = action, let self else { return false }
-+                            let controller = jerkgramTimeMachineController(
-+                                context: self.context,
-+                                chatPeerId: chatPeerIdValue,
-+                                initialQuery: "",
-+                                eventIds: Set(changes.eventIds),
-+                                navigateToMessage: { [weak self] messageId in
-+                                    self?.navigateToMessage(from: nil, to: .id(messageId, NavigateToMessageParams(timestamp: nil, quote: nil)), forceInCurrentChat: true)
-+                                }
-+                            )
-+                            self.push(controller)
-+                            return true
-+                        }
-+                    ), in: .current)
-+                }
-+            )
-+        }
-+
-         self.chatDisplayNode.historyNode.experimentalSnapScrollToItem = false
-         self.chatDisplayNode.historyNode.canReadHistory.set(self.computedCanReadHistoryPromise.get())
-         self.isAppeared = true
-@@ -8221,8 +8296,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8221,8 +8250,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      override public func viewWillDisappear(_ animated: Bool) {
          super.viewWillDisappear(animated)
          self.forwardSideListAppearance(.willDisappear, animated: animated)
@@ -80557,15 +79509,13 @@ index 51ea8df..9470fb2 100644
 +                return filter?.localSavedTagId != nil ? nil : filter
 +            }
 +        }
-+        self.jerkgramArchiveVisitRequest?.cancel()
-+        self.jerkgramArchiveVisitRequest = nil
  
          self.walletTransferAnimationsVisible = false
 +        JerkgramPerformanceDiagnostics.shared.clearVisibleRoute(owner: self)
          
          if #available(iOS 18.0, *) {
          } else {
-@@ -8230,10 +8313,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8230,10 +8265,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
          // Before endEditing, which can relayout the history with the keyboard's inset gone.
          self.chatDisplayNode.historyNode.readVisibleMessagesBeforeLeaving()
@@ -80581,7 +79531,7 @@ index 51ea8df..9470fb2 100644
          self.chatDisplayNode.historyNode.canReadHistory.set(.single(false))
          self.isAppeared = false
          self.historyReadsSuspendedWhileCovered = false
-@@ -8308,7 +8393,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8308,7 +8345,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          self.context.engine.peers.setPerstistentChatInterfaceState(peerId: peerId, state: CodableEntry(self.presentationInterfaceState.persistentData))
      }
          
@@ -80602,7 +79552,7 @@ index 51ea8df..9470fb2 100644
          self.chatDisplayNode.willNavigateAway()
      }
      
-@@ -8442,6 +8540,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8442,6 +8492,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
  
      private func chatContainerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
@@ -80616,7 +79566,7 @@ index 51ea8df..9470fb2 100644
          self.suspendNavigationBarLayout = true
          super.containerLayoutUpdated(layout, transition: transition)
          
-@@ -8518,6 +8623,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8518,6 +8575,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      func updateChatPresentationInterfaceState(transition: ContainedViewLayoutTransition, interactive: Bool, force: Bool = false, saveInterfaceState: Bool = false, _ f: (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState, completion: @escaping (ContainedViewLayoutTransition) -> Void = { _ in }) {
@@ -80625,7 +79575,7 @@ index 51ea8df..9470fb2 100644
          updateChatPresentationInterfaceStateImpl(
              selfController: self,
              transition: transition,
-@@ -9072,6 +9179,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9072,6 +9131,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
          
      func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
@@ -80644,7 +79594,7 @@ index 51ea8df..9470fb2 100644
          var defaultThreadId: Int64?
          var defaultSubChatThreadId: Int64?
          var defaultReplyMessageSubject: EngineMessageReplySubject?
-@@ -9133,8 +9252,116 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9133,8 +9204,116 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  }
              }
              
@@ -80761,7 +79711,7 @@ index 51ea8df..9470fb2 100644
                  
                  if let sendPaidMessageStars = self.presentationInterfaceState.sendPaidMessageStars {
                      var effectivePostpone = postpone
-@@ -9147,19 +9374,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9147,19 +9326,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                      attributes.append(PaidStarsMessageAttribute(stars: sendPaidMessageStars, postponeSending: effectivePostpone))
                  }
                  
@@ -80785,7 +79735,7 @@ index 51ea8df..9470fb2 100644
                      }
                  }
                  
-@@ -9202,6 +9429,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9202,6 +9381,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false) {
@@ -80795,7 +79745,7 @@ index 51ea8df..9470fb2 100644
          if case let .customChatContents(customChatContents) = self.subject {
              customChatContents.enqueueMessages(messages: messages)
              return
-@@ -9214,6 +9444,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9214,6 +9396,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
  
          let _ = (self.shouldDivertMessagesToScheduled(messages: messages)
          |> deliverOnMainQueue).startStandalone(next: { [weak self] shouldDivert in
@@ -80804,7 +79754,7 @@ index 51ea8df..9470fb2 100644
              guard let self else {
                  return
              }
-@@ -9355,7 +9587,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9355,7 +9539,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  
                  var skipAddingTransitions = false
                  
@@ -80815,7 +79765,7 @@ index 51ea8df..9470fb2 100644
                      skipAddingTransitions = true
                  }
                  if !animateTransition {
-@@ -9374,7 +9608,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9374,7 +9560,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                      
                      if let uniqueId = item.uniqueId, !item.isFile && !skipAddingTransitions {
                          let correlationId: Int64
@@ -80824,7 +79774,7 @@ index 51ea8df..9470fb2 100644
                          if let groupingKey = message.groupingKey {
                              if let existing = groupedCorrelationIds[groupingKey] {
                                  correlationId = existing
-@@ -9575,10 +9809,27 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9575,10 +9761,27 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let self else {
                  return
              }
@@ -80853,7 +79803,7 @@ index 51ea8df..9470fb2 100644
                  self.chatDisplayNode.setupSendActionOnViewUpdate({ [weak self] in
                      if let strongSelf = self {
                          strongSelf.chatDisplayNode.collapseInput()
-@@ -9714,12 +9965,38 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9714,12 +9917,38 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
      }
      

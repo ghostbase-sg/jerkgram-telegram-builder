@@ -40,16 +40,16 @@ class Settings2PipelineTests(unittest.TestCase):
         self.assertIn("--//Telegram:embedWatchApp=false", flags)
         self.assertIn("--features=disable_legacy_signing", flags)
 
-    def test_stable_build_201_identity_is_packaging_metadata(self):
+    def test_stable_build_202_identity_is_packaging_metadata(self):
         config = phase1.configuration()
-        self.assertEqual(config["build_number"], 201)
+        self.assertEqual(config["build_number"], 202)
         self.assertEqual(config["release_type"], "Stable")
         self.assertEqual(config["product_version"], "1.3.0")
         self.assertEqual(config["bundle_short_version"], "13.5")
         self.assertEqual(config["artifact_suffix"], "")
         self.assertEqual(release_metadata(config), {
             "JerkgramProductDisplayVersion": "1.3.0", "JerkgramProductTechnicalVersion": "1.3.0"})
-        self.assertIn("--define=buildNumber=201", phase1.release_flags())
+        self.assertIn("--define=buildNumber=202", phase1.release_flags())
         self.assertFalse(any("1.3.0" in flag for flag in phase1.release_flags()))
 
     def test_native_preflight_precedes_cache_and_requires_exact_receipt(self):

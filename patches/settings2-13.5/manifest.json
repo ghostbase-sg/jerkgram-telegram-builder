@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "c736c8ca3b02e444b0565f0e4d2d03ddd0a2804ab0b9431b8f958f30e2ec57fa",
+  "patch_sha256": "7a4eff677a4823ef1db4574ca41eee70a07b221aee8d019fe692e235f029ecb1",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -700,7 +700,7 @@
     },
     "submodules/JerkgramCore/Sources/JerkgramIndex.swift": {
       "before_sha256": null,
-      "after_sha256": "fccec1c13ab16990c5cc14738f985ede3301484010d09ab7741deb183231145a",
+      "after_sha256": "68e6126a56b98084f721f7301b80b7ad44741e942aca920ee0296338844ef380",
       "upstream_blob": null
     },
     "submodules/JerkgramCore/Sources/JerkgramModels.swift": {
@@ -725,17 +725,12 @@
     },
     "submodules/JerkgramCore/Sources/JerkgramStore.swift": {
       "before_sha256": null,
-      "after_sha256": "a8b0129e77bbe74628a0ad2af0c01bde8db02440747c949e6fe9fd7536c3137a",
+      "after_sha256": "47176b7780fffcea720142f90b149dd544a957820102d8ec73227b8714ae4562",
       "upstream_blob": null
     },
     "submodules/JerkgramCore/Sources/JerkgramTextDiff.swift": {
       "before_sha256": null,
       "after_sha256": "7aee8e43305c4b038f4f39f04eaa1f2219ae06401311a84d16d70f92efbb6915",
-      "upstream_blob": null
-    },
-    "submodules/JerkgramCore/Sources/JerkgramTimeMachineIndex.swift": {
-      "before_sha256": null,
-      "after_sha256": "e7d2a2115cc3f081638288b5bd99b6d89c0b8e4addd93be5f06c7e10a5046e62",
       "upstream_blob": null
     },
     "submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift": {
@@ -1090,7 +1085,7 @@
     },
     "submodules/TelegramCore/Sources/JerkgramProfileObserver.swift": {
       "before_sha256": null,
-      "after_sha256": "5525949bb99bf9081698bf44e5bf05679173b88152b25b3bfa6869d0736a4dcc",
+      "after_sha256": "16a60b7412111be4c6638944faeceeed4c64ee4851e85eb2ccf2a92d7292ca62",
       "upstream_blob": null
     },
     "submodules/TelegramCore/Sources/JerkgramProfileObserverAdmission.swift": {
@@ -1550,7 +1545,7 @@
     },
     "submodules/TelegramPresentationData/Sources/JerkgramStrings.swift": {
       "before_sha256": null,
-      "after_sha256": "0641a8bf32ff16ffa0cb0763c882e07eb57528105a1e60a5755ba0ac1271665c",
+      "after_sha256": "f27613dbfd8e3499d81dd869693e9ba122518829842ec6ed46cbef6925cfa4c0",
       "upstream_blob": null
     },
     "submodules/TelegramPresentationData/Sources/PresentationTheme.swift": {
@@ -1667,21 +1662,6 @@
       "before_sha256": "19ecd50404beb992b7debd80a596af62425225d1d208dba6f731ad539082661a",
       "after_sha256": "082b903da2832bd6a6d9b7519238abb2590e3edd643ccbe5ba7731de35a040ce",
       "upstream_blob": "4d1368478889f9e85d49254a9459b47207126be9"
-    },
-    "submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/BUILD": {
-      "before_sha256": "569c723b083299a3f749afa039349fdba242eb7fe75d579e7d45aa60f7ef5f3e",
-      "after_sha256": "b78819420b24e8a31119a851e5c13b883aaf5ed56dbb2a6d664780e0214c0c09",
-      "upstream_blob": "aba5e2f5f44196143fcb6a6855c882965f3953a4"
-    },
-    "submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/Sources/ChatSearchNavigationContentNode.swift": {
-      "before_sha256": "7fcdd31fe7d87dc2c6b3ea37f9343fa84eb35a1caaabaa7ea55e8c6bf9486172",
-      "after_sha256": "a9d1836d951925253b28cc190bd791ea0f55b7eaae2a8df42a2a0b95ef5fd12d",
-      "upstream_blob": "5b255bed37fdbc19d7e4a11070951de8f8ce9d46"
-    },
-    "submodules/TelegramUI/Components/Chat/ChatSearchNavigationContentNode/Sources/JerkgramTimeMachineController.swift": {
-      "before_sha256": null,
-      "after_sha256": "e7390d6810718e1f4ff74b0177394a9e803fe55fc01ff32471378298da139ddd",
-      "upstream_blob": null
     },
     "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift": {
       "before_sha256": "0b65cfad66e7d670ccb46c7f00caa908435296b55871d6f4f854b43dfe0397be",
@@ -2275,7 +2255,7 @@
     },
     "submodules/TelegramUI/Sources/ChatController.swift": {
       "before_sha256": "bee4d7e1a9c439c32c213df31501932a22aa396e611b563adfd315ea30fb06a4",
-      "after_sha256": "d46438fcd6c056d6339e271b92d012b4cab1919ac169d79329206136beea1bbe",
+      "after_sha256": "cf4789277c0fc8dc44ea3524f9377059e68dc764669d77601dffc1579c91bf97",
       "upstream_blob": "51ea8df48173b5d055124954a6daafd2b450f026"
     },
     "submodules/TelegramUI/Sources/ChatControllerContentData.swift": {

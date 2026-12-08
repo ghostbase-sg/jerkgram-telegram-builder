@@ -39,6 +39,7 @@ else
   python3 tests/run_settings2_native.py --source-root "$PWD/work/swiftgram-src"
   python3 tests/settings2_archive_native/check_bounded_zip.py --source-root "$PWD/work/swiftgram-src"
   python3 tests/settings2_archive_native/check_profile_archive.py --source-root "$PWD/work/swiftgram-src"
+  python3 -B tests/verify_time_machine_removal.py --source-root "$PWD/work/swiftgram-src" --projection-manifest patches/settings2-13.5/manifest.json
   if [[ "$stage" = --preflight-only ]]; then
     receipt_identity > "$receipt"
     exit 0
