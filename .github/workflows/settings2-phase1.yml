@@ -1,20 +1,18 @@
-name: Settings 2 · Phase 1 Build 203 product candidate
+name: Settings 2 · Build204 iOS15 device test only
 on:
   push:
-    branches: [infra/settings2-build203-product]
+    branches: [infra/settings2-build204-ios15-test]
 permissions:
   contents: read
   actions: read
 jobs:
   compile:
     if: >-
-      github.ref == 'refs/heads/infra/settings2-build203-product'
+      github.ref == 'refs/heads/infra/settings2-build204-ios15-test'
       && github.event_name == 'push'
-      && !contains(github.event.head_commit.message, '[build203-repack]')
-      && (contains(github.event.head_commit.message, '[build203-release]')
-          || contains(github.event.head_commit.message, '[build203-version]'))
+      && contains(github.event.head_commit.message, '[build204-device-test]')
     concurrency:
-      group: settings2-phase1-build203-product
+      group: settings2-phase1-build204-ios15-test
       cancel-in-progress: false
     runs-on: xcode-27
     timeout-minutes: 225
@@ -32,7 +30,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Confirm the Build 203 integration checkout
+      - name: Confirm the Build 204 integration checkout
         id: source
         shell: bash
         run: |
@@ -63,23 +61,23 @@ jobs:
           python3 -c 'import hashlib; assert hasattr(hashlib, "file_digest")'
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
           echo "namespace=settings2-public-release-v1-$fingerprint" >> "$GITHUB_OUTPUT"
-      - name: Verify the exact Build 203 product candidate
+      - name: Verify the exact Build 204 product candidate
         shell: bash
         run: |
           set -euo pipefail
           # The branch grows with compile-fix retries. Preserve the ancestry
-          # check even when its pinned compiled Build202 parent falls outside a shallow fetch.
+          # check even when its pinned Build203 package parent falls outside a shallow fetch.
           git fetch --no-tags --depth 32 origin "$GITHUB_SHA"
-          if ! git merge-base --is-ancestor e3ca2eb4267cdae1af4e6b830f54a012cb09a235 HEAD 2>/dev/null; then
+          if ! git merge-base --is-ancestor 219f3fee1da54f2576675985b30c96d680f99c2c HEAD 2>/dev/null; then
             if [[ "$(git rev-parse --is-shallow-repository)" = true ]]; then
               git fetch --no-tags --unshallow origin "$GITHUB_SHA"
             fi
           fi
-          git merge-base --is-ancestor e3ca2eb4267cdae1af4e6b830f54a012cb09a235 HEAD
-          jq -e '(.owners | length) == 504 and .patch_sha256 == "976b21b2da3a8f12317bbc1b62bcaeb7ec271fa6b87f03ca7e0294b2599ced04"' \
+          git merge-base --is-ancestor 219f3fee1da54f2576675985b30c96d680f99c2c HEAD
+          jq -e '(.owners | length) == 505 and .patch_sha256 == "dde7ebab89703539e1a74638496dc1d9510a6e775dd5e0e1bff353321c978c40"' \
             patches/settings2-13.5/manifest.json >/dev/null
           python3 -B tests/test_settings2_phase1_pipeline.py
-          python3 -B scripts/settings2_release.py | jq -e '.build_number == 203 and .bundle_short_version == "13.5" and .product_display_version == "1.3.1" and .product_technical_version == "1.3.1" and .release_type == "Candidate"'
+          python3 -B scripts/settings2_release.py | jq -e '.build_number == 204 and .bundle_short_version == "13.5" and .product_display_version == "1.3.1" and .product_technical_version == "1.3.1" and .release_type == "Candidate"'
       - name: Fetch official Telegram 13.5
         run: bash scripts/prepare_source_settings2_135.sh
       - name: Run native preflight before restoring AC/CAS
@@ -88,7 +86,7 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           bash scripts/build_jerkgram_settings2.sh --preflight-only 2>&1 | tee artifacts/settings2-phase1.log
-      - name: Restore and verify the full AC/CAS from Build 202
+      - name: Restore and verify the full AC/CAS from Build 203
         id: cache_restore
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,31 +96,31 @@ jobs:
           set -euo pipefail
           test "$TOOLCHAIN_NAMESPACE" = settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
           repo="repos/$GITHUB_REPOSITORY/actions"
-          source_run=48142723426
-          source_sha=e3ca2eb4267cdae1af4e6b830f54a012cb09a235
-          seed_id=16217205003
-          seed_digest=f4377adbf798158e697cf0518f3cf1abd1b13ea6ea34755e7b5bf20bac4b6244
+          source_run=48499789958
+          source_sha=88305127e720710a65ddf75937e59a5e0824d86f
+          seed_id=16385418441
+          seed_digest=63a955d1ba9de4d8d5830ebb6cf100d8fe428178333591ef584cc85a299ba930
           gh api "$repo/runs/$source_run/attempts/1" | jq -e --arg sha "$source_sha" --arg repository "$GITHUB_REPOSITORY" '
-            .head_sha == $sha and .head_branch == "infra/settings2-build202-product"
+            .head_sha == $sha and .head_branch == "infra/settings2-build203-product"
             and .repository.full_name == $repository and .head_repository.full_name == $repository
             and (.path | split("@")[0]) == ".github/workflows/settings2-phase1.yml"
-            and .event == "push" and .run_attempt == 1 and .status == "completed" and .conclusion == "failure"'
-          # Build202's compile and full AC/CAS seal succeeded; its separate
+            and .event == "push" and .run_attempt == 1 and .status == "completed"'
+          # Build203's compile and full AC/CAS seal succeeded; its separate
           # failed DisplayTests job is not a cache validity condition or a runtime PASS.
           gh api "$repo/runs/$source_run/attempts/1/jobs?per_page=100" | jq -e '
-            any(.jobs[]; .id == 147748468548 and .name == "compile" and .conclusion == "success"
+            any(.jobs[]; .id == 148990952299 and .name == "compile" and .conclusion == "success"
               and any(.steps[]; .name == "Run native preflight before restoring AC/CAS" and .conclusion == "success")
               and any(.steps[]; .name == "Verify native coverage and compile the app once" and .conclusion == "success")
-              and any(.steps[]; .name == "Seal complete Build 202 AC/CAS" and .conclusion == "success")
+              and any(.steps[]; .name == "Seal complete Build 203 AC/CAS" and .conclusion == "success")
               and any(.steps[]; .name == "Upload baseline independently of GitHub Cache" and .conclusion == "success"))'
           gh api "$repo/artifacts/$seed_id" | jq -e --arg sha "$source_sha" --argjson run "$source_run" --arg digest "sha256:$seed_digest" '
-            .name == "settings2-build202-release-baseline-1" and .digest == $digest and (.expired | not)
+            .name == "settings2-build203-release-baseline-1" and .digest == $digest and (.expired | not)
             and .workflow_run.id == $run and .workflow_run.head_sha == $sha'
           installer=tools/jg-build/cache_snapshot.py
           jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg sha "$source_sha" --arg run "$source_run" '
             {source_sha:$sha,checkout_sha:$sha,source_run:$run,source_attempt:"1",
-             toolchain_namespace:$ns,installer_sha256:"1bf94b003f9e4ec959f4b7300a385e85b8978f26f6a174a7c83cb9516220639d"}' > "$RUNNER_TEMP/build203-seed-policy.json"
-          snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build203-seed.XXXXXX")
+             toolchain_namespace:$ns,installer_sha256:"1bf94b003f9e4ec959f4b7300a385e85b8978f26f6a174a7c83cb9516220639d"}' > "$RUNNER_TEMP/build204-seed-policy.json"
+          snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build204-seed.XXXXXX")
           mkdir "$snapshot/cache"
           gh api "$repo/artifacts/$seed_id/zip" > "$snapshot/cache.zip"
           python3 -B - "$snapshot" "$seed_digest" <<'PY'
@@ -135,7 +133,7 @@ jobs:
           (root / "cache.zip").unlink()
           PY
           python3 -B tools/jg-build/baseline.py restore "$snapshot/cache" "$SETTINGS2_RELEASE_CACHE" \
-            "$RUNNER_TEMP/build203-seed-policy.json" --installer "$installer"
+            "$RUNNER_TEMP/build204-seed-policy.json" --installer "$installer"
           python3 -B -c 'from pathlib import Path; import sys; (Path(sys.argv[1]) / "cache" / "cache.tar.zst").unlink()' "$snapshot"
           test -d "$SETTINGS2_RELEASE_CACHE/cas"
           test -d "$SETTINGS2_RELEASE_CACHE/ac"
@@ -146,8 +144,14 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/build_jerkgram_settings2.sh --compile-prepared 2>&1 | tee -a artifacts/settings2-phase1.log
-      - name: Seal original compiled IPA
+      - name: Audit actual iOS15 widget class layout before packaging
+        id: widget_layout
         if: ${{ !cancelled() && steps.release.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 -B tests/runtime_recovery/inspect_widget_layout.py work/swiftgram-src/bazel-bin/Telegram/Telegram.ipa --gate | tee artifacts/phase1/widget-layout.log
+      - name: Seal original compiled IPA
+        if: ${{ !cancelled() && steps.release.outcome == 'success' && steps.widget_layout.outcome == 'success' }}
         id: seal
         run: |
           python3 -B tools/jg-build/build.py seal artifacts/phase1-raw \
@@ -164,7 +168,8 @@ jobs:
           path: artifacts/phase1-raw/
           compression-level: 0
           if-no-files-found: error
-      - name: Seal complete Build 203 AC/CAS
+          retention-days: 7
+      - name: Seal complete Build 204 AC/CAS
         if: ${{ !cancelled() && steps.cache_restore.outcome == 'success' }}
         id: baseline
         continue-on-error: true
@@ -181,20 +186,20 @@ jobs:
           jq -n --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
             --arg sha "$GITHUB_SHA" --arg checkout "$CHECKOUT_SHA" --arg ns "$TOOLCHAIN_NAMESPACE" \
             '{source_run:$run, source_attempt:$attempt, source_sha:$sha, checkout_sha:$checkout, toolchain_namespace:$ns}' \
-            > "$RUNNER_TEMP/build203-producer.json"
+            > "$RUNNER_TEMP/build204-producer.json"
           python3 -B tools/jg-build/baseline.py seal "$SETTINGS2_RELEASE_CACHE" \
-            "$RUNNER_TEMP/settings2-build203-baseline" "$RUNNER_TEMP/build203-producer.json"
-          zstd -t "$RUNNER_TEMP/settings2-build203-baseline/cache.tar.zst"
+            "$RUNNER_TEMP/settings2-build204-baseline" "$RUNNER_TEMP/build204-producer.json"
+          zstd -t "$RUNNER_TEMP/settings2-build204-baseline/cache.tar.zst"
       - name: Upload baseline independently of GitHub Cache
         if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
         id: baseline_upload
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: settings2-build203-release-baseline-${{ github.run_attempt }}
+          name: settings2-build204-release-baseline-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/settings2-build203-baseline/cache.json
-            ${{ runner.temp }}/settings2-build203-baseline/cache.tar.zst
+            ${{ runner.temp }}/settings2-build204-baseline/cache.json
+            ${{ runner.temp }}/settings2-build204-baseline/cache.tar.zst
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
@@ -223,12 +228,12 @@ jobs:
           set -euo pipefail
           digest=${ARTIFACT_DIGEST#sha256:}
           if ! [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$digest" =~ ^[a-f0-9]{64}$ ]]; then
-            echo "::error::Build 203 compiled, but the full AC/CAS artifact was not published. Check the compile snapshot and upload steps."
+            echo "::error::Build 204 compiled, but the full AC/CAS artifact was not published. Check the compile snapshot and upload steps."
             exit 1
           fi
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
             jq -e --arg run "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" \
-              --arg name "settings2-build203-release-baseline-$GITHUB_RUN_ATTEMPT" \
+              --arg name "settings2-build204-release-baseline-$GITHUB_RUN_ATTEMPT" \
               --arg digest "sha256:$digest" '
                 select((.workflow_run.id | tostring) == $run and .workflow_run.head_sha == $sha
                   and .name == $name and .digest == $digest and (.expired | not) and .size_in_bytes > 0)
@@ -236,11 +241,8 @@ jobs:
 
   display-tests:
     if: >-
-      github.ref == 'refs/heads/infra/settings2-build203-product'
-      && !contains(github.event.head_commit.message, '[build203-repack]')
-      && (contains(github.event.head_commit.message, '[build203-release]')
-          || contains(github.event.head_commit.message, '[build203-display]')
-          || contains(github.event.head_commit.message, '[build203-version]'))
+      github.ref == 'refs/heads/infra/settings2-build204-ios15-test'
+      && contains(github.event.head_commit.message, '[build204-display]')
     runs-on: xcode-27
     # The simulator boot and teardown are part of the test action's time.
     # Leave room for the longer Bazel test timeout plus cold setup and reports.
@@ -275,7 +277,7 @@ jobs:
           cd work/swiftgram-src
           bazelisk --nosystem_rc --nohome_rc test -c opt --ios_multi_cpus=sim_arm64 \
             --check_direct_dependencies=off --//Telegram:disableProvisioningProfiles=true \
-            --features=disable_legacy_signing --define=buildNumber=203 --nocache_test_results --test_timeout=1800 \
+            --features=disable_legacy_signing --define=buildNumber=204 --nocache_test_results --test_timeout=1800 \
             --verbose_failures --test_output=all //submodules/Display:DisplayTests //submodules/LegacyMediaPickerUI:LegacyMediaPickerUITests 2>&1 | tee ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_swipeBack_keyboardStaysWithTheChatUntilTheSwipeLands.*passed' ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_chatSwipeReleasesRealResponderAndReopenedChatsCanType.*passed' ../../artifacts/display-tests.log
@@ -299,63 +301,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: settings2-build203-display-tests-${{ github.run_attempt }}
+          name: settings2-build204-display-tests-${{ github.run_attempt }}
           path: |
             artifacts/display-simulators.json
             artifacts/display-tests.log
             artifacts/display-crashes/
           if-no-files-found: warn
-
-  repack-source:
-    if: >-
-      github.ref == 'refs/heads/infra/settings2-build203-product'
-      && github.event_name == 'push'
-      && contains(github.event.head_commit.message, '[build203-repack]')
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.source.outputs.run }}
-      attempt: ${{ steps.source.outputs.attempt }}
-      sha: ${{ steps.source.outputs.sha }}
-    steps:
-      - name: Read the source RAW from the commit trailer
-        id: source
-        env:
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -B - <<'PY'
-          import os
-          import re
-          import subprocess
-
-          trailers = subprocess.check_output(['git', 'interpret-trailers', '--parse'],
-              input=os.environ['COMMIT_MESSAGE'], text=True).splitlines()
-          requests = [line for line in trailers if line.startswith('Build203-Repack:')]
-          pattern = r'Build203-Repack: ([1-9][0-9]*) ([1-9][0-9]*) ([a-f0-9]{40})'
-          request = re.fullmatch(pattern, requests[0]) if len(requests) == 1 else None
-          if request is None:
-              raise SystemExit('Expected one Build203-Repack trailer with source run, attempt and SHA')
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              for key, value in zip(('run', 'attempt', 'sha'), request.groups()):
-                  print(f'{key}={value}', file=output)
-          PY
-
-  package:
-    needs: [compile, baseline-receipt, repack-source, display-tests]
-    if: ${{ !cancelled() && ((needs.compile.result == 'success' && needs.baseline-receipt.result == 'success' && needs.display-tests.result == 'success') || (needs.repack-source.result == 'success' && !contains(github.event.head_commit.message, '[build203-version-only]'))) }}
-    uses: ./.github/workflows/settings2-phase1-package.yml
-    with:
-      source-run: ${{ needs.repack-source.outputs.run || github.run_id }}
-      source-attempt: ${{ needs.repack-source.outputs.attempt || needs.compile.outputs.attempt }}
-      source-sha: ${{ needs.repack-source.outputs.sha || github.sha }}
-      raw-name: ${{ needs.compile.outputs.raw || format('settings2-raw-{0}', needs.repack-source.outputs.attempt) }}
-    permissions:
-      contents: read
-      actions: read
-    secrets:
-      JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
-      JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
 
   device-package:
     needs: compile
@@ -367,25 +318,6 @@ jobs:
       source-sha: ${{ github.sha }}
       raw-name: ${{ needs.compile.outputs.raw }}
       device-test-only: true
-    permissions:
-      contents: read
-      actions: read
-    secrets:
-      JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
-      JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
-
-
-  version-package:
-    needs: repack-source
-    if: ${{ !cancelled() && needs.repack-source.result == 'success' && contains(github.event.head_commit.message, '[build203-version-only]') }}
-    uses: ./.github/workflows/settings2-phase1-package.yml
-    with:
-      source-run: ${{ needs.repack-source.outputs.run }}
-      source-attempt: ${{ needs.repack-source.outputs.attempt }}
-      source-sha: ${{ needs.repack-source.outputs.sha }}
-      raw-name: ${{ format('settings2-raw-{0}', needs.repack-source.outputs.attempt) }}
-      device-test-only: true
-      version-only: true
     permissions:
       contents: read
       actions: read

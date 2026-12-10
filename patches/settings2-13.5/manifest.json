@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "976b21b2da3a8f12317bbc1b62bcaeb7ec271fa6b87f03ca7e0294b2599ced04",
+  "patch_sha256": "dde7ebab89703539e1a74638496dc1d9510a6e775dd5e0e1bff353321c978c40",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -1747,6 +1747,11 @@
       "before_sha256": "ea71022218d37aa5c17ab1723feb79b7c4898f0c6a4f09c859cf8eae7a1dafa2",
       "after_sha256": "477d44a4fb5ef6d27536b4727d3865ca1498dba0f564a3b29209bf6b4d09c927",
       "upstream_blob": "83e77f03f0b4d67bffba8616272d4a408fe1af63"
+    },
+    "submodules/TelegramUI/Components/MessageWidget/MessageWidget/Sources/MessageWidgetExtensionHost.swift": {
+      "before_sha256": "15b7421e1ecfd3a202d96930c9c408f7cd4887a5ccac4adc6a83f57207014881",
+      "after_sha256": "5815c60fc39c88de234c4dbb3fb88934099bb18e397c281700de819f07ef2c57",
+      "upstream_blob": "dd5428692b2c9e0f8c86e7d6b3ae0e8acdb09ba1"
     },
     "submodules/TelegramUI/Components/PeerInfo/MessagePriceItem/Sources/MessagePriceItem.swift": {
       "before_sha256": "3a841f55e2fc4f895802a435673ac725101d572510c1382611c8acd79c08f26d",
