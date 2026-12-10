@@ -55,12 +55,16 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
-          printf 'SETTINGS2_RELEASE_CACHE=%s/settings2-public-release-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           command -v bazelisk >/dev/null || brew install bazelisk
           command -v zstd >/dev/null || brew install zstd
           python3 -c 'import hashlib; assert hasattr(hashlib, "file_digest")'
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
-          echo "namespace=settings2-public-release-v1-$fingerprint" >> "$GITHUB_OUTPUT"
+          [[ "$fingerprint" =~ ^[a-f0-9]{64}$ ]]
+          namespace="settings2-public-release-v1-$fingerprint"
+          echo "namespace=$namespace" >> "$GITHUB_OUTPUT"
+          cache=$(mktemp -d "$RUNNER_TEMP/$namespace.XXXXXX")
+          # baseline.restore requires a fresh, nonexistent destination.
+          printf 'SETTINGS2_RELEASE_CACHE=%s/cache\n' "$cache" >> "$GITHUB_ENV"
       - name: Verify the exact Build 204 product candidate
         shell: bash
         run: |
@@ -94,7 +98,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$TOOLCHAIN_NAMESPACE" = settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
+          seed_namespace=settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
+          observed_new_namespace=settings2-public-release-v1-e63bc1b82bdd179fb686a2f621d791bf42907b794bb8674789545b9d6484fd2f
+          if [[ "$TOOLCHAIN_NAMESPACE" == "$observed_new_namespace" ]]; then
+            # Two preflights succeeded on this new runner fingerprint. Never
+            # unpack or relabel the previous toolchain's immutable cache.
+            test ! -e "$SETTINGS2_RELEASE_CACHE"
+            mkdir -p "$SETTINGS2_RELEASE_CACHE"/{ac,cas} artifacts/phase1
+            printf '0\n' > artifacts/phase1/cache-restored-kib.txt
+            jq -n --arg actual "$TOOLCHAIN_NAMESPACE" --arg rejected "$seed_namespace" \
+              '{mode:"cold",reason:"toolchain_namespace_mismatch",toolchain_namespace:$actual,rejected_namespace:$rejected}' \
+              > artifacts/phase1/cache-origin.json
+            echo "Build203 cache preserved; new runner namespace requires a clean compile."
+            exit 0
+          fi
+          test "$TOOLCHAIN_NAMESPACE" = "$seed_namespace"
           repo="repos/$GITHUB_REPOSITORY/actions"
           source_run=48499789958
           source_sha=88305127e720710a65ddf75937e59a5e0824d86f
@@ -139,6 +157,8 @@ jobs:
           test -d "$SETTINGS2_RELEASE_CACHE/ac"
           mkdir -p artifacts/phase1
           du -sk "$SETTINGS2_RELEASE_CACHE" | awk '{print $1}' > artifacts/phase1/cache-restored-kib.txt
+          jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg id "$seed_id" \
+            '{mode:"restored",toolchain_namespace:$ns,artifact_id:($id|tonumber)}' > artifacts/phase1/cache-origin.json
       - name: Verify native coverage and compile the app once
         id: release
         run: |
