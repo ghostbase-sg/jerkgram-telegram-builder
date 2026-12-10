@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the compiled source app using the two audited Stable sideload assets."""
+"""Package the compiled source app; the native Files device candidate omits the obsolete picker component."""
 from pathlib import Path
 import hashlib
 import json
@@ -56,6 +56,15 @@ def update_release_metadata(plist, config):
         plist.update(values)
 
 
+def native_files_candidate(config):
+    value = config.get("native_files_candidate", False)
+    require(type(value) is bool, "Invalid native Files candidate setting")
+    if value:
+        require(config.get("release_type") == "Candidate" and config.get("build_number") == 205,
+                "Native Files test configuration is limited to the individual Build205 candidate")
+    return value
+
+
 def verify(ipa, config, packaged_api_hash=None):
     with zipfile.ZipFile(ipa) as z:
         mains = [n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist") and n.count("/") == 2]
@@ -76,7 +85,13 @@ def verify(ipa, config, packaged_api_hash=None):
                 require(p.get("JerkgramTelegramAPIHash") == packaged_api_hash, "Packaged API configuration mismatch")
             require(p["CFBundleVersion"] == str(config["build_number"]), "Wrong build: " + name)
             require(p["CFBundleShortVersionString"] == config["bundle_short_version"], "Wrong version: " + name)
-        for name, expected in [("sideloadKeychainFix.dylib", keychain.EXPECTED_SHA256), ("FilePickerFix.dylib", picker.FILE_PICKER_SHA256)]:
+        required_assets = [("sideloadKeychainFix.dylib", keychain.EXPECTED_SHA256)]
+        if native_files_candidate(config):
+            require(not any(Path(name).name == "FilePickerFix.dylib" for name in z.namelist()),
+                    "Obsolete Files compatibility component present in native Files candidate")
+        else:
+            required_assets.append(("FilePickerFix.dylib", picker.FILE_PICKER_SHA256))
+        for name, expected in required_assets:
             require(hashlib.sha256(z.read(app + "Frameworks/" + name)).hexdigest() == expected, "Stable asset hash mismatch: " + name)
         require(main.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName") == "JerkgramGlassReveal", "Primary Jerkgram icon lost")
 
@@ -123,9 +138,11 @@ def main(config=None, *, packaged_api_hash=None):
     # Recovery is diagnostic only: it never bypasses verify() or marks a release valid.
     raw = preserve_raw_ipa(Path(sys.argv[1]), out, artifact_name, config)
     writable_candidate(raw, ipa)
-    # Same asset hashes and main-app-only packaging as the proven Build138.
+    # Preserve the existing packaging path. The isolated native Files candidate
+    # leaves out the obsolete component that caused both iOS 15 startup crashes.
     keychain.package_ipa(ipa)
-    picker.package_file_picker(ipa)
+    if not native_files_candidate(config):
+        picker.package_file_picker(ipa)
     with tempfile.TemporaryDirectory(prefix="jg13-package-") as tmp:
         root = Path(tmp)
         with zipfile.ZipFile(ipa) as z:

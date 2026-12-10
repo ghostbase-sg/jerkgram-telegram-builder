@@ -74,11 +74,11 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
           gh api "$repo" | jq -e --arg sha "$SOURCE_SHA" --arg workflow "$SOURCE_WORKFLOW" '
             .head_sha == $sha and .head_branch == (if $workflow == ".github/workflows/settings2-phase1.yml"
-              then "infra/settings2-build204-ios15-test" else "infra/settings2-phase1-pilot" end)
+              then "infra/settings2-build205-native-files-test" else "infra/settings2-phase1-pilot" end)
             and (.path | split("@")[0]) == $workflow
             and (.event == "push" or .event == "workflow_dispatch")'
           if [[ "$DEVICE_TEST_ONLY" == true ]]; then
-            # Only the raw compiled in this exact Build204 workflow run and commit can be
+            # Only the raw compiled in this exact Build205 workflow run and commit can be
             # packaged early for owner device testing. This does not waive release CI gates.
             [[ "$SOURCE_WORKFLOW" == .github/workflows/settings2-phase1.yml ]]
             [[ "$SOURCE_RUN" == "$GITHUB_RUN_ID" && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
@@ -143,7 +143,7 @@ jobs:
           python3 -B tools/jg-build/build.py repack raw --repository "$GITHUB_REPOSITORY" \
             --source-sha "$SOURCE_SHA" --run-id "$SOURCE_RUN" --run-attempt "$SOURCE_ATTEMPT" \
             --variant settings2-135 -- python3 scripts/package_settings2.py --packaged-api
-      - name: Verify the Build 204 IPA archive and executable bundle versions
+      - name: Verify the Build 205 IPA archive and executable bundle versions
         if: ${{ !inputs.storage-probe }}
         run: |
           python3 -B - <<'PY'
@@ -152,7 +152,7 @@ jobs:
           import plistlib
           import zipfile
 
-          ipa, = Path("artifacts").glob("Jerkgram-1.3.1-Build204.ipa")
+          ipa, = Path("artifacts").glob("Jerkgram-1.3.1-Build205.ipa")
           bundles = Counter()
           with zipfile.ZipFile(ipa) as archive:
               if archive.testzip() is not None:
@@ -164,7 +164,7 @@ jobs:
                   kind = plist.get("CFBundlePackageType")
                   if kind not in {"APPL", "XPC!", "FMWK"}:
                       continue
-                  if plist.get("CFBundleVersion") != "204" or plist.get("CFBundleShortVersionString") != "13.5":
+                  if plist.get("CFBundleVersion") != "205" or plist.get("CFBundleShortVersionString") != "13.5":
                       raise SystemExit(f"Incorrect executable bundle identity: {name}")
                   if kind == "APPL" and (plist.get("JerkgramProductDisplayVersion") != "1.3.1"
                           or plist.get("JerkgramProductTechnicalVersion") != "1.3.1"):
@@ -172,8 +172,12 @@ jobs:
                   bundles[kind] += 1
           if bundles != {"APPL": 1, "XPC!": 6, "FMWK": 6}:
               raise SystemExit(f"Incorrect executable bundle topology: {bundles}")
-          print("Build 204 IPA ZIP and all 13 executable bundle versions verified")
+          print("Build 205 IPA ZIP and all 13 executable bundle versions verified")
           PY
+      - name: Verify native Files candidate contains no obsolete startup component
+        if: inputs.device-test-only
+        run: |
+          python3 -B tests/runtime_recovery/check_native_files_candidate.py artifacts/Jerkgram-1.3.1-Build205.ipa
       - name: Mark device-test artifact without claiming release gates passed
         if: inputs.device-test-only
         env:
@@ -184,7 +188,7 @@ jobs:
           python3 -B - <<'PY'
           import json, os
           from pathlib import Path
-          path = Path("artifacts/Jerkgram-1.3.1-Build204.json")
+          path = Path("artifacts/Jerkgram-1.3.1-Build205.json")
           report = json.loads(path.read_text())
           report.update(status="COMPILED AND PACKAGED FOR DEVICE TEST ONLY; RELEASE CI INCOMPLETE",
                         raw_source_run=os.environ["SOURCE_RUN"], raw_source_attempt=os.environ["SOURCE_ATTEMPT"],
@@ -196,8 +200,8 @@ jobs:
         with:
           name: ${{ inputs.device-test-only && format('settings2-phase1-device-test-{0}', github.run_attempt) || format('settings2-phase1-verified-{0}', github.run_attempt) }}
           path: |
-            artifacts/Jerkgram-1.3.1-Build204.ipa
-            artifacts/Jerkgram-1.3.1-Build204.json
+            artifacts/Jerkgram-1.3.1-Build205.ipa
+            artifacts/Jerkgram-1.3.1-Build205.json
             ${{ inputs.storage-probe && 'artifacts/*-TEST.ipa' || '' }}
             ${{ inputs.storage-probe && 'artifacts/*-TEST.json' || '' }}
           if-no-files-found: error
