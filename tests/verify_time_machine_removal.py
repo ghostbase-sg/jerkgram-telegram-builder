@@ -11,7 +11,7 @@ parser.add_argument('--projection-manifest', required=True, type=pathlib.Path)
 args = parser.parse_args()
 root = args.source_root
 manifest = json.loads(args.projection_manifest.read_text())
-assert len(manifest['owners']) == 502
+assert len(manifest['owners']) == 504
 for rel, record in manifest['owners'].items():
     if rel == "submodules/BuildConfig/Sources/BuildConfig.m":
         # The exact public overlay is checked by the existing materializer preflight.
@@ -32,4 +32,4 @@ for base in [root / 'submodules', root / 'Telegram']:
             if pattern.search(line): remaining.append((p.relative_to(root).as_posix(), line.strip()))
 assert remaining == [('submodules/TelegramCore/Sources/JerkgramProfileObserver.swift', 'let legacy = support.appendingPathComponent("Jerkgram/ProfileTimeMachine/observer-v1.sqlite").path')], remaining
 assert 'JerkgramCanonicalEventIndexRecord' in (root / 'submodules/JerkgramCore/Sources/JerkgramIndex.swift').read_text()
-print('PASS: 502 projection owners, no dedicated Time Machine owners/callers/labels, native search layout restored, legacy profile migration only')
+print('PASS: 504 projection owners, no dedicated Time Machine owners/callers/labels, native search layout restored, legacy profile migration only')

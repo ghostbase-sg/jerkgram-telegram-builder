@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "7a4eff677a4823ef1db4574ca41eee70a07b221aee8d019fe692e235f029ecb1",
+  "patch_sha256": "976b21b2da3a8f12317bbc1b62bcaeb7ec271fa6b87f03ca7e0294b2599ced04",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -495,12 +495,12 @@
     },
     "submodules/BuildConfig/Sources/BuildConfig.m": {
       "before_sha256": "ef5d94e109857c7830082d10a9d3e019a23453ee44f36eb3b2a085558b21f028",
-      "after_sha256": "60e51fbc2e0c9a06a4ca4eb74583e3ecae12e4e6cf9c48f8b35dd3328fec170d",
+      "after_sha256": "f550ae5881d7ff75944c29235f23e46427648d1f08a26cbf574ac1972e03986e",
       "upstream_blob": "0038369a1c6e3ed113adc76ee8558728f87651fc"
     },
     "submodules/BuildConfig/Sources/JerkgramNativeKeyFile.c": {
       "before_sha256": null,
-      "after_sha256": "156e4d000b4f0587dfc2d0d37dbdb4a920196888c1659a4efc49d0ecd248b4c8",
+      "after_sha256": "76a6680fc796decb5cf0592bbc52dc877c19ce3bc677ad3f8217874e2add6be2",
       "upstream_blob": null
     },
     "submodules/BuildConfig/Sources/JerkgramNativeKeyFile.h": {
@@ -733,10 +733,20 @@
       "after_sha256": "7aee8e43305c4b038f4f39f04eaa1f2219ae06401311a84d16d70f92efbb6915",
       "upstream_blob": null
     },
+    "submodules/LegacyMediaPickerUI/Sources/DocumentExportLifetime.swift": {
+      "before_sha256": null,
+      "upstream_blob": null,
+      "after_sha256": "111163a5fa2920f24111e4ca84cb18983845393c33957e4a72a163a428942996"
+    },
     "submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift": {
       "before_sha256": "b8b4f79330318a42b0794bd42dbbfbab2f10da3c7eb4f59a438078e77a414639",
-      "after_sha256": "6a341511125e8dc9971544c229aae6815edb392f1497d525e6d9e37998692714",
+      "after_sha256": "50dce75ce663faf0a3f7f9afd370013e85bd7c0b0f54762a07dc58d9a1186901",
       "upstream_blob": "091f98eaa5d11e9166588f202a96ee163b60736c"
+    },
+    "submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift": {
+      "before_sha256": "76304408e109de2b56bbdf9676930e04d9f479d71e61f99d3284b5b305aba63c",
+      "upstream_blob": "568a86dcd5cd7473559025be0aaa36fdd98bc53e",
+      "after_sha256": "82e2de951dbd2cf9415819b1f5f25083146c071f08983c7759f3652c10ba46bd"
     },
     "submodules/ListMessageItem/Sources/ListMessageSnippetItemNode.swift": {
       "before_sha256": "6e1fe94080c352bb60d0bd517aa7ab538d9bb14b51032df3e0490dbb6fbb2285",
@@ -850,7 +860,7 @@
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift": {
       "before_sha256": null,
-      "after_sha256": "dba969edc5f5e82a084ae7e73838b440dc41832e03834a5737725372a32a8432",
+      "after_sha256": "a918e84f87c5f8140df91fb52e2a43c545b4a6e4837c3d3d2e20059fa08505fb",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift": {
@@ -2220,7 +2230,7 @@
     },
     "submodules/TelegramUI/Sources/AppDelegate.swift": {
       "before_sha256": "c505da03a878b4b77b29cf47d71f180582a671db84e7c91190fca3ea56e0268b",
-      "after_sha256": "e821998f5639f393e3ba84d404e14ea9e1e97c7c2b0bf3d91c0130c0fcf61874",
+      "after_sha256": "0d54e0dade1fbed1407195ca587f2b192c6e4c88add0b8bf45de064219da3abb",
       "upstream_blob": "6444271d57e366de89bc3974befc5873eccec2cc"
     },
     "submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift": {

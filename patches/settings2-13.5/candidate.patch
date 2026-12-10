@@ -25873,7 +25873,7 @@ index 6f494da..955f21c 100644
 +
 +@end
 diff --git a/submodules/BuildConfig/Sources/BuildConfig.m b/submodules/BuildConfig/Sources/BuildConfig.m
-index 0038369..1bcab09 100644
+index 0038369a1c6e3ed113adc76ee8558728f87651fc..bab353a7c08d0e588f8893d3d3e5b0f5f7202e77 100644
 --- a/submodules/BuildConfig/Sources/BuildConfig.m
 +++ b/submodules/BuildConfig/Sources/BuildConfig.m
 @@ -1,4 +1,5 @@
@@ -26000,14 +26000,16 @@ index 0038369..1bcab09 100644
      return [[DeviceSpecificEncryptionParameters alloc] initWithKey:key salt:salt];
  }
  
-@@ -545,3 +476,152 @@ API_AVAILABLE(ios(10))
+@@ -545,3 +476,164 @@ API_AVAILABLE(ios(10))
  }
  
  @end
 +
 +
 +static NSString *JerkgramDiagnosticsDirectory(NSString *sharedContainerPath) {
-+    return [sharedContainerPath stringByAppendingPathComponent:@"telegram-data/jerkgram-extension-diagnostics"];
++    // Diagnostics can run before the native database key exists. Keep their
++    // independent owner outside telegram-data so logging cannot provision it.
++    return [sharedContainerPath stringByAppendingPathComponent:@"jerkgram-extension-diagnostics"];
 +}
 +
 +static NSString *JerkgramResolvedDiagnosticsGroup(void) {
@@ -26110,17 +26112,27 @@ index 0038369..1bcab09 100644
 +    NSURL *container = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
 +    if (container == nil) return @"{\"schemaVersion\":2,\"error\":\"shared-container-unavailable\"}";
 +    NSURL *directory = [NSURL fileURLWithPath:JerkgramDiagnosticsDirectory(container.path) isDirectory:YES];
++    NSURL *legacyDirectory = [container URLByAppendingPathComponent:@"telegram-data/jerkgram-extension-diagnostics" isDirectory:YES];
 +    NSMutableArray *records = [[NSMutableArray alloc] init];
 +    // Read only the known finite per-role files. Sanitize older schema-1
 +    // records rather than exposing historic group/path/detail values.
 +    for (NSString *role in @[@"app", @"broadcast", @"notificationContent", @"notificationService", @"share", @"widget", @"siri"]) {
-+        NSURL *url = [directory URLByAppendingPathComponent:[role stringByAppendingPathExtension:@"json"]];
-+        NSDictionary *values = [url resourceValuesForKeys:@[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey, NSURLFileSizeKey] error:nil];
-+        if (![values[NSURLIsRegularFileKey] boolValue] || [values[NSURLIsSymbolicLinkKey] boolValue] || [values[NSURLFileSizeKey] unsignedLongLongValue] > 8192) continue;
-+        NSData *data = [NSData dataWithContentsOfURL:url];
-+        if (data.length == 0 || data.length > 8192) continue;
-+        id raw = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-+        if ([raw isKindOfClass:NSDictionary.class]) [records addObject:JerkgramCategoricalExtensionRecord(raw)];
++        // Prefer a current receipt. Fall back to the old location per role
++        // without moving, deleting, or modifying legacy files.
++        for (NSURL *owner in @[directory, legacyDirectory]) {
++            NSDictionary *ownerValues = [owner resourceValuesForKeys:@[NSURLIsDirectoryKey, NSURLIsSymbolicLinkKey] error:nil];
++            if (![ownerValues[NSURLIsDirectoryKey] boolValue] || [ownerValues[NSURLIsSymbolicLinkKey] boolValue]) continue;
++            NSURL *url = [owner URLByAppendingPathComponent:[role stringByAppendingPathExtension:@"json"]];
++            NSDictionary *values = [url resourceValuesForKeys:@[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey, NSURLFileSizeKey] error:nil];
++            if (![values[NSURLIsRegularFileKey] boolValue] || [values[NSURLIsSymbolicLinkKey] boolValue] || [values[NSURLFileSizeKey] unsignedLongLongValue] > 8192) continue;
++            NSData *data = [NSData dataWithContentsOfURL:url];
++            if (data.length == 0 || data.length > 8192) continue;
++            id raw = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
++            if ([raw isKindOfClass:NSDictionary.class]) {
++                [records addObject:JerkgramCategoricalExtensionRecord(raw)];
++                break;
++            }
++        }
 +    }
 +    NSDictionary *report = @{@"schemaVersion": @2, @"containerClass": [self jerkgramExtensionContainerClassificationForPath:container.path], @"records": records};
 +    NSData *json = [NSJSONSerialization dataWithJSONObject:report options:(NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys) error:nil];
@@ -26155,10 +26167,10 @@ index 0038369..1bcab09 100644
 +@end
 diff --git a/submodules/BuildConfig/Sources/JerkgramNativeKeyFile.c b/submodules/BuildConfig/Sources/JerkgramNativeKeyFile.c
 new file mode 100644
-index 0000000..0dee284
+index 0000000000000000000000000000000000000000..3b89b3423eb18358ec6724509db93c785c6f435d
 --- /dev/null
 +++ b/submodules/BuildConfig/Sources/JerkgramNativeKeyFile.c
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,186 @@
 +#include "JerkgramNativeKeyFile.h"
 +#include <dirent.h>
 +#include <errno.h>
@@ -26197,6 +26209,39 @@ index 0000000..0dee284
 +    return result;
 +}
 +
++/* Build201/202 wrote categorical diagnostic receipts into the native root
++ * before key creation. Recognize only that exact legacy non-database owner;
++ * unknown names, directories, links, oversized data and unreadable entries
++ * still fail closed. Do not remove or modify any legacy receipt. */
++static bool legacyDiagnosticsOnly(int rootFD) {
++    static const char *roles[] = {
++        "app.json", "broadcast.json", "notificationContent.json",
++        "notificationService.json", "share.json", "widget.json", "siri.json"
++    };
++    int fd = openat(rootFD, "jerkgram-extension-diagnostics", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++    if (fd < 0) return false;
++    DIR *dir = fdopendir(fd);
++    if (!dir) { close(fd); return false; }
++    bool result = false;
++    for (;;) {
++        errno = 0;
++        struct dirent *entry = readdir(dir);
++        if (!entry) { result = errno == 0; break; }
++        const char *name = entry->d_name;
++        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
++        bool known = false;
++        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
++            if (!strcmp(name, roles[i])) { known = true; break; }
++        }
++        struct stat state;
++        if (!known || fstatat(fd, name, &state, AT_SYMLINK_NOFOLLOW) != 0 ||
++            !S_ISREG(state.st_mode) || state.st_nlink != 1 ||
++            state.st_size < 0 || state.st_size > 8192) break;
++    }
++    closedir(dir);
++    return result;
++}
++
 +/* A keyless/missing-salt root must be provably fresh. Account metadata,
 + * account-* directories, or any unknown owner make generation unsafe.
 + * Plaintext-looking SQLite headers cannot prove absence of native encryption. */
@@ -26213,6 +26258,8 @@ index 0000000..0dee284
 +            !strcmp(name, "logs") || !strcmp(name, "temp") ||
 +            !strcmp(name, ".tempkey") || !strcmp(name, ".tempkey.lock") ||
 +            !strcmp(name, ".tempkey.stage")) continue;
++        if (!strcmp(name, "jerkgram-extension-diagnostics") &&
++            legacyDiagnosticsOnly(dirfd(dir))) continue;
 +        break;
 +    }
 +    closedir(dir);
@@ -33921,11 +33968,101 @@ index 0000000..b9015b2
 +        return result
 +    }
 +}
+diff --git a/submodules/LegacyMediaPickerUI/Sources/DocumentExportLifetime.swift b/submodules/LegacyMediaPickerUI/Sources/DocumentExportLifetime.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..78da4cff363c38c0f4697e368f811a49cf4ab99a
+--- /dev/null
++++ b/submodules/LegacyMediaPickerUI/Sources/DocumentExportLifetime.swift
+@@ -0,0 +1,24 @@
++import Foundation
++
++/// Owns one staged source for a native copy-out operation. UIKit may report a
++/// result after visual disappearance. Only the picker's lifetime owns cleanup;
++/// delegate results are independent and delivered at most once.
++final class DocumentExportLifetime {
++    private let releaseSource: () -> Void
++    private var receiveResult: (([URL]) -> Void)?
++
++    init(releaseSource: @escaping () -> Void, receiveResult: @escaping ([URL]) -> Void) {
++        self.releaseSource = releaseSource
++        self.receiveResult = receiveResult
++    }
++
++    func finish(_ urls: [URL]) {
++        let result = self.receiveResult
++        self.receiveResult = nil
++        result?(urls)
++    }
++
++    deinit {
++        self.releaseSource()
++    }
++}
 diff --git a/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift b/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift
-index 091f98e..d8a2209 100644
+index 091f98eaa5d11e9166588f202a96ee163b60736c..2546f08a958752898327ba449920588f5e7ee724 100644
 --- a/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift
 +++ b/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift
-@@ -151,11 +151,28 @@ public enum LegacyICloudFilePickerMode {
+@@ -6,7 +6,7 @@ import TelegramPresentationData
+ import LegacyUI
+ import TelegramCore
+ 
+-private class DocumentPickerViewController: UIDocumentPickerViewController {
++class DocumentPickerViewController: UIDocumentPickerViewController {
+     var forceDarkTheme = false
+     var didDisappear: (() -> Void)?
+     
+@@ -25,6 +25,50 @@ private class DocumentPickerViewController: UIDocumentPickerViewController {
+     }
+ }
+ 
++/// A copy-out transfer owns its source until UIKit releases the native picker.
++/// Disappearance alone is not a result: Files can disappear before its delegate
++/// notification (or during a system transition).
++final class NativeFileExportPicker: DocumentPickerViewController, UIDocumentPickerDelegate {
++    var exportLifetime: DocumentExportLifetime?
++
++    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
++        self.exportLifetime?.finish([])
++    }
++
++    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
++        self.exportLifetime?.finish(urls)
++    }
++}
++
++/// Presents a user-selected copy-out operation directly from the attached native
++/// window, without an invisible intermediate host. On success UIKit owns the
++/// picker and the source lease. On failure the caller still owns the source.
++/// Do not use this for imports, which have distinct security-scoped URL semantics.
++@discardableResult
++public func presentNativeFileExport(from origin: UIViewController, url: URL, forceDarkTheme: Bool,
++                                    releaseSource: @escaping () -> Void, completion: @escaping ([URL]) -> Void = { _ in }) -> Bool {
++    precondition(Thread.isMainThread)
++    guard url.isFileURL,
++          let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
++          attributes[.type] as? FileAttributeType == .typeRegular,
++          let size = attributes[.size] as? NSNumber, size.int64Value > 0,
++          let window = origin.viewIfLoaded?.window,
++          let presenter = window.rootViewController,
++          presenter.viewIfLoaded?.window === window,
++          presenter.presentedViewController == nil,
++          !presenter.isBeingDismissed, !origin.isBeingDismissed else {
++        return false
++    }
++    let picker = NativeFileExportPicker(forExporting: [url], asCopy: true)
++    picker.forceDarkTheme = forceDarkTheme
++    picker.exportLifetime = DocumentExportLifetime(releaseSource: releaseSource, receiveResult: completion)
++    picker.delegate = picker
++    picker.popoverPresentationController?.sourceView = window
++    picker.popoverPresentationController?.sourceRect = CGRect(x: window.bounds.midX, y: window.bounds.maxY - 1, width: 1, height: 1)
++    presenter.present(picker, animated: true)
++    return true
++}
++
+ /// The host's own content: it draws nothing, so a touch that reaches it means the picker is not on top.
+ private final class DocumentPickerHostView: UIView {
+     var passesTouchesThrough: (() -> Bool)?
+@@ -151,11 +195,28 @@ public enum LegacyICloudFilePickerMode {
      }
  }
  
@@ -33957,7 +34094,7 @@ index 091f98e..d8a2209 100644
      })
      legacyController.statusBar.statusBarStyle = .Black
      
-@@ -173,6 +190,8 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
+@@ -173,6 +234,8 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
      controller.forceDarkTheme = forceDarkTheme || theme.overallDarkAppearance
      controller.didDisappear = { [weak legacyController] in
          legacyController?.pickerDidDisappear()
@@ -33966,7 +34103,7 @@ index 091f98e..d8a2209 100644
          dismissImpl?()
      }
      controller.delegate = legacyController
-@@ -192,11 +211,46 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
+@@ -192,11 +255,46 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
          }
      }
      
@@ -34017,6 +34154,78 @@ index 091f98e..d8a2209 100644
      }
      legacyController.bindHost(DocumentPickerHostViewController())
      return legacyController
+diff --git a/submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift b/submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift
+index 568a86dcd5cd7473559025be0aaa36fdd98bc53e..04da8bf7c4766b052f4d0725dd39d961cb4c54f4 100644
+--- a/submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift
++++ b/submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift
+@@ -85,3 +85,67 @@ final class DocumentPickerPresentationTests: XCTestCase {
+         XCTAssertFalse(presentation.finish())
+     }
+ }
++
++
++/// Actual native export owner tests. No network, user account, or system
++/// provider is required; use disposable synthetic documents.
++@MainActor
++final class NativeFileExportPickerTests: XCTestCase {
++    private func makeSource() throws -> URL {
++        let url = FileManager.default.temporaryDirectory.appendingPathComponent("export-test-\(UUID().uuidString).json")
++        try Data("{}".utf8).write(to: url)
++        return url
++    }
++
++    func testDisappearanceDoesNotReleaseSourceBeforeLateResult() throws {
++        let url = try self.makeSource()
++        defer { try? FileManager.default.removeItem(at: url) }
++        var released = 0
++        var results: [[URL]] = []
++        autoreleasepool {
++            let picker = NativeFileExportPicker(forExporting: [url], asCopy: true)
++            picker.exportLifetime = DocumentExportLifetime(releaseSource: {
++                released += 1
++                try? FileManager.default.removeItem(at: url)
++            }, receiveResult: { results.append($0) })
++            picker.viewDidDisappear(false)
++            XCTAssertEqual(released, 0)
++            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
++            let savedCopy = url.appendingPathExtension("saved")
++            picker.documentPicker(picker, didPickDocumentsAt: [savedCopy])
++            picker.documentPickerWasCancelled(picker)
++            XCTAssertEqual(results, [[savedCopy]])
++            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
++        }
++        XCTAssertEqual(released, 1)
++        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
++    }
++
++    func testCancelAndRelease() throws {
++        let url = try self.makeSource()
++        defer { try? FileManager.default.removeItem(at: url) }
++        var results: [[URL]] = []
++        var released = 0
++        autoreleasepool {
++            let picker = NativeFileExportPicker(forExporting: [url], asCopy: true)
++            picker.exportLifetime = DocumentExportLifetime(releaseSource: { released += 1 },
++                receiveResult: { results.append($0) })
++            picker.documentPickerWasCancelled(picker)
++            picker.documentPickerWasCancelled(picker)
++            XCTAssertEqual(results, [[]])
++            XCTAssertEqual(released, 0)
++        }
++        XCTAssertEqual(released, 1)
++    }
++
++    func testDetachedPresenterReturnsOwnershipToCaller() throws {
++        let url = try self.makeSource()
++        defer { try? FileManager.default.removeItem(at: url) }
++        var released = 0
++        let accepted = presentNativeFileExport(from: UIViewController(), url: url, forceDarkTheme: false,
++            releaseSource: { released += 1 })
++        XCTAssertFalse(accepted)
++        XCTAssertEqual(released, 0)
++        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
++    }
++}
 diff --git a/submodules/ListMessageItem/Sources/ListMessageSnippetItemNode.swift b/submodules/ListMessageItem/Sources/ListMessageSnippetItemNode.swift
 index f1a9f37..e3a5a37 100644
 --- a/submodules/ListMessageItem/Sources/ListMessageSnippetItemNode.swift
@@ -40990,10 +41199,10 @@ index 0000000..46803f9
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
 new file mode 100644
-index 0000000..fddab4a
+index 0000000000000000000000000000000000000000..136dda50ed9878b5c741cfe15df5ab88ad23fd09
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
-@@ -0,0 +1,1496 @@
+@@ -0,0 +1,1503 @@
 +import Foundation
 +import UIKit
 +import CoreFoundation
@@ -41317,7 +41526,8 @@ index 0000000..fddab4a
 +    controller: ViewController,
 +    text: String
 +) {
-+    Queue.mainQueue().async {
++    Queue.mainQueue().async { [weak controller] in
++        guard let controller, controller.viewIfLoaded?.window != nil else { return }
 +        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
 +        let alert = textAlertController(
 +            context: context,
@@ -41384,13 +41594,18 @@ index 0000000..fddab4a
 +    let operationURL = FileManager.default.temporaryDirectory
 +        .appendingPathComponent("jerkgram-export-\(UUID().uuidString)", isDirectory: true)
 +    let workURL = operationURL.appendingPathComponent("payload", isDirectory: true)
-+    guard let operation = JerkgramArchiveOperation(accountPeerId: accountPeerId, directory: operationURL) else { return }
++    guard let operation = JerkgramArchiveOperation(accountPeerId: accountPeerId, directory: operationURL) else {
++        let ru = context.sharedContext.currentPresentationData.with { $0.strings.jerkgram.languageCode.hasPrefix("ru") }
++        jerkgramPresentArchiveExportError(context: context, controller: controller,
++            text: ru ? "Не удалось начать экспорт. Дождитесь окончания других операций с данными и повторите попытку." : "Could not start the export. Wait for other data operations to finish and try again.")
++        return
++    }
 +
 +    // Full event snapshotting, JSON encoding and ZIP creation are intentionally
 +    // kept off the UI thread. Flush the recorder on this worker first so the
 +    // archive does not race the 250 ms capture buffer and silently miss the
 +    // newest deleted/edited events.
-+    Queue.concurrentDefaultQueue().async {
++    Queue.concurrentDefaultQueue().async { [weak controller] in
 +        let outputURL = operationURL.appendingPathComponent("Jerkgram-Archive.jerkgram")
 +        do {
 +            try jerkgramRequireArchiveAccess(context.account)
@@ -41499,36 +41714,36 @@ index 0000000..fddab4a
 +            // Keep only the provider handoff copy, not its plaintext staging tree.
 +            try FileManager.default.removeItem(at: workURL)
 +
-+            Queue.mainQueue().async {
-+                guard context.account.jerkgramArchiveAccessAllowed() else {
++            Queue.mainQueue().async { [weak controller] in
++                guard let controller, controller.viewIfLoaded?.window != nil else {
 +                    operation.finish()
 +                    return
 +                }
++                guard context.account.jerkgramArchiveAccessAllowed() else {
++                    operation.finish()
++                    jerkgramPresentArchiveExportError(context: context, controller: controller,
++                        text: context.sharedContext.currentPresentationData.with { $0.strings.jerkgram.archiveErrorAccount })
++                    return
++                }
 +                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-+                let picker = legacyICloudFilePicker(
-+                    theme: presentationData.theme,
-+                    mode: .export,
-+                    url: outputURL,
-+                    documentTypes: [],
-+                    dismissed: {
-+                        operation.finish()
-+                        try? FileManager.default.removeItem(at: outputURL)
-+                    },
-+                    completion: { _ in
-+                        operation.finish()
-+                        try? FileManager.default.removeItem(at: outputURL)
-+                    }
-+                )
-+                controller.present(picker, in: .window(.root), with: nil)
++                if !presentNativeFileExport(from: controller, url: outputURL,
++                    forceDarkTheme: presentationData.theme.overallDarkAppearance,
++                    releaseSource: { operation.finish() }) {
++                    operation.finish()
++                    jerkgramPresentArchiveExportError(context: context, controller: controller,
++                        text: presentationData.strings.jerkgram.archiveErrorGeneric)
++                }
 +            }
 +        } catch {
 +            operation.finish()
 +            try? FileManager.default.removeItem(at: outputURL)
-+            jerkgramPresentArchiveExportError(
-+                context: context,
-+                controller: controller,
-+                text: jerkgramLocalizedArchiveError(error, context: context)
-+            )
++            if let controller {
++                jerkgramPresentArchiveExportError(
++                    context: context,
++                    controller: controller,
++                    text: jerkgramLocalizedArchiveError(error, context: context)
++                )
++            }
 +        }
 +    }
 +}
@@ -41966,12 +42181,13 @@ index 0000000..fddab4a
 +            case let .success(url):
 +                let lease = JerkgramBotBridgeDiagnosticExportLease(url)
 +                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-+                let picker = legacyICloudFilePicker(theme: presentationData.theme, mode: .export, url: url, documentTypes: [], dismissed: {
++                if !presentNativeFileExport(from: controller, url: url,
++                    forceDarkTheme: presentationData.theme.overallDarkAppearance,
++                    releaseSource: { lease.release() }) {
 +                    lease.release()
-+                }, completion: { _ in
-+                    lease.release()
-+                })
-+                controller.present(picker, in: .window(.root), with: nil)
++                    jerkgramPresentArchiveExportError(context: context, controller: controller,
++                        text: presentationData.strings.jerkgram.archiveErrorGeneric)
++                }
 +            case let .failure(error):
 +                let isRussian = context.sharedContext.currentPresentationData.with { $0.strings.jerkgram.languageCode == "ru" }
 +                let text: String
@@ -78181,7 +78397,7 @@ index fcb2d3a..b949d7a 100644
      
      public func storeSecureIdPassword(password: String) {
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
-index 6444271..4866b91 100644
+index 6444271d57e366de89bc3974befc5873eccec2cc..d91cd63ca81f0da3f8fce7681eedadcb6c991ab5 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
 +++ b/submodules/TelegramUI/Sources/AppDelegate.swift
 @@ -63,6 +63,144 @@ import ChatMediaSend
@@ -78329,7 +78545,7 @@ index 6444271..4866b91 100644
  private let handleVoipNotifications = false
  
  private func isTonTransferUrl(_ url: URL) -> Bool {
-@@ -228,6 +366,173 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -228,11 +366,179 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      )
  }
  
@@ -78503,7 +78719,13 @@ index 6444271..4866b91 100644
  @objc(AppDelegate) class AppDelegate: UIResponder, UIApplicationDelegate, PKPushRegistryDelegate, UNUserNotificationCenterDelegate, URLSessionDelegate, URLSessionTaskDelegate {
      @objc var window: UIWindow?
      var nativeWindow: (UIWindow & WindowHost)?
-@@ -305,7 +610,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     var mainWindow: Window1!
+     private var statusBarHost: ApplicationStatusBarHost?
++    private var launchStorageAlert: UIAlertController?
+     private var dataImportSplash: LegacyDataImportSplash?
+     private var memoryUsageOverlayView: UILabel?
+     
+@@ -305,7 +611,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          }
          
          let baseAppBundleId = Bundle.main.bundleIdentifier!
@@ -78520,7 +78742,7 @@ index 6444271..4866b91 100644
  
          let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
          configuration.sharedContainerIdentifier = appGroupName
-@@ -340,6 +653,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -340,6 +654,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
          
      func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -78536,7 +78758,7 @@ index 6444271..4866b91 100644
          precondition(!testIsLaunched)
          testIsLaunched = true
          CrashReportCollector.shared.start()
-@@ -560,11 +882,26 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -560,11 +883,26 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
          
          let baseAppBundleId = Bundle.main.bundleIdentifier!
@@ -78566,7 +78788,7 @@ index 6444271..4866b91 100644
          
          let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
          self.buildConfig = buildConfig
-@@ -631,7 +968,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -631,7 +969,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                          Recaptcha.fetchClient(withSiteKey: siteKey) { client, error in
                              Queue.mainQueue().async {
                                  guard let client else {
@@ -78575,7 +78797,7 @@ index 6444271..4866b91 100644
                                      return
                                  }
                                  recaptchaClient.set(.single(client))
-@@ -663,7 +1000,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -663,7 +1001,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                      Logger.shared.log("App \(self.episodeId)", "RecaptchaClient executed successfully")
                                  } else {
                                      subscriber.putNext(nil)
@@ -78584,7 +78806,7 @@ index 6444271..4866b91 100644
                                  }
                                  subscriber.putCompletion()
                              }
-@@ -687,8 +1024,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -687,8 +1025,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              networkEngineFactory: RustNetworkEngineFactory()
          )
          
@@ -78596,11 +78818,13 @@ index 6444271..4866b91 100644
 +                message: russian ? "Групповой контейнер приложения недоступен с текущей подписью. Данные не сброшены. Не удаляйте приложение; проверьте совместимость подписи и App Groups." : "The shared app container is unavailable with this signature. No data reset was performed. Do not delete the app; verify compatible signing and App Groups.",
 +                preferredStyle: .alert)
 +            alert.addAction(UIAlertAction(title: "OK", style: .default))
-+            self.mainWindow?.presentNative(alert)
++            // The scene is not attached yet. Present on its first active
++            // callback, not on the detached startup window.
++            self.launchStorageAlert = alert
              return true
          }
          
-@@ -721,7 +1063,29 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -721,7 +1066,31 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
          }
          
@@ -78611,7 +78835,9 @@ index 6444271..4866b91 100644
 +                message: russian ? "Не удалось безопасно открыть локальный ключ аккаунта. Существующие данные не сброшены. Разблокируйте устройство и повторно откройте приложение." : "The local account key could not be opened safely. Existing data was not reset. Unlock the device and reopen the app.",
 +                preferredStyle: .alert)
 +            alert.addAction(UIAlertAction(title: "OK", style: .default))
-+            self.mainWindow?.presentNative(alert)
++            // The scene is not attached yet. Present on its first active
++            // callback, not on the detached startup window.
++            self.launchStorageAlert = alert
 +            return true
 +        }
 +BuildConfig.jerkgramRecordExtensionDiagnostic(
@@ -78631,7 +78857,7 @@ index 6444271..4866b91 100644
          let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
          
          TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
-@@ -780,28 +1144,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -780,28 +1149,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              Logger.shared.shortLog("ManagedAudioSession", s)
          })
          setKeyboardFrameLogger({ f in
@@ -78667,7 +78893,7 @@ index 6444271..4866b91 100644
          //ASDisableLogging()
          
          initializeLegacyComponents(application: application, currentSizeClassGetter: {
-@@ -957,36 +1308,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -957,36 +1313,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                  }
              })
          }, requestSiriAuthorization: { completion in
@@ -78706,7 +78932,7 @@ index 6444271..4866b91 100644
          }, getWindowHost: {
              return self.nativeWindow
          }, presentNativeController: { controller in
-@@ -996,7 +1320,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -996,7 +1325,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          }, getAvailableAlternateIcons: {
              if #available(iOS 10.3, *) {
                  var icons = [
@@ -78725,7 +78951,7 @@ index 6444271..4866b91 100644
                      PresentationAppIcon(name: "New2", imageName: "New2"),
                      PresentationAppIcon(name: "New1", imageName: "New1"),
                      PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
-@@ -1056,13 +1390,28 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1056,13 +1395,30 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              }
          }, chatReadsHeld: self.chatReadHold.isHeld)
          
@@ -78745,7 +78971,9 @@ index 6444271..4866b91 100644
 +                message: russian ? "Не удалось безопасно открыть данные аккаунта. Существующие файлы не сбрасываются. Разблокируйте устройство, проверьте подпись и повторно откройте приложение." : "Account data could not be opened safely. Existing files are not reset. Unlock the device, verify compatible signing and reopen the app.",
 +                preferredStyle: .alert)
 +            alert.addAction(UIAlertAction(title: "OK", style: .default))
-+            self.mainWindow?.presentNative(alert)
++            // The scene is not attached yet. Present on its first active
++            // callback, not on the detached startup window.
++            self.launchStorageAlert = alert
 +            return true
 +        }
 +BuildConfig.jerkgramRecordExtensionDiagnostic(
@@ -78759,7 +78987,7 @@ index 6444271..4866b91 100644
  
          if isUITest,
             let deleteIdx = CommandLine.arguments.firstIndex(of: "--delete-test-account"),
-@@ -1783,8 +2132,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1783,8 +2139,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          let _ = self.urlSession(identifier: "\(baseAppBundleId).backroundSession")
          
          var previousReportedMemoryConsumption = 0
@@ -78770,7 +78998,7 @@ index 6444271..4866b91 100644
              if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
                  previousReportedMemoryConsumption = value
                  Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
-@@ -1824,7 +2173,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1824,7 +2180,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                      }
                  }
              }
@@ -78780,7 +79008,7 @@ index 6444271..4866b91 100644
          
          //self.addBackgroundDownloadTask()
          
-@@ -2074,7 +2425,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2074,7 +2432,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
      
      func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -78789,7 +79017,7 @@ index 6444271..4866b91 100644
          if let response = task.response as? HTTPURLResponse {
              if let originalRequest = task.originalRequest {
                  if let requestResourceId = originalRequest.value(forHTTPHeaderField: "tresource") {
-@@ -2134,6 +2485,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2134,6 +2492,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleWillResignActive() {
@@ -78797,7 +79025,7 @@ index 6444271..4866b91 100644
          self.isActiveValue = false
          self.isActivePromise.set(false)
          self.clearNotificationsManager?.commitNow()
-@@ -2161,6 +2513,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2161,6 +2520,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleDidEnterBackground() {
@@ -78805,7 +79033,7 @@ index 6444271..4866b91 100644
          let _ = (self.sharedContextPromise.get()
          |> take(1)
          |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-@@ -2243,6 +2596,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2243,12 +2603,25 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleDidBecomeActive() {
@@ -78814,7 +79042,24 @@ index 6444271..4866b91 100644
          self.isInForegroundValue = true
          self.isInForegroundPromise.set(true)
          self.isActiveValue = true
-@@ -2277,15 +2632,27 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         self.isActivePromise.set(true)
+         self.chatReadHold.didBecomeActive()
+ 
++        if let alert = self.launchStorageAlert {
++            // A genuinely unavailable native owner remains fail-closed, but
++            // the user can now see the original error after scene attachment.
++            if let root = self.window?.rootViewController,
++               root.viewIfLoaded?.window != nil, root.presentedViewController == nil {
++                self.launchStorageAlert = nil
++                root.present(alert, animated: true)
++            }
++            return
++        }
++
+         self.resetBadge()
+         
+         self.maybeCheckForUpdates()
+@@ -2277,15 +2650,27 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
      
      func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
@@ -78842,7 +79087,7 @@ index 6444271..4866b91 100644
          let _ = (self.sharedContextPromise.get()
          |> take(1)
          |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-@@ -2382,25 +2749,32 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2382,25 +2767,32 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              decryptedPayloadAndAccountId = (payload.dictionaryPayload, AccountRecordId(rawValue: accountId))
          } else {
              guard var encryptedPayload = payload.dictionaryPayload["p"] as? String else {
@@ -78875,7 +79120,7 @@ index 6444271..4866b91 100644
              guard let accountManagerState = self.accountManagerState else {
                  Logger.shared.log("App \(self.episodeId) PushRegistry", "accountManagerState is nil")
                  completion()
-@@ -2419,20 +2793,30 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2419,20 +2811,30 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              }
  
              guard let accountId = maybeAccountId, let notificationKey = maybeNotificationKey else {
@@ -78906,7 +79151,7 @@ index 6444271..4866b91 100644
              
              decryptedPayloadAndAccountId = (payloadJson, accountId)
          }
-@@ -3375,8 +3759,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3375,8 +3777,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
      
      func requestNotificationTokenInvalidation() {
@@ -78917,7 +79162,7 @@ index 6444271..4866b91 100644
              UIApplication.shared.registerForRemoteNotifications()
          })
      }
-@@ -3397,6 +3783,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3397,6 +3801,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          Logger.shared.log("App \(self.episodeId)", "register for notifications: get settings (authorize: \(authorize))")
          notificationCenter.getNotificationSettings(completionHandler: { settings in
              Logger.shared.log("App \(self.episodeId)", "register for notifications: received settings: \(settings.authorizationStatus)")
@@ -78928,7 +79173,7 @@ index 6444271..4866b91 100644
              
              switch (settings.authorizationStatus, authorize) {
                  case (.authorized, _), (.notDetermined, true):
-@@ -3406,6 +3796,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3406,6 +3814,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                      }
                      Logger.shared.log("App \(self.episodeId)", "register for notifications: request authorization")
                      notificationCenter.requestAuthorization(options: authorizationOptions, completionHandler: { result, _ in
@@ -78936,7 +79181,7 @@ index 6444271..4866b91 100644
                          Logger.shared.log("App \(self.episodeId)", "register for notifications: received authorization: \(result)")
                          completion(result)
                          if result {
-@@ -3456,6 +3847,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3456,6 +3865,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                      callUnlockVideoCategory
                                  ])
                                  
@@ -78944,7 +79189,7 @@ index 6444271..4866b91 100644
                                  Logger.shared.log("App \(self.episodeId)", "register for notifications: invoke registerForRemoteNotifications")
                                  UIApplication.shared.registerForRemoteNotifications()
                              }
-@@ -3519,7 +3911,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3519,7 +3929,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                  guard buildConfig.isInternalBuild || sharedContext.sharedContext.immediateExperimentalUISettings.enableUpdates else {
                      return
                  }
@@ -78953,7 +79198,7 @@ index 6444271..4866b91 100644
                      return
                  }
                  self.currentCheckForUpdatesDisposable.set((downloadHTTPData(url: url)
-@@ -3533,7 +3925,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3533,7 +3943,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                      guard let versionString = dict["version"] as? String, let version = Int(versionString) else {
                          return
                      }
@@ -78962,7 +79207,7 @@ index 6444271..4866b91 100644
                          return
                      }
                      guard let currentVersionString = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, let currentVersion = Int(currentVersionString) else {
-@@ -3727,23 +4119,16 @@ private enum DownloadFileError {
+@@ -3727,23 +4137,16 @@ private enum DownloadFileError {
  
  private func downloadHTTPData(url: URL) -> Signal<Data, DownloadFileError> {
      return Signal { subscriber in

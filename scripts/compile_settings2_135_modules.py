@@ -17,6 +17,7 @@ SOURCES = {'.swift', '.h', '.m', '.mm', '.c', '.cc', '.cpp'}
 # transitively linked into the shipped application.
 TEST_PACKAGES = {
     'submodules/Display': ('DisplayTestsLib', 'DisplayTests'),
+    'submodules/LegacyMediaPickerUI': ('LegacyMediaPickerUITestsLib', 'LegacyMediaPickerUITests'),
     'submodules/Postbox': ('PostboxTestsLib', 'PostboxTests'),
     'submodules/TelegramCore': ('TelegramCoreTestsLib', 'TelegramCoreTests'),
     'submodules/TelegramUI/Components/PeerInfo/ProfileModel': ('ProfileModelTestsLib', 'ProfileModelTests'),

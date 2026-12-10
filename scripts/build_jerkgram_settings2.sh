@@ -40,6 +40,14 @@ else
   python3 tests/settings2_archive_native/check_bounded_zip.py --source-root "$PWD/work/swiftgram-src"
   python3 tests/settings2_archive_native/check_profile_archive.py --source-root "$PWD/work/swiftgram-src"
   python3 -B tests/verify_time_machine_removal.py --source-root "$PWD/work/swiftgram-src" --projection-manifest patches/settings2-13.5/manifest.json
+  python3 -B tests/runtime_recovery/native_key_regression.py "$PWD/work/swiftgram-src/submodules/BuildConfig/Sources/JerkgramNativeKeyFile.c"
+  python3 -B tests/runtime_recovery/verify_recovery_wiring.py "$PWD/work/swiftgram-src"
+  export_lifetime_test=$(mktemp -d "/tmp/jg-export-lifetime.XXXXXX")
+  xcrun swiftc -O "$PWD/work/swiftgram-src/submodules/LegacyMediaPickerUI/Sources/DocumentExportLifetime.swift" \
+    tests/runtime_recovery/DocumentExportLifetimeHost.swift -o "$export_lifetime_test/test"
+  "$export_lifetime_test/test"
+  rm -f "$export_lifetime_test/test"
+  rmdir "$export_lifetime_test"
   if [[ "$stage" = --preflight-only ]]; then
     receipt_identity > "$receipt"
     exit 0

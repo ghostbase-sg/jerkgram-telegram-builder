@@ -110,6 +110,14 @@ final class DisplayTestSceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 """)
+    # The native picker suite already owns its test target. Use the same
+    # available simulator version and test-only Swift visibility as Display.
+    picker = source / "submodules/LegacyMediaPickerUI/BUILD"
+    picker_text = picker.read_text()
+    picker_text = replace(picker_text, options, options + '\n        "-enable-testing",')
+    picker_runner = '    name = "LegacyMediaPickerUITestRunner",\n    device_type = "iPhone 17",\n    os_version = "26.5",'
+    picker_text = replace(picker_text, picker_runner, picker_runner.replace('"26.5"', json.dumps(version)))
+    picker.write_text(picker_text)
     print(f"DisplayTests will use the foreground UIKit host on iPhone 17 / iOS {version}")
 
 
