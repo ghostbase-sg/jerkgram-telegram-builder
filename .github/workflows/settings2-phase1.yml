@@ -244,9 +244,10 @@ jobs:
     runs-on: xcode-27
     # The simulator boot and teardown are part of the test action's time.
     # Leave room for the longer Bazel test timeout plus cold setup and reports.
-    timeout-minutes: 75
+    timeout-minutes: 180
     permissions:
       contents: read
+      actions: read
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: '9.2.0'
@@ -268,21 +269,83 @@ jobs:
           python3 -B scripts/prepare_build195_xctest.py work/swiftgram-src artifacts/display-simulators.json
           git -C work/swiftgram-src submodule update --init --recursive --depth 1
           python3 -B scripts/prepare_jg13_build_rules.py
-      - name: Run DisplayTests and native export lifecycle tests
+      - name: Restore Build203 AC/CAS for simulator tests
+        id: test_cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v zstd >/dev/null || brew install zstd
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          namespace=settings2-public-release-v1-$fingerprint
+          test "$namespace" = settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
+          repo="repos/$GITHUB_REPOSITORY/actions"
+          source_run=48499789958
+          source_sha=88305127e720710a65ddf75937e59a5e0824d86f
+          seed_id=16385418441
+          seed_digest=63a955d1ba9de4d8d5830ebb6cf100d8fe428178333591ef584cc85a299ba930
+          gh api "$repo/runs/$source_run/attempts/1" | jq -e --arg sha "$source_sha" '
+            .head_sha == $sha and .head_branch == "infra/settings2-build203-product"
+            and (.path | split("@")[0]) == ".github/workflows/settings2-phase1.yml" and .run_attempt == 1'
+          gh api "$repo/runs/$source_run/attempts/1/jobs?per_page=100" | jq -e '
+            any(.jobs[]; .name == "compile" and .conclusion == "success"
+              and any(.steps[]; .name == "Seal complete Build 203 AC/CAS" and .conclusion == "success")
+              and any(.steps[]; .name == "Upload baseline independently of GitHub Cache" and .conclusion == "success"))
+            and any(.jobs[]; .name == "baseline-receipt" and .conclusion == "success")'
+          gh api "$repo/artifacts/$seed_id" | jq -e --arg sha "$source_sha" --arg digest "sha256:$seed_digest" --argjson run "$source_run" '
+            .name == "settings2-build203-release-baseline-1" and .digest == $digest and (.expired | not)
+              and .workflow_run.id == $run and .workflow_run.head_sha == $sha'
+          installer=tools/jg-build/cache_snapshot.py
+          jq -n --arg ns "$namespace" --arg sha "$source_sha" --arg run "$source_run" '
+            {source_sha:$sha,checkout_sha:$sha,source_run:$run,source_attempt:"1",
+             toolchain_namespace:$ns,installer_sha256:"1bf94b003f9e4ec959f4b7300a385e85b8978f26f6a174a7c83cb9516220639d"}' > "$RUNNER_TEMP/build203-test-seed-policy.json"
+          snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build203-test-seed.XXXXXX")
+          mkdir "$snapshot/cache"
+          gh api "$repo/artifacts/$seed_id/zip" > "$snapshot/cache.zip"
+          python3 -B - "$snapshot" "$seed_digest" <<'PYCODE'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "tools/jg-build")
+          from baseline import unpack_verified
+          root = Path(sys.argv[1])
+          unpack_verified(root / "cache.zip", root / "cache", sys.argv[2])
+          (root / "cache.zip").unlink()
+          PYCODE
+          cache="$RUNNER_TEMP/settings2-build203-test-cache"
+          python3 -B tools/jg-build/baseline.py restore "$snapshot/cache" "$cache" "$RUNNER_TEMP/build203-test-seed-policy.json" --installer "$installer"
+          python3 -B -c 'from pathlib import Path; import sys; (Path(sys.argv[1]) / "cache" / "cache.tar.zst").unlink()' "$snapshot"
+          test -d "$cache/cas"
+          test -d "$cache/ac"
+          echo "SETTINGS2_TEST_CACHE=$cache" >> "$GITHUB_ENV"
+      - name: Run DisplayTests with a foreground UIKit scene
+        id: display_suite
         run: |
           set -euo pipefail
           touch artifacts/display-started
           cd work/swiftgram-src
           bazelisk --nosystem_rc --nohome_rc test -c opt --ios_multi_cpus=sim_arm64 \
+            --disk_cache="$SETTINGS2_TEST_CACHE" \
             --check_direct_dependencies=off --//Telegram:disableProvisioningProfiles=true \
             --features=disable_legacy_signing --define=buildNumber=203 --nocache_test_results --test_timeout=1800 \
-            --verbose_failures --test_output=all //submodules/Display:DisplayTests //submodules/LegacyMediaPickerUI:LegacyMediaPickerUITests 2>&1 | tee ../../artifacts/display-tests.log
+            --verbose_failures --test_output=all //submodules/Display:DisplayTests 2>&1 | tee ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_swipeBack_keyboardStaysWithTheChatUntilTheSwipeLands.*passed' ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_chatSwipeReleasesRealResponderAndReopenedChatsCanType.*passed' ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_committedSystemKeyboardSwipeDoesNotGiveStaleInsetToRevealedScreen.*passed' ../../artifacts/display-tests.log
-          grep -E 'Test Case .*testDisappearanceDoesNotReleaseSourceBeforeLateResult.*passed' ../../artifacts/display-tests.log
-          grep -E 'Test Case .*testCancelAndRelease.*passed' ../../artifacts/display-tests.log
-          grep -E 'Test Case .*testDetachedPresenterReturnsOwnershipToCaller.*passed' ../../artifacts/display-tests.log
+      - name: Run the existing LegacyMediaPickerUI and native export XCTest suite
+        if: ${{ !cancelled() && steps.test_cache.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          touch artifacts/display-started
+          cd work/swiftgram-src
+          bazelisk --nosystem_rc --nohome_rc test -c opt --ios_multi_cpus=sim_arm64 \
+            --disk_cache="$SETTINGS2_TEST_CACHE" \
+            --check_direct_dependencies=off --//Telegram:disableProvisioningProfiles=true \
+            --features=disable_legacy_signing --define=buildNumber=203 --nocache_test_results --test_timeout=1800 \
+            --verbose_failures --test_output=all //submodules/LegacyMediaPickerUI:LegacyMediaPickerUITests 2>&1 | tee ../../artifacts/native-export-tests.log
+          grep -E 'Test Case .*testDisappearanceDoesNotReleaseSourceBeforeLateResult.*passed' ../../artifacts/native-export-tests.log
+          grep -E 'Test Case .*testCancelAndRelease.*passed' ../../artifacts/native-export-tests.log
+          grep -E 'Test Case .*testDetachedPresenterReturnsOwnershipToCaller.*passed' ../../artifacts/native-export-tests.log
       - name: Retain XCTest exit and crash diagnostics
         if: always()
         run: |
@@ -303,6 +366,7 @@ jobs:
           path: |
             artifacts/display-simulators.json
             artifacts/display-tests.log
+            artifacts/native-export-tests.log
             artifacts/display-crashes/
           if-no-files-found: warn
 

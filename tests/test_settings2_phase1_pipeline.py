@@ -87,11 +87,13 @@ class Settings2PipelineTests(unittest.TestCase):
         self.assertIn(hashlib.sha256(installer.read_bytes()).hexdigest(), workflow)
         display = workflow.split("  display-tests:\n", 1)[1].split("  repack-source:\n", 1)[0]
         self.assertIn("--test_timeout=1800", display)
-        self.assertIn("timeout-minutes: 75", display)
+        self.assertIn("timeout-minutes: 180", display)
         self.assertIn("--nocache_test_results", display)
         self.assertIn("//submodules/Display:DisplayTests", display)
         self.assertIn("//submodules/LegacyMediaPickerUI:LegacyMediaPickerUITests", display)
         self.assertIn("testDisappearanceDoesNotReleaseSourceBeforeLateResult", display)
+        self.assertIn('Restore Build203 AC/CAS for simulator tests', display)
+        self.assertEqual(display.count('--disk_cache="$SETTINGS2_TEST_CACHE"'), 2)
         self.assertLess((ROOT / "scripts/build_jerkgram_settings2.sh").read_text().index("native_key_regression.py"),
                         (ROOT / "scripts/build_jerkgram_settings2.sh").read_text().index('receipt_identity > "$receipt"'))
 
