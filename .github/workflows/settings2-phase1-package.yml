@@ -23,6 +23,9 @@ on:
       device-test-only:
         type: boolean
         default: false
+      version-only:
+        type: boolean
+        default: false
     secrets:
       JERKGRAM_TELEGRAM_API_ID:
         required: true
@@ -63,6 +66,7 @@ jobs:
           CHECKOUT_SHA: ${{ inputs.checkout-sha }}
           RAW_NAME: ${{ inputs.raw-name }}
           DEVICE_TEST_ONLY: ${{ inputs.device-test-only }}
+          VERSION_ONLY: ${{ inputs.version-only }}
           SOURCE_WORKFLOW: >-
             ${{ inputs.storage-probe && '.github/workflows/settings2-swift-storage-probe.yml'
               || '.github/workflows/settings2-phase1.yml' }}
@@ -81,9 +85,23 @@ jobs:
             # Only the raw compiled in this exact Build203 workflow run and commit can be
             # packaged early for owner device testing. This does not waive release CI gates.
             [[ "$SOURCE_WORKFLOW" == .github/workflows/settings2-phase1.yml ]]
-            [[ "$SOURCE_RUN" == "$GITHUB_RUN_ID" && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+            if [[ "$VERSION_ONLY" == true ]]; then
+              # This is a strictly version-only device candidate derived from
+              # the one approved Build203 compile, never a full release gate.
+              [[ "$SOURCE_RUN" == 48499789958 && "$SOURCE_ATTEMPT" == 1 ]]
+              [[ "$SOURCE_SHA" == 88305127e720710a65ddf75937e59a5e0824d86f ]]
+              gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" | jq -e --arg source "$SOURCE_SHA" '
+                .parents[0].sha == $source
+                and all(.files[]; .filename == ".github/workflows/settings2-phase1.yml"
+                    or .filename == ".github/workflows/settings2-phase1-package.yml"
+                    or .filename == "scripts/settings2_release.py"
+                    or .filename == "tests/test_settings2_phase1_pipeline.py")'
+            else
+              [[ "$SOURCE_RUN" == "$GITHUB_RUN_ID" && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+            fi
             gh api "$repo/attempts/$SOURCE_ATTEMPT/jobs?per_page=100" | jq -e '
               any(.jobs[]; .name == "compile" and .conclusion == "success"
+                and any(.steps[]; .name == "Run native preflight before restoring AC/CAS" and .conclusion == "success")
                 and any(.steps[]; .name == "Seal original compiled IPA" and .conclusion == "success")
                 and any(.steps[]; .name == "Upload public RAW" and .conclusion == "success"))'
             gh api "$repo/artifacts?per_page=100" | jq -e --arg sha "$SOURCE_SHA" --arg name "$RAW_NAME" --argjson run "$SOURCE_RUN" '
@@ -113,10 +131,22 @@ jobs:
         if: inputs.device-test-only
         env:
           SOURCE_SHA: ${{ inputs.source-sha }}
+          VERSION_ONLY: ${{ inputs.version-only }}
         run: |
           set -euo pipefail
           git fetch --no-tags --depth 1 origin "$SOURCE_SHA"
-          git diff --exit-code "$SOURCE_SHA" HEAD -- patches scripts assets jerkgram-migration.json tools/jg-build/build.py
+          if [[ "$VERSION_ONLY" == true ]]; then
+            git diff --exit-code "$SOURCE_SHA" HEAD -- patches scripts assets jerkgram-migration.json tools/jg-build/build.py ':!scripts/settings2_release.py'
+            python3 -B - <<'PY'
+          from pathlib import Path
+          import os, subprocess
+          old = subprocess.check_output(["git", "show", os.environ["SOURCE_SHA"] + ":scripts/settings2_release.py"])
+          current = Path("scripts/settings2_release.py").read_bytes()
+          assert old.count(b'"1.3.0"') == 3 and current == old.replace(b'"1.3.0"', b'"1.3.1"'), "Not a pure version metadata change"
+          PY
+          else
+            git diff --exit-code "$SOURCE_SHA" HEAD -- patches scripts assets jerkgram-migration.json tools/jg-build/build.py
+          fi
       - name: Use the pinned Build190 storage package identity
         if: inputs.storage-probe
         shell: bash
@@ -151,7 +181,7 @@ jobs:
           import plistlib
           import zipfile
 
-          ipa, = Path("artifacts").glob("Jerkgram-1.3.0-Build203.ipa")
+          ipa, = Path("artifacts").glob("Jerkgram-1.3.1-Build203.ipa")
           bundles = Counter()
           with zipfile.ZipFile(ipa) as archive:
               if archive.testzip() is not None:
@@ -165,9 +195,9 @@ jobs:
                       continue
                   if plist.get("CFBundleVersion") != "203" or plist.get("CFBundleShortVersionString") != "13.5":
                       raise SystemExit(f"Incorrect executable bundle identity: {name}")
-                  if kind == "APPL" and (plist.get("JerkgramProductDisplayVersion") != "1.3.0"
-                          or plist.get("JerkgramProductTechnicalVersion") != "1.3.0"):
-                      raise SystemExit("Packaged product identity is not candidate 1.3.0")
+                  if kind == "APPL" and (plist.get("JerkgramProductDisplayVersion") != "1.3.1"
+                          or plist.get("JerkgramProductTechnicalVersion") != "1.3.1"):
+                      raise SystemExit("Packaged product identity is not candidate 1.3.1")
                   bundles[kind] += 1
           if bundles != {"APPL": 1, "XPC!": 6, "FMWK": 6}:
               raise SystemExit(f"Incorrect executable bundle topology: {bundles}")
@@ -183,7 +213,7 @@ jobs:
           python3 -B - <<'PY'
           import json, os
           from pathlib import Path
-          path = Path("artifacts/Jerkgram-1.3.0-Build203.json")
+          path = Path("artifacts/Jerkgram-1.3.1-Build203.json")
           report = json.loads(path.read_text())
           report.update(status="COMPILED AND PACKAGED FOR DEVICE TEST ONLY; RELEASE CI INCOMPLETE",
                         raw_source_run=os.environ["SOURCE_RUN"], raw_source_attempt=os.environ["SOURCE_ATTEMPT"],
@@ -195,8 +225,8 @@ jobs:
         with:
           name: ${{ inputs.device-test-only && format('settings2-phase1-device-test-{0}', github.run_attempt) || format('settings2-phase1-verified-{0}', github.run_attempt) }}
           path: |
-            artifacts/Jerkgram-1.3.0-Build203.ipa
-            artifacts/Jerkgram-1.3.0-Build203.json
+            artifacts/Jerkgram-1.3.1-Build203.ipa
+            artifacts/Jerkgram-1.3.1-Build203.json
             ${{ inputs.storage-probe && 'artifacts/*-TEST.ipa' || '' }}
             ${{ inputs.storage-probe && 'artifacts/*-TEST.json' || '' }}
           if-no-files-found: error

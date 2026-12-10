@@ -44,13 +44,29 @@ class Settings2PipelineTests(unittest.TestCase):
         config = phase1.configuration()
         self.assertEqual(config["build_number"], 203)
         self.assertEqual(config["release_type"], "Candidate")
-        self.assertEqual(config["product_version"], "1.3.0")
+        self.assertEqual(config["product_version"], "1.3.1")
         self.assertEqual(config["bundle_short_version"], "13.5")
         self.assertEqual(config["artifact_suffix"], "")
         self.assertEqual(release_metadata(config), {
-            "JerkgramProductDisplayVersion": "1.3.0", "JerkgramProductTechnicalVersion": "1.3.0"})
+            "JerkgramProductDisplayVersion": "1.3.1", "JerkgramProductTechnicalVersion": "1.3.1"})
         self.assertIn("--define=buildNumber=203", phase1.release_flags())
-        self.assertFalse(any("1.3.0" in flag for flag in phase1.release_flags()))
+        self.assertFalse(any("1.3.1" in flag for flag in phase1.release_flags()))
+
+    def test_version_only_repack_does_not_trigger_compile_or_relax_release_gate(self):
+        root_workflow = (ROOT / ".github/workflows/settings2-phase1.yml").read_text()
+        compile = root_workflow.split("  compile:\n", 1)[1].split("  baseline-receipt:\n", 1)[0]
+        display = root_workflow.split("  display-tests:\n", 1)[1].split("  repack-source:\n", 1)[0]
+        for job in (compile, display):
+            self.assertIn("!contains(github.event.head_commit.message, '[build203-repack]')", job)
+        version_job = root_workflow.split("  version-package:\n", 1)[1]
+        self.assertIn("needs: repack-source", version_job)
+        self.assertIn("device-test-only: true", version_job)
+        self.assertIn("version-only: true", version_job)
+        package = (ROOT / ".github/workflows/settings2-phase1-package.yml").read_text()
+        self.assertIn("""current == old.replace(b'"1.3.0"', b'"1.3.1"')""", package)
+        self.assertIn('source-sha', package)
+        self.assertIn('.name == "display-tests" and .conclusion == "success"', package)
+        self.assertIn('.name == "baseline-receipt" and .conclusion == "success"', package)
 
     def test_native_preflight_precedes_cache_and_requires_exact_receipt(self):
         workflow = (ROOT / ".github/workflows/settings2-phase1.yml").read_text()
