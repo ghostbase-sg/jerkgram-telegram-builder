@@ -28,6 +28,17 @@ struct FunctionalChecks {
         precondition(JerkgramMemoryPreference.title(language: "de") == "App memory under clock")
         print("PASS preference, restore, disposal, semantic equality, localization")
 
+        var displayState = JerkgramMemoryDisplay()
+        precondition(displayState.update(bytes: 0, time: 0) == "RAM —")
+        precondition(displayState.update(bytes: 1_572_864, time: 0.5) == nil)
+        precondition(displayState.update(bytes: 1_572_864, time: 1) == "RAM 2 MB")
+        precondition(displayState.update(bytes: 2_097_152, time: 2) == nil)
+        precondition(displayState.update(bytes: 1_572_863, time: 3) == "RAM 1 MB")
+        precondition(displayState.update(bytes: Int.max, time: 4) != nil)
+        displayState = JerkgramMemoryDisplay()
+        precondition(displayState.update(bytes: 1_572_863, time: 4.1) == "RAM 1 MB")
+        print("PASS footprint missing, rounding, overflow, throttling, equal values and reactivation")
+
         typealias Echo = ComposerInputEcho<Int>
         let editor = NSObject(), theme = NSObject()
         let rendering = Echo.Rendering(theme: ObjectIdentifier(theme), fontSize: 17, spoilersRevealed: false, fullTranslucency: true, availableEmojis: [])

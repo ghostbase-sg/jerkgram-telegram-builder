@@ -20,7 +20,11 @@ jobs:
           repository: TelegramMessenger/Telegram-iOS
           ref: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
           path: official
-          sparse-checkout: submodules/SSignalKit/SwiftSignalKit/Source
+          sparse-checkout: |
+            submodules/SSignalKit/SwiftSignalKit/Source
+            submodules/SettingsUI/Sources/Themes
+            submodules/TelegramUI/Sources
+            submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources
           persist-credentials: false
       - name: Compile the actual development sources for iOS and run macOS controls
         run: bash functional/check.sh
