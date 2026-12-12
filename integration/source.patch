@@ -1,3 +1,887 @@
+diff --git a/submodules/AccountContext/Sources/AccountContext.swift b/submodules/AccountContext/Sources/AccountContext.swift
+index 79198e7ef45f21c009f99904d0e152c72cecec28..82571698031e819936e34c9e2ea1efffd0be0c37 100644
+--- a/submodules/AccountContext/Sources/AccountContext.swift
++++ b/submodules/AccountContext/Sources/AccountContext.swift
+@@ -2001,6 +2001,7 @@ public struct StickerPackScreenActionResult {
+ public protocol AccountContext: AnyObject {
+     var sharedContext: SharedAccountContext { get }
+     var account: Account { get }
++    var jerkgramGlass: JerkgramGlassPreference { get }
+     var engine: TelegramEngine { get }
+     var twoStepAuthData: Promise<TwoStepAuthData?> { get }
+     
+diff --git a/submodules/AccountContext/Sources/JerkgramGlassPreference.swift b/submodules/AccountContext/Sources/JerkgramGlassPreference.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..6da4e3d73f6b338d06ec607daacfe32d1973460f
+--- /dev/null
++++ b/submodules/AccountContext/Sources/JerkgramGlassPreference.swift
+@@ -0,0 +1,48 @@
++import Foundation
++import SwiftSignalKit
++
++/// Main-thread account preference. Never publish an account's choice into
++/// the shared compatibility key (another account may be on screen).
++public final class JerkgramGlassPreference {
++    private let defaults: UserDefaults
++    private let key: String
++    private let enabled: ValuePromise<Bool>
++    public private(set) var current: Bool
++
++    public init(accountPeerId: Int64, defaults: UserDefaults = .standard) {
++        let key = "jerkgram.account.\(accountPeerId).setting.jerkgram.Glass.Enabled"
++        self.defaults = defaults
++        self.key = key
++        let value = Self.read(defaults, key: key)
++        self.current = value
++        self.enabled = ValuePromise(value, ignoreRepeated: true)
++    }
++
++    private static func read(_ defaults: UserDefaults, key: String) -> Bool {
++        if let value = defaults.object(forKey: key) as? Bool {
++            return value
++        }
++        guard defaults.object(forKey: "jerkgram.Settings.ActiveProjectionAccount.V176") == nil else {
++            return true
++        }
++        return defaults.object(forKey: "jerkgram.Glass.Enabled") as? Bool ?? true
++    }
++
++    public var changes: Signal<Bool, NoError> {
++        return self.enabled.get()
++    }
++
++    public func setEnabled(_ value: Bool) {
++        precondition(Thread.isMainThread)
++        if defaults.object(forKey: key) as? Bool != value {
++            defaults.set(value, forKey: key)
++        }
++        self.refresh()
++    }
++
++    public func refresh() {
++        precondition(Thread.isMainThread)
++        self.current = Self.read(defaults, key: key)
++        self.enabled.set(self.current)
++    }
++}
+diff --git a/submodules/AccountContext/Sources/OverlayAudioPlayerController.swift b/submodules/AccountContext/Sources/OverlayAudioPlayerController.swift
+index b08d747ca4806d8c83666ed66381ac836fe04499..0d7dec0d8564b0fe2697438e10cf7662d0fe475f 100644
+--- a/submodules/AccountContext/Sources/OverlayAudioPlayerController.swift
++++ b/submodules/AccountContext/Sources/OverlayAudioPlayerController.swift
+@@ -1,5 +1,6 @@
+ import Foundation
+ 
+ public protocol OverlayAudioPlayerController: AnyObject {
+-    
++    /// Set before loading the view. A generic player can also display saved music.
++    var presentsProfilePlaylist: Bool { get set }
+ }
+diff --git a/submodules/Camera/CameraNeo/Sources/CameraAudioEncoding.swift b/submodules/Camera/CameraNeo/Sources/CameraAudioEncoding.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..dcf6a7757569452a460aba0cc999f1e6afa8d4c2
+--- /dev/null
++++ b/submodules/Camera/CameraNeo/Sources/CameraAudioEncoding.swift
+@@ -0,0 +1,21 @@
++import Camera
++
++struct CameraAudioEncoding: Equatable {
++    let format: CameraAudioWriterFormat?
++    let bitRate: Int
++
++    var description: String {
++        return "AAC \(self.format?.logDescription ?? "the encoder's choice"), \(self.bitRate) bps"
++    }
++
++    // Only after unsupported output settings at startup, before appending any sample.
++    func startupRetries(hasBluetoothHFPInput: Bool) -> [CameraAudioEncoding] {
++        guard hasBluetoothHFPInput else { return [] }
++        let rate = (self.format ?? .fallback).sampleRate
++        let mono = CameraAudioWriterFormat(sampleRate: rate, channelCount: 1, isInputFormat: false)
++        return [
++            CameraAudioEncoding(format: mono, bitRate: 32_000),
++            CameraAudioEncoding(format: .fallback, bitRate: 64_000)
++        ].filter { $0 != self }
++    }
++}
+diff --git a/submodules/Camera/CameraNeo/Sources/CameraAudioRoute.swift b/submodules/Camera/CameraNeo/Sources/CameraAudioRoute.swift
+index d86077eb68de9002ea25e2745932162f7c5595da..4b23f530717a83877c19df94764dd82d3c6faac7 100644
+--- a/submodules/Camera/CameraNeo/Sources/CameraAudioRoute.swift
++++ b/submodules/Camera/CameraNeo/Sources/CameraAudioRoute.swift
+@@ -6,6 +6,7 @@ import AVFoundation
+ /// (`MicrophoneWired`) in the route, not a USB port, and a USB DAC moves the whole route (its sample rate included) with
+ /// the built-in microphone still the input, so both sides are logged.
+ struct CameraAudioRoute {
++    let hasBluetoothHFPInput: Bool
+     let description: String
+ 
+     static var current: CameraAudioRoute {
+@@ -18,7 +19,8 @@ struct CameraAudioRoute {
+         let inputs = route.inputs.map(describe).joined(separator: ", ")
+         let outputs = route.outputs.map(describe).joined(separator: ", ")
+         return CameraAudioRoute(
+-            description: "route inputs=[\(inputs)] outputs=[\(outputs)], session \(Int(session.sampleRate)) Hz, \(session.inputNumberOfChannels) input ch"
++            hasBluetoothHFPInput: route.inputs.contains { $0.portType == .bluetoothHFP },
++            description: "route inputs=[\(inputs)] outputs=[\(outputs)], session \(session.sampleRate) Hz, \(session.inputNumberOfChannels) input ch"
+         )
+     }
+ }
+diff --git a/submodules/Camera/CameraNeo/Sources/VideoRecorder.swift b/submodules/Camera/CameraNeo/Sources/VideoRecorder.swift
+index 0a2644df7621745398f9cf8e8f88ed4891d2f97e..e7135502fdb6a3b8fd6dd4dba1c04303db342e3c 100644
+--- a/submodules/Camera/CameraNeo/Sources/VideoRecorder.swift
++++ b/submodules/Camera/CameraNeo/Sources/VideoRecorder.swift
+@@ -527,9 +527,6 @@ final class VideoRecorder {
+ 
+         if self.audioFormatDescription == nil {
+             self.audioFormatDescription = formatDescription
+-            if self.assetWriter != nil {
+-                self.addAudioInputIfPossible(formatDescription: formatDescription)
+-            }
+         }
+ 
+         self.pendingAudioBuffers.append(PendingAudioSample(
+@@ -584,7 +581,7 @@ final class VideoRecorder {
+             return
+         }
+         self.state = .failed
+-        self.assetWriter?.cancelWriting()
++        self.discardWriter()
+         self.discardSingleCameraSwitch()
+         self.pendingAudioBuffers.removeAll()
+         self.pendingFirstVideoFrame = nil
+@@ -662,36 +659,29 @@ final class VideoRecorder {
+             assetWriterInput: videoInput,
+             sourcePixelBufferAttributes: sourcePixelBufferAttributes
+         )
+-
+-        if let audioFormatDescription = self.audioFormatDescription {
+-            self.addAudioInputIfPossible(formatDescription: audioFormatDescription)
+-        }
+     }
+ 
+-    private func addAudioInputIfPossible(formatDescription: CMFormatDescription) {
++    private func addAudioInput(formatDescription: CMFormatDescription, encodings: [CameraAudioEncoding]) -> CameraAudioEncoding? {
+         guard self.hasAudio, self.audioInput == nil, let assetWriter = self.assetWriter, assetWriter.status == .unknown else {
+-            return
++            return nil
+         }
+ 
+         let streamDescription = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)?.pointee
+         var channelLayoutSize = 0
+         let channelLayout = CMAudioFormatDescriptionGetChannelLayout(formatDescription, sizeOut: &channelLayoutSize)
+         let inputDescription: String
+-        let candidates: [CameraAudioWriterFormat?]
+         if let streamDescription {
+-            inputDescription = "\(Int(streamDescription.mSampleRate)) Hz, \(streamDescription.mChannelsPerFrame) ch, \(streamDescription.mBitsPerChannel) bit, layout tag \(channelLayout.map { String($0.pointee.mChannelLayoutTag) } ?? "none")"
+-            candidates = CameraAudioWriterFormat(inputSampleRate: streamDescription.mSampleRate, inputChannelCount: Int(streamDescription.mChannelsPerFrame)).candidates
++            inputDescription = "\(streamDescription.mSampleRate) Hz, \(streamDescription.mChannelsPerFrame) ch, \(streamDescription.mBitsPerChannel) bit, layout tag \(channelLayout.map { String($0.pointee.mChannelLayoutTag) } ?? "none")"
+         } else {
+-            // No stream description: the encoder picks the format from the source, as before, then the fallback.
+             inputDescription = "no stream description"
+-            candidates = [nil, CameraAudioWriterFormat.fallback]
+         }
+ 
+         var rejected: [String] = []
+-        for format in candidates {
++        for encoding in encodings {
++            let format = encoding.format
+             var audioSettings: [String: Any] = [
+                 AVFormatIDKey: kAudioFormatMPEG4AAC,
+-                AVEncoderBitRateKey: 64_000
++                AVEncoderBitRateKey: encoding.bitRate
+             ]
+             if let format {
+                 audioSettings[AVSampleRateKey] = format.sampleRate
+@@ -706,12 +696,14 @@ final class VideoRecorder {
+                 layout.mChannelLayoutTag = format.channelCount == 1 ? kAudioChannelLayoutTag_Mono : kAudioChannelLayoutTag_Stereo
+                 audioSettings[AVChannelLayoutKey] = Data(bytes: &layout, count: MemoryLayout<AudioChannelLayout>.size)
+             }
+-            let formatName = format?.logDescription ?? "the encoder's choice"
++            let formatName = encoding.description
+ 
+             guard assetWriter.canApply(outputSettings: audioSettings, forMediaType: .audio) else {
+                 rejected.append("\(formatName): settings not applicable")
+                 continue
+             }
++            // The hint describes the actual capture buffers. When the AAC output rate
++            // differs, AVAssetWriterInput converts to the output format on the same timeline.
+             let audioInput = AVAssetWriterInput(
+                 mediaType: .audio,
+                 outputSettings: audioSettings,
+@@ -724,32 +716,54 @@ final class VideoRecorder {
+             }
+             assetWriter.add(audioInput)
+             self.audioInput = audioInput
+-            if rejected.isEmpty && (format?.isInputFormat ?? true) {
++            if rejected.isEmpty {
+                 self.log?("audio track: microphone \(inputDescription), written as \(formatName)")
+             } else {
+                 self.log?("audio track: microphone \(inputDescription), written as \(formatName), rejected [\(rejected.joined(separator: "; "))], \(CameraAudioRoute.current.description)")
+             }
+-            return
++            return encoding
+         }
+ 
+         self.log?("no audio track for microphone \(inputDescription), rejected [\(rejected.joined(separator: "; "))], \(CameraAudioRoute.current.description)")
+-        self.fail(.audioInitializationError)
++        return nil
+     }
+ 
+     private func tryStartWriting() {
+         guard self.state == .arming,
+-              let assetWriter = self.assetWriter,
++              self.assetWriter != nil,
+               let pendingFirstVideoFrame = self.pendingFirstVideoFrame,
+-              !self.hasAudio || self.audioInput != nil else {
++              !self.hasAudio || self.audioFormatDescription != nil else {
+             return
+         }
+ 
+-        guard assetWriter.startWriting() else {
+-            self.log?("writer did not start: \(assetWriter.error.map { String(describing: $0) } ?? "no error")")
+-            self.fail()
+-            return
++        let initialEncoding: CameraAudioEncoding?
++        if let formatDescription = self.audioFormatDescription {
++            let formats: [CameraAudioWriterFormat?]
++            if let stream = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)?.pointee {
++                formats = CameraAudioWriterFormat(inputSampleRate: stream.mSampleRate, inputChannelCount: Int(stream.mChannelsPerFrame)).candidates
++            } else {
++                formats = [nil, CameraAudioWriterFormat.fallback]
++            }
++            let encodings = formats.map { CameraAudioEncoding(format: $0, bitRate: 64_000) }
++            guard let encoding = self.addAudioInput(formatDescription: formatDescription, encodings: encodings) else {
++                self.fail(.audioInitializationError)
++                return
++            }
++            initialEncoding = encoding
++        } else {
++            initialEncoding = nil
+         }
+-        assetWriter.startSession(atSourceTime: pendingFirstVideoFrame.presentationTime)
++
++        if !self.startConfiguredWriter(at: pendingFirstVideoFrame.presentationTime, encoding: initialEncoding) {
++            guard self.writerRejectedOutputSettings,
++                  let initialEncoding,
++                  let formatDescription = self.audioFormatDescription,
++                  self.retryBluetoothWriter(firstVideoFrame: pendingFirstVideoFrame, formatDescription: formatDescription, initialEncoding: initialEncoding) else {
++                self.fail()
++                return
++            }
++        }
++
+         self.state = self.stopRequested ? .stopping : .writing
+         self.pendingFirstVideoFrame = nil
+ 
+@@ -757,6 +771,64 @@ final class VideoRecorder {
+         self.drainPendingAudioBuffers()
+     }
+ 
++    private func retryBluetoothWriter(firstVideoFrame: PendingVideoFrame, formatDescription: CMFormatDescription, initialEncoding: CameraAudioEncoding) -> Bool {
++        let route = CameraAudioRoute.current
++        let retries = initialEncoding.startupRetries(hasBluetoothHFPInput: route.hasBluetoothHFPInput)
++        for encoding in retries {
++            // No samples have been appended. Keep the pending camera buffers and
++            // reuse the same first video timestamp to start the new writer's session.
++            self.discardWriter()
++            self.prepareWriterIfNeeded(firstVideoFrame: firstVideoFrame)
++            guard self.assetWriter != nil else {
++                return false
++            }
++            guard self.addAudioInput(formatDescription: formatDescription, encodings: [encoding]) != nil else {
++                continue
++            }
++            if self.startConfiguredWriter(at: firstVideoFrame.presentationTime, encoding: encoding) {
++                return true
++            }
++            // Other failures (e.g. disk full) will also affect the next writer.
++            guard self.writerRejectedOutputSettings else {
++                return false
++            }
++        }
++        return false
++    }
++
++    private var writerRejectedOutputSettings: Bool {
++        guard let error = self.assetWriter?.error as NSError? else {
++            return false
++        }
++        return error.domain == AVFoundationErrorDomain && error.code == AVError.Code.unsupportedOutputSettings.rawValue
++    }
++
++    private func startConfiguredWriter(at presentationTime: CMTime, encoding: CameraAudioEncoding?) -> Bool {
++        guard let assetWriter = self.assetWriter else {
++            return false
++        }
++        let description = encoding?.description ?? "video only"
++        guard assetWriter.startWriting() else {
++            self.log?("writer did not start: \(description), \(assetWriter.error.map { String(describing: $0) } ?? "no error")")
++            return false
++        }
++        assetWriter.startSession(atSourceTime: presentationTime)
++        self.log?("writer started: \(description)")
++        return true
++    }
++
++    private func discardWriter() {
++        // A failed writer is already terminal. Cancel only an ongoing write, then
++        // release the inputs and adaptor before reopening or deleting the file.
++        if let assetWriter = self.assetWriter, assetWriter.status == .writing {
++            assetWriter.cancelWriting()
++        }
++        self.videoAdaptor = nil
++        self.videoInput = nil
++        self.audioInput = nil
++        self.assetWriter = nil
++    }
++
+     private func appendPreparedVideoFrame(_ frame: PendingVideoFrame) {
+         guard self.state == .writing || self.state == .stopping,
+               let videoInput = self.videoInput else {
+@@ -1015,6 +1087,7 @@ final class VideoRecorder {
+                 return
+             }
+             self.mediaQueue.async {
++                guard self.state == .finishing, self.assetWriter === assetWriter else { return }
+                 if assetWriter.status == .completed, let recordingStartTime = self.recordingStartTime {
+                     self.state = .finished
+                     let duration = max(0.0, (lastVideoTime - recordingStartTime).seconds)
+@@ -1038,7 +1111,7 @@ final class VideoRecorder {
+             return
+         }
+         self.state = .failed
+-        self.assetWriter?.cancelWriting()
++        self.discardWriter()
+         self.discardSingleCameraSwitch()
+         self.pendingAudioBuffers.removeAll()
+         self.pendingFirstVideoFrame = nil
+diff --git a/submodules/Display/Source/Navigation/NavigationContainer.swift b/submodules/Display/Source/Navigation/NavigationContainer.swift
+index c5c693a5ed344d414f318dc328053366ed2ed961..5a3affc2c2293b5a7cd542e5f0cf49c32e697be0 100644
+--- a/submodules/Display/Source/Navigation/NavigationContainer.swift
++++ b/submodules/Display/Source/Navigation/NavigationContainer.swift
+@@ -3,6 +3,14 @@ import UIKit
+ import AsyncDisplayKit
+ import SwiftSignalKit
+ 
++/// Opt in when the screen can keep its responder during a tentative pop.
++/// Begin delivers viewWillDisappear while preserving editing. Commit invalidates
++/// pending focus requests before UIKit releases the responder.
++public protocol InteractivePopKeyboardOwner: AnyObject {
++    func beginInteractivePopAppearance()
++    func commitInteractivePopKeyboard()
++}
++
+ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelegate {
+     private final class Child {
+         let value: ViewController
+@@ -66,6 +74,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+         /// whether the stack has dropped it (then the transition lands on the screen beneath itself).
+         var committedTop: ViewController?
+         var committedTopLeftStack = false
++        var usesSystemKeyboard = false
+         
+         init(type: PendingChild.TransitionType, previous: Child, destination: Child, coordinator: NavigationTransitionCoordinator) {
+             self.type = type
+@@ -307,7 +316,13 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+             return
+         }
+         
+-        topController.viewWillDisappear(true)
++        let keyboardOwner = topController as? InteractivePopKeyboardOwner
++        let usesSystemKeyboard = keyboardOwner != nil
++        if let keyboardOwner {
++            keyboardOwner.beginInteractivePopAppearance()
++        } else {
++            topController.viewWillDisappear(true)
++        }
+         let topNode = topController.displayNode
+         var bottomControllerLayout = layout
+         if bottomController.view.disableAutomaticKeyboardHandling.isEmpty {
+@@ -329,7 +344,9 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+         let navigationTransitionCoordinator = NavigationTransitionCoordinator(transition: .Pop, isInteractive: true, isFlat: self.isFlat, container: self, topNode: topNode, topNavigationBar: topController.transitionNavigationBar, topTransitionSource: topController.navigationBarTransitionSource, bottomNode: bottomNode, bottomNavigationBar: bottomController.transitionNavigationBar, bottomTransitionSource: bottomController.navigationBarTransitionSource, screenCornerRadii: screenCornerRadii, didUpdateProgress: { [weak self, weak topController, weak bottomController] progress, transition, topFrame, bottomFrame in
+             if let strongSelf = self {
+                 if let topController {
+-                    strongSelf.syncKeyboard(leftEdge: topController.displayNode.frame.minX, transition: transition)
++                    if !usesSystemKeyboard {
++                        strongSelf.syncKeyboard(leftEdge: topController.displayNode.frame.minX, transition: transition)
++                    }
+                     strongSelf.updateSwipeStatusBarStyle(top: topController, beneath: bottomController ?? topController, popProgress: progress)
+                 }
+             }
+@@ -337,16 +354,22 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+             guard let self, let topController else {
+                 return
+             }
+-            self.animateKeyboard(timeline: timeline, leftEdge: { topFrame, _ in
+-                return topFrame.minX
+-            })
++            if !usesSystemKeyboard {
++                self.animateKeyboard(timeline: timeline, leftEdge: { topFrame, _ in
++                    return topFrame.minX
++                })
++            }
+             if let bottomController {
+                 self.scheduleSwipeStatusBarStyle(timeline: timeline, top: topController, beneath: bottomController)
+             }
+         }, style: style)
+         bottomController.displayNode.recursivelyEnsureDisplaySynchronously(true)
+         let transition = TopTransition(type: .pop, previous: Child(value: bottomController, layout: layout), destination: self.state.top ?? Child(value: topController, layout: layout), coordinator: navigationTransitionCoordinator)
++        transition.usesSystemKeyboard = usesSystemKeyboard
+         self.state.transition = transition
++        if transition.usesSystemKeyboard {
++            self.syncKeyboard(leftEdge: 0.0, transition: .immediate)
++        }
+ 
+         var tracker = NavigationInteractivePopTracker(totalDistance: self.view.bounds.width)
+         tracker.addSample(time: time, translation: translation, velocity: velocity, isChange: false)
+@@ -381,13 +404,22 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+             base = 0.0
+             if !transition.isSteeredBack {
+                 transition.isSteeredBack = true
+-                topController.viewWillDisappear(true)
++                if let keyboardOwner = topController as? InteractivePopKeyboardOwner {
++                    keyboardOwner.beginInteractivePopAppearance()
++                } else {
++                    topController.viewWillDisappear(true)
++                }
+                 transition.previous.value.viewWillAppear(true)
+             }
+         case .pop:
+             // A pop springing back is paused where it is (RE §1.2). Its screens are still leaving and coming back.
+             base = coordinator.popProgress
+         }
++        if topController is InteractivePopKeyboardOwner, !transition.usesSystemKeyboard {
++            // A push already in flight can have a navigation-owned keyboard transform.
++            self.syncKeyboard(leftEdge: 0.0, transition: .immediate)
++            transition.usesSystemKeyboard = true
++        }
+         var statusBarTurned = true
+         if coordinator.isExpansion {
+             // The status bar now follows the finger, not the push's clock.
+@@ -799,7 +831,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+                 guard let self else {
+                     return nil
+                 }
+-                if isExpansion {
++                if isExpansion || self.state.transition?.usesSystemKeyboard == true {
+                     return nil
+                 }
+                 switch transitionType {
+@@ -925,6 +957,11 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+     /// (`NavigationController.filterController`), and the transition runs on to the screen beneath (`update`).
+     private func commitSwipe(_ transition: TopTransition, leaving: ViewController) {
+         transition.committedTop = leaving
++        if transition.usesSystemKeyboard {
++            (leaving as? InteractivePopKeyboardOwner)?.commitInteractivePopKeyboard()
++            // Resign before detachment and only within the outgoing screen.
++            leaving.view.endEditing(true)
++        }
+         self.controllerRemoved(leaving)
+     }
+ 
+@@ -934,13 +971,24 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+     private func endCommittedSwipe(_ transition: TopTransition, leaving: ViewController) {
+         if transition.committedTopLeftStack {
+             self.landOnScreenBeneath(transition, leaving: leaving)
++        } else {
++            self.finishSwipeEditing(transition, leaving: leaving)
++            self.state.transition = nil
++            self.ignoreInputHeight = false
++        }
++    }
++
++    private func finishSwipeEditing(_ transition: TopTransition, leaving: ViewController) {
++        if transition.usesSystemKeyboard {
++            // A late UIKit focus change must not survive detachment.
++            if viewTreeContainsFirstResponder(view: leaving.view) {
++                leaving.view.endEditing(true)
++            }
+         } else {
+             if viewTreeContainsFirstResponder(view: leaving.view) {
+                 self.ignoreInputHeight = true
+             }
+             self.keyboardViewManager?.dismissEditingWithoutAnimation(view: leaving.view)
+-            self.state.transition = nil
+-            self.ignoreInputHeight = false
+         }
+     }
+ 
+@@ -949,10 +997,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+     private func landOnScreenBeneath(_ transition: TopTransition, leaving: ViewController) {
+         self.state.transition = nil
+         self.expansionStatusBar = nil
+-        if viewTreeContainsFirstResponder(view: leaving.view) {
+-            self.ignoreInputHeight = true
+-        }
+-        self.keyboardViewManager?.dismissEditingWithoutAnimation(view: leaving.view)
++        self.finishSwipeEditing(transition, leaving: leaving)
+         leaving.setIgnoreAppearanceMethodInvocations(true)
+         leaving.displayNode.removeFromSupernode()
+         leaving.setIgnoreAppearanceMethodInvocations(false)
+@@ -960,7 +1005,14 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+         let destination = transition.previous
+         if let layout = self.state.layout, destination.value.displayNode.supernode === self {
+             destination.value.displayNode.frame = CGRect(origin: CGPoint(), size: layout.size)
+-            self.applyLayout(layout: layout, to: destination, isMaster: true, transition: .immediate)
++            // keyboardDidHide can arrive after landing. Do not pass the
++            // outgoing inset to a destination with no responder of its own.
++            var destinationLayout = layout
++            if transition.usesSystemKeyboard, destination.value.view.disableAutomaticKeyboardHandling.isEmpty,
++               !viewTreeContainsFirstResponder(view: destination.value.view) {
++                destinationLayout = layout.withUpdatedInputHeight(nil)
++            }
++            self.applyLayout(layout: destinationLayout, to: destination, isMaster: true, transition: .immediate)
+             destination.value.viewDidAppear(true)
+         }
+         self.ignoreInputHeight = false
+@@ -1044,7 +1096,7 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+         if child.value.displayNode.frame != childFrame {
+             transition.updateFrame(node: child.value.displayNode, frame: childFrame)
+         }
+-        if shouldSyncKeyboard && isMaster {
++        if shouldSyncKeyboard && isMaster && self.state.transition?.usesSystemKeyboard != true {
+             self.syncKeyboard(leftEdge: childFrame.minX, transition: transition)
+         }
+         if child.layout != updatedLayout {
+diff --git a/submodules/Display/Tests/NavigationTransitionSteeringTests.swift b/submodules/Display/Tests/NavigationTransitionSteeringTests.swift
+index 676dd4b26ea31065461bd6ea9a5723980db39e6f..2242641f6ba4a218714a5f602153a27ac0982af7 100644
+--- a/submodules/Display/Tests/NavigationTransitionSteeringTests.swift
++++ b/submodules/Display/Tests/NavigationTransitionSteeringTests.swift
+@@ -4,7 +4,14 @@ import AsyncDisplayKit
+ @testable import Display
+ 
+ /// A screen that records its appearance calls; with `nodeView` its display node is view-backed by that view.
+-private final class SteeringController: ViewController {
++private class SteeringController: ViewController {
++    var lastInputHeight: CGFloat?
++
++    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
++        self.lastInputHeight = layout.inputHeight
++        super.containerLayoutUpdated(layout, transition: transition)
++    }
++
+     var events: [String] = []
+     var barSource: NavigationBarTransitionSource?
+     var nodeView: UIView?
+@@ -50,6 +57,20 @@ private final class SteeringController: ViewController {
+     }
+ }
+ 
++private final class KeyboardSteeringController: SteeringController, InteractivePopKeyboardOwner {
++    var beginCount = 0
++    var commitCount = 0
++
++    func beginInteractivePopAppearance() {
++        self.beginCount += 1
++        self.viewWillDisappear(true)
++    }
++
++    func commitInteractivePopKeyboard() {
++        self.commitCount += 1
++    }
++}
++
+ /// A bar that takes no part in the morph and reports where its back button is.
+ private final class SteeringBarSource: NavigationBarTransitionSource {
+     var transitionContentFrameUpdated: ((CGRect) -> Void)?
+@@ -473,6 +494,71 @@ final class NavigationTransitionSteeringTests: XCTestCase {
+         XCTAssertEqual(b.events, ["willDisappear", "didDisappear"])
+     }
+ 
++    func test_systemKeyboardWaitsForCommitAndResignsBeforeLanding() {
++        let list = SteeringController()
++        let chat = KeyboardSteeringController()
++        let view = EndEditingRecordingView()
++        view.addSubview(FirstResponderStandIn())
++        chat.nodeView = view
++        let stack = self.filtering([list, chat])
++        let container = stack.container
++        container.interactivePopBegan(translation: 0.0, velocity: 250.0, time: 0.0)
++        container.interactivePopChanged(translation: 120.0, velocity: 250.0, time: 0.1)
++        container.interactivePopEnded(translation: 120.0, velocity: 0.0, isCancelled: true, time: 0.2)
++        self.tick(container, seconds: 2.0)
++        self.assertSettled(container, top: chat)
++        XCTAssertEqual(chat.beginCount, 1)
++        XCTAssertEqual(chat.commitCount, 0)
++        XCTAssertEqual(view.endEditingCalls, 0)
++        XCTAssertTrue(stack.removed.isEmpty)
++
++        self.swipeBackCommitted(container)
++        XCTAssertEqual(chat.beginCount, 2)
++        XCTAssertEqual(chat.commitCount, 1)
++        XCTAssertEqual(view.endEditingCalls, 1)
++        XCTAssertNotNil(chat.displayNode.supernode)
++        XCTAssertTrue(stack.removed.first === chat)
++        self.tick(container, seconds: 2.0)
++        self.assertSettled(container, top: list)
++    }
++
++    func test_systemKeyboardSwipeDoesNotGiveStaleInsetToRevealedScreen() {
++        let list = SteeringController()
++        let chat = KeyboardSteeringController()
++        let layout = self.layout.withUpdatedInputHeight(300.0)
++        let container = self.makeContainer()
++        container.canHaveKeyboardFocus = true
++        let stack = FilteringStack(container: container, layout: layout)
++        stack.set([list, chat], animated: false)
++        XCTAssertEqual(chat.lastInputHeight, 300.0)
++        // The layout will still report the outgoing height when the swipe lands.
++        self.swipeBackCommitted(container)
++        self.tick(container, seconds: 2.0)
++        self.assertSettled(container, top: list)
++        XCTAssertTrue(stack.removed.first === chat)
++        XCTAssertNil(list.lastInputHeight)
++    }
++
++    func test_caughtPushStopsSteeringSystemKeyboard() {
++        let list = SteeringController()
++        let chat = KeyboardSteeringController()
++        let view = UIView()
++        view.addSubview(FirstResponderStandIn())
++        chat.nodeView = view
++        let stack = self.filtering([list])
++        let container = stack.container
++        stack.set([list, chat], animated: true)
++        self.tick(container, seconds: 0.1)
++        XCTAssertNotNil(container.keyboardLeftEdgeForTesting)
++        self.swipeBackCommitted(container)
++        XCTAssertNil(container.keyboardLeftEdgeForTesting)
++        XCTAssertEqual(chat.beginCount, 1)
++        XCTAssertEqual(chat.commitCount, 1)
++        self.tick(container, seconds: 2.0)
++        self.assertSettled(container, top: list)
++        XCTAssertTrue(stack.removed.first === chat)
++    }
++
+     // A push from the revealed screen while the committed swipe runs on (a tap from 0.25 s after the release): the pop
+     // lands first, on the revealed screen, and the push runs from it; the swiped screen leaves once.
+     func test_swipeBackCommit_pushFromTheRevealedScreen() {
+diff --git a/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift b/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift
+index 091f98eaa5d11e9166588f202a96ee163b60736c..94766fb8afdca5a4c7deb7e8f6d5c00435001547 100644
+--- a/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift
++++ b/submodules/LegacyMediaPickerUI/Sources/LegacyICloudFilePicker.swift
+@@ -7,6 +7,9 @@ import LegacyUI
+ import TelegramCore
+ 
+ private class DocumentPickerViewController: UIDocumentPickerViewController {
++    // An export is owned by UIKit's picker, independently of the placeholder
++    // host, cancellation, delegate ordering and temporary disappearance.
++    var preparedExport: PreparedDocumentExport?
+     var forceDarkTheme = false
+     var didDisappear: (() -> Void)?
+     
+@@ -151,7 +154,7 @@ public enum LegacyICloudFilePickerMode {
+     }
+ }
+ 
+-public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudFilePickerMode = .default, hasMultiselection: Bool = false, url: URL? = nil, documentTypes: [String] = ["public.item"], forceDarkTheme: Bool = false, dismissed: @escaping () -> Void = {}, completion: @escaping ([URL]) -> Void) -> ViewController {
++public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudFilePickerMode = .default, hasMultiselection: Bool = false, url: URL? = nil, preparedExport: PreparedDocumentExport? = nil, documentTypes: [String] = ["public.item"], forceDarkTheme: Bool = false, dismissed: @escaping () -> Void = {}, completion: @escaping ([URL]) -> Void) -> ViewController {
+     var dismissImpl: (() -> Void)?
+     let legacyController = LegacyICloudFileController(presentation: .modal(animateIn: true), theme: theme, completion: { urls in
+         dismissImpl?()
+@@ -160,8 +163,9 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
+     legacyController.statusBar.statusBarStyle = .Black
+     
+     let controller: DocumentPickerViewController
+-    if case .export = mode, let url {
++    if case .export = mode, let url = preparedExport?.url ?? url {
+         controller = DocumentPickerViewController(forExporting: [url], asCopy: true)
++        controller.preparedExport = preparedExport
+     } else {
+         // The old `documentTypes:` initializer took raw UTI strings, so identifiers the system does
+         // not know (e.g. "org.xiph.flac", which the app does not declare) must not be dropped --
+@@ -182,6 +186,15 @@ public func legacyICloudFilePicker(theme: PresentationTheme, mode: LegacyICloudF
+     
+     legacyController.presentationCompleted = { [weak legacyController] in
+         if let legacyController = legacyController {
++            if controller.preparedExport != nil {
++                // A prepared file must not stay retained by a detached placeholder.
++                guard let window = legacyController.view.window, let presenter = window.rootViewController,
++                      presenter.viewIfLoaded?.window === window, !presenter.isBeingDismissed, presenter.presentedViewController == nil else {
++                    legacyController.presentationCompleted = nil
++                    legacyController.documentPickerWasCancelled(controller)
++                    return
++                }
++            }
+             if let window = legacyController.view.window {
+                 controller.popoverPresentationController?.sourceView = window
+                 controller.popoverPresentationController?.sourceRect = CGRect(origin: CGPoint(x: window.bounds.width / 2.0, y: window.bounds.size.height - 1.0), size: CGSize(width: 1.0, height: 1.0))
+diff --git a/submodules/LegacyMediaPickerUI/Sources/PreparedDocumentExport.swift b/submodules/LegacyMediaPickerUI/Sources/PreparedDocumentExport.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1065a7807daa657a479691b3ecf245bad2a2ce19
+--- /dev/null
++++ b/submodules/LegacyMediaPickerUI/Sources/PreparedDocumentExport.swift
+@@ -0,0 +1,60 @@
++import Foundation
++
++/// A single, already admitted local file for UIDocumentPicker's copy-out mode.
++/// The caller supplies a fresh, private scratch directory and its disposal action.
++/// Files may still be reading after dismissal or a delegate callback.
++public final class PreparedDocumentExport {
++    let url: URL
++    private let releaseDirectory: () -> Void
++
++    public init?(directory: URL, fileExtension: String, expectedSize: Int64, releaseDirectory: @escaping () -> Void, write: (URL) -> Bool, suggestedName: (URL) -> String?) {
++        var transferred = false
++        defer {
++            if !transferred {
++                releaseDirectory()
++            }
++        }
++        let manager = FileManager.default
++        guard directory.isFileURL, expectedSize > 0,
++              let attributes = try? manager.attributesOfItem(atPath: directory.path),
++              attributes[.type] as? FileAttributeType == .typeDirectory else {
++            return nil
++        }
++
++        // Never unlink/overwrite a cache sibling or let the metadata pick a path.
++        let ext = Self.validComponent(fileExtension) && fileExtension.utf8.count <= 240 ? fileExtension : "mp3"
++        var staged = directory.appendingPathComponent("audio." + ext, isDirectory: false)
++        guard !manager.fileExists(atPath: staged.path),
++              write(staged), Self.regularFileSize(staged) == expectedSize else {
++            return nil
++        }
++        if let name = suggestedName(staged), Self.validComponent(name) {
++            let filename = name + "." + ext
++            if filename.utf8.count <= 255 && filename != staged.lastPathComponent {
++                let target = directory.appendingPathComponent(filename, isDirectory: false)
++                if (try? manager.moveItem(at: staged, to: target)) != nil {
++                    staged = target
++                }
++            }
++        }
++        self.url = staged
++        self.releaseDirectory = releaseDirectory
++        transferred = true
++    }
++
++    private static func regularFileSize(_ url: URL) -> Int64? {
++        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
++              attributes[.type] as? FileAttributeType == .typeRegular else {
++            return nil
++        }
++        return (attributes[.size] as? NSNumber)?.int64Value
++    }
++
++    private static func validComponent(_ value: String) -> Bool {
++        return !value.isEmpty && !value.hasPrefix(".") && !value.contains("/") && !value.contains("\\") && !value.contains("\0")
++    }
++
++    deinit {
++        self.releaseDirectory()
++    }
++}
+diff --git a/submodules/LegacyMediaPickerUI/Tests/PreparedDocumentExportTests.swift b/submodules/LegacyMediaPickerUI/Tests/PreparedDocumentExportTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3a84c770803e54f150d3efb1b602666765fa51f1
+--- /dev/null
++++ b/submodules/LegacyMediaPickerUI/Tests/PreparedDocumentExportTests.swift
+@@ -0,0 +1,105 @@
++import Foundation
++import XCTest
++@testable import LegacyMediaPickerUI
++
++final class PreparedDocumentExportTests: XCTestCase {
++    private let manager = FileManager.default
++    private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
++    private let bytes = Data([1, 2, 3, 4])
++    private var released = 0
++
++    private func directory() throws -> URL {
++        let url = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
++        try manager.createDirectory(at: url, withIntermediateDirectories: true)
++        return url
++    }
++
++    override func tearDownWithError() throws {
++        if manager.fileExists(atPath: root.path) {
++            try manager.removeItem(at: root)
++        }
++    }
++
++    private func prepare(_ source: URL, in staging: URL, name: String? = "Artist – Title", ext: String = "m4a") -> PreparedDocumentExport? {
++        return PreparedDocumentExport(directory: staging, fileExtension: ext, expectedSize: Int64(bytes.count), releaseDirectory: {
++            self.released += 1
++            XCTAssertNoThrow(try self.manager.removeItem(at: staging))
++        }, write: { staged in
++            return (try? self.manager.copyItem(at: source, to: staged)) != nil
++        }, suggestedName: { staged in
++            XCTAssertEqual(try? Data(contentsOf: staged), self.bytes)
++            return name
++        })
++    }
++
++    func testCopyOutSurvivesSourceRemovalAndCleanupWaitsForFinalOwner() throws {
++        let source = try directory().appendingPathComponent("original")
++        try bytes.write(to: source)
++        let staging = try directory()
++        var host = prepare(source, in: staging)
++        var picker = host
++        host = nil
++        try manager.removeItem(at: source)
++        let url = try XCTUnwrap(picker?.url)
++        XCTAssertEqual(url.lastPathComponent, "Artist – Title.m4a")
++        let destination = root.appendingPathComponent("destination")
++        try manager.copyItem(at: url, to: destination)
++        withExtendedLifetime(picker) { XCTAssertEqual(released, 0) }
++        picker = nil
++        XCTAssertEqual(released, 1)
++        XCTAssertFalse(manager.fileExists(atPath: staging.path))
++        XCTAssertEqual(try Data(contentsOf: destination), bytes)
++    }
++
++    func testIndependentCancellationAndSameNameDoNotDamageCache() throws {
++        let cache = try directory()
++        let source = cache.appendingPathComponent("original")
++        let sibling = cache.appendingPathComponent("Artist – Title.m4a")
++        try bytes.write(to: source)
++        try Data([42]).write(to: sibling)
++        var first = prepare(source, in: try directory())
++        let second = try XCTUnwrap(prepare(source, in: try directory()))
++        let firstURL = try XCTUnwrap(first?.url)
++        XCTAssertNotEqual(firstURL, second.url)
++        first = nil
++        XCTAssertEqual(released, 1)
++        XCTAssertFalse(manager.fileExists(atPath: firstURL.path))
++        XCTAssertEqual(try Data(contentsOf: second.url), bytes)
++        XCTAssertEqual(try Data(contentsOf: source), bytes)
++        XCTAssertEqual(try Data(contentsOf: sibling), Data([42]))
++    }
++
++    func testInvalidSourcesAndStagingFailureReleaseExactlyOnce() throws {
++        let cache = try directory()
++        let source = cache.appendingPathComponent("original")
++        try bytes.write(to: source)
++        let empty = cache.appendingPathComponent("empty")
++        try Data().write(to: empty)
++        let link = cache.appendingPathComponent("link")
++        try manager.createSymbolicLink(at: link, withDestinationURL: source)
++        let truncated = cache.appendingPathComponent("truncated")
++        try Data([1]).write(to: truncated)
++        let invalid = [cache, empty, link, truncated, cache.appendingPathComponent("missing")]
++        for url in invalid {
++            let staging = try directory()
++            XCTAssertNil(prepare(url, in: staging))
++            XCTAssertFalse(manager.fileExists(atPath: staging.path))
++        }
++        let collision = try directory()
++        try Data([7]).write(to: collision.appendingPathComponent("audio.m4a"))
++        XCTAssertNil(prepare(source, in: collision))
++        XCTAssertEqual(released, invalid.count + 1)
++        XCTAssertEqual(try Data(contentsOf: source), bytes)
++    }
++
++    func testUnsafeMetadataFallsBackToAContainedFile() throws {
++        let source = try directory().appendingPathComponent("original")
++        try bytes.write(to: source)
++        for name in ["", "../escape", "..", "/", "a\\b", ".hidden", "a\0b", String(repeating: "я", count: 128)] {
++            let staging = try directory()
++            let export = try XCTUnwrap(prepare(source, in: staging, name: name, ext: "../bad"))
++            XCTAssertEqual(export.url.path, staging.appendingPathComponent("audio.mp3").path)
++            XCTAssertEqual(try Data(contentsOf: export.url), bytes)
++        }
++    }
++}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/AppIconSelection.swift b/submodules/SettingsUI/Sources/Jerkgram/AppIconSelection.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..4f62e6659802e517bc06be0efd334af788f753b5
@@ -289,10 +1173,10 @@ index 0000000000000000000000000000000000000000..c4b44e5a6d69e640f1d388ab0f3d87b3
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..6c10d42ff0c0bc9e63dcfe44c45dd541115f5b04
+index 0000000000000000000000000000000000000000..3ac365d8767a25ab17fbbfaae69099bc43b53697
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,58 @@
 +import Foundation
 +
 +/// Ordinary settings copy follows the current Telegram interface language.
@@ -310,6 +1194,7 @@ index 0000000000000000000000000000000000000000..6c10d42ff0c0bc9e63dcfe44c45dd541
 +    var version: String { self.russian ? "Версия Jerkgram" : "Jerkgram Version" }
 +    var build: String { self.russian ? "Сборка" : "Build" }
 +    var base: String { self.russian ? "База Telegram" : "Telegram Base" }
++    var glass: String { self.russian ? "Эффект фона профиля" : "Profile Background Effect" }
 +    var memory: String { self.russian ? "Память приложения под часами" : "App memory under clock" }
 +
 +    // Versions and build IDs are opaque strings, never locale-formatted numbers.
@@ -713,7 +1598,7 @@ index c7d79fbf9ba77ad193dbfba25899a2a5a2476727..4464105b900f0ea425c537d2f4a2ca9f
              })
          }
 diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5bb32e955 100644
+index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..63c2dff1f6e1693b4ca0f715de090f425cae8322 100644
 --- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 @@ -36,6 +36,7 @@ private final class ThemeSettingsControllerArguments {
@@ -748,26 +1633,27 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
  }
  
  public enum ThemeSettingsEntryTag: ItemListItemTag {
-@@ -144,6 +148,9 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -144,6 +148,10 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
      case sendWithCmdEnter(PresentationTheme, String, Bool)
      case showNextMediaOnTap(PresentationTheme, String, Bool)
      case showNextMediaOnTapInfo(PresentationTheme, String)
 +    case memoryFootprint(PresentationTheme, String, Bool)
++    case profileGlass(PresentationTheme, String, Bool)
 +    case projectHeader
 +    case projectAbout(PresentationTheme, String)
      
      var section: ItemListSectionId {
          switch self {
-@@ -159,6 +166,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -159,6 +167,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                  return ThemeSettingsControllerSection.message.rawValue
              case .otherHeader, .sendWithCmdEnter, .showNextMediaOnTap, .showNextMediaOnTapInfo:
                  return ThemeSettingsControllerSection.other.rawValue
-+            case .projectHeader, .memoryFootprint, .projectAbout:
++            case .projectHeader, .memoryFootprint, .profileGlass, .projectAbout:
 +                return ThemeSettingsControllerSection.jerkgram.rawValue
          }
      }
      
-@@ -202,6 +211,12 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -202,6 +212,14 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
              return 17
          case .showNextMediaOnTapInfo:
              return 18
@@ -777,10 +1663,12 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
 +            return 20
 +        case .projectAbout:
 +            return 21
++        case .profileGlass:
++            return 22
          }
      }
      
-@@ -315,6 +330,17 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -315,6 +333,22 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                  } else {
                      return false
                  }
@@ -795,10 +1683,15 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
 +                    return false
 +                }
 +                return theme === otherTheme && title == otherTitle && enabled == otherEnabled
++            case let .profileGlass(theme, title, enabled):
++                guard case let .profileGlass(otherTheme, otherTitle, otherEnabled) = rhs else {
++                    return false
++                }
++                return theme === otherTheme && title == otherTitle && enabled == otherEnabled
              case let .showNextMediaOnTapInfo(lhsTheme, lhsText):
                  if case let .showNextMediaOnTapInfo(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
                      return true
-@@ -409,6 +435,14 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -409,6 +443,18 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                  return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
                      arguments.toggleShowNextMediaOnTap(value)
                  }, tag: ThemeSettingsEntryTag.tapForNextMedia)
@@ -810,18 +1703,23 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
 +                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
 +                    JerkgramMemoryPreference.shared.setEnabled(value)
 +                })
++            case let .profileGlass(_, title, enabled):
++                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
++                    arguments.context.jerkgramGlass.setEnabled(value)
++                })
              case let .showNextMediaOnTapInfo(_, text):
                  return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
          }
-@@ -416,6 +450,7 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -416,6 +462,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
  }
  
  private func themeSettingsControllerEntries(
 +    showMemory: Bool,
++    profileGlass: Bool,
      presentationData: PresentationData,
      presentationThemeSettings: PresentationThemeSettings,
      chatSettings: ChatSettings,
-@@ -518,6 +553,10 @@ private func themeSettingsControllerEntries(
+@@ -518,6 +566,11 @@ private func themeSettingsControllerEntries(
      }
      entries.append(.showNextMediaOnTap(presentationData.theme, strings.Appearance_ShowNextMediaOnTap, mediaSettings.showNextMediaOnTap))
      entries.append(.showNextMediaOnTapInfo(presentationData.theme, strings.Appearance_ShowNextMediaOnTapInfo))
@@ -829,10 +1727,11 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
 +    entries.append(.projectHeader)
 +    entries.append(.memoryFootprint(presentationData.theme, projectStrings.memory, showMemory))
 +    entries.append(.projectAbout(presentationData.theme, projectStrings.about))
++    entries.append(.profileGlass(presentationData.theme, projectStrings.glass, profileGlass))
      
      return entries
  }
-@@ -559,22 +598,20 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -559,22 +612,20 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
      
      let _ = context.engine.themes.wallpapers().start()
      
@@ -863,7 +1762,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
      
      let cloudThemes = Promise<[TelegramTheme]>()
      let updatedCloudThemes = context.engine.themes.themes(accountManager: context.sharedContext.accountManager)
-@@ -633,6 +670,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -633,6 +684,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          presentCrossfadeControllerImpl?(true)
      }, openAutoNightTheme: {
          pushControllerImpl?(themeAutoNightSettingsController(context: context))
@@ -872,7 +1771,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
      }, openTextSize: {
          let _ = (context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
          |> take(1)
-@@ -677,9 +716,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -677,9 +730,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                  }
                  pushControllerImpl?(controller)
              } else {
@@ -883,7 +1782,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
              }
          })
      }, editTheme: { theme in
-@@ -1129,13 +1166,14 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -1129,13 +1180,15 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          ]),
          cloudThemes.get(),
          availableAppIcons,
@@ -894,19 +1793,20 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
          context.account.postbox.peerView(id: context.account.peerId),
 -        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
 +        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)),
-+        JerkgramMemoryPreference.shared.changes
++        JerkgramMemoryPreference.shared.changes,
++        context.jerkgramGlass.changes
      )
 -    |> map { presentationData, sharedData, cloudThemes, availableAppIcons, currentAppIconName, removedThemeIndexes, animatedEmojiStickers, peerView, accountPeer -> (ItemListControllerState, (ItemListNodeState, Any)) in
-+    |> map { presentationData, sharedData, cloudThemes, availableAppIcons, currentAppIconName, removedThemeIndexes, animatedEmojiStickers, peerView, accountPeer, showMemory -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, sharedData, cloudThemes, availableAppIcons, currentAppIconName, removedThemeIndexes, animatedEmojiStickers, peerView, accountPeer, showMemory, profileGlass -> (ItemListControllerState, (ItemListNodeState, Any)) in
          let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
          let chatSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.chatSettings]?.get(ChatSettings.self) ?? ChatSettings.defaultSettings
          let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
-@@ -1188,12 +1226,16 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -1188,12 +1241,17 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          let showsBubbleModeSwitch = showsBubbleFreeModeSetting(isBubbleFreeModeAvailable: isBubbleFreeModeAvailable(appConfiguration: context.currentAppConfiguration.with { $0 }), isInUse: !bubbleMode)
          
          let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.Appearance_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
 -        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: themeSettingsControllerEntries(presentationData: presentationData, presentationThemeSettings: settings, chatSettings: chatSettings, mediaSettings: mediaSettings, themeReference: themeReference, availableThemes: availableThemes, availableAppIcons: availableAppIcons, currentAppIconName: currentAppIconName, isPremium: isPremium, chatThemes: chatThemes, animatedEmojiStickers: animatedEmojiStickers, accountPeer: accountPeer, nameColors: context.peerNameColors, showsBubbleModeSwitch: showsBubbleModeSwitch), style: .blocks, ensureVisibleItemTag: focusOnItemTag, animateChanges: bubbleModeChanged)
-+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: themeSettingsControllerEntries(showMemory: showMemory, presentationData: presentationData, presentationThemeSettings: settings, chatSettings: chatSettings, mediaSettings: mediaSettings, themeReference: themeReference, availableThemes: availableThemes, availableAppIcons: availableAppIcons, currentAppIconName: currentAppIconName, isPremium: isPremium, chatThemes: chatThemes, animatedEmojiStickers: animatedEmojiStickers, accountPeer: accountPeer, nameColors: context.peerNameColors, showsBubbleModeSwitch: showsBubbleModeSwitch), style: .blocks, ensureVisibleItemTag: focusOnItemTag, animateChanges: bubbleModeChanged)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: themeSettingsControllerEntries(showMemory: showMemory, profileGlass: profileGlass, presentationData: presentationData, presentationThemeSettings: settings, chatSettings: chatSettings, mediaSettings: mediaSettings, themeReference: themeReference, availableThemes: availableThemes, availableAppIcons: availableAppIcons, currentAppIconName: currentAppIconName, isPremium: isPremium, chatThemes: chatThemes, animatedEmojiStickers: animatedEmojiStickers, accountPeer: accountPeer, nameColors: context.peerNameColors, showsBubbleModeSwitch: showsBubbleModeSwitch), style: .blocks, ensureVisibleItemTag: focusOnItemTag, animateChanges: bubbleModeChanged)
          
          return (controllerState, (listState, arguments))
      }
@@ -915,6 +1815,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5
 +    controller.didAppear = { _ in
 +        iconSelection.refresh()
 +        JerkgramMemoryPreference.shared.refresh()
++        context.jerkgramGlass.refresh()
 +    }
      controller.alwaysSynchronous = true
      pushControllerImpl = { [weak controller] c in
@@ -967,7 +1868,7 @@ index 0000000000000000000000000000000000000000..804b2253d2edb1336522d99bfabe187b
 +    }
 +}
 diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
-index 22e73b77c090cb7be5d80cd8308ab6849fc151a7..ef0cb18dfb8c13142c3ac7fc2ec69802b7e1f65e 100644
+index 22e73b77c090cb7be5d80cd8308ab6849fc151a7..5fe37bb257ad46a52ac607b717c32edf5dc1c6b6 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 @@ -585,6 +585,21 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
@@ -1078,6 +1979,75 @@ index 22e73b77c090cb7be5d80cd8308ab6849fc151a7..ef0cb18dfb8c13142c3ac7fc2ec69802
              self.updatingInputState = false
              self.updateTextNodeText(animated: false)
              self.updateSpoiler()
+@@ -1375,7 +1330,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         // chat's input mode to `.none` under a focused field (and, with the old field still focused, dismiss the
+         // keyboard). The native node reports its own begin.
+         old.inputDelegate = nil
+-        if wasFirstResponder {
++        if wasFirstResponder && self.allowsInputFocus {
+             new.makeInputFirstResponder()
+         }
+         old.resignInputFirstResponder()
+@@ -1584,9 +1539,11 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         
+         let recognizer = TouchDownGestureRecognizer(target: self, action: #selector(self.textInputBackgroundViewTap(_:)))
+         recognizer.touchDown = { [weak self] in
+-            if let strongSelf = self {
++            if let strongSelf = self, strongSelf.allowsInputFocus {
++                let generation = strongSelf.inputFocusGeneration
+                 if strongSelf.richTextInputNode?.isInputFirstResponder == true {
+-                    Queue.mainQueue().after(0.05) {
++                    Queue.mainQueue().after(0.05) { [weak strongSelf] in
++                        guard let strongSelf, strongSelf.inputFocusGeneration == generation else { return }
+                         strongSelf.ensureFocusedOnTap()
+                     }
+                 } else if strongSelf.richTextInputNode?.usesNativeRichTextEngine == true {
+@@ -1598,7 +1555,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+                     // caret and raise Paste / Select / Select All. Deferring one turn was not enough:
+                     // the multi-tap action arrives in a later event. So this only catches a tap the
+                     // editor did not take.
+-                    Queue.mainQueue().after(0.3) {
++                    Queue.mainQueue().after(0.3) { [weak strongSelf] in
++                        guard let strongSelf, strongSelf.inputFocusGeneration == generation else { return }
+                         if strongSelf.richTextInputNode?.isInputFirstResponder != true {
+                             strongSelf.ensureFocusedOnTap()
+                         }
+@@ -7210,6 +7168,16 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+     }
+     
++    // A reused panel can be attached again before the previous tap fallback fires.
++    private var inputFocusGeneration: UInt64 = 0
++    public var allowsInputFocus = true {
++        didSet {
++            if self.allowsInputFocus != oldValue {
++                self.inputFocusGeneration &+= 1
++            }
++        }
++    }
++
+     public var isFocused: Bool {
+         return self.richTextInputNode?.isInputFirstResponder ?? false
+     }
+@@ -7228,7 +7196,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     }
+     
+     public func ensureFocused() {
+-        if self.sendingTextDisabled {
++        if !self.allowsInputFocus || self.sendingTextDisabled {
+             return
+         }
+         
+@@ -7243,6 +7211,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     
+     private var switching = false
+     public func ensureFocusedOnTap() {
++        guard self.allowsInputFocus, self.isNodeLoaded, self.view.window != nil else {
++            return
++        }
+         if self.richTextInputNode == nil {
+             self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
+         }
 diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEcho.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEcho.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..ade8a09cedfd711559890b1867cbe1918a263f0c
@@ -1226,6 +2196,30 @@ index 0000000000000000000000000000000000000000..26ffcf3f76d20bd33e87932675afda3a
 +        XCTAssertFalse(self.matches(echo, display: display))
 +    }
 +}
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..244ba5220c0acca7a7ab9f1d21430a22ea90746b 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+@@ -3237,6 +3237,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+                     playlistLocation: playlistLocation,
+                     parentNavigationController: self.controller?.navigationController as? NavigationController
+                 )
++                musicController.presentsProfilePlaylist = true
+                 musicController.navigationPresentation = .flatModal
+                 self.controller?.push(musicController)
+             }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMusicHandler.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMusicHandler.swift
+index 29328188a62424cc8a265e4537883598cb740aca..a165225d69e198059c1704929f69b8975f1b871b 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMusicHandler.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMusicHandler.swift
+@@ -316,6 +316,7 @@ final class ProfileMusicHandler {
+                     playlistLocation: playlistLocation,
+                     parentNavigationController: controller.navigationController as? NavigationController
+                 )
++                musicController.presentsProfilePlaylist = true
+                 musicController.navigationPresentation = .flatModal
+                 controller.push(musicController)
+             }
 diff --git a/submodules/TelegramUI/Images.xcassets/Jerkgram/Contents.json b/submodules/TelegramUI/Images.xcassets/Jerkgram/Contents.json
 new file mode 100644
 index 0000000000000000000000000000000000000000..787495bddd901e6a71694ea6e67323f73dd66d16
@@ -1285,6 +2279,18 @@ index 0000000000000000000000000000000000000000..787495bddd901e6a71694ea6e67323f7
 +    "provides-namespace": true
 +  }
 +}
+diff --git a/submodules/TelegramUI/Sources/AccountContext.swift b/submodules/TelegramUI/Sources/AccountContext.swift
+index fcb2d3abe7b877e59eea014aa1a09c967bf89385..4b077397df27dfca2d8f7e58be96de72d962385b 100644
+--- a/submodules/TelegramUI/Sources/AccountContext.swift
++++ b/submodules/TelegramUI/Sources/AccountContext.swift
+@@ -134,6 +134,7 @@ public final class AccountContextImpl: AccountContext {
+         return self.sharedContextImpl
+     }
+     public let account: Account
++    public private(set) lazy var jerkgramGlass = JerkgramGlassPreference(accountPeerId: self.account.peerId.toInt64())
+     public let engine: TelegramEngine
+     
+     public let fetchManager: FetchManager
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
 index 6444271d57e366de89bc3974befc5873eccec2cc..5805df73d6be8feebd312cea32afd7ad5a6e1dcf 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
@@ -1373,6 +2379,119 @@ index 6444271d57e366de89bc3974befc5873eccec2cc..5805df73d6be8feebd312cea32afd7ad
              if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
                  previousReportedMemoryConsumption = value
                  Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 51ea8df48173b5d055124954a6daafd2b450f026..bef869165cb5fda4072a7d92d41372190eb605d6 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -250,7 +250,7 @@ struct ScrolledToMessageId: Equatable {
+     var allowedReplacementDirection: AllowedReplacementDirections
+ }
+ 
+-public final class ChatControllerImpl: TelegramBaseController, ChatController, GalleryHiddenMediaTarget, UIDropInteractionDelegate, NotificationOpenHeldChat {    
++public final class ChatControllerImpl: TelegramBaseController, ChatController, GalleryHiddenMediaTarget, UIDropInteractionDelegate, NotificationOpenHeldChat, InteractivePopKeyboardOwner {
+     var validLayout: ContainerViewLayout?
+     
+     public weak var parentController: ViewController?
+@@ -7584,8 +7584,21 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         }
+     }
+     
++    private var beginningInteractivePop = false
++
++    public func beginInteractivePopAppearance() {
++        self.beginningInteractivePop = true
++        defer { self.beginningInteractivePop = false }
++        self.viewWillDisappear(true)
++    }
++
++    public func commitInteractivePopKeyboard() {
++        self.chatDisplayNode.textInputPanelNode?.allowsInputFocus = false
++    }
++
+     override public func viewWillAppear(_ animated: Bool) {
+         super.viewWillAppear(animated)
++        self.chatDisplayNode.textInputPanelNode?.allowsInputFocus = true
+         self.forwardSideListAppearance(.willAppear, animated: animated)
+ 
+         // The companion slides in with the chat, and out with it (hidden only once it is gone).
+@@ -8230,8 +8243,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         }
+         // Before endEditing, which can relayout the history with the keyboard's inset gone.
+         self.chatDisplayNode.historyNode.readVisibleMessagesBeforeLeaving()
+-        UIView.performWithoutAnimation {
+-            self.view.endEditing(true)
++        if !self.beginningInteractivePop {
++            UIView.performWithoutAnimation {
++                self.view.endEditing(true)
++            }
+         }
+         
+         self.chatDisplayNode.historyNode.canReadHistory.set(.single(false))
+diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+index ea9b3ab668867a02f2bade8296db21b88cdae45c..9e9f0111f7417484083f4934cfa9cbad2c3457dd 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -4400,20 +4400,22 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+                     self.scheduleLayoutTransitionRequest(layoutTransition)
+                 }
+                 
+-                if self.chatPresentationInterfaceStateRequiresInputFocus(chatPresentationInterfaceState) {
+-                    if let customTextView {
+-                        customTextView.activateInput()
++                if self.textInputPanelNode?.allowsInputFocus != false {
++                    if self.chatPresentationInterfaceStateRequiresInputFocus(chatPresentationInterfaceState) {
++                        if let customTextView {
++                            customTextView.activateInput()
++                        } else {
++                            self.ensureInputViewFocused()
++                        }
+                     } else {
+-                        self.ensureInputViewFocused()
+-                    }
+-                } else {
+-                    if let customTextView, customTextView.isFirstResponder {
+-                        self.context.sharedContext.mainWindow?.simulateKeyboardDismiss(transition: .animated(duration: 0.5, curve: .spring))
+-                    } else if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
+-                        if inputPanelNode.isFocused {
+-                            inputPanelNode.skipPresentationInterfaceStateUpdate = true
++                        if let customTextView, customTextView.isFirstResponder {
+                             self.context.sharedContext.mainWindow?.simulateKeyboardDismiss(transition: .animated(duration: 0.5, curve: .spring))
+-                            inputPanelNode.skipPresentationInterfaceStateUpdate = false
++                        } else if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
++                            if inputPanelNode.isFocused {
++                                inputPanelNode.skipPresentationInterfaceStateUpdate = true
++                                self.context.sharedContext.mainWindow?.simulateKeyboardDismiss(transition: .animated(duration: 0.5, curve: .spring))
++                                inputPanelNode.skipPresentationInterfaceStateUpdate = false
++                            }
+                         }
+                     }
+                 }
+@@ -4475,6 +4477,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+     }
+     
+     @discardableResult func ensureInputViewFocused() -> Bool {
++        guard self.textInputPanelNode?.allowsInputFocus != false else {
++            return false
++        }
+         if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
+             inputPanelNode.ensureFocused()
+             return true
+@@ -4523,13 +4528,13 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+         }
+         self.searchNavigationNode?.deactivate()
+         
+-        if let firstResponder = self.view.window?.findFirstResponder() {
++        if let firstResponder = self.view.findFirstResponder() {
+             firstResponder.resignFirstResponder()
+         }
+     }
+     
+     func dismissTextInput() {
+-        if let firstResponder = self.view.window?.findFirstResponder() {
++        if let firstResponder = self.view.findFirstResponder() {
+             firstResponder.resignFirstResponder()
+         }
+     }
 diff --git a/submodules/TelegramUI/Sources/JerkgramContactReference.swift b/submodules/TelegramUI/Sources/JerkgramContactReference.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..0ac0cf7b5f79850e242ea527dfb15e13b8914762
@@ -1450,6 +2569,515 @@ index b98b89022b549b56ac734471acddd1f5d8f460dc..9b79a6ed252bf71b03f1b26e155e1000
                  case "msg_url":
                      if let shareUrl = params["url"] {
                          var queryItems: [URLQueryItem] = [URLQueryItem(name: "url", value: shareUrl)]
+diff --git a/submodules/TelegramUI/Sources/OverlayAudioPlayerController.swift b/submodules/TelegramUI/Sources/OverlayAudioPlayerController.swift
+index 4b4bd1c298fbd66c64e57aa8fd9731a687c647e9..9336cc53491bc7a7994157009c5df17079da4775 100644
+--- a/submodules/TelegramUI/Sources/OverlayAudioPlayerController.swift
++++ b/submodules/TelegramUI/Sources/OverlayAudioPlayerController.swift
+@@ -11,6 +11,7 @@ import LegacyMediaPickerUI
+ import ICloudResources
+ 
+ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayerController {
++    var presentsProfilePlaylist = false
+     private let context: AccountContext
+     let chatLocation: ChatLocation
+     let type: MediaManagerPlayerType
+@@ -71,6 +72,7 @@ final class OverlayAudioPlayerControllerImpl: ViewController, OverlayAudioPlayer
+             initialMessageId: self.initialMessageId,
+             initialOrder: self.initialOrder,
+             playlistLocation: self.playlistLocation,
++            presentsProfilePlaylist: self.presentsProfilePlaylist,
+             requestDismiss: { [weak self] in
+                 self?.dismiss()
+             },
+diff --git a/submodules/TelegramUI/Sources/OverlayAudioPlayerControllerNode.swift b/submodules/TelegramUI/Sources/OverlayAudioPlayerControllerNode.swift
+index 14821932aafbc7539380329e7278b9079f080e99..6123fce3d1d4b5f69893428a18f4aa1d906ede44 100644
+--- a/submodules/TelegramUI/Sources/OverlayAudioPlayerControllerNode.swift
++++ b/submodules/TelegramUI/Sources/OverlayAudioPlayerControllerNode.swift
+@@ -19,6 +19,92 @@ import GlassControls
+ import PhotoResources
+ import InstantPageUI
+ 
++// Main-queue presentation shared by the current list and its order-change replacement.
++// Reorderable file rows have their own block fill, so projecting only the sheet is insufficient.
++private final class ProfilePlaylistPresentation {
++    private let rows = ValuePromise<PresentationData>()
++    private var current: PresentationData
++    private weak var baseTheme: PresentationTheme?
++    private(set) var enabled: Bool
++    private(set) var material: UIVisualEffectView?
++    private var materialIsDark: Bool?
++    var preferenceDisposable: Disposable?
++    var transparencyObserver: NSObjectProtocol?
++
++    init(data: PresentationData, enabled: Bool) {
++        self.current = data
++        self.enabled = enabled
++        self.update(data: data, enabled: enabled)
++    }
++
++    deinit {
++        self.preferenceDisposable?.dispose()
++        if let transparencyObserver = self.transparencyObserver {
++            NotificationCenter.default.removeObserver(transparencyObserver)
++        }
++    }
++
++    var presentation: (initial: PresentationData, signal: Signal<PresentationData, NoError>) {
++        return (self.current, self.rows.get())
++    }
++
++    func update(data: PresentationData, enabled: Bool) {
++        self.enabled = enabled
++        let theme = data.theme
++        if !enabled {
++            self.baseTheme = nil
++            self.current = data
++        } else if self.baseTheme === theme {
++            self.current = data.withUpdated(theme: self.current.theme)
++        } else {
++            let list = theme.list.withUpdated(itemBlocksBackgroundColor: .clear, itemModalBlocksBackgroundColor: .clear)
++            let projected = PresentationTheme(
++                name: theme.name, index: theme.index, referenceTheme: theme.referenceTheme,
++                overallDarkAppearance: theme.overallDarkAppearance, intro: theme.intro, passcode: theme.passcode,
++                rootController: theme.rootController, list: list, chatList: theme.chatList, chat: theme.chat,
++                actionSheet: theme.actionSheet, contextMenu: theme.contextMenu, inAppNotification: theme.inAppNotification,
++                chart: theme.chart, preview: theme.preview
++            )
++            projected.forceSync = theme.forceSync
++            projected.starGift = theme.starGift
++            self.baseTheme = theme
++            self.current = data.withUpdated(theme: projected)
++        }
++        self.rows.set(self.current)
++    }
++
++    func updateMaterial(in container: UIView, theme: PresentationTheme, frame: CGRect) {
++        guard self.enabled else {
++            self.material?.removeFromSuperview()
++            self.material = nil
++            self.materialIsDark = nil
++            return
++        }
++
++        let view: UIVisualEffectView
++        if let material = self.material {
++            view = material
++        } else {
++            view = UIVisualEffectView(effect: nil)
++            view.isUserInteractionEnabled = false
++            view.clipsToBounds = true
++            view.layer.cornerRadius = 38.0
++            view.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
++            view.layer.borderWidth = UIScreenPixel
++            view.frame = frame
++            container.insertSubview(view, at: 0)
++            self.material = view
++        }
++        let dark = theme.overallDarkAppearance
++        if self.materialIsDark != dark {
++            self.materialIsDark = dark
++            view.effect = UIBlurEffect(style: dark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
++            view.layer.borderColor = UIColor.white.withAlphaComponent(dark ? 0.10 : 0.16).cgColor
++        }
++        view.contentView.backgroundColor = theme.list.itemBlocksBackgroundColor.withAlphaComponent(dark ? 0.20 : 0.26)
++    }
++}
++
+ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestureRecognizerDelegate {
+     let ready = Promise<Bool>()
+     
+@@ -33,6 +119,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+     private let requestSearchByArtist: (String) -> Void
+     private let requestAdd: () -> Void
+     private let playlistLocation: SharedMediaPlaylistLocation?
++    private let profilePlaylist: ProfilePlaylistPresentation?
+     private let isGlobalSearch: Bool
+     
+     private let controllerInteraction: ChatControllerInteraction
+@@ -91,6 +178,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+         initialMessageId: EngineMessage.Id,
+         initialOrder: MusicPlaybackSettingsOrder,
+         playlistLocation: SharedMediaPlaylistLocation?,
++        presentsProfilePlaylist: Bool,
+         requestDismiss: @escaping () -> Void,
+         requestShare: @escaping (ShareControllerSubject) -> Void,
+         requestSearchByArtist: @escaping (String) -> Void,
+@@ -106,6 +194,11 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+         self.requestSearchByArtist = requestSearchByArtist
+         self.requestAdd = requestAdd
+         self.playlistLocation = playlistLocation
++        if presentsProfilePlaylist {
++            self.profilePlaylist = ProfilePlaylistPresentation(data: self.presentationData, enabled: context.jerkgramGlass.current && !UIAccessibility.isReduceTransparencyEnabled)
++        } else {
++            self.profilePlaylist = nil
++        }
+         self.getParentController = getParentController
+         
+         if let playlistLocation = playlistLocation as? PeerMessagesPlaylistLocation, case let .custom(messages, canReorder, at, loadMore, _) = playlistLocation.effectiveLocation(context: context) {
+@@ -349,7 +442,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+         let chatLocationContextHolder = Atomic<ChatLocationContextHolder?>(value: nil)
+         self.historyNode = ChatHistoryListNodeImpl(
+             context: context,
+-            updatedPresentationData: (context.sharedContext.currentPresentationData.with({ $0 }), context.sharedContext.presentationData),
++            updatedPresentationData: self.profilePlaylist?.presentation ?? (context.sharedContext.currentPresentationData.with({ $0 }), context.sharedContext.presentationData),
+             systemStyle: .glass,
+             chatLocation: chatLocation,
+             chatLocationContextHolder: chatLocationContextHolder,
+@@ -365,6 +458,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+             }
+         )
+         self.historyNode.clipsToBounds = true
++        if self.profilePlaylist != nil {
++            self.historyNode.backgroundColor = .clear
++            self.historyNode.isOpaque = false
++        }
+         
+         self.collapseNode = HighlightableButtonNode()
+         self.collapseNode.displaysAsynchronously = false
+@@ -544,11 +641,18 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+             self.openMessageContextMenu(message: message, node: node, frame: rect, gesture: gesture as? ContextGesture)
+         }
+         
+-        self.presentationDataDisposable = context.sharedContext.presentationData.startStrict(next: { [weak self] presentationData in
+-            if let strongSelf = self {
+-                if strongSelf.presentationData.theme !== presentationData.theme || strongSelf.presentationData.strings !== presentationData.strings {
+-                    strongSelf.updatePresentationData(presentationData)
+-                }
++        self.presentationDataDisposable = (context.sharedContext.presentationData
++        |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData in
++            guard let self else {
++                return
++            }
++            if let profilePlaylist = self.profilePlaylist {
++                profilePlaylist.update(data: presentationData, enabled: profilePlaylist.enabled)
++            }
++            if self.presentationData.theme !== presentationData.theme || self.presentationData.strings !== presentationData.strings {
++                self.updatePresentationData(presentationData)
++            } else {
++                self.presentationData = presentationData
+             }
+         })
+         
+@@ -628,6 +732,20 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+     
+     override func didLoad() {
+         super.didLoad()
++
++        if let profilePlaylist = self.profilePlaylist {
++            self.updatePlaylistSurfaces()
++            profilePlaylist.preferenceDisposable = (self.context.jerkgramGlass.changes
++            |> deliverOnMainQueue).startStrict(next: { [weak self] enabled in
++                self?.updateProfileMaterial(enabled: enabled)
++            })
++            profilePlaylist.transparencyObserver = NotificationCenter.default.addObserver(forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
++                guard let self else {
++                    return
++                }
++                self.updateProfileMaterial(enabled: self.context.jerkgramGlass.current)
++            }
++        }
+         
+         self.dimNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.dimTapGesture(_:))))
+         
+@@ -741,13 +859,36 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+     }
+ 
+     
++    private func updateProfileMaterial(enabled: Bool) {
++        let visible = enabled && !UIAccessibility.isReduceTransparencyEnabled
++        guard let profilePlaylist = self.profilePlaylist, profilePlaylist.enabled != visible else {
++            return
++        }
++        profilePlaylist.update(data: self.presentationData, enabled: visible)
++        self.updatePlaylistSurfaces()
++    }
++
++    private func updatePlaylistSurfaces() {
++        let glass = self.profilePlaylist?.enabled == true
++        if let profilePlaylist = self.profilePlaylist, self.isNodeLoaded {
++            let frame = self.historyFrameNode.frame
++            profilePlaylist.updateMaterial(in: self.contentNode.view, theme: self.presentationData.theme, frame: CGRect(x: 0.0, y: frame.minY, width: frame.width, height: max(0.0, frame.height - frame.minY)))
++            self.controlsNode.setPlaylistMaterialVisible(glass)
++            self.dimNode.backgroundColor = glass ? .clear : UIColor(white: 0.0, alpha: 0.5)
++            self.historyFrameTopMaskNode.isHidden = glass || self.controlsNode.hasPlainBackground
++        }
++        let list = self.presentationData.theme.list
++        let hasMessages = self.hasAnyHistoryMessages == true
++        self.historyBackgroundContentNode.backgroundColor = glass ? .clear : (hasMessages ? list.itemModalBlocksBackgroundColor : list.modalPlainBackgroundColor)
++        let frameColor: UIColor = glass ? .clear : (hasMessages ? list.modalBlocksBackgroundColor : list.modalPlainBackgroundColor)
++        self.historyFrameLeftOverlayNode.backgroundColor = frameColor
++        self.historyFrameRightOverlayNode.backgroundColor = frameColor
++        self.historyFrameTopOverlayNode.backgroundColor = frameColor
++    }
++
+     func updatePresentationData(_ presentationData: PresentationData) {
+         self.presentationData = presentationData
+-        
+-        self.historyBackgroundContentNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.itemModalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
+-        self.historyFrameLeftOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
+-        self.historyFrameRightOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
+-        self.historyFrameTopOverlayNode.backgroundColor = self.hasAnyHistoryMessages == true ? self.presentationData.theme.list.modalBlocksBackgroundColor : self.presentationData.theme.list.modalPlainBackgroundColor
++        self.updatePlaylistSurfaces()
+         self.historyFrameTopMaskNode.image = generateCornersImage(theme: self.presentationData.theme)
+         
+         self.collapseNode.setImage(generateCollapseIcon(theme: self.presentationData.theme), for: [])
+@@ -1295,7 +1436,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+         if let image = self.historyFrameTopMaskNode.image {
+             self.historyFrameTopMaskNode.frame = CGRect(origin: CGPoint(x: listSideMargins.left, y: topOverlayFrame.maxY - 1.0), size: CGSize(width: layout.size.width - listSideMargins.left - listSideMargins.right, height: image.size.height))
+         }
+-        self.historyFrameTopMaskNode.isHidden = self.controlsNode.hasPlainBackground
++        self.historyFrameTopMaskNode.isHidden = self.profilePlaylist?.enabled == true || self.controlsNode.hasPlainBackground
++        if let material = self.profilePlaylist?.material {
++            transition.updateFrame(view: material, frame: CGRect(x: 0.0, y: backgroundOffset, width: layout.size.width, height: max(0.0, layout.size.height - backgroundOffset)))
++        }
+         
+         let previousBackgroundFrame = self.historyBackgroundNode.frame
+         if !backgroundFrame.equalTo(previousBackgroundFrame) {
+@@ -1326,7 +1470,7 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+         let chatLocationContextHolder = Atomic<ChatLocationContextHolder?>(value: nil)
+         let historyNode = ChatHistoryListNodeImpl(
+             context: self.context,
+-            updatedPresentationData: (self.context.sharedContext.currentPresentationData.with({ $0 }), self.context.sharedContext.presentationData),
++            updatedPresentationData: self.profilePlaylist?.presentation ?? (self.context.sharedContext.currentPresentationData.with({ $0 }), self.context.sharedContext.presentationData),
+             systemStyle: .glass,
+             chatLocation: self.chatLocation,
+             chatLocationContextHolder: chatLocationContextHolder,
+@@ -1342,6 +1486,10 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
+             }
+         )
+         historyNode.clipsToBounds = true
++        if self.profilePlaylist != nil {
++            historyNode.backgroundColor = .clear
++            historyNode.isOpaque = false
++        }
+         historyNode.preloadPages = true
+         historyNode.stackFromBottom = true
+         historyNode.areContentAnimationsEnabled = true
+diff --git a/submodules/TelegramUI/Sources/OverlayAudioPlayerControlsNode.swift b/submodules/TelegramUI/Sources/OverlayAudioPlayerControlsNode.swift
+index 65615fd4668bede44cabc9d894aa3b0238404176..8b9385618334c5594485377a405010c9565f818b 100644
+--- a/submodules/TelegramUI/Sources/OverlayAudioPlayerControlsNode.swift
++++ b/submodules/TelegramUI/Sources/OverlayAudioPlayerControlsNode.swift
+@@ -187,8 +187,15 @@ final class OverlayAudioPlayerControlsNode: ASDisplayNode {
+     
+     let separatorNode: ASDisplayNode
+     
++    func setPlaylistMaterialVisible(_ visible: Bool) {
++        self.backgroundNode.isHidden = visible
++    }
++
+     var hasPlainBackground = false {
+         didSet {
++            guard self.hasPlainBackground != oldValue else {
++                return
++            }
+             self.backgroundNode.image = self.hasPlainBackground ? generatePlainBackground(theme: self.presentationData.theme) : generateBackground(theme: self.presentationData.theme)
+         }
+     }
+diff --git a/submodules/TelegramUI/Sources/SaveMediaToFiles.swift b/submodules/TelegramUI/Sources/SaveMediaToFiles.swift
+index 54df9b0a0482f1aa79081404e881c16d9d75df83..4b8cec8974b68c41af7fc168793408a583e87242 100644
+--- a/submodules/TelegramUI/Sources/SaveMediaToFiles.swift
++++ b/submodules/TelegramUI/Sources/SaveMediaToFiles.swift
+@@ -1,6 +1,7 @@
+ import Foundation
+ import AVFoundation
+ import Display
++import AlertUI
+ import SwiftSignalKit
+ import TelegramCore
+ import AccountContext
+@@ -17,10 +18,11 @@ private func sanitizedFileNameComponent(_ value: String) -> String? {
+     return result
+ }
+ 
+-func saveMediaToFiles(context: AccountContext, fileReference: FileMediaReference, present: @escaping (ViewController, Any?) -> Void) -> Disposable {
++// Called on the shared worker queue only after the native fetch returns a complete resource.
++private func prepareAudioExport(data: EngineMediaResource.ResourceData, media: TelegramMediaFile) -> PreparedDocumentExport? {
+     var title: String?
+     var performer: String?
+-    for attribute in fileReference.media.attributes {
++    for attribute in media.attributes {
+         if case let .Audio(_, _, titleValue, performerValue, _) = attribute {
+             if let titleValue, !titleValue.isEmpty {
+                 title = titleValue
+@@ -30,8 +32,56 @@ func saveMediaToFiles(context: AccountContext, fileReference: FileMediaReference
+             }
+         }
+     }
+-    
+-    var signal = fetchMediaData(context: context, userLocation: .other, mediaReference: fileReference.abstract)
++    var fileExtension = "mp3"
++    if let filename = media.fileName {
++        if let value = sanitizedFileNameComponent((filename as NSString).pathExtension) {
++            fileExtension = value
++        }
++    }
++
++    let directory = EngineTempBox.shared.tempDirectory()
++    return PreparedDocumentExport(directory: URL(fileURLWithPath: directory.path, isDirectory: true), fileExtension: fileExtension, expectedSize: data.availableSize, releaseDirectory: {
++        EngineTempBox.shared.dispose(directory)
++    }, write: { url in
++        // Let MediaBox export the complete resource using its own storage policy.
++        return data.export(to: url.path)
++    }, suggestedName: { audioUrl in
++        var nameComponents: [String] = []
++        if let title {
++            if let performer, let value = sanitizedFileNameComponent(performer) {
++                nameComponents.append(value)
++            }
++            if let value = sanitizedFileNameComponent(title) {
++                nameComponents.append(value)
++            }
++        } else {
++            let audioAsset = AVURLAsset(url: audioUrl)
++            var artist: String?
++            var title: String?
++            for data in audioAsset.commonMetadata {
++                if data.commonKey == .commonKeyArtist {
++                    artist = data.stringValue
++                }
++                if data.commonKey == .commonKeyTitle {
++                    title = data.stringValue
++                }
++            }
++            if let artist, !artist.isEmpty, let value = sanitizedFileNameComponent(artist) {
++                nameComponents.append(value)
++            }
++            if let title, !title.isEmpty, let value = sanitizedFileNameComponent(title) {
++                nameComponents.append(value)
++            }
++            if nameComponents.isEmpty, let filename = media.fileName, let value = sanitizedFileNameComponent((filename as NSString).deletingPathExtension) {
++                nameComponents.append(value)
++            }
++        }
++        return nameComponents.isEmpty ? nil : nameComponents.joined(separator: " – ")
++    })
++}
++
++func saveMediaToFiles(context: AccountContext, fileReference: FileMediaReference, present: @escaping (ViewController, Any?) -> Void) -> Disposable {
++    let signal = fetchMediaData(context: context, userLocation: .other, mediaReference: fileReference.abstract)
+     
+     var cancelImpl: (() -> Void)?
+     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+@@ -52,88 +102,43 @@ func saveMediaToFiles(context: AccountContext, fileReference: FileMediaReference
+     let progressDisposable = progressSignal.startStrict()
+     
+     let disposable = MetaDisposable()
+-    signal = signal
++    cancelImpl = { [weak disposable] in
++        disposable?.set(nil)
++    }
++
++    // Only one completed resource can start a transfer. Keep the existing
++    // cancellable progress UI through file staging and metadata extraction.
++    let prepared = signal
++    |> filter { state, _ in
++        if case let .data(data) = state {
++            return data.isComplete
++        }
++        return false
++    }
++    |> take(1)
++    |> mapToSignal { state, _ -> Signal<PreparedDocumentExport?, NoError> in
++        guard case let .data(data) = state else { return .complete() }
++        return deferred { () -> Signal<PreparedDocumentExport?, NoError> in
++            return .single(prepareAudioExport(data: data, media: fileReference.media))
++        }
++        |> runOn(Queue.concurrentDefaultQueue())
++    }
++    |> then(.single(nil))
++    |> take(1)
++    |> deliverOnMainQueue
+     |> afterDisposed {
+         Queue.mainQueue().async {
+             progressDisposable.dispose()
+         }
+     }
+-    cancelImpl = { [weak disposable] in
+-        disposable?.set(nil)
+-    }
+-    disposable.set((signal
+-    |> deliverOnMainQueue).startStrict(next: { state, _ in
+-        switch state {
+-        case .progress:
+-            break
+-        case let .data(data):
+-            if data.isComplete {
+-                var symlinkPath = data.path + ".mp3"
+-                try? FileManager.default.removeItem(atPath: symlinkPath)
+-                let _ = try? FileManager.default.linkItem(atPath: data.path, toPath: symlinkPath)
+-                
+-                let audioUrl = URL(fileURLWithPath: symlinkPath)
+-                let audioAsset = AVURLAsset(url: audioUrl)
+-                
+-                var fileExtension = "mp3"
+-                if let filename = fileReference.media.fileName {
+-                    if let value = sanitizedFileNameComponent((filename as NSString).pathExtension) {
+-                        fileExtension = value
+-                    }
+-                }
+-                
+-                var nameComponents: [String] = []
+-                if let title {
+-                    if let performer, let value = sanitizedFileNameComponent(performer) {
+-                        nameComponents.append(value)
+-                    }
+-                    if let value = sanitizedFileNameComponent(title) {
+-                        nameComponents.append(value)
+-                    }
+-                } else {
+-                    var artist: String?
+-                    var title: String?
+-                    for data in audioAsset.commonMetadata {
+-                        if data.commonKey == .commonKeyArtist {
+-                            artist = data.stringValue
+-                        }
+-                        if data.commonKey == .commonKeyTitle {
+-                            title = data.stringValue
+-                        }
+-                    }
+-                    if let artist, !artist.isEmpty, let value = sanitizedFileNameComponent(artist) {
+-                        nameComponents.append(value)
+-                    }
+-                    if let title, !title.isEmpty, let value = sanitizedFileNameComponent(title) {
+-                        nameComponents.append(value)
+-                    }
+-                    if nameComponents.isEmpty, let filename = fileReference.media.fileName, let value = sanitizedFileNameComponent((filename as NSString).deletingPathExtension) {
+-                        nameComponents.append(value)
+-                    }
+-                }
+-                if !nameComponents.isEmpty {
+-                    let fileName = "\(nameComponents.joined(separator: " – ")).\(fileExtension)"
+-                    let directoryUrl = audioUrl.deletingLastPathComponent().standardizedFileURL
+-                    let targetUrl = directoryUrl.appendingPathComponent(fileName, isDirectory: false).standardizedFileURL
+-                    let directoryPath = directoryUrl.path.hasSuffix("/") ? directoryUrl.path : directoryUrl.path + "/"
+-                    if targetUrl.path.hasPrefix(directoryPath) {
+-                        do {
+-                            try FileManager.default.linkItem(atPath: data.path, toPath: targetUrl.path)
+-                            try? FileManager.default.removeItem(atPath: symlinkPath)
+-                            symlinkPath = targetUrl.path
+-                        } catch {
+-                        }
+-                    }
+-                }
+-                
+-                let url = URL(fileURLWithPath: symlinkPath)
+-                let controller = legacyICloudFilePicker(theme: presentationData.theme, mode: .export, url: url, documentTypes: [], forceDarkTheme: false, dismissed: {}, completion: { _ in
+-                    
+-                })
+-                present(controller, nil)
+-            }
++    disposable.set(prepared.startStrict(next: { export in
++        let current = context.sharedContext.currentPresentationData.with { $0 }
++        guard let export else {
++            present(textAlertController(context: context, title: nil, text: current.strings.Login_UnknownError, actions: [TextAlertAction(type: .defaultAction, title: current.strings.Common_OK, action: {})]), nil)
++            return
+         }
++        let controller = legacyICloudFilePicker(theme: current.theme, mode: .export, preparedExport: export, documentTypes: [], completion: { _ in })
++        present(controller, nil)
+     }))
+-    
+     return disposable
+ }
 diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
 index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..38199a5e12bea296452add55ce2631582ef53dc4 100644
 --- a/submodules/TelegramUI/Sources/TelegramRootController.swift
