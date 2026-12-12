@@ -1,5 +1,167 @@
+diff --git a/submodules/SettingsUI/Sources/Themes/EditThemeController.swift b/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
+index 7528a6a0..db171097 100644
+--- a/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
++++ b/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
+@@ -230,6 +230,7 @@ private struct EditThemeControllerState: Equatable {
+     var updatedTheme: PresentationTheme?
+     var updating: Bool
+     var converting: Bool
++    var readingFile = false
+ }
+ 
+ private func editThemeControllerEntries(presentationData: PresentationData, state: EditThemeControllerState, previewTheme: PresentationTheme, hasSettings: Bool) -> [EditThemeControllerEntry] {
+@@ -371,9 +372,22 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         generalThemeReference = PresentationThemeReference.builtin(presentationData.theme.referenceTheme)
+     }
+     
++    let importedFile = MetaDisposable()
++    let cancelImport: () -> Void = {
++        importedFile.set(nil)
++        if stateValue.with({ $0.readingFile }) {
++            updateState { current in
++                var state = current
++                state.readingFile = false
++                return state
++            }
++        }
++    }
++
+     let arguments = EditThemeControllerArguments(context: context, updateState: { f in
+         updateState(f)
+     }, openColors: {
++        cancelImport()
+         let _ = (combineLatest(queue: Queue.mainQueue(), previewThemePromise.get(), settingsPromise.get())
+         |> take(1)).start(next: { theme, previousSettings in
+             var controllerDismissImpl: (() -> Void)?
+@@ -401,10 +415,20 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+     }, openFile: {
+         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         let controller = legacyICloudFilePicker(theme: presentationData.theme, mode: .import, documentTypes: ["org.telegram.Telegram-iOS.theme"], completion: { urls in
+-            if let url = urls.first{
+-                if let data = try? Data(contentsOf: url), let theme = makePresentationTheme(data: data) {
++            guard let url = urls.first, !stateValue.with({ $0.updating }) else { return }
++            importedFile.set(nil)
++            updateState { current in
++                var state = current
++                state.readingFile = true
++                return state
++            }
++            // Keep the native decoder and wallpaper route. Publish only a resolved
++            // preview. A newer selection or an edit cancels the previous delivery.
++            let importedTheme = readImportedThemeFile(url)
++            |> mapToSignal { data -> Signal<PresentationTheme?, NoError> in
++                if let data, let theme = makePresentationTheme(data: data) {
+                     if case let .file(file) = theme.chat.defaultWallpaper, file.id == 0 {
+-                        let _ = (cachedWallpaper(engine: context.engine, network: context.account.network, slug: file.slug, settings: file.settings)
++                        return cachedWallpaper(engine: context.engine, network: context.account.network, slug: file.slug, settings: file.settings)
+                         |> mapToSignal { wallpaper -> Signal<TelegramWallpaper?, NoError> in
+                             if let wallpaper = wallpaper, case let .file(file) = wallpaper.wallpaper {
+                                 var convertedRepresentations: [ImageRepresentationWithReference] = []
+@@ -421,32 +445,40 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+                                 return .single(nil)
+                             }
+                         }
+-                        |> deliverOnMainQueue).start(next: { wallpaper in
+-                            let updatedTheme = theme.withUpdated(name: nil, defaultWallpaper: wallpaper)
+-                            updateState { current in
+-                                var state = current
+-                                previewThemePromise.set(.single(updatedTheme))
+-                                state.updatedTheme = updatedTheme
+-                                return state
+-                            }
+-                        })
+-                    } else {
+-                        updateState { current in
+-                            var state = current
+-                            previewThemePromise.set(.single(theme))
+-                            state.updatedTheme = theme
+-                            return state
++                        |> deliverOnMainQueue
++                        |> map { wallpaper -> PresentationTheme? in
++                            theme.withUpdated(name: nil, defaultWallpaper: wallpaper)
+                         }
+                     }
++                    return .single(theme)
++                }
++                return .single(nil)
++            }
++            |> then(.single(nil))
++            |> take(1)
++            |> deliverOnMainQueue
++            importedFile.set(importedTheme.start(next: { theme in
++                if let theme {
++                    previewThemePromise.set(.single(theme))
+                     settingsPromise.set(.single(nil))
+                 }
+-                else {
+-                    presentControllerImpl?(textAlertController(context: context, title: nil, text: presentationData.strings.EditTheme_FileReadError, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), nil)
++                updateState { current in
++                    var state = current
++                    if let theme {
++                        state.updatedTheme = theme
++                    }
++                    state.readingFile = false
++                    return state
+                 }
+-            }
++                if theme == nil {
++                    let strings = context.sharedContext.currentPresentationData.with { $0.strings }
++                    presentControllerImpl?(textAlertController(context: context, title: nil, text: strings.EditTheme_FileReadError, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), nil)
++                }
++            }))
+         })
+         presentControllerImpl?(controller, nil)
+     }, toggleDark: {
++        cancelImport()
+         let _ = (combineLatest(queue: Queue.mainQueue(), previewThemePromise.get(), settingsPromise.get())
+         |> take(1)).start(next: { theme, previousSettings in
+             var updatedTheme = theme
+@@ -478,6 +510,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+             }
+         })
+     }, convertToPresetTheme: {
++        cancelImport()
+         let _ = (previewThemePromise.get()
+         |> take(1)).start(next: { theme in
+             var outgoingAccentColor: UIColor?
+@@ -506,7 +539,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         }
+         
+         let rightNavigationButton: ItemListNavigationButton
+-        if state.updating {
++        if state.updating || state.readingFile {
+             rightNavigationButton = ItemListNavigationButton(content: .none, style: .activity, enabled: true, action: {})
+         } else {
+             let isComplete: Bool
+@@ -517,6 +550,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+             }
+             
+             rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: isComplete, action: {
++                guard !stateValue.with({ $0.readingFile || $0.updating }) else { return }
+                 if state.title.count > 128 {
+                     errorImpl?(.title)
+                     return
+@@ -739,7 +773,9 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         return (controllerState, (listState, arguments))
+     }
+     
+-    let controller = ItemListController(context: context, state: signal)
++    let controller = ItemListController(context: context, state: signal |> afterDisposed {
++        importedFile.dispose()
++    })
+     controller.navigationPresentation = .modal
+     presentControllerImpl = { [weak controller] c, a in
+         controller?.present(c, in: .window(.root), with: a)
+@@ -748,6 +784,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         controller?.push(c)
+     }
+     dismissImpl = { [weak controller] in
++        importedFile.dispose()
+         controller?.view.endEditing(true)
+         let _ = controller?.dismiss()
+     }
 diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-index 2879e01f..a2783d25 100644
+index 2879e01f..52b16d3f 100644
 --- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 @@ -36,6 +36,7 @@ private final class ThemeSettingsControllerArguments {
@@ -118,7 +280,38 @@ index 2879e01f..a2783d25 100644
      
      return entries
  }
-@@ -633,6 +672,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -559,22 +598,20 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+     
+     let _ = context.engine.themes.wallpapers().start()
+     
+-    let currentAppIcon: PresentationAppIcon?
+-    var appIcons = context.sharedContext.applicationBindings.getAvailableAlternateIcons()
+-    if let alternateIconName = context.sharedContext.applicationBindings.getAlternateIconName() {
+-        currentAppIcon = appIcons.filter { $0.name == alternateIconName }.first
+-    } else {
+-        currentAppIcon = appIcons.filter { $0.isDefault }.first
+-    }
+-    
++    let bindings = context.sharedContext.applicationBindings
++    var appIcons = bindings.getAvailableAlternateIcons()
++    let iconSelection = AppIconSelection(
++        defaultName: appIcons.first(where: { $0.isDefault })?.name,
++        read: bindings.getAlternateIconName,
++        request: bindings.requestSetAlternateIconName
++    )
++
+     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+     if premiumConfiguration.isPremiumDisabled || context.account.testingEnvironment {
+         appIcons = appIcons.filter { !$0.isPremium } 
+     }
+     
+     let availableAppIcons: Signal<[PresentationAppIcon], NoError> = .single(appIcons)
+-    let currentAppIconName = ValuePromise<String?>()
+-    currentAppIconName.set(currentAppIcon?.name ?? "Blue")
+     
+     let cloudThemes = Promise<[TelegramTheme]>()
+     let updatedCloudThemes = context.engine.themes.themes(accountManager: context.sharedContext.accountManager)
+@@ -633,6 +670,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          presentCrossfadeControllerImpl?(true)
      }, openAutoNightTheme: {
          pushControllerImpl?(themeAutoNightSettingsController(context: context))
@@ -127,7 +320,23 @@ index 2879e01f..a2783d25 100644
      }, openTextSize: {
          let _ = (context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
          |> take(1)
-@@ -1133,9 +1174,10 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -677,9 +716,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+                 }
+                 pushControllerImpl?(controller)
+             } else {
+-                currentAppIconName.set(icon.name)
+-                context.sharedContext.applicationBindings.requestSetAlternateIconName(icon.isDefault ? nil : icon.name, { _ in
+-                })
++                iconSelection.select(icon.isDefault ? nil : icon.name)
+             }
+         })
+     }, editTheme: { theme in
+@@ -1129,13 +1166,14 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+         ]),
+         cloudThemes.get(),
+         availableAppIcons,
+-        currentAppIconName.get(),
++        iconSelection.changes,
          removedThemeIndexesPromise.get(),
          animatedEmojiStickers,
          context.account.postbox.peerView(id: context.account.peerId),
@@ -140,7 +349,7 @@ index 2879e01f..a2783d25 100644
          let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
          let chatSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.chatSettings]?.get(ChatSettings.self) ?? ChatSettings.defaultSettings
          let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
-@@ -1188,7 +1230,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -1188,12 +1226,15 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          let showsBubbleModeSwitch = showsBubbleFreeModeSetting(isBubbleFreeModeAvailable: isBubbleFreeModeAvailable(appConfiguration: context.currentAppConfiguration.with { $0 }), isInUse: !bubbleMode)
          
          let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.Appearance_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
@@ -149,6 +358,14 @@ index 2879e01f..a2783d25 100644
          
          return (controllerState, (listState, arguments))
      }
+     
+     let controller = ThemeSettingsControllerImpl(context: context, state: signal)
++    controller.didAppear = { _ in
++        iconSelection.refresh()
++    }
+     controller.alwaysSynchronous = true
+     pushControllerImpl = { [weak controller] c in
+         (controller?.navigationController as? NavigationController)?.pushViewController(c)
 diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 index 22e73b77..ef0cb18d 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift

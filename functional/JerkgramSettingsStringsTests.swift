@@ -19,6 +19,18 @@ final class JerkgramSettingsStringsTests: XCTestCase {
         XCTAssertEqual(version.build, "203")
     }
 
+    func testLocalizedHeaderDoesNotExposeTechnicalVersionOrLoseLeadingZeros() {
+        let version = JerkgramReleaseIdentity(info: ["JerkgramProductDisplayVersion": "2 beta", "JerkgramProductTechnicalVersion": "hidden", "CFBundleVersion": "001", "CFBundleShortVersionString": "13.5"])
+        XCTAssertEqual(JerkgramSettingsStrings(language: "RU_ru-raw").releaseDetails(version), "Версия Jerkgram: 2 beta\nСборка: 001\nБаза Telegram: 13.5")
+        XCTAssertEqual(JerkgramSettingsStrings(language: "unknown").releaseDetails(version), "Jerkgram Version: 2 beta\nBuild: 001\nTelegram Base: 13.5")
+    }
+
+    func testMissingReleaseFieldsLeaveNoEmptyLabels() {
+        let strings = JerkgramSettingsStrings(language: "ru-raw")
+        XCTAssertEqual(strings.releaseDetails(JerkgramReleaseIdentity(info: [:])), "")
+        XCTAssertEqual(strings.releaseDetails(JerkgramReleaseIdentity(info: ["CFBundleVersion": "1"])), "Сборка: 1")
+    }
+
     func testSeparateVersionFields() {
         let version = JerkgramReleaseIdentity(info: ["JerkgramProductDisplayVersion": "2.0.0 beta", "JerkgramProductTechnicalVersion": "2.0.0", "CFBundleVersion": " ", "CFBundleShortVersionString": 135])
         XCTAssertEqual(version.displayVersion, "2.0.0 beta")

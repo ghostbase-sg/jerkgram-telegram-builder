@@ -12,9 +12,25 @@ struct JerkgramSettingsStrings {
     var support: String { self.russian ? "Сообщество и поддержка" : "Community and Support" }
     var channel: String { self.russian ? "Канал Jerkgram" : "Jerkgram Channel" }
     var community: String { self.russian ? "Сообщество" : "Community" }
+    var version: String { self.russian ? "Версия Jerkgram" : "Jerkgram Version" }
     var build: String { self.russian ? "Сборка" : "Build" }
-    var base: String { self.russian ? "На основе Telegram" : "Telegram Base" }
+    var base: String { self.russian ? "База Telegram" : "Telegram Base" }
     var memory: String { self.russian ? "Память приложения под часами" : "App memory under clock" }
+
+    // Versions and build IDs are opaque strings, never locale-formatted numbers.
+    func releaseDetails(_ identity: JerkgramReleaseIdentity) -> String {
+        var lines: [String] = []
+        if let value = identity.displayVersion {
+            lines.append("\(self.version): \(value)")
+        }
+        if let value = identity.build {
+            lines.append("\(self.build): \(value)")
+        }
+        if let value = identity.telegramBase {
+            lines.append("\(self.base): \(value)")
+        }
+        return lines.joined(separator: "\n")
+    }
 }
 
 /// Only read public metadata of this process. A raw Telegram build has no Jerkgram version.

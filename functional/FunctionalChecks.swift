@@ -3,7 +3,86 @@ import SwiftSignalKit
 
 @main
 struct FunctionalChecks {
-    static func main() {
+    static func waitForResult(_ ready: () -> Bool) {
+        let deadline = Date().addingTimeInterval(5)
+        while !ready() && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(ready())
+    }
+
+    static func checkIcons() {
+        var installed: String?
+        var requests: [String?] = []
+        var reply: ((Bool) -> Void)?
+        var selected: [String?] = []
+        var icons: AppIconSelection? = AppIconSelection(defaultName: "Default", read: { installed }, request: { choice, completion in
+            requests.append(choice)
+            reply = completion
+        })
+        weak var owner = icons
+        let observation = icons!.changes.start(next: {
+            precondition(Thread.isMainThread)
+            selected.append($0)
+        })
+        icons!.select(nil)
+        icons!.select("One")
+        icons!.select("One")
+        precondition(requests == ["One"] && selected == ["Default"])
+        reply!(false)
+        icons!.select("Two")
+        installed = "Two"
+        let backgroundReply = reply!
+        DispatchQueue.global().async { backgroundReply(true) }
+        waitForResult { selected == ["Default", "Two"] }
+        icons!.select(nil)
+        installed = nil
+        reply!(true)
+        installed = "External"
+        icons!.refresh()
+        icons!.refresh()
+        precondition(requests == ["One", "Two", nil])
+        precondition(selected == ["Default", "Two", "Default", "External"])
+        icons!.select("One")
+        icons = nil
+        precondition(owner == nil)
+        reply!(true)
+        observation.dispose()
+        print("PASS icon OS readback, failure, repeat, main delivery, reset, return and late completion")
+    }
+
+    static func checkThemeRead() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let bytes = Data("name: Проверка".utf8)
+        try bytes.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var values: [Data?] = []
+        let pending = MetaDisposable()
+        func start(_ file: URL) {
+            pending.set(readImportedThemeFile(file).start(next: { value in
+                precondition(Thread.isMainThread)
+                values.append(value)
+            }))
+        }
+        start(url.appendingPathExtension("stale"))
+        start(url)
+        waitForResult { values.count == 1 }
+        precondition(values == [bytes])
+        start(url.appendingPathExtension("missing"))
+        waitForResult { values.count == 2 }
+        start(URL(string: "https://example.invalid/never-fetch")!)
+        waitForResult { values.count == 3 }
+        start(url)
+        pending.dispose()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        precondition(values == [bytes, nil, nil])
+        precondition(FileManager.default.fileExists(atPath: url.path))
+        print("PASS local theme data, error, replacement, cancellation, main delivery and source preservation")
+    }
+
+    static func main() throws {
+        checkIcons()
+        try checkThemeRead()
         let suite = "jg2-tests-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
