@@ -5,12 +5,12 @@ on:
 permissions:
   contents: read
   actions: read
-concurrency:
-  group: jg2-development-modules
-  cancel-in-progress: false
 jobs:
   controls:
     if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-modules]')
+    concurrency:
+      group: jg2-development-modules
+      cancel-in-progress: false
     runs-on: xcode-27
     timeout-minutes: 240
     env:

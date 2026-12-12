@@ -51,10 +51,10 @@ index 0000000000000000000000000000000000000000..4f62e6659802e517bc06be0efd334af7
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..21c8dc50cf2585f4de8d11b0a85958cc8078099f
+index 0000000000000000000000000000000000000000..4b1b9708e3028f8ba58f9934254dcd1f84470c03
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,106 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -116,9 +116,7 @@ index 0000000000000000000000000000000000000000..21c8dc50cf2585f4de8d11b0a85958cc
 +
 +    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
 +        guard let destination = self.destination else {
-+            // A disclosure node reports itself as a button to VoiceOver even without an action.
-+            let text = self.detail.isEmpty ? self.title : self.title + "\n" + self.detail
-+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section, textSize: .larger, textAlignment: .center)
++            return JerkgramAboutSettingsHeaderItem(theme: presentationData.theme, details: self.detail, sectionId: self.section)
 +        }
 +        let actions = arguments as! ProjectActions
 +        return ItemListDisclosureItem(
@@ -141,15 +139,7 @@ index 0000000000000000000000000000000000000000..21c8dc50cf2585f4de8d11b0a85958cc
 +        switch page {
 +        case .about:
 +            title = strings.about
-+            let identity = JerkgramReleaseIdentity.current
-+            var lines: [String] = []
-+            if let build = identity.build {
-+                lines.append("\(strings.build) \(build)")
-+            }
-+            if let base = identity.telegramBase {
-+                lines.append("\(strings.base) \(base)")
-+            }
-+            entries.append(ProjectEntry(stableId: 0, section: 0, title: identity.displayVersion.map { "Jerkgram \($0)" } ?? "Jerkgram", detail: lines.joined(separator: "\n"), destination: nil))
++            entries.append(ProjectEntry(stableId: 0, section: 0, title: "Jerkgram", detail: strings.releaseDetails(.current), destination: nil))
 +            entries.append(ProjectEntry(stableId: 1, section: 1, title: strings.channel, detail: "@JerkgramApp", destination: .channel))
 +            entries.append(ProjectEntry(stableId: 2, section: 1, title: strings.community, detail: "@JerkgramCommunity", destination: .community))
 +            entries.append(ProjectEntry(stableId: 3, section: 1, title: "GitHub", detail: "jerkgram/Jerkgram-iOS", destination: .repository))
@@ -171,12 +161,138 @@ index 0000000000000000000000000000000000000000..21c8dc50cf2585f4de8d11b0a85958cc
 +func jerkgramAboutController(context: AccountContext) -> ViewController {
 +    return projectController(context: context, page: .about)
 +}
+diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutSettingsHeaderItem.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutSettingsHeaderItem.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..c4b44e5a6d69e640f1d388ab0f3d87b3696bce2d
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutSettingsHeaderItem.swift
+@@ -0,0 +1,120 @@
++import Foundation
++import UIKit
++import Display
++import AsyncDisplayKit
++import SwiftSignalKit
++import TelegramPresentationData
++import ItemListUI
++import PresentationDataUtils
++
++final class JerkgramAboutSettingsHeaderItem: ListViewItem, ItemListItem {
++    let details: String
++    let theme: PresentationTheme
++    var isAlwaysPlain: Bool { true }
++    let sectionId: ItemListSectionId
++
++    init(theme: PresentationTheme, details: String, sectionId: ItemListSectionId) {
++        self.details = details
++        self.theme = theme
++        self.sectionId = sectionId
++    }
++
++    func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
++        async {
++            let node = JerkgramAboutSettingsHeaderItemNode()
++            let (layout, apply) = node.asyncLayout()(self, params, itemListNeighbors(item: self, topFacet: neighbors.previous?.base(ItemListNeighborFacet.self), bottomFacet: neighbors.next?.base(ItemListNeighborFacet.self)))
++
++            node.contentSize = layout.contentSize
++            node.insets = layout.insets
++
++            Queue.mainQueue().async {
++                completion(node, {
++                    return (nil, { _ in apply() })
++                })
++            }
++        }
++    }
++
++    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
++        Queue.mainQueue().async {
++            guard let nodeValue = node() as? JerkgramAboutSettingsHeaderItemNode else {
++                assertionFailure()
++                return
++            }
++
++            let makeLayout = nodeValue.asyncLayout()
++
++            async {
++                let (layout, apply) = makeLayout(self, params, itemListNeighbors(item: self, topFacet: neighbors.previous?.base(ItemListNeighborFacet.self), bottomFacet: neighbors.next?.base(ItemListNeighborFacet.self)))
++                Queue.mainQueue().async {
++                    completion(layout, { _ in
++                        apply()
++                    })
++                }
++            }
++        }
++    }
++}
++
++// Native RecentSessionsHeaderItem / GlobalAutoremoveHeaderItem list lifecycle.
++// This row belongs to ListView; it cannot draw over the navigation title.
++private final class JerkgramAboutSettingsHeaderItemNode: ListViewItemNode {
++    private let iconNode = ASImageNode()
++    private var iconTint: UIColor?
++    private let titleNode = TextNode()
++    private let detailsNode = TextNode()
++
++    init() {
++        super.init(layerBacked: false)
++        self.isUserInteractionEnabled = false
++        self.iconNode.contentMode = .scaleAspectFit
++        self.iconNode.isAccessibilityElement = false
++        self.titleNode.isAccessibilityElement = true
++        self.titleNode.accessibilityTraits = .header
++        self.detailsNode.isAccessibilityElement = true
++        self.addSubnode(self.iconNode)
++        self.addSubnode(self.titleNode)
++        self.addSubnode(self.detailsNode)
++    }
++
++    func asyncLayout() -> (JerkgramAboutSettingsHeaderItem, ListViewItemLayoutParams, ItemListNeighbors) -> (ListViewItemNodeLayout, () -> Void) {
++        let makeTitle = TextNode.asyncLayout(self.titleNode)
++        let makeDetails = TextNode.asyncLayout(self.detailsNode)
++        return { [weak self] item, params, neighbors in
++            let details = item.details
++            let width = max(1.0, params.width - params.leftInset - params.rightInset - 64.0)
++            let (title, applyTitle) = makeTitle(TextNodeLayoutArguments(attributedString: NSAttributedString(string: "Jerkgram", font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: Font.semibold(20.0)), textColor: item.theme.list.itemPrimaryTextColor), backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: width, height: .greatestFiniteMagnitude), alignment: .center, cutout: nil, insets: .zero))
++            let (text, applyText) = makeDetails(TextNodeLayoutArguments(attributedString: NSAttributedString(string: details, font: UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: Font.regular(15.0)), textColor: item.theme.list.freeTextColor), backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: width, height: .greatestFiniteMagnitude), alignment: .center, cutout: nil, insets: .zero))
++            // RecentSessions uses a 128pt illustration with text beginning at 132pt.
++            let iconSize = min(width, 128.0)
++            let titleY: CGFloat = iconSize + 4.0
++            let textY = titleY + title.size.height + (details.isEmpty ? 0.0 : 8.0)
++            let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: textY + text.size.height + 16.0), insets: itemListNeighborsGroupedInsets(neighbors, params))
++            return (layout, {
++                guard let self else { return }
++                let center = params.leftInset + (params.width - params.leftInset - params.rightInset) / 2.0
++                let tint = item.theme.list.itemAccentColor
++                if self.iconTint != tint {
++                    self.iconTint = tint
++                    self.iconNode.image = generateTintedImage(image: UIImage(bundleImageName: "Jerkgram/Settings/AboutPlane"), color: tint)
++                }
++                self.iconNode.frame = CGRect(x: floor(center - iconSize / 2.0), y: 0.0, width: iconSize, height: iconSize)
++                let _ = applyTitle()
++                let _ = applyText()
++                self.titleNode.frame = CGRect(x: floor(center - title.size.width / 2.0), y: titleY, width: title.size.width, height: title.size.height)
++                self.detailsNode.frame = CGRect(x: floor(center - text.size.width / 2.0), y: textY, width: text.size.width, height: text.size.height)
++                self.titleNode.accessibilityLabel = "Jerkgram"
++                self.detailsNode.isAccessibilityElement = !details.isEmpty
++                self.detailsNode.accessibilityLabel = details
++            })
++        }
++    }
++
++    override func animateInsertion(_ currentTimestamp: Double, duration: Double, options: ListViewItemAnimationOptions) {
++        self.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.4)
++    }
++
++    override func animateRemoved(_ currentTimestamp: Double, duration: Double) {
++        self.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.15, removeOnCompletion: false)
++    }
++}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..044e7a622a1b6287a55bc88a94a49793afdf63c0
+index 0000000000000000000000000000000000000000..6c10d42ff0c0bc9e63dcfe44c45dd541115f5b04
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,57 @@
 +import Foundation
 +
 +/// Ordinary settings copy follows the current Telegram interface language.
@@ -191,9 +307,25 @@ index 0000000000000000000000000000000000000000..044e7a622a1b6287a55bc88a94a49793
 +    var support: String { self.russian ? "Сообщество и поддержка" : "Community and Support" }
 +    var channel: String { self.russian ? "Канал Jerkgram" : "Jerkgram Channel" }
 +    var community: String { self.russian ? "Сообщество" : "Community" }
++    var version: String { self.russian ? "Версия Jerkgram" : "Jerkgram Version" }
 +    var build: String { self.russian ? "Сборка" : "Build" }
-+    var base: String { self.russian ? "На основе Telegram" : "Telegram Base" }
++    var base: String { self.russian ? "База Telegram" : "Telegram Base" }
 +    var memory: String { self.russian ? "Память приложения под часами" : "App memory under clock" }
++
++    // Versions and build IDs are opaque strings, never locale-formatted numbers.
++    func releaseDetails(_ identity: JerkgramReleaseIdentity) -> String {
++        var lines: [String] = []
++        if let value = identity.displayVersion {
++            lines.append("\(self.version): \(value)")
++        }
++        if let value = identity.build {
++            lines.append("\(self.build): \(value)")
++        }
++        if let value = identity.telegramBase {
++            lines.append("\(self.base): \(value)")
++        }
++        return lines.joined(separator: "\n")
++    }
 +}
 +
 +/// Only read public metadata of this process. A raw Telegram build has no Jerkgram version.
@@ -307,12 +439,174 @@ index 5cf2a3e7113e7b20a1de092ce24cd0fe8d119971..3f4da33c77d90a13ed25569b0702b753
              self?.requestDeactivateSearch()
          }, fieldStyle: placeholderNode.fieldStyle)
          
+diff --git a/submodules/SettingsUI/Sources/Themes/EditThemeController.swift b/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
+index 7528a6a0815197650864a1772b216a875ef0483e..db171097c152d35548148493cdd90fd2dc0dfcf0 100644
+--- a/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
++++ b/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
+@@ -230,6 +230,7 @@ private struct EditThemeControllerState: Equatable {
+     var updatedTheme: PresentationTheme?
+     var updating: Bool
+     var converting: Bool
++    var readingFile = false
+ }
+ 
+ private func editThemeControllerEntries(presentationData: PresentationData, state: EditThemeControllerState, previewTheme: PresentationTheme, hasSettings: Bool) -> [EditThemeControllerEntry] {
+@@ -371,9 +372,22 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         generalThemeReference = PresentationThemeReference.builtin(presentationData.theme.referenceTheme)
+     }
+     
++    let importedFile = MetaDisposable()
++    let cancelImport: () -> Void = {
++        importedFile.set(nil)
++        if stateValue.with({ $0.readingFile }) {
++            updateState { current in
++                var state = current
++                state.readingFile = false
++                return state
++            }
++        }
++    }
++
+     let arguments = EditThemeControllerArguments(context: context, updateState: { f in
+         updateState(f)
+     }, openColors: {
++        cancelImport()
+         let _ = (combineLatest(queue: Queue.mainQueue(), previewThemePromise.get(), settingsPromise.get())
+         |> take(1)).start(next: { theme, previousSettings in
+             var controllerDismissImpl: (() -> Void)?
+@@ -401,10 +415,20 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+     }, openFile: {
+         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         let controller = legacyICloudFilePicker(theme: presentationData.theme, mode: .import, documentTypes: ["org.telegram.Telegram-iOS.theme"], completion: { urls in
+-            if let url = urls.first{
+-                if let data = try? Data(contentsOf: url), let theme = makePresentationTheme(data: data) {
++            guard let url = urls.first, !stateValue.with({ $0.updating }) else { return }
++            importedFile.set(nil)
++            updateState { current in
++                var state = current
++                state.readingFile = true
++                return state
++            }
++            // Keep the native decoder and wallpaper route. Publish only a resolved
++            // preview. A newer selection or an edit cancels the previous delivery.
++            let importedTheme = readImportedThemeFile(url)
++            |> mapToSignal { data -> Signal<PresentationTheme?, NoError> in
++                if let data, let theme = makePresentationTheme(data: data) {
+                     if case let .file(file) = theme.chat.defaultWallpaper, file.id == 0 {
+-                        let _ = (cachedWallpaper(engine: context.engine, network: context.account.network, slug: file.slug, settings: file.settings)
++                        return cachedWallpaper(engine: context.engine, network: context.account.network, slug: file.slug, settings: file.settings)
+                         |> mapToSignal { wallpaper -> Signal<TelegramWallpaper?, NoError> in
+                             if let wallpaper = wallpaper, case let .file(file) = wallpaper.wallpaper {
+                                 var convertedRepresentations: [ImageRepresentationWithReference] = []
+@@ -421,32 +445,40 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+                                 return .single(nil)
+                             }
+                         }
+-                        |> deliverOnMainQueue).start(next: { wallpaper in
+-                            let updatedTheme = theme.withUpdated(name: nil, defaultWallpaper: wallpaper)
+-                            updateState { current in
+-                                var state = current
+-                                previewThemePromise.set(.single(updatedTheme))
+-                                state.updatedTheme = updatedTheme
+-                                return state
+-                            }
+-                        })
+-                    } else {
+-                        updateState { current in
+-                            var state = current
+-                            previewThemePromise.set(.single(theme))
+-                            state.updatedTheme = theme
+-                            return state
++                        |> deliverOnMainQueue
++                        |> map { wallpaper -> PresentationTheme? in
++                            theme.withUpdated(name: nil, defaultWallpaper: wallpaper)
+                         }
+                     }
++                    return .single(theme)
++                }
++                return .single(nil)
++            }
++            |> then(.single(nil))
++            |> take(1)
++            |> deliverOnMainQueue
++            importedFile.set(importedTheme.start(next: { theme in
++                if let theme {
++                    previewThemePromise.set(.single(theme))
+                     settingsPromise.set(.single(nil))
+                 }
+-                else {
+-                    presentControllerImpl?(textAlertController(context: context, title: nil, text: presentationData.strings.EditTheme_FileReadError, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), nil)
++                updateState { current in
++                    var state = current
++                    if let theme {
++                        state.updatedTheme = theme
++                    }
++                    state.readingFile = false
++                    return state
+                 }
+-            }
++                if theme == nil {
++                    let strings = context.sharedContext.currentPresentationData.with { $0.strings }
++                    presentControllerImpl?(textAlertController(context: context, title: nil, text: strings.EditTheme_FileReadError, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), nil)
++                }
++            }))
+         })
+         presentControllerImpl?(controller, nil)
+     }, toggleDark: {
++        cancelImport()
+         let _ = (combineLatest(queue: Queue.mainQueue(), previewThemePromise.get(), settingsPromise.get())
+         |> take(1)).start(next: { theme, previousSettings in
+             var updatedTheme = theme
+@@ -478,6 +510,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+             }
+         })
+     }, convertToPresetTheme: {
++        cancelImport()
+         let _ = (previewThemePromise.get()
+         |> take(1)).start(next: { theme in
+             var outgoingAccentColor: UIColor?
+@@ -506,7 +539,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         }
+         
+         let rightNavigationButton: ItemListNavigationButton
+-        if state.updating {
++        if state.updating || state.readingFile {
+             rightNavigationButton = ItemListNavigationButton(content: .none, style: .activity, enabled: true, action: {})
+         } else {
+             let isComplete: Bool
+@@ -517,6 +550,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+             }
+             
+             rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: isComplete, action: {
++                guard !stateValue.with({ $0.readingFile || $0.updating }) else { return }
+                 if state.title.count > 128 {
+                     errorImpl?(.title)
+                     return
+@@ -739,7 +773,9 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         return (controllerState, (listState, arguments))
+     }
+     
+-    let controller = ItemListController(context: context, state: signal)
++    let controller = ItemListController(context: context, state: signal |> afterDisposed {
++        importedFile.dispose()
++    })
+     controller.navigationPresentation = .modal
+     presentControllerImpl = { [weak controller] c, a in
+         controller?.present(c, in: .window(.root), with: a)
+@@ -748,6 +784,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         controller?.push(c)
+     }
+     dismissImpl = { [weak controller] in
++        importedFile.dispose()
+         controller?.view.endEditing(true)
+         let _ = controller?.dismiss()
+     }
 diff --git a/submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift b/submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..26243fdf8ef64c96acf669edaae99396e52ac5e4
+index 0000000000000000000000000000000000000000..07b05b73bcc5c43c5aa11ee598c0385ae890aacd
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,35 @@
 +import Foundation
 +import SwiftSignalKit
 +
@@ -340,11 +634,86 @@ index 0000000000000000000000000000000000000000..26243fdf8ef64c96acf669edaae99396
 +        }
 +        // A prior restore can already have written the requested value. Reconcile
 +        // the live stream even then. ValuePromise suppresses equal emissions.
++        self.refresh()
++    }
++
++    func refresh() {
++        precondition(Thread.isMainThread)
 +        self.enabled.set(self.defaults.object(forKey: Self.key) as? Bool ?? false)
 +    }
 +}
+diff --git a/submodules/SettingsUI/Sources/Themes/ThemeFileRead.swift b/submodules/SettingsUI/Sources/Themes/ThemeFileRead.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a00908846fc220c69e3d971654edd93aacbaea8
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Themes/ThemeFileRead.swift
+@@ -0,0 +1,17 @@
++import Foundation
++import SwiftSignalKit
++
++// The native import picker has already copied this file. Never open a remote URL,
++// delete the user's original or hold an editor reference from the worker.
++func readImportedThemeFile(_ url: URL) -> Signal<Data?, NoError> {
++    return Signal<Data?, NoError> { subscriber in
++        Queue.concurrentDefaultQueue().async {
++            let data = url.isFileURL ? (try? Data(contentsOf: url)) : nil
++            subscriber.putNext(data)
++            subscriber.putCompletion()
++        }
++        // Disposal suppresses delivery. An in-progress Foundation read can finish.
++        return EmptyDisposable
++    }
++    |> deliverOnMainQueue
++}
+diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift
+index c7d79fbf9ba77ad193dbfba25899a2a5a2476727..4464105b900f0ea425c537d2f4a2ca9fd9520e7a 100644
+--- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift
++++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift
+@@ -135,10 +135,24 @@ private final class ThemeSettingsAppIconNode : ASDisplayNode {
+         self.addSubnode(self.overlayNode)
+         self.addSubnode(self.textNode)
+         self.addSubnode(self.lockNode)
++        self.activateAreaNode.activate = { [weak self] in
++            guard let self, !self.locked, !self.isHidden, let action = self.action else { return false }
++            action()
++            return true
++        }
+         self.addSubnode(self.activateAreaNode)
+     }
+     
++    func clearPreview() {
++        self.isHidden = true
++        self.action = nil
++        self.iconNode.image = nil
++        self.activateAreaNode.isAccessibilityElement = false
++    }
++
+     func setup(theme: PresentationTheme, icon: UIImage, title: NSAttributedString, locked: Bool, color: UIColor, bordered: Bool, selected: Bool, action: @escaping () -> Void) {
++        self.isHidden = false
++        self.activateAreaNode.isAccessibilityElement = true
+         self.locked = locked
+         self.iconNode.image = icon
+         self.textNode.attributedText = title
+@@ -420,12 +434,17 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
+                             imageNode.setup(theme: item.theme, icon: image, title: NSAttributedString(string: name, font: selected ? selectedTextFont : textFont, textColor: selected  ? item.theme.list.itemAccentColor : item.theme.list.itemPrimaryTextColor, paragraphAlignment: .center), locked: !item.isPremium && icon.isPremium, color: item.theme.list.itemPrimaryTextColor, bordered: bordered, selected: selected, action: {
+                                 item.updated(icon)
+                             })
++                        } else {
++                            imageNode.clearPreview()
+                         }
+                         
+                         imageNode.frame = nodeFrame
+                         
+                         i += 1
+                     }
++                    while strongSelf.nodes.count > i {
++                        strongSelf.nodes.removeLast().removeFromSupernode()
++                    }
+                 }
+             })
+         }
 diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..52b16d3f7d5218fc9a28e2269afc6a9b45daadc1 100644
+index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..27f275e7fb3402fd17452a30bbcb9ae5bb32e955 100644
 --- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 @@ -36,6 +36,7 @@ private final class ThemeSettingsControllerArguments {
@@ -438,7 +807,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..52b16d3f7d5218fc9a28e2269afc6a9b
 +            case let .projectAbout(_, title):
 +                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: arguments.openJerkgramAbout)
 +            case let .memoryFootprint(_, title, enabled):
-+                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, sectionId: self.section, style: .blocks, updated: { value in
++                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
 +                    JerkgramMemoryPreference.shared.setEnabled(value)
 +                })
              case let .showNextMediaOnTapInfo(_, text):
@@ -532,7 +901,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..52b16d3f7d5218fc9a28e2269afc6a9b
          let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
          let chatSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.chatSettings]?.get(ChatSettings.self) ?? ChatSettings.defaultSettings
          let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
-@@ -1188,12 +1226,15 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -1188,12 +1226,16 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          let showsBubbleModeSwitch = showsBubbleFreeModeSetting(isBubbleFreeModeAvailable: isBubbleFreeModeAvailable(appConfiguration: context.currentAppConfiguration.with { $0 }), isInUse: !bubbleMode)
          
          let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.Appearance_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
@@ -545,16 +914,17 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..52b16d3f7d5218fc9a28e2269afc6a9b
      let controller = ThemeSettingsControllerImpl(context: context, state: signal)
 +    controller.didAppear = { _ in
 +        iconSelection.refresh()
++        JerkgramMemoryPreference.shared.refresh()
 +    }
      controller.alwaysSynchronous = true
      pushControllerImpl = { [weak controller] c in
          (controller?.navigationController as? NavigationController)?.pushViewController(c)
 diff --git a/submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift b/submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..5e6b0d82d3862b70fe023e8f6bdcdb2e84a3634c
+index 0000000000000000000000000000000000000000..804b2253d2edb1336522d99bfabe187b3c0138cb
 --- /dev/null
 +++ b/submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,41 @@
 +import XCTest
 +@testable import SettingsUI
 +
@@ -574,6 +944,18 @@ index 0000000000000000000000000000000000000000..5e6b0d82d3862b70fe023e8f6bdcdb2e
 +        XCTAssertNil(version.technicalVersion)
 +        XCTAssertEqual(version.telegramBase, "13.5")
 +        XCTAssertEqual(version.build, "203")
++    }
++
++    func testLocalizedHeaderDoesNotExposeTechnicalVersionOrLoseLeadingZeros() {
++        let version = JerkgramReleaseIdentity(info: ["JerkgramProductDisplayVersion": "2 beta", "JerkgramProductTechnicalVersion": "hidden", "CFBundleVersion": "001", "CFBundleShortVersionString": "13.5"])
++        XCTAssertEqual(JerkgramSettingsStrings(language: "RU_ru-raw").releaseDetails(version), "Версия Jerkgram: 2 beta\nСборка: 001\nБаза Telegram: 13.5")
++        XCTAssertEqual(JerkgramSettingsStrings(language: "unknown").releaseDetails(version), "Jerkgram Version: 2 beta\nBuild: 001\nTelegram Base: 13.5")
++    }
++
++    func testMissingReleaseFieldsLeaveNoEmptyLabels() {
++        let strings = JerkgramSettingsStrings(language: "ru-raw")
++        XCTAssertEqual(strings.releaseDetails(JerkgramReleaseIdentity(info: [:])), "")
++        XCTAssertEqual(strings.releaseDetails(JerkgramReleaseIdentity(info: ["CFBundleVersion": "1"])), "Сборка: 1")
 +    }
 +
 +    func testSeparateVersionFields() {
@@ -843,6 +1225,65 @@ index 0000000000000000000000000000000000000000..26ffcf3f76d20bd33e87932675afda3a
 +        display.addAttribute(NSAttributedString.Key("test"), value: 1, range: NSRange(location: 0, length: 1))
 +        XCTAssertFalse(self.matches(echo, display: display))
 +    }
++}
+diff --git a/submodules/TelegramUI/Images.xcassets/Jerkgram/Contents.json b/submodules/TelegramUI/Images.xcassets/Jerkgram/Contents.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..787495bddd901e6a71694ea6e67323f73dd66d16
+--- /dev/null
++++ b/submodules/TelegramUI/Images.xcassets/Jerkgram/Contents.json
+@@ -0,0 +1,9 @@
++{
++  "info": {
++    "author": "xcode",
++    "version": 1
++  },
++  "properties": {
++    "provides-namespace": true
++  }
++}
+diff --git a/submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Contents.json b/submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Contents.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..060228d6f30aced466f13e3fe9a271d451b4b357
+--- /dev/null
++++ b/submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Contents.json
+@@ -0,0 +1,16 @@
++{
++  "images": [
++    {
++      "filename": "Plane.svg",
++      "idiom": "universal"
++    }
++  ],
++  "info": {
++    "author": "xcode",
++    "version": 1
++  },
++  "properties": {
++    "preserves-vector-representation": true,
++    "template-rendering-intent": "template"
++  }
++}
+diff --git a/submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Plane.svg b/submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Plane.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..0389fbbcf474466c456a3c018a784bbee94d3a56
+--- /dev/null
++++ b/submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Plane.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><path fill="#FFFFFF" d="M 696.284 346.143 C 692.469 347.208 690.850 347.910 688.361 349.080 C 685.871 350.250 683.298 351.213 680.813 352.387 C 678.327 353.562 675.812 354.667 673.223 355.590 C 670.633 356.513 668.075 357.514 665.529 358.542 C 662.982 359.569 660.297 360.263 657.938 361.743 C 655.579 363.224 652.832 363.767 650.389 365.045 C 647.946 366.323 645.385 367.315 642.704 368.019 C 640.023 368.722 637.643 370.151 635.285 371.634 C 632.927 373.117 630.385 374.154 627.669 374.773 C 624.952 375.391 622.172 375.853 620.075 377.967 C 617.979 380.081 615.146 380.419 612.462 381.114 C 609.777 381.808 607.539 383.580 605.065 384.782 C 602.590 385.983 599.699 386.179 597.291 387.540 C 594.882 388.901 592.044 389.225 589.860 391.127 C 587.676 393.030 584.834 393.346 582.189 394.135 C 579.544 394.924 577.081 396.154 574.623 397.394 C 572.164 398.635 569.568 399.542 567.068 400.683 C 564.569 401.824 561.927 402.622 559.683 404.380 C 557.439 406.138 554.745 406.810 552.141 407.699 C 549.537 408.588 546.808 409.176 544.385 410.500 C 541.961 411.825 539.083 412.051 536.950 414.077 C 534.817 416.103 532.059 416.620 529.473 417.554 C 526.888 418.489 524.385 419.622 521.905 420.809 C 519.425 421.997 516.957 423.214 514.291 423.953 C 511.625 424.693 509.310 426.279 506.678 427.101 C 504.046 427.922 501.609 429.215 499.213 430.605 C 496.816 431.995 494.057 432.508 491.685 433.957 C 489.313 435.406 486.788 436.486 484.115 437.210 C 481.443 437.934 479.023 439.268 476.548 440.467 C 474.073 441.667 471.760 443.259 469.088 443.983 C 466.415 444.707 464.139 446.388 461.617 447.474 C 459.095 448.561 456.293 448.971 453.886 450.336 C 451.479 451.701 448.942 452.751 446.480 453.983 C 444.018 455.215 441.352 455.954 438.927 457.274 C 436.501 458.595 433.837 459.337 431.374 460.568 C 428.912 461.798 426.416 462.949 424.000 464.290 C 421.583 465.631 418.966 466.488 416.274 467.165 C 413.582 467.843 411.301 469.512 408.864 470.802 C 406.426 472.093 403.782 472.886 401.303 474.076 C 398.824 475.266 396.181 476.062 393.787 477.456 C 391.392 478.850 388.639 479.381 386.180 480.619 C 383.721 481.858 381.416 483.468 378.690 484.062 C 375.964 484.657 373.718 486.410 371.249 487.624 C 368.780 488.839 366.380 490.222 363.738 491.018 C 361.095 491.814 358.894 493.676 356.301 494.590 C 353.707 495.504 351.476 497.293 348.735 497.851 C 345.994 498.409 343.691 500.024 341.191 501.166 C 338.692 502.307 336.182 503.424 333.641 504.464 C 331.099 505.504 328.828 507.195 326.185 507.991 C 323.542 508.787 320.808 509.366 318.664 511.335 C 316.520 513.303 313.903 514.102 311.714 516.188 C 309.524 518.274 308.381 520.756 307.096 523.199 C 305.811 525.643 306.196 528.643 306.032 531.691 C 305.868 534.738 306.344 537.475 307.691 539.909 C 309.037 542.343 309.690 545.324 311.979 547.016 C 314.269 548.708 316.616 550.299 319.271 551.037 C 321.925 551.776 324.281 553.293 326.959 554.002 C 329.638 554.710 332.271 555.529 334.805 556.588 C 337.338 557.647 340.056 558.262 342.532 559.459 C 345.009 560.656 347.751 561.212 350.377 562.047 C 353.003 562.883 355.530 563.957 357.995 565.183 C 360.459 566.409 362.689 568.201 365.726 568.045 C 368.763 567.888 370.715 570.351 373.386 571.077 C 376.058 571.804 378.425 573.263 380.843 574.602 C 383.260 575.942 385.313 578.151 387.846 579.223 C 390.379 580.295 392.323 582.792 394.708 584.171 C 397.093 585.549 399.187 588.092 401.107 590.175 C 403.027 592.258 404.266 594.807 405.984 597.068 C 407.701 599.329 409.124 601.710 409.843 604.385 C 410.561 607.060 411.358 609.702 412.054 612.386 C 412.749 615.070 413.995 617.512 414.031 620.491 C 414.066 623.469 415.011 626.841 413.593 629.241 C 412.174 631.640 411.685 634.398 412.005 637.504 C 412.325 640.610 410.327 643.262 407.915 644.338 C 405.504 645.414 402.655 643.980 400.396 645.576 C 398.138 647.173 395.576 649.028 394.481 651.520 C 393.385 654.012 392.062 656.314 392.007 659.356 C 391.952 662.398 393.377 664.741 394.032 667.451 C 394.688 670.162 397.583 672.385 400.006 673.716 C 402.430 675.047 404.964 676.147 407.997 676.119 C 411.031 676.090 413.274 674.665 415.813 673.402 C 418.353 672.138 420.025 669.681 421.526 667.316 C 423.028 664.950 422.867 661.996 422.992 658.981 C 423.117 655.966 422.050 653.313 420.682 650.989 C 419.313 648.665 423.080 646.785 424.581 644.313 C 426.081 641.841 427.816 640.561 429.536 638.668 C 431.257 636.776 433.833 634.872 436.229 633.465 C 438.625 632.058 441.198 631.109 443.504 629.501 C 445.810 627.894 447.995 625.993 450.972 626.002 C 453.948 626.011 456.632 625.338 459.143 624.193 C 461.654 623.048 465.372 623.156 467.731 624.603 C 470.091 626.049 473.095 625.989 476.094 625.927 C 479.093 625.866 481.100 628.191 483.536 629.487 C 485.973 630.784 488.166 632.684 490.728 633.631 C 493.291 634.578 494.760 636.746 496.886 638.876 C 499.011 641.007 501.164 643.060 502.580 645.449 C 503.995 647.837 505.514 650.177 507.049 652.514 C 508.584 654.850 509.824 657.309 510.755 659.895 C 511.687 662.481 512.628 665.062 512.998 667.881 C 513.368 670.700 513.840 673.533 513.961 676.381 C 514.081 679.229 515.328 682.548 512.907 683.910 C 510.487 685.272 507.384 685.827 505.572 687.606 C 503.760 689.386 502.042 692.055 501.992 694.964 C 501.942 697.873 501.485 701.121 502.227 703.802 C 502.970 706.483 504.490 708.964 506.806 710.875 C 509.122 712.787 511.536 713.869 514.087 714.755 C 516.638 715.642 519.763 714.606 522.343 713.579 C 524.924 712.552 527.485 711.083 529.231 708.732 C 530.977 706.382 531.340 703.663 532.261 701.075 C 533.182 698.488 532.399 695.677 531.674 692.973 C 530.948 690.268 527.003 688.585 526.993 686.075 C 526.982 683.565 529.222 680.960 529.895 678.300 C 530.568 675.640 531.283 672.943 533.203 670.766 C 535.123 668.590 536.382 666.143 537.458 663.610 C 538.533 661.078 540.931 659.092 543.023 657.006 C 545.116 654.920 547.189 652.736 549.305 650.664 C 551.422 648.591 554.132 647.961 556.236 645.878 C 558.340 643.794 561.258 643.655 563.709 642.396 C 566.160 641.138 568.936 640.654 571.627 639.983 C 574.318 639.312 577.131 639.086 580.163 638.956 C 583.195 638.826 585.539 640.306 588.285 640.853 C 591.030 641.401 593.941 641.548 596.353 642.901 C 598.764 644.255 601.155 645.664 603.541 647.076 C 605.926 648.488 608.376 649.740 610.567 651.623 C 612.758 653.507 614.802 655.794 616.890 657.931 C 618.977 660.068 620.906 662.118 622.357 664.559 C 623.807 666.999 625.590 668.593 626.771 671.066 C 627.951 673.539 628.686 675.952 627.485 678.435 C 626.284 680.917 624.835 683.274 624.950 686.269 C 625.066 689.263 624.566 692.407 626.131 694.755 C 627.696 697.102 629.647 698.669 631.734 700.809 C 633.820 702.950 636.417 703.745 639.328 704.035 C 642.239 704.326 644.818 702.807 647.257 701.651 C 649.696 700.495 651.728 698.818 653.370 696.491 C 655.012 694.164 656.017 691.663 656.025 688.674 C 656.034 685.685 655.628 682.858 654.781 680.238 C 653.935 677.618 651.077 675.494 648.723 674.046 C 646.368 672.599 642.298 673.488 641.140 671.042 C 639.981 668.596 642.111 665.568 642.017 662.550 C 641.923 659.532 643.541 657.238 643.912 654.420 C 644.283 651.601 645.368 649.078 645.982 646.360 C 646.595 643.642 648.152 641.315 648.037 638.295 C 647.922 635.275 649.750 633.060 649.937 630.165 C 650.124 627.271 651.864 625.019 652.006 622.106 C 652.148 619.192 653.604 616.823 654.606 614.266 C 655.608 611.709 656.664 609.174 656.935 606.314 C 657.206 603.454 658.629 601.072 658.956 598.235 C 659.282 595.398 660.345 592.866 660.947 590.143 C 661.550 587.421 663.026 585.060 663.054 582.099 C 663.083 579.139 664.832 576.891 664.939 573.963 C 665.047 571.036 666.647 568.726 667.691 566.186 C 668.734 563.646 668.814 560.707 669.711 558.107 C 670.608 555.506 670.169 552.352 671.331 549.861 C 672.493 547.370 672.871 544.555 673.793 541.964 C 674.715 539.374 674.899 536.478 675.854 533.901 C 676.808 531.324 677.514 528.644 677.990 525.869 C 678.466 523.094 680.208 520.844 679.967 517.772 C 679.725 514.699 681.451 512.442 682.360 509.846 C 683.269 507.251 683.265 504.277 684.431 501.788 C 685.596 499.298 686.081 496.527 686.881 493.886 C 687.681 491.245 688.140 488.463 688.838 485.780 C 689.537 483.097 689.901 480.276 690.797 477.675 C 691.694 475.074 691.998 472.228 692.891 469.625 C 693.784 467.023 693.931 464.112 695.417 461.755 C 696.903 459.398 696.491 456.256 697.108 453.539 C 697.724 450.822 698.192 448.043 699.564 445.640 C 700.937 443.236 700.745 440.184 701.557 437.549 C 702.370 434.913 702.326 431.923 703.579 429.470 C 704.832 427.017 704.281 423.816 705.559 421.373 C 706.837 418.930 707.213 416.114 707.960 413.451 C 708.706 410.788 708.981 407.929 709.881 405.330 C 710.782 402.731 710.559 399.667 712.130 397.345 C 713.701 395.024 713.393 391.924 714.214 389.291 C 715.034 386.659 715.535 383.894 716.240 381.214 C 716.946 378.535 717.356 375.730 718.216 373.116 C 719.075 370.502 718.984 367.498 718.996 364.524 C 719.008 361.550 719.044 358.558 717.806 356.103 C 716.567 353.648 714.511 351.474 712.398 349.421 C 710.284 347.367 707.393 347.257 704.841 346.204 C 702.290 345.150 696.392 344.223 695.515 346.654 Z"/></svg>
+diff --git a/submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/Contents.json b/submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/Contents.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..787495bddd901e6a71694ea6e67323f73dd66d16
+--- /dev/null
++++ b/submodules/TelegramUI/Images.xcassets/Jerkgram/Settings/Contents.json
+@@ -0,0 +1,9 @@
++{
++  "info": {
++    "author": "xcode",
++    "version": 1
++  },
++  "properties": {
++    "provides-namespace": true
++  }
 +}
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
 index 6444271d57e366de89bc3974befc5873eccec2cc..5805df73d6be8feebd312cea32afd7ad5a6e1dcf 100644
