@@ -161,7 +161,7 @@ index 7528a6a0..db171097 100644
          let _ = controller?.dismiss()
      }
 diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-index 2879e01f..52b16d3f 100644
+index 2879e01f..27f275e7 100644
 --- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 @@ -36,6 +36,7 @@ private final class ThemeSettingsControllerArguments {
@@ -255,7 +255,7 @@ index 2879e01f..52b16d3f 100644
 +            case let .projectAbout(_, title):
 +                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: arguments.openJerkgramAbout)
 +            case let .memoryFootprint(_, title, enabled):
-+                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, sectionId: self.section, style: .blocks, updated: { value in
++                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
 +                    JerkgramMemoryPreference.shared.setEnabled(value)
 +                })
              case let .showNextMediaOnTapInfo(_, text):
@@ -349,7 +349,7 @@ index 2879e01f..52b16d3f 100644
          let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
          let chatSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.chatSettings]?.get(ChatSettings.self) ?? ChatSettings.defaultSettings
          let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
-@@ -1188,12 +1226,15 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -1188,12 +1226,16 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          let showsBubbleModeSwitch = showsBubbleFreeModeSetting(isBubbleFreeModeAvailable: isBubbleFreeModeAvailable(appConfiguration: context.currentAppConfiguration.with { $0 }), isInUse: !bubbleMode)
          
          let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.Appearance_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
@@ -362,6 +362,7 @@ index 2879e01f..52b16d3f 100644
      let controller = ThemeSettingsControllerImpl(context: context, state: signal)
 +    controller.didAppear = { _ in
 +        iconSelection.refresh()
++        JerkgramMemoryPreference.shared.refresh()
 +    }
      controller.alwaysSynchronous = true
      pushControllerImpl = { [weak controller] c in

@@ -25,6 +25,11 @@ public final class JerkgramMemoryPreference {
         }
         // A prior restore can already have written the requested value. Reconcile
         // the live stream even then. ValuePromise suppresses equal emissions.
+        self.refresh()
+    }
+
+    func refresh() {
+        precondition(Thread.isMainThread)
         self.enabled.set(self.defaults.object(forKey: Self.key) as? Bool ?? false)
     }
 }

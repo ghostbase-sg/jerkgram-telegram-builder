@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-test "$(xcodebuild -version | head -1)" = 'Xcode 27.1'
+test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 27.1'
 xcrun swiftc --version
 out=$(mktemp -d "$RUNNER_TEMP/jg2-slices.XXXXXXXX")
 src=official/submodules/SSignalKit/SwiftSignalKit/Source
