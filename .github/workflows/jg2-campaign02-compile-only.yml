@@ -1,0 +1,50 @@
+name: Jerkgram 2 · Campaign 02 compile-only
+on:
+  push:
+    branches: [infra/jg2-campaign02-apple]
+permissions:
+  contents: read
+concurrency:
+  group: jg2-campaign02-apple
+  cancel-in-progress: false
+jobs:
+  controls:
+    if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-apple-compile-only]')
+    runs-on: xcode-27
+    timeout-minutes: 100
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Set runner-local paths and check the log decoder
+        run: |
+          set -euo pipefail
+          echo "CAMPAIGN_SCRATCH=$RUNNER_TEMP/jg2-campaign02-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_EVIDENCE=$GITHUB_WORKSPACE/campaign02-evidence" >> "$GITHUB_ENV"
+          if ! command -v zstd >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install zstd
+          fi
+      - name: B0 — public Official pin, toolchain and dependencies
+        run: python3 -B campaign02/prepare.py
+        id: prepare
+      - name: Restore only a compatible isolated experiment cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        id: cache
+        with:
+          path: ${{ env.CAMPAIGN_SCRATCH }}/disk-cache
+          key: jg2-campaign02-${{ steps.prepare.outputs.fingerprint }}
+      - name: B1–B4 · E06/E07 — configured graph, compile, relink and evidence
+        env:
+          CAMPAIGN_RESTORE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: python3 -B campaign02/run.py
+      - name: Retain evidence even on a failed check
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-campaign02-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: campaign02-evidence/
+          if-no-files-found: warn
+          retention-days: 14

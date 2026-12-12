@@ -1,0 +1,56 @@
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_binary", "swift_library")
+load("@rules_cc//cc:objc_library.bzl", "objc_library")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+# A: provider and consumer in the same native-facing module.
+swift_library(
+    name = "Direct",
+    module_name = "Direct",
+    srcs = ["DirectProvider.swift", "DirectConsumer.swift"],
+    deps = [":NativeBridge"],
+)
+# C: same provider implementation exposed through a separate typed module.
+swift_library(
+    name = "Provider",
+    module_name = "Provider",
+    srcs = ["SeparateProvider.swift"],
+)
+swift_library(
+    name = "Separate",
+    module_name = "Separate",
+    srcs = ["SeparateConsumer.swift"],
+    deps = [":Provider", ":NativeBridge"],
+)
+swift_binary(
+    name = "direct_link",
+    srcs = ["direct/main.swift"],
+    deps = [":Direct"],
+)
+swift_binary(
+    name = "separate_link",
+    srcs = ["separate/main.swift"],
+    deps = [":Separate"],
+)
+cc_library(
+    name = "Arithmetic",
+    srcs = ["arithmetic.c", "multiply.cpp"],
+    hdrs = ["arithmetic.h"],
+    copts = ["-Wall", "-Wextra"],
+    linkopts = ["-lc++"],
+)
+objc_library(
+    name = "NativeBridge",
+    module_name = "NativeBridge",
+    enable_modules = True,
+    srcs = ["bridge.m"],
+    hdrs = ["bridge.h"],
+    deps = [":Arithmetic"],
+    sdk_frameworks = ["Foundation"],
+)
+# Deliberate independent ordinary resource; no app, bundle/signing/IPA target.
+genrule(
+    name = "catalog",
+    srcs = ["catalog.txt"],
+    outs = ["catalog-copy.txt"],
+    cmd = "cp $(location catalog.txt) $@",
+)
