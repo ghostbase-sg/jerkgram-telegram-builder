@@ -3,6 +3,9 @@ All source edits and output bases are in per-run scratch. Only explicit fixture
 targets or the named ordinary SwiftSignalKit library may be built.
 """
 from collections import Counter
+import gzip
+import re
+import shutil
 import json
 import os
 from pathlib import Path
@@ -91,6 +94,16 @@ def start_args(base):
     return [str(BAZEL), "--nosystem_rc", "--nohome_rc",
             f"--output_user_root={SCRATCH / 'bazel-user'}", f"--output_base={base}"]
 
+def critical_path(folder):
+    # Bazel 9 removed analyze-profile. Read its native Chrome trace and console summary.
+    with gzip.open(folder / "profile.gz", "rt") as source:
+        events = json.load(source)["traceEvents"]
+    parts = [e for e in events if e.get("cat") == "critical path component"]
+    match = re.search(r"Critical Path: ([0-9.]+)s", (folder / "build.log.err").read_text(errors="replace"))
+    result = {"reported_seconds": float(match[1]) if match else None, "components": parts}
+    write_json(folder / "critical-path.json", result)
+    return result["reported_seconds"]
+
 def main():
     assert json.loads((EVIDENCE / "b0.json").read_text())["status"] == "ready_for_isolated_library_attempt"
     result = {"status": "running", "cache_restore_hit": os.environ.get("CAMPAIGN_RESTORE_HIT", ""),
@@ -155,7 +168,7 @@ def main():
             row["spawn_summary"] = [{"mnemonic": k[0], "runner": k[1], "cache_hit": k[2], "count": n}
                                     for k, n in sorted(Counter((x["mnemonic"], x["runner"], x["cache_hit"]) for x in actions).items())]
         if profile.exists():
-            row["critical_path"] = invoke(startup + ["analyze-profile", str(profile)], folder / "critical-path.txt", 0)
+            row["critical_path_seconds"] = critical_path(folder)
         if case == "incompatible_api":
             assert row["build"]["exit"] != 0, "incompatible API unexpectedly compiled"
             diag = (folder / "build.log.err").read_text(errors="replace") + (folder / "build.log").read_text(errors="replace")
@@ -186,6 +199,30 @@ def main():
         save()
 
     try:
+        # Explicit ordinary stock native library compilation, no app target.
+        apply_case(DIR, "A", "baseline")
+        base = SCRATCH / "output-ios-native"
+        used_bases.add(base)
+        folder = EVIDENCE / "ios-native-signal"
+        folder.mkdir()
+        args = start_args(base)
+        flags = COMMON + IOS + [f"--disk_cache={SCRATCH / 'disk-cache' / 'ios-native'}"]
+        target = "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit"
+        row = {"target": target}
+        result["native_library"] = row
+        row["graph"] = invoke(args + ["cquery", *flags, "--output=label", f"deps({target})"], folder / "graph.txt", 0)
+        row["build"] = invoke(args + ["build", *flags, f"--build_event_json_file={folder / 'bep.jsonl'}",
+                                      f"--execution_log_compact_file={folder / 'spawn.zst'}",
+                                      f"--profile={folder / 'profile.gz'}", target], folder / "build.log", 0)
+        write_json(folder / "spawns.json", read_actions(folder / "spawn.zst"))
+        shutdown(base)
+        # Identical prewarmed Apple tools, no fixture actions in the seed.
+        seed = SCRATCH / "disk-cache" / "ios-native"
+        for platform in ("macos", "ios"):
+            for variant in ("A", "C"):
+                dest = SCRATCH / "disk-cache" / platform / variant
+                if not dest.exists():
+                    shutil.copytree(seed, dest)
         for platform in ("macos", "ios"):
             # Run initial A/A and C/C before any comparative mutation.
             for v in ("A", "C"):
@@ -222,22 +259,6 @@ def main():
                     }
                 comparisons.append(record)
         write_json(EVIDENCE / "comparisons.json", comparisons)
-        # Explicit ordinary stock native library compilation, no app target.
-        apply_case(DIR, "A", "baseline")
-        base = SCRATCH / "output-ios-native"
-        used_bases.add(base)
-        folder = EVIDENCE / "ios-native-signal"
-        folder.mkdir()
-        args = start_args(base)
-        flags = COMMON + IOS + [f"--disk_cache={SCRATCH / 'disk-cache' / 'ios-native'}"]
-        target = "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit"
-        row = {"target": target}
-        result["native_library"] = row
-        row["graph"] = invoke(args + ["cquery", *flags, "--output=label", f"deps({target})"], folder / "graph.txt", 0)
-        row["build"] = invoke(args + ["build", *flags, f"--build_event_json_file={folder / 'bep.jsonl'}",
-                                      f"--execution_log_compact_file={folder / 'spawn.zst'}",
-                                      f"--profile={folder / 'profile.gz'}", target], folder / "build.log", 0)
-        write_json(folder / "spawns.json", read_actions(folder / "spawn.zst"))
         result["status"] = "controls_complete_review_required"
     except Exception as error:
         result["status"] = "failed_or_blocked"
