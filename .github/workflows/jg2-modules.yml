@@ -48,6 +48,7 @@ jobs:
       - name: Verify development sources and compile selected libraries
         env:
           SETTINGS2_RELEASE_CACHE: ${{ env.CAMPAIGN_SCRATCH }}/seed
+        id: compile
         run: python3 -B integration/modules.py
       - name: Seal cumulative development AC and CAS
         run: python3 -B integration/continuity.py seal
@@ -75,6 +76,15 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+      - name: Verify the fourteen changed module actions
+        if: always() && steps.compile.outcome == 'success'
+        run: python3 -B integration/acceptance.py owners
+      - name: Run accumulated functional controls
+        if: "!cancelled() && steps.prepare.outcome == 'success'"
+        run: bash integration/host.sh
+      - name: Run accumulated simulator XCTest including diagnostics
+        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
+        run: python3 -B integration/acceptance.py tests
       - name: Retain evidence even on a failed check
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -104,6 +104,8 @@ def main(mode):
     if mode == 'restore':
         start = time.monotonic()
         previous = find_generation(prefix, sha)
+        if not previous or previous[0]["id"] != 49006615467:
+            raise ValueError("FR09 requires development generation 49006615467")
         receipt = dict(config=config, fingerprint=fingerprint, source='Build202', artifacts=[])
         if previous:
             run, parts = previous

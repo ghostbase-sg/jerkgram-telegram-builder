@@ -1,0 +1,836 @@
+diff --git a/submodules/SettingsUI/Sources/Themes/EditThemeController.swift b/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
+index 7528a6a0..0254593c 100644
+--- a/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
++++ b/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
+@@ -230,6 +230,7 @@ private struct EditThemeControllerState: Equatable {
+     var updatedTheme: PresentationTheme?
+     var updating: Bool
+     var converting: Bool
++    var readingFile = false
+ }
+ 
+ private func editThemeControllerEntries(presentationData: PresentationData, state: EditThemeControllerState, previewTheme: PresentationTheme, hasSettings: Bool) -> [EditThemeControllerEntry] {
+@@ -371,9 +372,27 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         generalThemeReference = PresentationThemeReference.builtin(presentationData.theme.referenceTheme)
+     }
+     
++    let importedFile = MetaDisposable()
++    let editorClosed = Atomic(value: false)
++    let finishImports: () -> Void = {
++        _ = editorClosed.swap(true)
++        importedFile.dispose()
++    }
++    let cancelImport: () -> Void = {
++        importedFile.set(nil)
++        if stateValue.with({ $0.readingFile }) {
++            updateState { current in
++                var state = current
++                state.readingFile = false
++                return state
++            }
++        }
++    }
++
+     let arguments = EditThemeControllerArguments(context: context, updateState: { f in
+         updateState(f)
+     }, openColors: {
++        cancelImport()
+         let _ = (combineLatest(queue: Queue.mainQueue(), previewThemePromise.get(), settingsPromise.get())
+         |> take(1)).start(next: { theme, previousSettings in
+             var controllerDismissImpl: (() -> Void)?
+@@ -401,10 +420,22 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+     }, openFile: {
+         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         let controller = legacyICloudFilePicker(theme: presentationData.theme, mode: .import, documentTypes: ["org.telegram.Telegram-iOS.theme"], completion: { urls in
+-            if let url = urls.first{
+-                if let data = try? Data(contentsOf: url), let theme = makePresentationTheme(data: data) {
++            guard let url = urls.first, !editorClosed.with({ $0 }), !stateValue.with({ $0.updating }) else { return }
++            importedFile.set(nil)
++            updateState { current in
++                var state = current
++                state.readingFile = true
++                return state
++            }
++            // Keep the native decoder and wallpaper route. Publish only a resolved
++            // preview. A newer selection or an edit cancels the previous delivery.
++            let importedTheme = readImportedThemeFile(url, decode: { data in
++                return makePresentationTheme(data: data)
++            })
++            |> mapToSignal { theme -> Signal<PresentationTheme?, NoError> in
++                if let theme {
+                     if case let .file(file) = theme.chat.defaultWallpaper, file.id == 0 {
+-                        let _ = (cachedWallpaper(engine: context.engine, network: context.account.network, slug: file.slug, settings: file.settings)
++                        return cachedWallpaper(engine: context.engine, network: context.account.network, slug: file.slug, settings: file.settings)
+                         |> mapToSignal { wallpaper -> Signal<TelegramWallpaper?, NoError> in
+                             if let wallpaper = wallpaper, case let .file(file) = wallpaper.wallpaper {
+                                 var convertedRepresentations: [ImageRepresentationWithReference] = []
+@@ -421,32 +452,43 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+                                 return .single(nil)
+                             }
+                         }
+-                        |> deliverOnMainQueue).start(next: { wallpaper in
+-                            let updatedTheme = theme.withUpdated(name: nil, defaultWallpaper: wallpaper)
+-                            updateState { current in
+-                                var state = current
+-                                previewThemePromise.set(.single(updatedTheme))
+-                                state.updatedTheme = updatedTheme
+-                                return state
+-                            }
+-                        })
+-                    } else {
+-                        updateState { current in
+-                            var state = current
+-                            previewThemePromise.set(.single(theme))
+-                            state.updatedTheme = theme
+-                            return state
++                        |> deliverOnMainQueue
++                        |> map { wallpaper -> PresentationTheme? in
++                            theme.withUpdated(name: nil, defaultWallpaper: wallpaper)
+                         }
+                     }
++                    return .single(theme)
++                }
++                return .single(nil)
++            }
++            |> then(.single(nil))
++            |> take(1)
++            |> deliverOnMainQueue
++            importedFile.set(importedTheme.start(next: { theme in
++                if let theme {
++                    previewThemePromise.set(.single(theme))
+                     settingsPromise.set(.single(nil))
+                 }
+-                else {
+-                    presentControllerImpl?(textAlertController(context: context, title: nil, text: presentationData.strings.EditTheme_FileReadError, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), nil)
++                updateState { current in
++                    var state = current
++                    if let theme {
++                        state.updatedTheme = theme
++                    }
++                    state.readingFile = false
++                    return state
++                }
++                if theme == nil {
++                    let strings = context.sharedContext.currentPresentationData.with { $0.strings }
++                    let ru = JerkgramSettingsStrings(language: strings.baseLanguageCode).russian
++                    let limit = maximumImportedThemeBytes / 1024
++                    let hint = ru ? "Файл .tgios-theme должен быть не больше \(limit) КиБ." : "The .tgios-theme file must be at most \(limit) KiB."
++                    presentControllerImpl?(textAlertController(context: context, title: nil, text: strings.EditTheme_FileReadError + "\n" + hint, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), nil)
+                 }
+-            }
++            }))
+         })
+         presentControllerImpl?(controller, nil)
+     }, toggleDark: {
++        cancelImport()
+         let _ = (combineLatest(queue: Queue.mainQueue(), previewThemePromise.get(), settingsPromise.get())
+         |> take(1)).start(next: { theme, previousSettings in
+             var updatedTheme = theme
+@@ -478,6 +520,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+             }
+         })
+     }, convertToPresetTheme: {
++        cancelImport()
+         let _ = (previewThemePromise.get()
+         |> take(1)).start(next: { theme in
+             var outgoingAccentColor: UIColor?
+@@ -506,7 +549,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         }
+         
+         let rightNavigationButton: ItemListNavigationButton
+-        if state.updating {
++        if state.updating || state.readingFile {
+             rightNavigationButton = ItemListNavigationButton(content: .none, style: .activity, enabled: true, action: {})
+         } else {
+             let isComplete: Bool
+@@ -517,6 +560,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+             }
+             
+             rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: isComplete, action: {
++                guard !stateValue.with({ $0.readingFile || $0.updating }) else { return }
+                 if state.title.count > 128 {
+                     errorImpl?(.title)
+                     return
+@@ -739,7 +783,9 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         return (controllerState, (listState, arguments))
+     }
+     
+-    let controller = ItemListController(context: context, state: signal)
++    let controller = ItemListController(context: context, state: signal |> afterDisposed {
++        finishImports()
++    })
+     controller.navigationPresentation = .modal
+     presentControllerImpl = { [weak controller] c, a in
+         controller?.present(c, in: .window(.root), with: a)
+@@ -748,6 +794,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+         controller?.push(c)
+     }
+     dismissImpl = { [weak controller] in
++        finishImports()
+         controller?.view.endEditing(true)
+         let _ = controller?.dismiss()
+     }
+diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
+index 2879e01f..aa8e5725 100644
+--- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
+@@ -559,22 +559,21 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+     
+     let _ = context.engine.themes.wallpapers().start()
+     
+-    let currentAppIcon: PresentationAppIcon?
+-    var appIcons = context.sharedContext.applicationBindings.getAvailableAlternateIcons()
+-    if let alternateIconName = context.sharedContext.applicationBindings.getAlternateIconName() {
+-        currentAppIcon = appIcons.filter { $0.name == alternateIconName }.first
+-    } else {
+-        currentAppIcon = appIcons.filter { $0.isDefault }.first
+-    }
+-    
++    let bindings = context.sharedContext.applicationBindings
++    var appIcons = bindings.getAvailableAlternateIcons()
++    weak var appearancePage: ThemeSettingsControllerImpl?
++    let iconSelection = AppIconSelection.application(
++        defaultName: appIcons.first(where: { $0.isDefault })?.name,
++        read: bindings.getAlternateIconName,
++        request: bindings.requestSetAlternateIconName
++    )
++
+     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+     if premiumConfiguration.isPremiumDisabled || context.account.testingEnvironment {
+         appIcons = appIcons.filter { !$0.isPremium } 
+     }
+     
+     let availableAppIcons: Signal<[PresentationAppIcon], NoError> = .single(appIcons)
+-    let currentAppIconName = ValuePromise<String?>()
+-    currentAppIconName.set(currentAppIcon?.name ?? "Blue")
+     
+     let cloudThemes = Promise<[TelegramTheme]>()
+     let updatedCloudThemes = context.engine.themes.themes(accountManager: context.sharedContext.accountManager)
+@@ -663,8 +662,10 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+             return current.withUpdatedShowNextMediaOnTap(value)
+         }).start()
+     }, selectAppIcon: { icon in
++        guard let page = appearancePage else { return }
+         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+-        |> deliverOnMainQueue).start(next: { peer in
++        |> deliverOnMainQueue).start(next: { [weak page] peer in
++            guard let page, page.viewIfLoaded?.window != nil, !page.isBeingDismissed else { return }
+             let isPremium = peer?.isPremium ?? false
+             if icon.isPremium && !isPremium {
+                 var replaceImpl: ((ViewController) -> Void)?
+@@ -677,9 +678,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+                 }
+                 pushControllerImpl?(controller)
+             } else {
+-                currentAppIconName.set(icon.name)
+-                context.sharedContext.applicationBindings.requestSetAlternateIconName(icon.isDefault ? nil : icon.name, { _ in
+-                })
++                iconSelection.select(icon.isDefault ? nil : icon.name)
+             }
+         })
+     }, editTheme: { theme in
+@@ -1129,7 +1128,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+         ]),
+         cloudThemes.get(),
+         availableAppIcons,
+-        currentAppIconName.get(),
++        iconSelection.changes,
+         removedThemeIndexesPromise.get(),
+         animatedEmojiStickers,
+         context.account.postbox.peerView(id: context.account.peerId),
+@@ -1194,6 +1193,10 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+     }
+     
+     let controller = ThemeSettingsControllerImpl(context: context, state: signal)
++    appearancePage = controller
++    controller.didAppear = { _ in
++        iconSelection.refresh()
++    }
+     controller.alwaysSynchronous = true
+     pushControllerImpl = { [weak controller] c in
+         (controller?.navigationController as? NavigationController)?.pushViewController(c)
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+index 22e73b77..5fe37bb2 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+@@ -585,6 +585,21 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+     }
+             
++    // The chat owner already reconciles its live input before sending a model change.
++    // Preserve native replacement, decoration and undo semantics for every change that reaches us.
++    private func applyComposerState(_ state: ChatTextInputState, to node: ChatRichTextInputNode, context: AccountContext, interface: ChatPresentationInterfaceState) {
++        let selection = state.selectionRange
++        let range = NSRange(location: selection.lowerBound, length: selection.count)
++        if !node.usesNativeRichTextEngine {
++            let palette = interface.theme.chat.inputPanel
++            let fontSize = chatTextInputBaseFontSize(for: interface.fontSize)
++            let emojis = Set(context.animatedEmojiStickersValue.keys)
++            node.applyRenderingConfig(context: context, baseFontSize: fontSize, textColor: palette.inputTextColor, primaryTextColor: palette.primaryTextColor, accentTextColor: palette.panelControlAccentColor, spoilersRevealed: node.spoilersRevealed, availableEmojis: emojis, emojiViewProvider: self.emojiViewProvider)
++        }
++        // Preserve the model directly, including native structural blocks and native undo handling.
++        node.setInputContent(state.content, selection: ChatInputSelection(nsRange: range, in: state.content))
++    }
++
+     public func updateInputTextState(_ state: ChatTextInputState, keepSendButtonEnabled: Bool, extendedSearchLayout: Bool, accessoryItems: [ChatTextInputAccessoryItem], animated: Bool) {
+         if self.ignoreInputStateUpdates {
+             return
+@@ -638,40 +653,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+             self.ensureInputNodeKind(for: state.content)
+         }
+         
+-        if let richTextInputNode = self.richTextInputNode, let _ = self.presentationInterfaceState, let context = self.context {
++        if let richTextInputNode = self.richTextInputNode, let interface = self.presentationInterfaceState, let context = self.context {
+             self.updatingInputState = true
+ 
+-            var textColor: UIColor = .black
+-            var primaryTextColor: UIColor = .black
+-            var accentTextColor: UIColor = .blue
+-            var baseFontSize: CGFloat = 17.0
+-            if let presentationInterfaceState = self.presentationInterfaceState {
+-                textColor = presentationInterfaceState.theme.chat.inputPanel.inputTextColor
+-                primaryTextColor = presentationInterfaceState.theme.chat.inputPanel.primaryTextColor
+-                accentTextColor = presentationInterfaceState.theme.chat.inputPanel.panelControlAccentColor
+-                baseFontSize = chatTextInputBaseFontSize(for: presentationInterfaceState.fontSize)
+-            }
+-            if richTextInputNode.usesNativeRichTextEngine {
+-                // Pass the model content DIRECTLY (not via `state.inputText`, which flattens structural blocks through
+-                // `NSAttributedString`) — see `inputTextState`. Flat for the legacy node, lossless for native.
+-                let content = state.content
+-                richTextInputNode.setInputContent(
+-                    content,
+-                    selection: ChatInputSelection(nsRange: NSMakeRange(state.selectionRange.lowerBound, state.selectionRange.count), in: content)
+-                )
+-            } else {
+-                richTextInputNode.applyRenderingConfig(context: context, baseFontSize: baseFontSize, textColor: textColor, primaryTextColor: primaryTextColor, accentTextColor: accentTextColor, spoilersRevealed: richTextInputNode.spoilersRevealed, availableEmojis: (self.context?.animatedEmojiStickersValue.keys).flatMap(Set.init) ?? Set(), emojiViewProvider: self.emojiViewProvider)
+-                // The node runs the in-place fix-up (`refreshTextInputAttributes`) inside `setInputContent` now,
+-                // using the config supplied by `applyRenderingConfig` above — so the panel no longer drives it.
+-                // Pass the model content DIRECTLY (not via `state.inputText`, which flattens structural blocks through
+-                // `NSAttributedString`) — see `inputTextState`. Flat for the legacy node, lossless for native.
+-                let content = state.content
+-                richTextInputNode.setInputContent(
+-                    content,
+-                    selection: ChatInputSelection(nsRange: NSMakeRange(state.selectionRange.lowerBound, state.selectionRange.count), in: content)
+-                )
+-            }
+-
++            self.applyComposerState(state, to: richTextInputNode, context: context, interface: interface)
+             self.updatingInputState = false
+             self.keepSendButtonEnabled = keepSendButtonEnabled
+             self.extendedSearchLayout = extendedSearchLayout
+@@ -688,40 +673,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+             self.ensureInputNodeKind(for: state.content)
+         }
+         
+-        if let richTextInputNode = self.richTextInputNode, let _ = self.presentationInterfaceState, let context = self.context {
++        if let richTextInputNode = self.richTextInputNode, let interface = self.presentationInterfaceState, let context = self.context {
+             self.updatingInputState = true
+ 
+-            var textColor: UIColor = .black
+-            var primaryTextColor: UIColor = .black
+-            var accentTextColor: UIColor = .blue
+-            var baseFontSize: CGFloat = 17.0
+-            if let presentationInterfaceState = self.presentationInterfaceState {
+-                textColor = presentationInterfaceState.theme.chat.inputPanel.inputTextColor
+-                primaryTextColor = presentationInterfaceState.theme.chat.inputPanel.primaryTextColor
+-                accentTextColor = presentationInterfaceState.theme.chat.inputPanel.panelControlAccentColor
+-                baseFontSize = chatTextInputBaseFontSize(for: presentationInterfaceState.fontSize)
+-            }
+-            if richTextInputNode.usesNativeRichTextEngine {
+-                // Pass the model content DIRECTLY (not via `state.inputText`, which flattens structural blocks through
+-                // `NSAttributedString`) — see `inputTextState`. Flat for the legacy node, lossless for native.
+-                let content = state.content
+-                richTextInputNode.setInputContent(
+-                    content,
+-                    selection: ChatInputSelection(nsRange: NSMakeRange(state.selectionRange.lowerBound, state.selectionRange.count), in: content)
+-                )
+-            } else {
+-                richTextInputNode.applyRenderingConfig(context: context, baseFontSize: baseFontSize, textColor: textColor, primaryTextColor: primaryTextColor, accentTextColor: accentTextColor, spoilersRevealed: richTextInputNode.spoilersRevealed, availableEmojis: (self.context?.animatedEmojiStickersValue.keys).flatMap(Set.init) ?? Set(), emojiViewProvider: self.emojiViewProvider)
+-                // The node runs the in-place fix-up (`refreshTextInputAttributes`) inside `setInputContent` now,
+-                // using the config supplied by `applyRenderingConfig` above — so the panel no longer drives it.
+-                // Pass the model content DIRECTLY (not via `state.inputText`, which flattens structural blocks through
+-                // `NSAttributedString`) — see `inputTextState`. Flat for the legacy node, lossless for native.
+-                let content = state.content
+-                richTextInputNode.setInputContent(
+-                    content,
+-                    selection: ChatInputSelection(nsRange: NSMakeRange(state.selectionRange.lowerBound, state.selectionRange.count), in: content)
+-                )
+-            }
+-
++            self.applyComposerState(state, to: richTextInputNode, context: context, interface: interface)
+             self.updatingInputState = false
+             self.updateTextNodeText(animated: false)
+             self.updateSpoiler()
+@@ -1375,7 +1330,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         // chat's input mode to `.none` under a focused field (and, with the old field still focused, dismiss the
+         // keyboard). The native node reports its own begin.
+         old.inputDelegate = nil
+-        if wasFirstResponder {
++        if wasFirstResponder && self.allowsInputFocus {
+             new.makeInputFirstResponder()
+         }
+         old.resignInputFirstResponder()
+@@ -1584,9 +1539,11 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         
+         let recognizer = TouchDownGestureRecognizer(target: self, action: #selector(self.textInputBackgroundViewTap(_:)))
+         recognizer.touchDown = { [weak self] in
+-            if let strongSelf = self {
++            if let strongSelf = self, strongSelf.allowsInputFocus {
++                let generation = strongSelf.inputFocusGeneration
+                 if strongSelf.richTextInputNode?.isInputFirstResponder == true {
+-                    Queue.mainQueue().after(0.05) {
++                    Queue.mainQueue().after(0.05) { [weak strongSelf] in
++                        guard let strongSelf, strongSelf.inputFocusGeneration == generation else { return }
+                         strongSelf.ensureFocusedOnTap()
+                     }
+                 } else if strongSelf.richTextInputNode?.usesNativeRichTextEngine == true {
+@@ -1598,7 +1555,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+                     // caret and raise Paste / Select / Select All. Deferring one turn was not enough:
+                     // the multi-tap action arrives in a later event. So this only catches a tap the
+                     // editor did not take.
+-                    Queue.mainQueue().after(0.3) {
++                    Queue.mainQueue().after(0.3) { [weak strongSelf] in
++                        guard let strongSelf, strongSelf.inputFocusGeneration == generation else { return }
+                         if strongSelf.richTextInputNode?.isInputFirstResponder != true {
+                             strongSelf.ensureFocusedOnTap()
+                         }
+@@ -7210,6 +7168,16 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+     }
+     
++    // A reused panel can be attached again before the previous tap fallback fires.
++    private var inputFocusGeneration: UInt64 = 0
++    public var allowsInputFocus = true {
++        didSet {
++            if self.allowsInputFocus != oldValue {
++                self.inputFocusGeneration &+= 1
++            }
++        }
++    }
++
+     public var isFocused: Bool {
+         return self.richTextInputNode?.isInputFirstResponder ?? false
+     }
+@@ -7228,7 +7196,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     }
+     
+     public func ensureFocused() {
+-        if self.sendingTextDisabled {
++        if !self.allowsInputFocus || self.sendingTextDisabled {
+             return
+         }
+         
+@@ -7243,6 +7211,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     
+     private var switching = false
+     public func ensureFocusedOnTap() {
++        guard self.allowsInputFocus, self.isNodeLoaded, self.view.window != nil else {
++            return
++        }
+         if self.richTextInputNode == nil {
+             self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
+         }
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index 6444271d..51902d86 100644
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -235,7 +235,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     private var statusBarHost: ApplicationStatusBarHost?
+     private var dataImportSplash: LegacyDataImportSplash?
+     private var memoryUsageOverlayView: UILabel?
+-    
++    private var memoryPreferenceDisposable: Disposable?
++    private var memoryOverlayEnabled = false
++
++    deinit {
++        self.memoryPreferenceDisposable?.dispose()
++    }
++
++    // Only the installed root owns a visible label. Transitional roots do not subscribe.
++    private func refreshMemoryOverlay() {
++        guard let root = self.mainWindow?.viewController as? TelegramRootController else { return }
++        if self.memoryOverlayEnabled && self.isActiveValue {
++            root.displayMemoryFootprint(getMemoryConsumption())
++        } else {
++            root.hideMemoryFootprint()
++        }
++    }
++
+     private let crashReportPromptDisposable = MetaDisposable()
+     private var buildConfig: BuildConfig?
+     let episodeId = arc4random()
+@@ -243,7 +259,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     private let isInForegroundPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+     private var isInForegroundValue = false
+     private let isActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+-    private var isActiveValue = false
++    private var isActiveValue = false {
++        didSet {
++            if self.memoryOverlayEnabled && self.isActiveValue != oldValue {
++                self.refreshMemoryOverlay()
++            }
++        }
++    }
+     private let chatReadHold = ApplicationChatReadHold()
+     let hasActiveAudioSession = Promise<Bool>(false)
+     
+@@ -1499,8 +1521,20 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+                 contextValue.context.account.shouldKeepBackgroundDownloadConnections.set(.single(false))
+             }
+             self.crashReportPromptDisposable.set(nil)
++            self.memoryPreferenceDisposable?.dispose()
++            self.memoryPreferenceDisposable = nil
++            if self.memoryOverlayEnabled {
++                self.memoryOverlayEnabled = false
++                self.refreshMemoryOverlay()
++            }
+             self.contextValue = context
+             if let context = context {
++                JerkgramPreferenceMigration.activate(accountId: context.context.account.peerId.toInt64())
++                let memory = JerkgramMemoryPreference.forContext(context.context)
++                memory.refresh()
++                context.context.jerkgramGlass.refresh()
++                (context.context as? JerkgramSendStyleProviding)?.jerkgramSendStyle.refresh()
++                JerkgramMessageSecondsPreference.forContext(context.context).refresh()
+                 setupLegacyComponents(context: context.context)
+                 let isReady = context.isReady.get()
+                 contextReadyDisposable.set((isReady
+@@ -1515,6 +1549,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+ 
+                     self.mainWindow.debugAction = nil
+                     self.mainWindow.viewController = context.rootController
++                    // Subscribe only after installing this account's root. The first
++                    // emission includes any change made while it was getting ready.
++                    self.memoryPreferenceDisposable = memory.changes.startStrict(next: { [weak self] enabled in
++                        guard let self, self.memoryOverlayEnabled != enabled else { return }
++                        self.memoryOverlayEnabled = enabled
++                        self.refreshMemoryOverlay()
++                    })
+                     
+                     #if DEBUG
+                     if firstTime {
+@@ -1785,6 +1826,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         var previousReportedMemoryConsumption = 0
+         let _ = Foundation.Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true, block: { _ in
+             let value = getMemoryConsumption()
++            if self.memoryOverlayEnabled && self.isActiveValue {
++                (self.mainWindow?.viewController as? TelegramRootController)?.displayMemoryFootprint(value)
++            }
+             if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
+                 previousReportedMemoryConsumption = value
+                 Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
+@@ -2161,6 +2205,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+ 
+     func handleDidEnterBackground() {
++        self.currentCheckForUpdatesDisposable.set(nil)
+         let _ = (self.sharedContextPromise.get()
+         |> take(1)
+         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+@@ -3494,72 +3539,71 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         completionHandler()
+     }
+     
+-    private var lastCheckForUpdatesTimestamp: Double?
++    private var lastCheckForUpdatesTimestamp: TimeInterval?
+     private let currentCheckForUpdatesDisposable = MetaDisposable()
+-    
++
+     private func maybeCheckForUpdates() {
+-        #if targetEnvironment(simulator)
+-        #else
+-        guard let buildConfig = self.buildConfig else {
+-            return
+-        }
+-        let timestamp = CFAbsoluteTimeGetCurrent()
+-        if self.lastCheckForUpdatesTimestamp == nil || self.lastCheckForUpdatesTimestamp! < timestamp - 10.0 * 60.0 {
+-            self.lastCheckForUpdatesTimestamp = timestamp
+-            
+-            let _ = (self.sharedContextPromise.get()
+-            |> take(1)
+-            |> mapToSignal { sharedContext in
+-                return sharedContext.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.updateSettings])
+-                |> map { sharedData in
+-                    return (sharedContext, sharedData.entries[ApplicationSpecificSharedDataKeys.updateSettings]?.get(UpdateSettings.self)?.url)
+-                }
++        #if !targetEnvironment(simulator)
++        guard self.isInForegroundValue, let buildConfig = self.buildConfig,
++              let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
++              let current = Int(version) else { return }
++        let now = ProcessInfo.processInfo.systemUptime
++        if let last = self.lastCheckForUpdatesTimestamp, now - last < 600.0 { return }
++
++        // Own both the pending settings read and the transport. A second
++        // foreground before the first read completes replaces that read.
++        let check = self.sharedContextPromise.get()
++        |> take(1)
++        |> deliverOnMainQueue
++        |> mapToSignal { [weak self] shared -> Signal<(SharedApplicationContext, URL), NoError> in
++            guard let self, self.isInForegroundValue,
++                  buildConfig.isInternalBuild || shared.sharedContext.immediateExperimentalUISettings.enableUpdates else {
++                return .complete()
+             }
+-            |> deliverOnMainQueue).start(next: { sharedContext, urlString in
+-                guard buildConfig.isInternalBuild || sharedContext.sharedContext.immediateExperimentalUISettings.enableUpdates else {
+-                    return
+-                }
+-                guard let url = urlString.flatMap({ URL(string: $0) }) else {
+-                    return
++            return shared.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.updateSettings])
++            |> take(1)
++            |> deliverOnMainQueue
++            |> mapToSignal { [weak self] settings -> Signal<(SharedApplicationContext, URL), NoError> in
++                guard let self, self.isInForegroundValue,
++                      let raw = settings.entries[ApplicationSpecificSharedDataKeys.updateSettings]?.get(UpdateSettings.self)?.url,
++                      let url = URL(string: raw), JerkgramUpdateMetadata.allows(url) else {
++                    return .complete()
+                 }
+-                self.currentCheckForUpdatesDisposable.set((downloadHTTPData(url: url)
+-                |> deliverOnMainQueue).start(next: { data in
+-                    guard let json = try? JSONSerialization.jsonObject(with: data, options: []) else {
+-                        return
+-                    }
+-                    guard let dict = json as? [String: Any] else {
+-                        return
+-                    }
+-                    guard let versionString = dict["version"] as? String, let version = Int(versionString) else {
+-                        return
+-                    }
+-                    guard let releaseNotesUrl = dict["url"] as? String else {
+-                        return
+-                    }
+-                    guard let currentVersionString = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, let currentVersion = Int(currentVersionString) else {
+-                        return
+-                    }
+-                    if currentVersion < version {
+-                        let presentationData = sharedContext.sharedContext.currentPresentationData.with { $0 }
+-                        let alertController = textAlertController(
+-                            sharedContext: sharedContext.sharedContext,
+-                            title: "A new build is available",
+-                            text: "",
+-                            actions: [
+-                                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+-                                TextAlertAction(type: .defaultAction, title: "Show", action: {
+-                                    sharedContext.sharedContext.applicationBindings.openUrl(releaseNotesUrl)
+-                                })
+-                            ]
+-                        )
+-                        sharedContext.sharedContext.mainWindow?.present(alertController, on: .root, blockInteraction: false, completion: {})
+-                    }
+-                }))
+-            })
+-        }
++                self.lastCheckForUpdatesTimestamp = ProcessInfo.processInfo.systemUptime
++                return Signal { subscriber in
++                    let request = JerkgramUpdateMetadataDownload(url: url) { data in
++                        if let data, let notes = JerkgramUpdateMetadata.releaseNotes(data: data, current: current) {
++                            subscriber.putNext((shared, notes))
++                        }
++                        subscriber.putCompletion()
++                    }
++                    request.start()
++                    return ActionDisposable { request.cancel() }
++                }
++            }
++        }
++        self.currentCheckForUpdatesDisposable.set((check
++        |> deliverOnMainQueue).start(next: { [weak self] shared, notes in
++            guard let self, self.isInForegroundValue,
++                  buildConfig.isInternalBuild || shared.sharedContext.immediateExperimentalUISettings.enableUpdates else { return }
++            let data = shared.sharedContext.currentPresentationData.with { $0 }
++            let russian = data.strings.baseLanguageCode.prefix { $0 != "-" && $0 != "_" }.lowercased() == "ru"
++            let alert = textAlertController(
++                sharedContext: shared.sharedContext,
++                title: russian ? "Доступна новая сборка" : "A new build is available",
++                text: "",
++                actions: [
++                    TextAlertAction(type: .genericAction, title: data.strings.Common_Cancel, action: {}),
++                    TextAlertAction(type: .defaultAction, title: russian ? "Показать" : "Show", action: {
++                        shared.sharedContext.applicationBindings.openUrl(notes.absoluteString)
++                    })
++                ]
++            )
++            shared.sharedContext.mainWindow?.present(alert, on: .root, blockInteraction: false, completion: {})
++        }))
+         #endif
+     }
+-    
++
+     override var next: UIResponder? {
+         if let context = self.contextValue, let controller = context.context.keyShortcutsController {
+             return controller
+@@ -3721,32 +3765,6 @@ private func storyIdFromNotification(peerId: PeerId, notification: UNNotificatio
+     return nil
+ }
+ 
+-private enum DownloadFileError {
+-    case network
+-}
+-
+-private func downloadHTTPData(url: URL) -> Signal<Data, DownloadFileError> {
+-    return Signal { subscriber in
+-        let completed = Atomic<Bool>(value: false)
+-        let downloadTask = URLSession.shared.downloadTask(with: url, completionHandler: { location, _, error in
+-            let _ = completed.swap(true)
+-            if let location = location, let data = try? Data(contentsOf: location) {
+-                subscriber.putNext(data)
+-                subscriber.putCompletion()
+-            } else {
+-                subscriber.putError(.network)
+-            }
+-        })
+-        downloadTask.resume()
+-        
+-        return ActionDisposable {
+-            if !completed.with({ $0 }) {
+-                downloadTask.cancel()
+-            }
+-        }
+-    }
+-}
+-
+ private func getMemoryConsumption() -> Int {
+     guard let memory_offset = MemoryLayout.offset(of: \task_vm_info_data_t.min_address) else {
+         return 0
+diff --git a/submodules/TelegramUI/Sources/OpenUrl.swift b/submodules/TelegramUI/Sources/OpenUrl.swift
+index b98b8902..9b79a6ed 100644
+--- a/submodules/TelegramUI/Sources/OpenUrl.swift
++++ b/submodules/TelegramUI/Sources/OpenUrl.swift
+@@ -505,6 +505,10 @@ private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURL
+                         handleResolvedUrl(.share(url: nil, text: shareText, to: sharePhoneNumber))
+                         return
+                     }
++                case "openmessage":
++                    if let path = JerkgramContactReference.openMessagePath(userId: params["user_id"]) {
++                        convertedUrl = makeTelegramUrl(path)
++                    }
+                 case "msg_url":
+                     if let shareUrl = params["url"] {
+                         var queryItems: [URLQueryItem] = [URLQueryItem(name: "url", value: shareUrl)]
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+index 66e74ffe..38199a5e 100644
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -93,6 +93,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+     private var detailsPlaceholderNode: DetailsChatPlaceholderNode?
+     
+     private var applicationInFocusDisposable: Disposable?
++    private var memoryLabel: UILabel?
++    private var memoryDisplay = JerkgramMemoryDisplay()
+     private var storyUploadEventsDisposable: Disposable?
+     
+     override public var minimizedContainer: MinimizedContainer? {
+@@ -119,6 +121,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+                 let previousTheme = strongSelf.presentationData.theme
+                 strongSelf.presentationData = presentationData
+                 if previousTheme !== presentationData.theme {
++                    strongSelf.updateMemoryColor()
+                     (strongSelf.rootTabController as? TabBarControllerImpl)?.updateTheme(theme: presentationData.theme)
+                     strongSelf.rootTabController?.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
+                 }
+@@ -131,7 +134,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+             |> deliverOn(Queue.mainQueue())).startStrict(next: { value in
+                 context.sharedContext.mainWindow?.setForceBadgeHidden(!value)
+             })
+-            
++
+             self.storyUploadEventsDisposable = (context.engine.messages.allStoriesUploadEvents()
+             |> deliverOnMainQueue).startStrict(next: { [weak self] event in
+                 guard let self else {
+@@ -201,6 +204,41 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         }
+     
+         super.containerLayoutUpdated(layout, transition: transition)
++        if let label = self.memoryLabel {
++            label.frame = self.memoryLabelFrame(layout)
++            self.view.bringSubviewToFront(label)
++        }
++    }
++
++    private func memoryLabelFrame(_ layout: ContainerViewLayout) -> CGRect {
++        let top = max(layout.statusBarHeight ?? 0, layout.safeInsets.top)
++        return CGRect(x: max(6, layout.safeInsets.left + 6), y: top >= 40 ? top - 13 : top + 1, width: 76, height: 11)
++    }
++
++    func hideMemoryFootprint() {
++        self.memoryLabel?.removeFromSuperview()
++        self.memoryLabel = nil
++        self.memoryDisplay = JerkgramMemoryDisplay()
++    }
++
++    private func updateMemoryColor() {
++        self.memoryLabel?.textColor = self.presentationData.theme.overallDarkAppearance
++            ? UIColor.white.withAlphaComponent(0.78) : UIColor.black.withAlphaComponent(0.68)
++    }
++
++    // Consume the app's existing sample before its logging threshold. No second timer or queued callbacks.
++    func displayMemoryFootprint(_ bytes: Int) {
++        guard let layout = self.validLayout else { return }
++        guard let text = self.memoryDisplay.update(bytes: bytes, time: CACurrentMediaTime()) else { return }
++        if self.memoryLabel == nil {
++            let label = UILabel(frame: self.memoryLabelFrame(layout))
++            label.isUserInteractionEnabled = false
++            label.font = .monospacedDigitSystemFont(ofSize: 8.5, weight: .semibold)
++            self.memoryLabel = label
++            self.updateMemoryColor()
++            self.view.addSubview(label)
++        }
++        self.memoryLabel?.text = text
+     }
+     
+     public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
+diff --git a/submodules/TelegramUI/Sources/TextLinkHandling.swift b/submodules/TelegramUI/Sources/TextLinkHandling.swift
+index 8a3f1c92..819614bc 100644
+--- a/submodules/TelegramUI/Sources/TextLinkHandling.swift
++++ b/submodules/TelegramUI/Sources/TextLinkHandling.swift
+@@ -74,13 +74,16 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
+         present: presentImpl, dismissInput: {}, contentContext: nil, progress: nil, completion: nil)
+     }
+     
+-    let openLinkImpl: (String) -> Void = { [weak controller] url in
++    let openLinkImpl: (String, Bool) -> Void = { [weak controller] url, isNumericMention in
+         navigateDisposable.set((context.sharedContext.resolveUrl(context: context, peerId: peerId, url: url, skipUrlAuth: true) |> deliverOnMainQueue).start(next: { result in
+             if let controller = controller {
+                 switch result {
+                     case let .externalUrl(url):
+                         context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: false, presentationData: presentationData, navigationController: controller.navigationController as? NavigationController, dismissInput: {
+                         })
++                    case .inaccessiblePeer where isNumericMention:
++                        // Same unavailable-contact feedback as an unresolved username.
++                        openResolvedPeerImpl(nil, .default)
+                     case let .peer(peer, navigation):
+                         openResolvedPeerImpl(peer.flatMap(EnginePeer.init), navigation)
+                     case let .botStart(peer, payload):
+@@ -131,6 +134,10 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
+     }
+     
+     let openPeerMentionImpl: (String) -> Void = { mention in
++        if let url = JerkgramContactReference.mentionURL(mention) {
++            openLinkImpl(url, true)
++            return
++        }
+         navigateDisposable.set((context.engine.peers.resolvePeerByName(name: mention, referrer: nil, ageLimit: 10)
+         |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
+             guard case let .result(result) = result else {
+@@ -168,10 +175,10 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
+                             if let loginPartUrl {
+                                 noteLoginPartConfirmed(loginPartUrl)
+                             }
+-                            openLinkImpl(url)
++                            openLinkImpl(url, false)
+                         })]), in: .window(.root))
+                     } else {
+-                        openLinkImpl(url)
++                        openLinkImpl(url, false)
+                     }
+                 case let .mention(mention):
+                     openPeerMentionImpl(mention)
+@@ -223,7 +230,7 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
+                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Browser"), color: theme.contextMenu.primaryColor)
+                     }, action: { _, f in
+                         f(.default)
+-                        openLinkImpl(url)
++                        openLinkImpl(url, false)
+                     })))
+                     items.append(.action(ContextMenuActionItem(text: presentationData.strings.ShareMenu_CopyShareLink, icon: { theme in
+                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor)
