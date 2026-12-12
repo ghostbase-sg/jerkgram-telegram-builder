@@ -1,7 +1,7 @@
 import Foundation
 
-/// A one-shot observation of a decorated legacy editor during synchronous model publication.
-/// The panel owns its lifetime. A programmatic or delayed update always takes the ordinary setter.
+/// Experimental comparator retained only for regression and cost controls.
+/// Application edits no longer construct or consume this observation.
 struct ComposerInputEcho<Value: Equatable> {
     struct Rendering: Equatable {
         let theme: ObjectIdentifier

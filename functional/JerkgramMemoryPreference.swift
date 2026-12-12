@@ -19,15 +19,12 @@ public final class JerkgramMemoryPreference {
 
     func setEnabled(_ value: Bool) {
         precondition(Thread.isMainThread)
-        guard (self.defaults.object(forKey: Self.key) as? Bool ?? false) != value else {
-            return
+        let current = self.defaults.object(forKey: Self.key) as? Bool ?? false
+        if current != value {
+            self.defaults.set(value, forKey: Self.key)
         }
-        self.defaults.set(value, forKey: Self.key)
-        self.enabled.set(value)
-    }
-
-    static func title(language: String) -> String {
-        let base = language.lowercased().prefix { $0 != "-" && $0 != "_" }
-        return base == "ru" ? "Память приложения под часами" : "App memory under clock"
+        // A prior restore can already have written the requested value. Reconcile
+        // the live stream even then. ValuePromise suppresses equal emissions.
+        self.enabled.set(self.defaults.object(forKey: Self.key) as? Bool ?? false)
     }
 }
