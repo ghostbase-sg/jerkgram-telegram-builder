@@ -1,0 +1,16 @@
+{
+  "source_run": "49024389696",
+  "source_attempt": "1",
+  "source_sha": "c2b190b0f64ad088b085c763397c329200a84703",
+  "checkout_sha": "c2b190b0f64ad088b085c763397c329200a84703",
+  "source_branch": "codex/winter-207",
+  "repository": "ghostbase-sg/jerkgram-telegram-builder",
+  "producer_job": "compile",
+  "source_workflow": ".github/workflows/build-official.yml",
+  "toolchain_namespace": "settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882",
+  "index_sha256": "85ab3c806a993ced6c216f2218c233cfd540b40c1a3b29a8af125a542a7a3db2",
+  "installer_sha256": "9b99bae990fb0799ca35c19893a7d1aa8d9c43eec393f1a2ea7848d88187f525",
+  "artifact_id": 16640726685,
+  "artifact_name": "settings2-build207-release-baseline-1",
+  "artifact_zip_sha256": "933598ebce3f5402f49b35f1db0b08680d98f996388886370d9d4dc2988e96a4"
+}
