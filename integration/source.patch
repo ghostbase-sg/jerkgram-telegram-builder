@@ -1,3 +1,54 @@
+diff --git a/submodules/SettingsUI/Sources/Jerkgram/AppIconSelection.swift b/submodules/SettingsUI/Sources/Jerkgram/AppIconSelection.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f62e6659802e517bc06be0efd334af788f753b5
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/AppIconSelection.swift
+@@ -0,0 +1,45 @@
++import Foundation
++import SwiftSignalKit
++
++/// One Appearance controller. The OS is the only persistent owner.
++/// The caller performs all native eligibility checks before select.
++final class AppIconSelection {
++    private let defaultName: String?
++    private let read: () -> String?
++    private let request: (String?, @escaping (Bool) -> Void) -> Void
++    private let selected: ValuePromise<String?>
++    private var inFlight = false
++
++    init(defaultName: String?, read: @escaping () -> String?, request: @escaping (String?, @escaping (Bool) -> Void) -> Void) {
++        self.defaultName = defaultName
++        self.read = read
++        self.request = request
++        self.selected = ValuePromise<String?>(read() ?? defaultName, ignoreRepeated: true)
++    }
++
++    var changes: Signal<String?, NoError> {
++        return self.selected.get()
++    }
++
++    func refresh() {
++        precondition(Thread.isMainThread)
++        self.selected.set(self.read() ?? self.defaultName)
++    }
++
++    func select(_ alternate: String?) {
++        precondition(Thread.isMainThread)
++        guard !self.inFlight else { return }
++        let installed = self.read()
++        self.selected.set(installed ?? self.defaultName)
++        guard installed != alternate else { return }
++        self.inFlight = true
++        self.request(alternate) { [weak self] _ in
++            // UIKit may complete off-main. Even on failure read the actual selection.
++            Queue.mainQueue().async { [weak self] in
++                guard let self else { return }
++                self.inFlight = false
++                self.refresh()
++            }
++        }
++    }
++}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..21c8dc50cf2585f4de8d11b0a85958cc8078099f
@@ -167,6 +218,95 @@ index 0000000000000000000000000000000000000000..044e7a622a1b6287a55bc88a94a49793
 +        self.telegramBase = field("CFBundleShortVersionString")
 +    }
 +}
+diff --git a/submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift b/submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift
+index 5cf2a3e7113e7b20a1de092ce24cd0fe8d119971..3f4da33c77d90a13ed25569b0702b7538ad477f1 100644
+--- a/submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift	
++++ b/submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift	
+@@ -168,7 +168,6 @@ private final class LocalizationListSearchContainerNode: SearchDisplayController
+     private let searchDisposable = MetaDisposable()
+     
+     private var presentationData: PresentationData
+-    private var presentationDataDisposable: Disposable?
+     
+     private let presentationDataPromise: Promise<PresentationData>
+     
+@@ -176,8 +175,7 @@ private final class LocalizationListSearchContainerNode: SearchDisplayController
+         return true
+     }
+     
+-    init(context: AccountContext, listState: LocalizationListState, selectLocalization: @escaping (LocalizationInfo) -> Void, applyingCode: Signal<String?, NoError>) {
+-        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++    init(presentationData: PresentationData, listState: LocalizationListState, selectLocalization: @escaping (LocalizationInfo) -> Void, applyingCode: Signal<String?, NoError>) {
+         self.presentationData = presentationData
+         
+         self.presentationDataPromise = Promise(self.presentationData)
+@@ -238,21 +236,6 @@ private final class LocalizationListSearchContainerNode: SearchDisplayController
+             strongSelf.enqueueTransition(transition)
+         }))
+         
+-        self.presentationDataDisposable = (context.sharedContext.presentationData
+-            |> deliverOnMainQueue).start(next: { [weak self] presentationData in
+-                if let strongSelf = self {
+-                    let previousTheme = strongSelf.presentationData.theme
+-                    let previousStrings = strongSelf.presentationData.strings
+-                    
+-                    strongSelf.presentationData = presentationData
+-                    
+-                    if previousTheme !== presentationData.theme || previousStrings !== presentationData.strings {
+-                        strongSelf.updateThemeAndStrings(theme: presentationData.theme, strings: presentationData.strings)
+-                        strongSelf.presentationDataPromise.set(.single(presentationData))
+-                    }
+-                }
+-            })
+-        
+         self.listNode.beganInteractiveDragging = { [weak self] _ in
+             self?.dismissInput?()
+         }
+@@ -260,7 +243,6 @@ private final class LocalizationListSearchContainerNode: SearchDisplayController
+     
+     deinit {
+         self.searchDisposable.dispose()
+-        self.presentationDataDisposable?.dispose()
+     }
+     
+     override func didLoad() {
+@@ -269,8 +251,15 @@ private final class LocalizationListSearchContainerNode: SearchDisplayController
+         self.dimNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.dimTapGesture(_:))))
+     }
+     
+-    func updateThemeAndStrings(theme: PresentationTheme, strings: PresentationStrings) {
+-        self.listNode.backgroundColor = theme.chatList.backgroundColor
++    override func updatePresentationData(_ presentationData: PresentationData) {
++        let previous = self.presentationData
++        self.presentationData = presentationData
++        guard previous.theme !== presentationData.theme || previous.strings !== presentationData.strings else { return }
++        self.listNode.backgroundColor = presentationData.theme.chatList.backgroundColor
++        self.listNode.accessibilityPageScrolledString = { [strings = presentationData.strings] row, count in
++            strings.VoiceOver_ScrollStatus(row, count).string
++        }
++        self.presentationDataPromise.set(.single(presentationData))
+     }
+     
+     override func searchTextUpdated(text: String) {
+@@ -684,6 +673,9 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
+         self.presentationData = presentationData
+     
+         if stringsUpdated {
++            self.listNode.accessibilityPageScrolledString = { [strings = presentationData.strings] row, count in
++                strings.VoiceOver_ScrollStatus(row, count).string
++            }
+             if let snapshotView = self.view.snapshotView(afterScreenUpdates: false) {
+                 self.view.addSubview(snapshotView)
+                 snapshotView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2, removeOnCompletion: false, completion: { [weak snapshotView] _ in
+@@ -881,7 +873,7 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
+             return
+         }
+         
+-        self.searchDisplayController = SearchDisplayController(presentationData: self.presentationData, contentNode: LocalizationListSearchContainerNode(context: self.context, listState: self.currentListState ?? LocalizationListState.defaultSettings, selectLocalization: { [weak self] info in self?.selectLocalization(info) }, applyingCode: self.applyingCode.get()), inline: true, cancel: { [weak self] in
++        self.searchDisplayController = SearchDisplayController(presentationData: self.presentationData, contentNode: LocalizationListSearchContainerNode(presentationData: self.presentationData, listState: self.currentListState ?? LocalizationListState.defaultSettings, selectLocalization: { [weak self] info in self?.selectLocalization(info) }, applyingCode: self.applyingCode.get()), inline: true, cancel: { [weak self] in
+             self?.requestDeactivateSearch()
+         }, fieldStyle: placeholderNode.fieldStyle)
+         
 diff --git a/submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift b/submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..26243fdf8ef64c96acf669edaae99396e52ac5e4
@@ -204,7 +344,7 @@ index 0000000000000000000000000000000000000000..26243fdf8ef64c96acf669edaae99396
 +    }
 +}
 diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..a2783d25756ba28bf368d8f3ad3f4146d7db7345 100644
+index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..52b16d3f7d5218fc9a28e2269afc6a9b45daadc1 100644
 --- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 @@ -36,6 +36,7 @@ private final class ThemeSettingsControllerArguments {
@@ -323,7 +463,38 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..a2783d25756ba28bf368d8f3ad3f4146
      
      return entries
  }
-@@ -633,6 +672,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -559,22 +598,20 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+     
+     let _ = context.engine.themes.wallpapers().start()
+     
+-    let currentAppIcon: PresentationAppIcon?
+-    var appIcons = context.sharedContext.applicationBindings.getAvailableAlternateIcons()
+-    if let alternateIconName = context.sharedContext.applicationBindings.getAlternateIconName() {
+-        currentAppIcon = appIcons.filter { $0.name == alternateIconName }.first
+-    } else {
+-        currentAppIcon = appIcons.filter { $0.isDefault }.first
+-    }
+-    
++    let bindings = context.sharedContext.applicationBindings
++    var appIcons = bindings.getAvailableAlternateIcons()
++    let iconSelection = AppIconSelection(
++        defaultName: appIcons.first(where: { $0.isDefault })?.name,
++        read: bindings.getAlternateIconName,
++        request: bindings.requestSetAlternateIconName
++    )
++
+     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+     if premiumConfiguration.isPremiumDisabled || context.account.testingEnvironment {
+         appIcons = appIcons.filter { !$0.isPremium } 
+     }
+     
+     let availableAppIcons: Signal<[PresentationAppIcon], NoError> = .single(appIcons)
+-    let currentAppIconName = ValuePromise<String?>()
+-    currentAppIconName.set(currentAppIcon?.name ?? "Blue")
+     
+     let cloudThemes = Promise<[TelegramTheme]>()
+     let updatedCloudThemes = context.engine.themes.themes(accountManager: context.sharedContext.accountManager)
+@@ -633,6 +670,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          presentCrossfadeControllerImpl?(true)
      }, openAutoNightTheme: {
          pushControllerImpl?(themeAutoNightSettingsController(context: context))
@@ -332,7 +503,23 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..a2783d25756ba28bf368d8f3ad3f4146
      }, openTextSize: {
          let _ = (context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
          |> take(1)
-@@ -1133,9 +1174,10 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -677,9 +716,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+                 }
+                 pushControllerImpl?(controller)
+             } else {
+-                currentAppIconName.set(icon.name)
+-                context.sharedContext.applicationBindings.requestSetAlternateIconName(icon.isDefault ? nil : icon.name, { _ in
+-                })
++                iconSelection.select(icon.isDefault ? nil : icon.name)
+             }
+         })
+     }, editTheme: { theme in
+@@ -1129,13 +1166,14 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+         ]),
+         cloudThemes.get(),
+         availableAppIcons,
+-        currentAppIconName.get(),
++        iconSelection.changes,
          removedThemeIndexesPromise.get(),
          animatedEmojiStickers,
          context.account.postbox.peerView(id: context.account.peerId),
@@ -345,7 +532,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..a2783d25756ba28bf368d8f3ad3f4146
          let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
          let chatSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.chatSettings]?.get(ChatSettings.self) ?? ChatSettings.defaultSettings
          let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
-@@ -1188,7 +1230,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -1188,12 +1226,15 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          let showsBubbleModeSwitch = showsBubbleFreeModeSetting(isBubbleFreeModeAvailable: isBubbleFreeModeAvailable(appConfiguration: context.currentAppConfiguration.with { $0 }), isInUse: !bubbleMode)
          
          let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.Appearance_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
@@ -354,6 +541,14 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..a2783d25756ba28bf368d8f3ad3f4146
          
          return (controllerState, (listState, arguments))
      }
+     
+     let controller = ThemeSettingsControllerImpl(context: context, state: signal)
++    controller.didAppear = { _ in
++        iconSelection.refresh()
++    }
+     controller.alwaysSynchronous = true
+     pushControllerImpl = { [weak controller] c in
+         (controller?.navigationController as? NavigationController)?.pushViewController(c)
 diff --git a/submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift b/submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..5e6b0d82d3862b70fe023e8f6bdcdb2e84a3634c

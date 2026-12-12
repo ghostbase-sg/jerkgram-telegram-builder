@@ -1,4 +1,4 @@
-import os, json, re, subprocess, sys
+import os, json, re, subprocess, sys, time
 from pathlib import Path
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'campaign02'))
@@ -20,7 +20,9 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
     text,n=re.subn(rf'(?m)^{k}\s*=\s*"[^"\n]*"$',f'{k} = "{v}"',text)
     assert n==1
 (conf/'variables.bzl').write_text(text+'\ntelegram_bazel_path = "."\ntelegram_use_xcode_managed_codesigning = False\n')
-targets=['//submodules/SettingsUI:SettingsUI','//submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode:ChatTextInputPanelNode','//submodules/TelegramUI:TelegramUI']
+allowed=['//submodules/SettingsUI:SettingsUI','//submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode:ChatTextInputPanelNode','//submodules/TelegramUI:TelegramUI']
+targets=manifest['targets']
+assert targets and set(targets) <= set(allowed)
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 flags=['-c','opt','--ios_minimum_os=15.0','--xcode_version=27.1','--cpu=ios_arm64','--ios_multi_cpus=arm64','--platforms=@build_bazel_apple_support//platforms:ios_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--disk_cache='+os.environ['SETTINGS2_RELEASE_CACHE'],'--remote_cache=','--remote_executor=','--jobs=6','--keep_going']
 log=SCRATCH/'execution.zst'
@@ -28,12 +30,16 @@ try:
     with (EVIDENCE/'configured.txt').open('w') as f:
         subprocess.run(start+['cquery',*flags,'--output=label','set('+' '.join(targets)+')'],cwd=SOURCE,stdout=f,check=True)
     cmd=start+['build',*flags,'--execution_log_compact_file='+str(log),'--build_event_json_file='+str(SCRATCH/'events.jsonl'),*targets]
+    begin=time.monotonic()
     result=subprocess.run(cmd,cwd=SOURCE)
+    elapsed=time.monotonic()-begin
     verify()
     rows=[]
     if log.exists():
         rows=read_actions(log)
-    summary=dict(exit=result.returncode,targets=targets,flags=flags,spawns=len(rows),hits=sum(a['cache_hit'] for a in rows),
+    write_json(EVIDENCE/'actions.json', rows)
+    assert rows and all(any(a['target'].lstrip('@')==t and a['mnemonic']=='SwiftCompile' and a['digest'] for a in rows) for t in targets)
+    summary=dict(seconds=elapsed,exit=result.returncode,targets=targets,flags=flags,spawns=len(rows),hits=sum(a['cache_hit'] for a in rows),
                  selected=[a for a in rows if a['target'].lstrip('@') in targets],completed=[])
     for line in (SCRATCH/'events.jsonl').open():
         e=json.loads(line)

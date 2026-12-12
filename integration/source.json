@@ -1,12 +1,14 @@
 {
   "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
-  "head": "02bcc6505e4c3550dc5aff8e1ab49248977cda5c",
-  "patch": "1c86af2476620851f99a882cba11e38dcb0222979b791a365419911865f88e1e",
+  "head": "93c9ac21a8297bf45813836203dd70c87dbb3291",
+  "patch": "1c81b1b796fe68abeacbd46cacd4736f995e60cceb56c26c0cd208b903665fb4",
   "files": {
+    "submodules/SettingsUI/Sources/Jerkgram/AppIconSelection.swift": "2a5e3b857e81bdffd022b46718b7612a6497622c14207ec6ff51aa82bf089782",
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift": "4ba36969134a9fb4ccf09b989875892f6ae67b0d00ae15b2dca670aba1a3c91a",
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift": "eeacc447d6d43c09f69b9e841f48b412483bc4fdd027bb8d6ec6dac93e398ff2",
+    "submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift": "ea0a1cefc0a1ea416204dd71910bf79683a1658af308b116ea307aa74d4d4980",
     "submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift": "d2e0ce2f26375761c141bb1a16ddea01bf3834c452124afe475125e756ff0c9c",
-    "submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift": "f15d287b2e0cd45b2339b46167e6cea8d18b82d1ff48d7905e63b7620cc85728",
+    "submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift": "7da922ce449a1c8d8e431d483a8a8444c44077e093ded687f3d5bcb095984a6b",
     "submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift": "cd690fd6b1b65fb42f27592a5bc2826380ba27cd95da845fd3cb661f90497601",
     "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift": "cf10ab70f2474e7dadde47f2c7a90d7d506f7465b168e0299b59de195db2dd55",
     "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEcho.swift": "a6424415ef3df7ecb1399feb7990163671c04a0629238f675216ebcd7f2e41e0",
@@ -17,5 +19,8 @@
     "submodules/TelegramUI/Sources/OpenUrl.swift": "1df6a1156b536e95c1ffc9326ee2ed6e9ed5a4f4248e16821944ddb1d6c05665",
     "submodules/TelegramUI/Sources/TelegramRootController.swift": "a304744f47eeef76b30f5cae7fb325f0116a03cb16052ce1b01b53c8dced87dd",
     "submodules/TelegramUI/Sources/TextLinkHandling.swift": "b2780b9669c1d81861549898dcc842a883fa73cc0f44a11250519b2cbf534857"
-  }
+  },
+  "targets": [
+    "//submodules/SettingsUI:SettingsUI"
+  ]
 }
