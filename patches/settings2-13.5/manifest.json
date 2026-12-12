@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "41f45f048334bdf467fca91c8d89ede6af5809da02325114ae05d43aac299028",
+  "patch_sha256": "ffc12b5e6b6631ad61e59250cd288976fa75314a2fd20388cb901b232ac45aff",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -1941,7 +1941,7 @@
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift": {
       "before_sha256": null,
       "upstream_blob": null,
-      "after_sha256": "5ff15c7d851fd15b4eb08d2b18aeb711d530e3d0deb50aea98fcea109d25beb4"
+      "after_sha256": "00b381b74922d3b9f1074e40e60e8caece8243d84babb9c8cfe2e3d67e4a8f3c"
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift": {
       "before_sha256": "c25bb08dac5a0d68d96ee158efe2d037d3ae9005ffcbead06d291c134cd1a2ef",

@@ -75086,7 +75086,7 @@ index 0000000000000000000000000000000000000000..7def884fde18444efcd2a39f6d33abff
 +}
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..eab652306b72b6e6ccdaad6b6e0992f2ed9945cb
+index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe7898e9448f1
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift
 @@ -0,0 +1,535 @@
@@ -75155,7 +75155,7 @@ index 0000000000000000000000000000000000000000..eab652306b72b6e6ccdaad6b6e0992f2
 +    private var polygon: UIBezierPath?
 +    private var safeAlpha: CGFloat = 0
 +    private var available = false
-+    private var focused = false
++    private var profileFocused = false
 +    private var active = false
 +    private var primary = false
 +    private var saving = true
@@ -75283,11 +75283,11 @@ index 0000000000000000000000000000000000000000..eab652306b72b6e6ccdaad6b6e0992f2
 +    }
 +
 +    public func setFocused(_ value: Bool) {
-+        if value && !focused {
++        if value && !profileFocused {
 +            pressure = false
 +            place()
 +        }
-+        focused = value
++        profileFocused = value
 +        reconcile()
 +    }
 +
@@ -75311,7 +75311,7 @@ index 0000000000000000000000000000000000000000..eab652306b72b6e6ccdaad6b6e0992f2
 +        guard changed else { return }
 +        tracking?.invalidate()
 +        tracking = nil
-+        guard animated, art != nil, window != nil, focused, active, primary, full > round else {
++        guard animated, art != nil, window != nil, profileFocused, active, primary, full > round else {
 +            progress = expanded ? 1 : 0
 +            transitionActive = expanded
 +            return
@@ -75352,7 +75352,7 @@ index 0000000000000000000000000000000000000000..eab652306b72b6e6ccdaad6b6e0992f2
 +            path.close()
 +            polygon = path
 +        } else { polygon = nil }
-+        accessibilityFrameInContainerSpace = hit.offsetBy(dx: origin.x, dy: origin.y)
++        accessibilityFrame = UIAccessibility.convertToScreenCoordinates(hit, in: self)
 +        guard let window else { safeAlpha = 0; return }
 +        let motion = art.motion.applying(CGAffineTransform(scaleX: side / 512, y: side / 512))
 +        let visible = convert(motion, to: window)
@@ -75372,7 +75372,7 @@ index 0000000000000000000000000000000000000000..eab652306b72b6e6ccdaad6b6e0992f2
 +    }
 +
 +    private var permitted: Bool {
-+        return choice != nil && !gallery && !story && !suspended && !scenePaused && focused && primary && active && !pressure && available && safeAlpha > 0 && visibility > 0.01
++        return choice != nil && !gallery && !story && !suspended && !scenePaused && profileFocused && primary && active && !pressure && available && safeAlpha > 0 && visibility > 0.01
 +            && window?.windowScene?.activationState == .foregroundActive && ProcessInfo.processInfo.thermalState != .critical
 +    }
 +    private var motion: Bool {
