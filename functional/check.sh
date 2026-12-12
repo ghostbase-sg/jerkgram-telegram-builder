@@ -11,7 +11,8 @@ find Images.xcassets -type f -exec shasum -a 256 {} +
 xcrun actool --compile "$out/art" --platform iphoneos --minimum-deployment-target 15.0 --target-device iphone --target-device ipad Images.xcassets
 test -s "$out/art/Assets.car"
 xcrun assetutil --info "$out/art/Assets.car" > "$out/contents.json"
-grep -q 'Jerkgram/Settings/AboutPlane' "$out/contents.json"
+jq -r '.[].Name // empty' "$out/contents.json"
+jq -e 'any(.[]; .Name == "Jerkgram/Settings/AboutPlane")' "$out/contents.json"
 echo 'PASS actool and namespaced AboutPlane in compiled asset catalog'
 xcrun swiftc JerkgramContactReference.swift ContactReferenceTests.swift -o "$out/links"
 "$out/links"
