@@ -161,7 +161,7 @@ index 7528a6a0..db171097 100644
          let _ = controller?.dismiss()
      }
 diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-index 2879e01f..27f275e7 100644
+index 2879e01f..63c2dff1 100644
 --- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 @@ -36,6 +36,7 @@ private final class ThemeSettingsControllerArguments {
@@ -196,26 +196,27 @@ index 2879e01f..27f275e7 100644
  }
  
  public enum ThemeSettingsEntryTag: ItemListItemTag {
-@@ -144,6 +148,9 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -144,6 +148,10 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
      case sendWithCmdEnter(PresentationTheme, String, Bool)
      case showNextMediaOnTap(PresentationTheme, String, Bool)
      case showNextMediaOnTapInfo(PresentationTheme, String)
 +    case memoryFootprint(PresentationTheme, String, Bool)
++    case profileGlass(PresentationTheme, String, Bool)
 +    case projectHeader
 +    case projectAbout(PresentationTheme, String)
      
      var section: ItemListSectionId {
          switch self {
-@@ -159,6 +166,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -159,6 +167,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                  return ThemeSettingsControllerSection.message.rawValue
              case .otherHeader, .sendWithCmdEnter, .showNextMediaOnTap, .showNextMediaOnTapInfo:
                  return ThemeSettingsControllerSection.other.rawValue
-+            case .projectHeader, .memoryFootprint, .projectAbout:
++            case .projectHeader, .memoryFootprint, .profileGlass, .projectAbout:
 +                return ThemeSettingsControllerSection.jerkgram.rawValue
          }
      }
      
-@@ -202,6 +211,12 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -202,6 +212,14 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
              return 17
          case .showNextMediaOnTapInfo:
              return 18
@@ -225,10 +226,12 @@ index 2879e01f..27f275e7 100644
 +            return 20
 +        case .projectAbout:
 +            return 21
++        case .profileGlass:
++            return 22
          }
      }
      
-@@ -315,6 +330,17 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -315,6 +333,22 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                  } else {
                      return false
                  }
@@ -243,10 +246,15 @@ index 2879e01f..27f275e7 100644
 +                    return false
 +                }
 +                return theme === otherTheme && title == otherTitle && enabled == otherEnabled
++            case let .profileGlass(theme, title, enabled):
++                guard case let .profileGlass(otherTheme, otherTitle, otherEnabled) = rhs else {
++                    return false
++                }
++                return theme === otherTheme && title == otherTitle && enabled == otherEnabled
              case let .showNextMediaOnTapInfo(lhsTheme, lhsText):
                  if case let .showNextMediaOnTapInfo(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
                      return true
-@@ -409,6 +435,14 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -409,6 +443,18 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                  return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
                      arguments.toggleShowNextMediaOnTap(value)
                  }, tag: ThemeSettingsEntryTag.tapForNextMedia)
@@ -258,18 +266,23 @@ index 2879e01f..27f275e7 100644
 +                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
 +                    JerkgramMemoryPreference.shared.setEnabled(value)
 +                })
++            case let .profileGlass(_, title, enabled):
++                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in
++                    arguments.context.jerkgramGlass.setEnabled(value)
++                })
              case let .showNextMediaOnTapInfo(_, text):
                  return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
          }
-@@ -416,6 +450,7 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -416,6 +462,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
  }
  
  private func themeSettingsControllerEntries(
 +    showMemory: Bool,
++    profileGlass: Bool,
      presentationData: PresentationData,
      presentationThemeSettings: PresentationThemeSettings,
      chatSettings: ChatSettings,
-@@ -518,6 +553,10 @@ private func themeSettingsControllerEntries(
+@@ -518,6 +566,11 @@ private func themeSettingsControllerEntries(
      }
      entries.append(.showNextMediaOnTap(presentationData.theme, strings.Appearance_ShowNextMediaOnTap, mediaSettings.showNextMediaOnTap))
      entries.append(.showNextMediaOnTapInfo(presentationData.theme, strings.Appearance_ShowNextMediaOnTapInfo))
@@ -277,10 +290,11 @@ index 2879e01f..27f275e7 100644
 +    entries.append(.projectHeader)
 +    entries.append(.memoryFootprint(presentationData.theme, projectStrings.memory, showMemory))
 +    entries.append(.projectAbout(presentationData.theme, projectStrings.about))
++    entries.append(.profileGlass(presentationData.theme, projectStrings.glass, profileGlass))
      
      return entries
  }
-@@ -559,22 +598,20 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -559,22 +612,20 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
      
      let _ = context.engine.themes.wallpapers().start()
      
@@ -311,7 +325,7 @@ index 2879e01f..27f275e7 100644
      
      let cloudThemes = Promise<[TelegramTheme]>()
      let updatedCloudThemes = context.engine.themes.themes(accountManager: context.sharedContext.accountManager)
-@@ -633,6 +670,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -633,6 +684,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          presentCrossfadeControllerImpl?(true)
      }, openAutoNightTheme: {
          pushControllerImpl?(themeAutoNightSettingsController(context: context))
@@ -320,7 +334,7 @@ index 2879e01f..27f275e7 100644
      }, openTextSize: {
          let _ = (context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
          |> take(1)
-@@ -677,9 +716,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -677,9 +730,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
                  }
                  pushControllerImpl?(controller)
              } else {
@@ -331,7 +345,7 @@ index 2879e01f..27f275e7 100644
              }
          })
      }, editTheme: { theme in
-@@ -1129,13 +1166,14 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -1129,13 +1180,15 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          ]),
          cloudThemes.get(),
          availableAppIcons,
@@ -342,19 +356,20 @@ index 2879e01f..27f275e7 100644
          context.account.postbox.peerView(id: context.account.peerId),
 -        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
 +        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)),
-+        JerkgramMemoryPreference.shared.changes
++        JerkgramMemoryPreference.shared.changes,
++        context.jerkgramGlass.changes
      )
 -    |> map { presentationData, sharedData, cloudThemes, availableAppIcons, currentAppIconName, removedThemeIndexes, animatedEmojiStickers, peerView, accountPeer -> (ItemListControllerState, (ItemListNodeState, Any)) in
-+    |> map { presentationData, sharedData, cloudThemes, availableAppIcons, currentAppIconName, removedThemeIndexes, animatedEmojiStickers, peerView, accountPeer, showMemory -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, sharedData, cloudThemes, availableAppIcons, currentAppIconName, removedThemeIndexes, animatedEmojiStickers, peerView, accountPeer, showMemory, profileGlass -> (ItemListControllerState, (ItemListNodeState, Any)) in
          let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
          let chatSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.chatSettings]?.get(ChatSettings.self) ?? ChatSettings.defaultSettings
          let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
-@@ -1188,12 +1226,16 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -1188,12 +1241,17 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          let showsBubbleModeSwitch = showsBubbleFreeModeSetting(isBubbleFreeModeAvailable: isBubbleFreeModeAvailable(appConfiguration: context.currentAppConfiguration.with { $0 }), isInUse: !bubbleMode)
          
          let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.Appearance_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
 -        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: themeSettingsControllerEntries(presentationData: presentationData, presentationThemeSettings: settings, chatSettings: chatSettings, mediaSettings: mediaSettings, themeReference: themeReference, availableThemes: availableThemes, availableAppIcons: availableAppIcons, currentAppIconName: currentAppIconName, isPremium: isPremium, chatThemes: chatThemes, animatedEmojiStickers: animatedEmojiStickers, accountPeer: accountPeer, nameColors: context.peerNameColors, showsBubbleModeSwitch: showsBubbleModeSwitch), style: .blocks, ensureVisibleItemTag: focusOnItemTag, animateChanges: bubbleModeChanged)
-+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: themeSettingsControllerEntries(showMemory: showMemory, presentationData: presentationData, presentationThemeSettings: settings, chatSettings: chatSettings, mediaSettings: mediaSettings, themeReference: themeReference, availableThemes: availableThemes, availableAppIcons: availableAppIcons, currentAppIconName: currentAppIconName, isPremium: isPremium, chatThemes: chatThemes, animatedEmojiStickers: animatedEmojiStickers, accountPeer: accountPeer, nameColors: context.peerNameColors, showsBubbleModeSwitch: showsBubbleModeSwitch), style: .blocks, ensureVisibleItemTag: focusOnItemTag, animateChanges: bubbleModeChanged)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: themeSettingsControllerEntries(showMemory: showMemory, profileGlass: profileGlass, presentationData: presentationData, presentationThemeSettings: settings, chatSettings: chatSettings, mediaSettings: mediaSettings, themeReference: themeReference, availableThemes: availableThemes, availableAppIcons: availableAppIcons, currentAppIconName: currentAppIconName, isPremium: isPremium, chatThemes: chatThemes, animatedEmojiStickers: animatedEmojiStickers, accountPeer: accountPeer, nameColors: context.peerNameColors, showsBubbleModeSwitch: showsBubbleModeSwitch), style: .blocks, ensureVisibleItemTag: focusOnItemTag, animateChanges: bubbleModeChanged)
          
          return (controllerState, (listState, arguments))
      }
@@ -363,12 +378,13 @@ index 2879e01f..27f275e7 100644
 +    controller.didAppear = { _ in
 +        iconSelection.refresh()
 +        JerkgramMemoryPreference.shared.refresh()
++        context.jerkgramGlass.refresh()
 +    }
      controller.alwaysSynchronous = true
      pushControllerImpl = { [weak controller] c in
          (controller?.navigationController as? NavigationController)?.pushViewController(c)
 diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
-index 22e73b77..ef0cb18d 100644
+index 22e73b77..5fe37bb2 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 @@ -585,6 +585,21 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
@@ -479,6 +495,75 @@ index 22e73b77..ef0cb18d 100644
              self.updatingInputState = false
              self.updateTextNodeText(animated: false)
              self.updateSpoiler()
+@@ -1375,7 +1330,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         // chat's input mode to `.none` under a focused field (and, with the old field still focused, dismiss the
+         // keyboard). The native node reports its own begin.
+         old.inputDelegate = nil
+-        if wasFirstResponder {
++        if wasFirstResponder && self.allowsInputFocus {
+             new.makeInputFirstResponder()
+         }
+         old.resignInputFirstResponder()
+@@ -1584,9 +1539,11 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         
+         let recognizer = TouchDownGestureRecognizer(target: self, action: #selector(self.textInputBackgroundViewTap(_:)))
+         recognizer.touchDown = { [weak self] in
+-            if let strongSelf = self {
++            if let strongSelf = self, strongSelf.allowsInputFocus {
++                let generation = strongSelf.inputFocusGeneration
+                 if strongSelf.richTextInputNode?.isInputFirstResponder == true {
+-                    Queue.mainQueue().after(0.05) {
++                    Queue.mainQueue().after(0.05) { [weak strongSelf] in
++                        guard let strongSelf, strongSelf.inputFocusGeneration == generation else { return }
+                         strongSelf.ensureFocusedOnTap()
+                     }
+                 } else if strongSelf.richTextInputNode?.usesNativeRichTextEngine == true {
+@@ -1598,7 +1555,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+                     // caret and raise Paste / Select / Select All. Deferring one turn was not enough:
+                     // the multi-tap action arrives in a later event. So this only catches a tap the
+                     // editor did not take.
+-                    Queue.mainQueue().after(0.3) {
++                    Queue.mainQueue().after(0.3) { [weak strongSelf] in
++                        guard let strongSelf, strongSelf.inputFocusGeneration == generation else { return }
+                         if strongSelf.richTextInputNode?.isInputFirstResponder != true {
+                             strongSelf.ensureFocusedOnTap()
+                         }
+@@ -7210,6 +7168,16 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+     }
+     
++    // A reused panel can be attached again before the previous tap fallback fires.
++    private var inputFocusGeneration: UInt64 = 0
++    public var allowsInputFocus = true {
++        didSet {
++            if self.allowsInputFocus != oldValue {
++                self.inputFocusGeneration &+= 1
++            }
++        }
++    }
++
+     public var isFocused: Bool {
+         return self.richTextInputNode?.isInputFirstResponder ?? false
+     }
+@@ -7228,7 +7196,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     }
+     
+     public func ensureFocused() {
+-        if self.sendingTextDisabled {
++        if !self.allowsInputFocus || self.sendingTextDisabled {
+             return
+         }
+         
+@@ -7243,6 +7211,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     
+     private var switching = false
+     public func ensureFocusedOnTap() {
++        guard self.allowsInputFocus, self.isNodeLoaded, self.view.window != nil else {
++            return
++        }
+         if self.richTextInputNode == nil {
+             self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
+         }
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
 index 6444271d..5805df73 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift

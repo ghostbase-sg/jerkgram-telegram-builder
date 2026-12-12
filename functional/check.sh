@@ -31,9 +31,12 @@ git -C ../official diff --name-only | while IFS= read -r source; do
     echo "PARSED $source"
 done
 
-# Run the two Foundation-only suites exactly as committed, in a disposable host package.
+# Run the Foundation-only suites exactly as committed, in a disposable host package.
 host="$out/host"
 mkdir -p "$host/Sources/SettingsUI" "$host/Tests/Controls"
+mkdir -p "$host/Sources/LegacyMediaPickerUI"
+cp PreparedDocumentExport.swift "$host/Sources/LegacyMediaPickerUI/"
+cp PreparedDocumentExportTests.swift "$host/Tests/Controls/"
 cp JerkgramSettingsStrings.swift "$host/Sources/SettingsUI/"
 cp ComposerInputEcho.swift ComposerInputEchoTests.swift JerkgramSettingsStringsTests.swift "$host/Tests/Controls/"
 cat > "$host/Package.swift" <<'SWIFT'
@@ -41,9 +44,11 @@ cat > "$host/Package.swift" <<'SWIFT'
 import PackageDescription
 let package = Package(name: "HostControls", platforms: [.macOS(.v13)], targets: [
     .target(name: "SettingsUI"),
-    .testTarget(name: "Controls", dependencies: ["SettingsUI"])
+    .target(name: "LegacyMediaPickerUI"),
+    .testTarget(name: "Controls", dependencies: ["SettingsUI", "LegacyMediaPickerUI"])
 ])
 SWIFT
 xcrun swift test --package-path "$host"
-xcrun swiftc -O ComposerInputEcho.swift EchoCost.swift -o "$out/cost"
-"$out/cost"
+xcrun swiftc -emit-library -static -emit-module -module-name Camera -emit-module-path "$out/Camera.swiftmodule" CameraAudioWriterFormat.swift -o "$out/libCamera.a"
+xcrun swiftc -I "$out" -L "$out" -lSwiftSignalKit -lCamera CameraAudioEncoding.swift JerkgramGlassPreference.swift PlaybackAndWriterChecks.swift -o "$out/media"
+"$out/media"

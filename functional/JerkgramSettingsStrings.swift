@@ -15,6 +15,7 @@ struct JerkgramSettingsStrings {
     var version: String { self.russian ? "Версия Jerkgram" : "Jerkgram Version" }
     var build: String { self.russian ? "Сборка" : "Build" }
     var base: String { self.russian ? "База Telegram" : "Telegram Base" }
+    var glass: String { self.russian ? "Эффект фона профиля" : "Profile Background Effect" }
     var memory: String { self.russian ? "Память приложения под часами" : "App memory under clock" }
 
     // Versions and build IDs are opaque strings, never locale-formatted numbers.
