@@ -1,0 +1,18 @@
+{
+  "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "head": "354cf642cf90a04d96f0eb0e035c678feb4d3cd4",
+  "patch": "b050840dca7fb696d8148d5be232e1d2fa32f456dfab003ea036c7ecb989ae65",
+  "files": {
+    "submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift": "6607da27ae476235d1e2d5517793831a7bce05f4f9c3ed9e881080f7b411038b",
+    "submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift": "3ac56f2110d9e5e248a32d6b8e382480d59d3de1f07ff53c04757206bf1ee3b5",
+    "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift": "1d574d11a00728a56fd5a744c16263051c0d15eb9f22e9f570bbe579bf8f77a9",
+    "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ComposerInputEcho.swift": "b755c557570c008ef32a6fd77c7160fc0e14d9ebd157a78dd882e80cf8864735",
+    "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEchoTests.swift": "e7d29dae17b7605d834b1ab92ac98673a87bcfa457becce719905e982dc7b822",
+    "submodules/TelegramUI/Sources/AppDelegate.swift": "9a21265e78f4e8ff38b77fa4249dfc63f2e098c2f5d9f7d773782674ebb4fc58",
+    "submodules/TelegramUI/Sources/JerkgramContactReference.swift": "8443bb68d396af40f66add24518cf01038c98c7bc9a5ae534415bbcb6da890af",
+    "submodules/TelegramUI/Sources/JerkgramMemoryDisplay.swift": "57bf70c60077539db9f3e1a3a2ccf83a77b11a30898e0451abf276b25cee21f6",
+    "submodules/TelegramUI/Sources/OpenUrl.swift": "1df6a1156b536e95c1ffc9326ee2ed6e9ed5a4f4248e16821944ddb1d6c05665",
+    "submodules/TelegramUI/Sources/TelegramRootController.swift": "fc54918f7d0b95c98ed8f7ced8f5c80242ee8b1b17fe4cf413caa20160d51bae",
+    "submodules/TelegramUI/Sources/TextLinkHandling.swift": "6376b2ff54494256c898c99d5ca44065a63ea8126d048de6a779c8a7765987b5"
+  }
+}
