@@ -45380,10 +45380,10 @@ index 0000000000000000000000000000000000000000..6e276d5bf74b6320719f042f056ce602
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift b/submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..0d96d799cf153f369a96bd6c23bcacfe79d33328
+index 0000000000000000000000000000000000000000..9025a4ec0613c3fddfb99be62df0bcb9e7524fdd
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,82 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -45392,10 +45392,14 @@ index 0000000000000000000000000000000000000000..0d96d799cf153f369a96bd6c23bcacfe
 +import ItemListUI
 +import PresentationDataUtils
 +import AccountContext
++import WallpaperBackgroundNode
 +
 +extension JerkgramStrings {
 +    var winter: String { self.languageCode == "ru" ? "Праздничные эффекты" : "Holiday Effects" }
 +    var snowfall: String { self.languageCode == "ru" ? "Снегопад" : "Snowfall" }
++    var winterDiagnostics: String {
++        return self.languageCode == "ru" ? "Диагностика снега · последние события" : "Snow diagnostics · recent events"
++    }
 +    var winterScope: String {
 +        return self.languageCode == "ru"
 +            ? "Для всех аккаунтов на этом устройстве. Сейчас снег виден в обычных чатах."
@@ -45441,9 +45445,9 @@ index 0000000000000000000000000000000000000000..0d96d799cf153f369a96bd6c23bcacfe
 +
 +func winterSettingsController(context: AccountContext) -> ViewController {
 +    let store = WinterPreferences.shared
-+    let signal = combineLatest(context.sharedContext.presentationData, store.changes)
++    let signal = combineLatest(context.sharedContext.presentationData, store.changes, WinterSnowDiagnostics.report)
 +    |> deliverOnMainQueue
-+    |> map { data, settings -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { data, settings, report -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        let strings = data.strings.jerkgram
 +        let presentation = ItemListPresentationData(data)
 +        var entries = [
@@ -45453,6 +45457,7 @@ index 0000000000000000000000000000000000000000..0d96d799cf153f369a96bd6c23bcacfe
 +        for (index, level) in WinterSettings.Intensity.allCases.enumerated() {
 +            entries.append(WinterEntry(stableId: 10 + Int32(index), section: 1, kind: .intensity(level), title: strings.snowLevels[index], selected: level == settings.intensity))
 +        }
++        entries.append(WinterEntry(stableId: 20, section: 2, kind: .note, title: strings.winterDiagnostics + "\n" + report, selected: false))
 +        let state = ItemListControllerState(presentationData: presentation, title: .text(strings.winter), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
 +        let list = ItemListNodeState(presentationData: presentation, entries: entries, style: .blocks, animateChanges: false)
 +        return (state, (list, store))
@@ -78680,7 +78685,41 @@ index 0000000000000000000000000000000000000000..787495bddd901e6a71694ea6e67323f7
 +    "provides-namespace": true
 +  }
 +}
-diff --git a/submodules/TelegramUI/Resources/SGSnowflake.png b/submodules/TelegramUI/Resources/SGSnowflake.png
+diff --git a/submodules/TelegramUI/Resources/SGNY.xcassets/Contents.json b/submodules/TelegramUI/Resources/SGNY.xcassets/Contents.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..f223229d3bb31f7cb8bd5ca05dec684d49f13a18
+--- /dev/null
++++ b/submodules/TelegramUI/Resources/SGNY.xcassets/Contents.json
+@@ -0,0 +1 @@
++{"info":{"author":"xcode","version":1}}
+diff --git a/submodules/TelegramUI/Resources/SGNY.xcassets/SGSnowflake.imageset/Contents.json b/submodules/TelegramUI/Resources/SGNY.xcassets/SGSnowflake.imageset/Contents.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..3a7a8bfeabc9adf976bd4a307505c35ef0f88834
+--- /dev/null
++++ b/submodules/TelegramUI/Resources/SGNY.xcassets/SGSnowflake.imageset/Contents.json
+@@ -0,0 +1,21 @@
++{
++  "images" : [
++    {
++      "idiom" : "universal",
++      "scale" : "1x"
++    },
++    {
++      "idiom" : "universal",
++      "scale" : "2x"
++    },
++    {
++      "filename" : "SGSnowflake.png",
++      "idiom" : "universal",
++      "scale" : "3x"
++    }
++  ],
++  "info" : {
++    "author" : "xcode",
++    "version" : 1
++  }
++}
+diff --git a/submodules/TelegramUI/Resources/SGNY.xcassets/SGSnowflake.imageset/SGSnowflake.png b/submodules/TelegramUI/Resources/SGNY.xcassets/SGSnowflake.imageset/SGSnowflake.png
 new file mode 100644
 index 0000000000000000000000000000000000000000..f781e571612bfa9fdef756e6f9526bc4461cd55b
 GIT binary patch
@@ -80082,7 +80121,7 @@ index ce8fcaf0624dd2c3b0664531a0320af57791b78e..7fe1f7ab5f0ca3334948d4fb2a0a6ad9
      
      if selfController.presentationInterfaceState.hasBirthdayToday {
 diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
-index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154a4f9be01 100644
+index 51ea8df48173b5d055124954a6daafd2b450f026..f0eb887cbdb88401a7fcc18ff431fdb8c2061b30 100644
 --- a/submodules/TelegramUI/Sources/ChatController.swift
 +++ b/submodules/TelegramUI/Sources/ChatController.swift
 @@ -158,6 +158,7 @@ import ChatMediaEditorScreen
@@ -80111,7 +80150,19 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
      let initTimestamp: Double
      
      public var alwaysShowSearchResultsAsList: Bool = false {
-@@ -830,6 +835,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -774,7 +779,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+             self.chatBackgroundNode = backgroundNode
+             self.externalWallpaper = externalWallpaper
+         } else {
+-            self.chatBackgroundNode = createWallpaperBackgroundNode(context: context, forChatDisplay: true, useSharedAnimationPhase: useSharedAnimationPhase)
++            let snowfall = WinterPreferences.shared.changes
++            |> map { $0.snowMultiplier }
++            |> distinctUntilChanged
++            self.chatBackgroundNode = createWallpaperBackgroundNode(context: context, forChatDisplay: true, useSharedAnimationPhase: useSharedAnimationPhase, snowfall: snowfall)
+             self.externalWallpaper = nil
+         }
+         self.wallpaperReady.set(self.chatBackgroundNode.isReady)
+@@ -830,6 +838,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          
          super.init(context: context, navigationBarPresentationData: navigationBarPresentationData)
          
@@ -80127,7 +80178,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          self._hasGlassStyle = true
          
          self.automaticallyControlPresentationContextLayout = false
-@@ -1657,7 +1671,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -1657,7 +1674,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  message: message,
                  mediaSubject: params.mediaSubject,
                  standalone: standalone,
@@ -80136,7 +80187,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
                  reverseMessageGalleryOrder: false,
                  mode: mode,
                  navigationController: self.effectiveNavigationController, dismissInput: { [weak self] in
-@@ -1988,6 +2002,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -1988,6 +2005,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let strongSelf = self else {
                  return
              }
@@ -80144,7 +80195,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
              guard !strongSelf.presentAccountFrozenInfoIfNeeded() else {
                  return
              }
-@@ -2483,8 +2498,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -2483,8 +2501,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  }
              }
  
@@ -80157,7 +80208,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
                  guard let strongSelf = self else {
                      return CGRect()
                  }
-@@ -4314,6 +4331,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -4314,6 +4334,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
                  return
              }
@@ -80165,7 +80216,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
              
              guard strongSelf.presentationInterfaceState.subject != .scheduledMessages else {
                  strongSelf.present(textAlertController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, title: nil, text: strongSelf.presentationData.strings.ScheduledMessages_PollUnavailable, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
-@@ -4447,6 +4465,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -4447,6 +4468,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let strongSelf = self, let controllerInteraction = strongSelf.controllerInteraction else {
                  return
              }
@@ -80173,7 +80224,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
  
              guard strongSelf.presentationInterfaceState.subject != .scheduledMessages else {
                  strongSelf.present(textAlertController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, title: nil, text: strongSelf.presentationData.strings.ScheduledMessages_PollUnavailable, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
-@@ -6964,6 +6983,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -6964,6 +6986,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
  
      deinit {
          self.isOnScreenPromise.set(false)
@@ -80181,7 +80232,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          let _ = ChatControllerCount.modify { value in
              return value - 1
          }
-@@ -7574,6 +7594,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7574,6 +7597,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      override public func loadDisplayNode() {
@@ -80190,7 +80241,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          self.loadDisplayNodeImpl()
          self.galleryPresentationContext.view = self.view
          self.galleryPresentationContext.controllersUpdated = { [weak self] _ in
-@@ -7584,7 +7606,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7584,7 +7609,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
      }
      
@@ -80202,7 +80253,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          super.viewWillAppear(animated)
          self.forwardSideListAppearance(.willAppear, animated: animated)
  
-@@ -7594,6 +7620,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7594,6 +7623,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { itemNode in
              itemNode.unreadMessageRangeUpdated()
          }
@@ -80210,9 +80261,11 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
                  
          if self.willAppear {
              self.chatDisplayNode.historyNode.refreshPollActionsForVisibleMessages()
-@@ -7762,9 +7789,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7761,10 +7791,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+ 
      override public func viewDidAppear(_ animated: Bool) {
          super.viewDidAppear(animated)
++        WinterSnowDiagnostics.sampleChat(window: self.view.window != nil, chat: self.chatDisplayNode.isInHierarchy, wallpaper: self.chatBackgroundNode.isInHierarchy, focus: self.isInFocus)
          self.forwardSideListAppearance(.didAppear, animated: animated)
 +        keyboardFrameLog("chat.appear responder=\(getFirstResponderAndAccessoryHeight(self.view).0.map { String(describing: type(of: $0)) } ?? "none")")
          self.prewarmSideListPanel()
@@ -80222,7 +80275,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          
          self.didAppear = true
          
-@@ -8221,8 +8250,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8221,8 +8254,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      override public func viewWillDisappear(_ animated: Bool) {
          super.viewWillDisappear(animated)
          self.forwardSideListAppearance(.willDisappear, animated: animated)
@@ -80237,7 +80290,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          
          if #available(iOS 18.0, *) {
          } else {
-@@ -8230,10 +8265,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8230,10 +8269,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
          // Before endEditing, which can relayout the history with the keyboard's inset gone.
          self.chatDisplayNode.historyNode.readVisibleMessagesBeforeLeaving()
@@ -80253,7 +80306,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          self.chatDisplayNode.historyNode.canReadHistory.set(.single(false))
          self.isAppeared = false
          self.historyReadsSuspendedWhileCovered = false
-@@ -8308,7 +8345,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8308,7 +8349,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          self.context.engine.peers.setPerstistentChatInterfaceState(peerId: peerId, state: CodableEntry(self.presentationInterfaceState.persistentData))
      }
          
@@ -80274,7 +80327,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          self.chatDisplayNode.willNavigateAway()
      }
      
-@@ -8442,6 +8492,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8442,6 +8496,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
  
      private func chatContainerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
@@ -80288,7 +80341,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          self.suspendNavigationBarLayout = true
          super.containerLayoutUpdated(layout, transition: transition)
          
-@@ -8518,6 +8575,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8518,6 +8579,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      func updateChatPresentationInterfaceState(transition: ContainedViewLayoutTransition, interactive: Bool, force: Bool = false, saveInterfaceState: Bool = false, _ f: (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState, completion: @escaping (ContainedViewLayoutTransition) -> Void = { _ in }) {
@@ -80297,7 +80350,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          updateChatPresentationInterfaceStateImpl(
              selfController: self,
              transition: transition,
-@@ -9072,6 +9131,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9072,6 +9135,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
          
      func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
@@ -80316,7 +80369,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          var defaultThreadId: Int64?
          var defaultSubChatThreadId: Int64?
          var defaultReplyMessageSubject: EngineMessageReplySubject?
-@@ -9133,8 +9204,116 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9133,8 +9208,116 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  }
              }
              
@@ -80433,7 +80486,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
                  
                  if let sendPaidMessageStars = self.presentationInterfaceState.sendPaidMessageStars {
                      var effectivePostpone = postpone
-@@ -9147,19 +9326,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9147,19 +9330,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                      attributes.append(PaidStarsMessageAttribute(stars: sendPaidMessageStars, postponeSending: effectivePostpone))
                  }
                  
@@ -80457,7 +80510,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
                      }
                  }
                  
-@@ -9202,6 +9381,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9202,6 +9385,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false) {
@@ -80467,7 +80520,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
          if case let .customChatContents(customChatContents) = self.subject {
              customChatContents.enqueueMessages(messages: messages)
              return
-@@ -9214,6 +9396,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9214,6 +9400,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
  
          let _ = (self.shouldDivertMessagesToScheduled(messages: messages)
          |> deliverOnMainQueue).startStandalone(next: { [weak self] shouldDivert in
@@ -80476,7 +80529,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
              guard let self else {
                  return
              }
-@@ -9355,7 +9539,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9355,7 +9543,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  
                  var skipAddingTransitions = false
                  
@@ -80487,7 +80540,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
                      skipAddingTransitions = true
                  }
                  if !animateTransition {
-@@ -9374,7 +9560,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9374,7 +9564,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                      
                      if let uniqueId = item.uniqueId, !item.isFile && !skipAddingTransitions {
                          let correlationId: Int64
@@ -80496,7 +80549,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
                          if let groupingKey = message.groupingKey {
                              if let existing = groupedCorrelationIds[groupingKey] {
                                  correlationId = existing
-@@ -9575,10 +9761,27 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9575,10 +9765,27 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let self else {
                  return
              }
@@ -80525,7 +80578,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..bdffe686f3491e470e3241b8ae73d154
                  self.chatDisplayNode.setupSendActionOnViewUpdate({ [weak self] in
                      if let strongSelf = self {
                          strongSelf.chatDisplayNode.collapseInput()
-@@ -9714,12 +9917,38 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9714,12 +9921,38 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
      }
      
@@ -80737,58 +80790,10 @@ index 6494d2ea93fbf9998116bed7b1888c71b657b1a3..4141f71d2e86540b48fbd2ea6e304b74
                      |> deliverOnMainQueue).startStandalone(completed: {
                          if let strongSelf = self {
 diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
-index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc2050f352df3 100644
+index ea9b3ab668867a02f2bade8296db21b88cdae45c..0e273da69d03f05e143dfd3999af133f9590a01b 100644
 --- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
 +++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
-@@ -1445,9 +1445,47 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
-         }
-     }
-     
-+    private var winterChat: WinterChatSnow?
-+    private var winterMounted = false
-+    private var winterBounds = CGRect.zero
-+
-+    override func didEnterHierarchy() {
-+        super.didEnterHierarchy()
-+        self.winterMounted = true
-+        self.updateWinterChat()
-+    }
-+
-+    override func didExitHierarchy() {
-+        self.winterMounted = false
-+        self.winterChat = nil
-+        super.didExitHierarchy()
-+    }
-+
-+    private func updateWinterChat() {
-+        guard self.winterMounted, self.isInFocus, self.ownsBackgroundNode,
-+              case .standard(.default) = self.chatPresentationInterfaceState.mode,
-+              case .peer = self.chatLocation, self.containerNode == nil,
-+              self.restrictedNode == nil, !self.winterBounds.isEmpty else {
-+            self.winterChat = nil
-+            return
-+        }
-+        switch self.chatPresentationInterfaceState.subject {
-+        case nil, .message:
-+            break
-+        default:
-+            self.winterChat = nil
-+            return
-+        }
-+        if self.winterChat == nil {
-+            self.winterChat = WinterChatSnow(context: self.context)
-+        }
-+        self.winterChat?.layout(below: self.historyNodeContainer.layer, bounds: self.winterBounds, insets: self.loadingNodeInsets)
-+    }
-+
-     private var isInFocus: Bool = false
-     func inFocusUpdated(isInFocus: Bool) {
-         self.isInFocus = isInFocus
-+        self.updateWinterChat()
-         self.historyNode.isCoveredByAnotherScreen = !isInFocus
-         
-         if let inputNode = self.inputNode as? ChatEntityKeyboardInputNode {
-@@ -1534,6 +1572,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -1534,6 +1534,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
      }
      
      func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition protoTransition: ContainedViewLayoutTransition, listViewTransaction: (ListViewUpdateSizeAndInsets, CGFloat, Bool, @escaping () -> Void) -> Void, updateExtraNavigationBarBackgroundHeight: (CGFloat, CGFloat, ContainedViewLayoutTransition) -> Void) {
@@ -80797,7 +80802,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
          let transition: ContainedViewLayoutTransition
          if let _ = self.scheduledAnimateInAsOverlayFromNode {
              transition = .immediate
-@@ -1571,7 +1611,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -1571,7 +1573,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              }
          }
          
@@ -80807,16 +80812,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
          if self.historyNodeContainer.isSecret != isSecret {
              #if DEBUG
              self.historyNodeContainer.isSecret = false
-@@ -2927,6 +2968,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
-         loadingNodeInsets.right = layout.safeInsets.right
-         loadingNodeInsets.left += floatingTopicsPanelInsets.left
-         self.loadingNodeInsets = loadingNodeInsets
-+        self.winterBounds = wallpaperBounds
-+        self.updateWinterChat()
-         self.loadingNode.updateLayout(size: contentBounds.size, insets: loadingNodeInsets, transition: transition)
-         
-         if let loadingPlaceholderNode = self.loadingPlaceholderNode {
-@@ -3624,6 +3667,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -3624,6 +3627,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              }
          }
          
@@ -80824,7 +80820,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
          var showNavigateButtons = true
          if let _ = self.chatPresentationInterfaceState.inputTextPanelState.mediaRecordingState {
              showNavigateButtons = false
-@@ -3661,8 +3705,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -3661,8 +3665,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              let mappedContents: ChatInlineSearchResultsListComponent.Contents
              if let _ = self.chatPresentationInterfaceState.search?.resultsState {
                  mappedContents = .search(query: self.chatPresentationInterfaceState.search?.query ?? "", includeSavedPeers: self.alwaysShowSearchResultsAsList && self.includeSavedPeersInSearchResults)
@@ -80835,7 +80831,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
              } else if let search = self.chatPresentationInterfaceState.search, self.alwaysShowSearchResultsAsList {
                  if !search.query.isEmpty {
                      mappedContents = .search(query: search.query, includeSavedPeers: self.alwaysShowSearchResultsAsList && self.includeSavedPeersInSearchResults)
-@@ -3718,7 +3762,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -3718,7 +3722,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                  forceNew: true,
                                  animated: true
                              )
@@ -80844,7 +80840,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
                              let _ = (self.context.engine.messages.searchMessages(
                                  location: .peer(peerId: peerId, fromId: nil, tags: nil, reactions: [reaction], threadId: self.chatLocation.threadId, minDate: nil, maxDate: nil),
                                  query: "",
-@@ -3741,7 +3785,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -3741,7 +3745,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                  }
                                  
                                  self.controller?.updateChatPresentationInterfaceState(animated: false, interactive: false, { state in
@@ -80853,16 +80849,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
                                          return state
                                      }
                                      filter.isActive = false
-@@ -4320,6 +4364,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
-                 self.emptyNode?.isHidden = false
-             }
-             
-+            self.updateWinterChat()
-+
-             if let openStickersDisposable = self.openStickersDisposable {
-                 if case .media = chatPresentationInterfaceState.inputMode {
-                 } else {
-@@ -4340,7 +4386,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4340,7 +4344,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              if let _ = self.chatPresentationInterfaceState.search, let interfaceInteraction = self.interfaceInteraction {
                  var activate = false
                  if self.searchNavigationNode == nil {
@@ -80871,7 +80858,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
                          activate = true
                      }
                      self.searchNavigationNode = ChatSearchNavigationContentNode(context: self.context, theme: self.chatPresentationInterfaceState.theme, strings: self.chatPresentationInterfaceState.strings, chatLocation: self.chatPresentationInterfaceState.chatLocation, interaction: interfaceInteraction, presentationInterfaceState: self.chatPresentationInterfaceState)
-@@ -4400,7 +4446,13 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4400,7 +4404,13 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                      self.scheduleLayoutTransitionRequest(layoutTransition)
                  }
                  
@@ -80886,7 +80873,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
                      if let customTextView {
                          customTextView.activateInput()
                      } else {
-@@ -4475,6 +4527,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4475,6 +4485,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
      }
      
      @discardableResult func ensureInputViewFocused() -> Bool {
@@ -80896,7 +80883,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
          if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
              inputPanelNode.ensureFocused()
              return true
-@@ -4482,6 +4537,13 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4482,6 +4495,13 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              return false
          }
      }
@@ -80910,7 +80897,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
      
      @objc func tapGesture(_ recognizer: UITapGestureRecognizer) {
          if recognizer.state == .ended {
-@@ -4523,15 +4585,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4523,15 +4543,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
          }
          self.searchNavigationNode?.deactivate()
          
@@ -80929,7 +80916,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
      }
      
      func collapseInput() {
-@@ -4892,6 +4951,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4892,6 +4909,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
      }
      
      func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -80938,7 +80925,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
          if let scrollContainerNode = self.scrollContainerNode, scrollView === scrollContainerNode.view {
              let dismissStatus = abs(scrollView.contentOffset.y) > 50.0
              if dismissStatus != self.scrollViewDismissStatus {
-@@ -5410,6 +5471,25 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5410,6 +5429,25 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                  composedInputText = .rich(instantPage: instantPage(from: effectiveInputContent))
              }
              
@@ -80964,7 +80951,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
              self.controller?.push(await TextProcessingScreen(
                  context: self.context,
                  mode: .edit(
-@@ -5482,6 +5562,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5482,6 +5520,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                      }
                  ),
                  inputText: composedInputText,
@@ -80972,7 +80959,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
                  copyResult: { [weak self] text in
                      guard let self, let controller = self.controller else {
                          return
-@@ -5544,6 +5625,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5544,6 +5583,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
      }
  
      func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, completion: @escaping () -> Void = {}) {
@@ -80981,7 +80968,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
          guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
              return
          }
-@@ -5567,7 +5650,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5567,7 +5608,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                  isScheduledMessages = true
              }
              
@@ -80992,7 +80979,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
                  if let rect = self.frameForInputActionButton() {
                      self.interfaceInteraction?.displaySlowmodeTooltip(self.view, rect)
                  }
-@@ -5936,7 +6021,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5936,7 +5979,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                          messages[messages.count - 1] = messages[messages.count - 1].withUpdatedCorrelationId(correlationId)
                          
                          var replyPanel: ChatInputAccessoryPanelView?
@@ -81001,7 +80988,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
                              replyPanel = inputPanelNode.accessoryPanelView
                              
                              usedCorrelationId = correlationId
-@@ -5985,7 +6070,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5985,7 +6028,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                      completion()
  
                      let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode
@@ -81010,7 +80997,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..80393cd246b521993df3221b153bc205
                      // Dictation tells a send that went (the field empties on the history's next update) from one the chat
                      // refused (the text stays) by this.
                      if isAccepted {
-@@ -5997,6 +6082,38 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5997,6 +6040,38 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                          self.historyNode.layoutActionOnViewTransition = nil
                          self.controller?.layoutActionOnViewTransitionAction = nil
                      }
@@ -85876,269 +85863,6 @@ index 8a3f1c923dbc373d1b9e3b33b043cc107df1beb7..05ae013f7925d76f7ef6b2aaf13645f9
          navigateDisposable.set((context.engine.peers.resolvePeerByName(name: mention, referrer: nil, ageLimit: 10)
          |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
              guard case let .result(result) = result else {
-diff --git a/submodules/TelegramUI/Sources/WinterChatSnow.swift b/submodules/TelegramUI/Sources/WinterChatSnow.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..27883bd544267b9266c9cbcb9f646622cd2e8b3e
---- /dev/null
-+++ b/submodules/TelegramUI/Sources/WinterChatSnow.swift
-@@ -0,0 +1,208 @@
-+import Foundation
-+import UIKit
-+import ImageIO
-+import AccountContext
-+import AppBundle
-+import SettingsUI
-+import SwiftSignalKit
-+import TelegramPresentationData
-+import TelegramUIPreferences
-+
-+/// Owned by the focused ChatControllerNode. All state and layer mutations are on main.
-+final class WinterChatSnow {
-+    private static let decodeQueue = DispatchQueue(label: "Jerkgram.Snowflake", qos: .userInitiated)
-+    private let settings = MetaDisposable()
-+    private let environment = MetaDisposable()
-+    private var observers: [NSObjectProtocol] = []
-+    private var policy = WinterSnowPolicy()
-+    private var input = WinterSnowPolicy.Input()
-+    private var telegramLowPower = false
-+    private var subscription: UInt64 = 0
-+    private var pending: DispatchWorkItem?
-+    private var emitter: CAEmitterLayer?
-+    private weak var history: CALayer?
-+    private var field = CGRect.zero
-+    private var viewport: CGRect = .zero
-+
-+    init(context: AccountContext) {
-+        self.settings.set((WinterPreferences.shared.changes
-+        |> map { $0.snowMultiplier }
-+        |> distinctUntilChanged
-+        |> deliverOnMainQueue).start(next: { [weak self, weak context] multiplier in
-+            guard let self, let context else { return }
-+            self.setMultiplier(multiplier, context: context)
-+        }))
-+    }
-+
-+    deinit {
-+        self.settings.dispose()
-+        self.stopObserving()
-+        self.clear()
-+    }
-+
-+    func layout(below history: CALayer, bounds: CGRect, insets: UIEdgeInsets) {
-+        let viewport = bounds.inset(by: insets)
-+        let visible = history.superlayer != nil && viewport.width > 0 && viewport.height > 0
-+            && bounds.width > insets.left + insets.right && bounds.height > insets.top + insets.bottom
-+        let moved = self.emitter != nil && self.emitter?.superlayer !== history.superlayer
-+        guard bounds != self.field || viewport != self.viewport || self.history !== history
-+            || self.input.visible != visible || moved else { return }
-+        self.field = bounds
-+        self.history = history
-+        self.viewport = viewport
-+        self.input.visible = visible
-+        self.reconcile()
-+        if let emitter = self.emitter {
-+            self.place(emitter)
-+        }
-+    }
-+
-+    private func setMultiplier(_ value: Float, context: AccountContext) {
-+        if value == 0 {
-+            self.stopObserving()
-+            self.input.multiplier = 0
-+            self.input.primary = false
-+            self.input.active = false
-+            self.reconcile()
-+            return
-+        }
-+        let starting = self.input.multiplier == 0
-+        self.input.multiplier = value
-+        if !starting {
-+            self.updateSystem()
-+            return
-+        }
-+        let token = self.subscription
-+        for name: Notification.Name in [.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification, UIAccessibility.reduceMotionStatusDidChangeNotification] {
-+            self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-+                guard let self, self.subscription == token else { return }
-+                self.updateSystem()
-+            })
-+        }
-+        let shared = context.sharedContext
-+        let primary = shared.activeAccountContexts
-+        |> map { [weak context] accounts -> Bool in
-+            guard let context else { return false }
-+            return accounts.primary === context
-+        }
-+        |> distinctUntilChanged
-+        let saving = shared.automaticMediaDownloadSettings
-+        |> mapToSignal { automaticEnergyUsageShouldBeOn(settings: $0) }
-+        self.environment.set((combineLatest(primary, shared.applicationBindings.applicationIsActive, saving)
-+        |> deliverOnMainQueue).start(next: { [weak self] primary, active, saving in
-+            guard let self, self.subscription == token else { return }
-+            self.input.primary = primary
-+            self.input.active = active
-+            self.telegramLowPower = saving
-+            self.updateSystem()
-+        }))
-+    }
-+
-+    private func stopObserving() {
-+        self.subscription &+= 1
-+        self.environment.set(nil)
-+        for observer in self.observers {
-+            NotificationCenter.default.removeObserver(observer)
-+        }
-+        self.observers.removeAll()
-+    }
-+
-+    private func updateSystem() {
-+        self.input.reducedMotion = UIAccessibility.isReduceMotionEnabled
-+        self.input.lowPower = self.telegramLowPower || ProcessInfo.processInfo.isLowPowerModeEnabled
-+        switch ProcessInfo.processInfo.thermalState {
-+        case .nominal: self.input.heat = .nominal
-+        case .fair: self.input.heat = .fair
-+        case .serious: self.input.heat = .serious
-+        case .critical: self.input.heat = .critical
-+        @unknown default: self.input.heat = .serious
-+        }
-+        self.reconcile()
-+    }
-+
-+    private func reconcile() {
-+        switch self.policy.update(self.input) {
-+        case .none:
-+            return
-+        case .remove:
-+            self.clear()
-+        case let .replace(token, rate):
-+            let existing = self.emitter?.emitterCells?.first?.contents
-+            self.clear()
-+            if let existing {
-+                self.install(contents: existing, rate: rate)
-+                return
-+            }
-+            let work = DispatchWorkItem { [weak self] in
-+                let image = getAppBundle().url(forResource: "SGSnowflake", withExtension: "png").flatMap { url in
-+                    CGImageSourceCreateWithURL(url as CFURL, nil)
-+                }.flatMap { source in
-+                    CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
-+                }
-+                DispatchQueue.main.async { [weak self] in
-+                    guard let self, self.policy.accepts(token) else { return }
-+                    self.pending = nil
-+                    guard let image else { return }
-+                    guard self.history?.superlayer != nil else {
-+                        self.input.visible = false
-+                        self.reconcile()
-+                        return
-+                    }
-+                    self.install(contents: image, rate: rate)
-+                }
-+            }
-+            self.pending = work
-+            Self.decodeQueue.async(execute: work)
-+        }
-+    }
-+
-+    // Visual reference: Swiftgram SGNY, 04e310c425b89525d6b21afd64ce3045c21fb98e.
-+    private func install(contents: Any, rate: Float) {
-+        let snow = CAEmitterCell()
-+        snow.name = "snow"
-+        snow.contents = contents
-+        snow.scale = 0.04
-+        snow.scaleRange = 0.15
-+        snow.birthRate = rate
-+        snow.lifetime = WinterSnowPolicy.lifetime
-+        snow.velocity = 1
-+        snow.velocityRange = -1.5
-+        snow.xAcceleration = 0.33
-+        snow.yAcceleration = 1
-+        snow.emissionRange = .pi
-+        snow.spin = -28.6 * (.pi / 180)
-+        snow.spinRange = 57.2 * (.pi / 180)
-+        snow.color = UIColor.white.withAlphaComponent(0.58).cgColor
-+
-+        let layer = CAEmitterLayer()
-+        layer.masksToBounds = true
-+        layer.emitterShape = .circle
-+        layer.emitterMode = .surface
-+        layer.renderMode = .oldestLast
-+        layer.emitterCells = [snow]
-+        self.emitter = layer
-+        self.place(layer)
-+    }
-+
-+    private func place(_ layer: CAEmitterLayer) {
-+        guard let history = self.history, let parent = history.superlayer else { return }
-+        CATransaction.begin()
-+        CATransaction.setDisableActions(true)
-+        if layer.superlayer !== parent {
-+            parent.insertSublayer(layer, below: history)
-+        }
-+        let size = self.field.size
-+        layer.frame = self.viewport
-+        layer.emitterPosition = CGPoint(x: -self.viewport.minX, y: -size.height / 8 - self.viewport.minY)
-+        layer.emitterSize = CGSize(width: size.width * 1.5, height: size.height)
-+        CATransaction.commit()
-+    }
-+
-+    private func clear() {
-+        self.pending?.cancel()
-+        self.pending = nil
-+        self.emitter?.removeFromSuperlayer()
-+        self.emitter?.emitterCells = nil
-+        self.emitter = nil
-+    }
-+}
-diff --git a/submodules/TelegramUI/Sources/WinterSnowPolicy.swift b/submodules/TelegramUI/Sources/WinterSnowPolicy.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..e8e036ecd853e5ecf5494008616c1ad75981f264
---- /dev/null
-+++ b/submodules/TelegramUI/Sources/WinterSnowPolicy.swift
-@@ -0,0 +1,43 @@
-+/// One lease per focused, mounted chat. No surviving particle cohorts between leases.
-+struct WinterSnowPolicy {
-+    enum Heat { case nominal, fair, serious, critical }
-+
-+    struct Input {
-+        var visible = false
-+        var primary = false
-+        var active = false
-+        var reducedMotion = false
-+        var lowPower = false
-+        var heat: Heat = .nominal
-+        var multiplier: Float = 0
-+
-+        var rate: Float {
-+            guard visible, primary, active, !reducedMotion, heat != .serious, heat != .critical else { return 0 }
-+            return 10 * multiplier / (lowPower ? 3 : 1)
-+        }
-+    }
-+
-+    enum Action: Equatable {
-+        case none
-+        case remove
-+        case replace(UInt64, Float)
-+    }
-+
-+    static let lifetime: Float = 55
-+    private(set) var generation: UInt64 = 0
-+    private(set) var rate: Float = 0
-+
-+    mutating func update(_ input: Input) -> Action {
-+        let next = input.rate
-+        guard next != self.rate else { return .none }
-+        self.generation &+= 1
-+        self.rate = next
-+        // Changing only birthRate would keep up to 55 seconds of the old rate.
-+        // Remove the previous layer before attaching a new one, even for throttling.
-+        return next == 0 ? .remove : .replace(self.generation, next)
-+    }
-+
-+    func accepts(_ generation: UInt64) -> Bool {
-+        return self.rate > 0 && self.generation == generation
-+    }
-+}
 diff --git a/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift b/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift
 index d3e15e03e817fd3904d85938c98077b4bcea2849..30912f09128bf57c73178342faf11a037d084c0a 100644
 --- a/submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift
@@ -86956,6 +86680,252 @@ index 604d887457b17be0a88a08e84be48f70647f3765..bf1f63dd090ad1f87b552f8655d3d2e7
 +    |> runOn(Queue.mainQueue())
  }
 +
+diff --git a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
+index 32043f2287b5159ecaf38bf15b3d715d8a08b423..c6508442db54188ecb1afd2526e16c844d9ed2fb 100644
+--- a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
++++ b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
+@@ -1233,7 +1233,20 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+         return self._isReady.get()
+     }
+ 
+-    init(context: AccountContext, useSharedAnimationPhase: Bool) {
++    private let winterSnow: WallpaperSnowBinding?
++
++    public override func didEnterHierarchy() {
++        super.didEnterHierarchy()
++        self.winterSnow?.enter(self)
++    }
++
++    public override func didExitHierarchy() {
++        self.winterSnow?.exit()
++        super.didExitHierarchy()
++    }
++
++    init(context: AccountContext, useSharedAnimationPhase: Bool, snowfall: Signal<Float, NoError>?) {
++        self.winterSnow = snowfall.map { WallpaperSnowBinding(settings: $0) }
+         self.context = context
+         self.useSharedAnimationPhase = useSharedAnimationPhase
+         self.imageContentMode = .scaleAspectFill
+@@ -1909,6 +1922,7 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
+         if isFirstLayout && !self.frame.isEmpty {
+             self.updateScale()
+         }
++        self.winterSnow?.layout(self, size: size)
+     }
+ 
+     private var isAnimating = false
+@@ -2116,8 +2130,8 @@ private protocol WallpaperComponentView: AnyObject {
+     func update(size: CGSize, transition: ContainedViewLayoutTransition)
+ }
+ 
+-public func createWallpaperBackgroundNode(context: AccountContext, forChatDisplay: Bool, useSharedAnimationPhase: Bool = false) -> WallpaperBackgroundNode {
+-    return WallpaperBackgroundNodeImpl(context: context, useSharedAnimationPhase: useSharedAnimationPhase)
++public func createWallpaperBackgroundNode(context: AccountContext, forChatDisplay: Bool, useSharedAnimationPhase: Bool = false, snowfall: Signal<Float, NoError>? = nil) -> WallpaperBackgroundNode {
++    return WallpaperBackgroundNodeImpl(context: context, useSharedAnimationPhase: useSharedAnimationPhase, snowfall: snowfall)
+ }
+ 
+ private extension StarGift {
+diff --git a/submodules/WallpaperBackgroundNode/Sources/WallpaperNYNode.swift b/submodules/WallpaperBackgroundNode/Sources/WallpaperNYNode.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..46726aebe0e23c3df8d0172f4c0d2728daff9313
+--- /dev/null
++++ b/submodules/WallpaperBackgroundNode/Sources/WallpaperNYNode.swift
+@@ -0,0 +1,195 @@
++// Snow branch adapted from Swiftgram SGNY, 04e310c425b89525d6b21afd64ce3045c21fb98e.
++// The wallpaper owns this node. The emitter has no dependency on chat history or focus.
++import Foundation
++import UIKit
++import AsyncDisplayKit
++import AppBundle
++import SwiftSignalKit
++
++public enum WinterSnowDiagnostics {
++    private static let events = ValuePromise<String>("—", ignoreRepeated: true)
++    public static var report: Signal<String, NoError> { events.get() }
++    private static var recent: [String] = []
++
++    private static var lastChat = ""
++
++    // Diagnostic only. Neither host flag controls rendering.
++    public static func sampleChat(window: Bool, chat: Bool, wallpaper: Bool, focus: Bool) {
++        lastChat = "window \(window) · chatAS \(chat) · wallpaperAS \(wallpaper) · focus \(focus) · RM \(UIAccessibility.isReduceMotionEnabled) · thermal \(ProcessInfo.processInfo.thermalState.rawValue)\n"
++        events.set(lastChat + recent.joined(separator: "\n"))
++    }
++
++    static func record(_ message: String) {
++        let line = "\(Int(ProcessInfo.processInfo.systemUptime))s · \(message)"
++        recent = Array((recent + [line]).suffix(6))
++        events.set(lastChat + recent.joined(separator: "\n"))
++    }
++}
++
++final class WallpaperNYNode: ASDisplayNode {
++    private var emitterLayer: CAEmitterLayer?
++    private var currentRate: Float = 0
++
++    static func rate(multiplier: Float, lowPower: Bool, reduceMotion: Bool) -> Float {
++        return 10 * multiplier / (lowPower || reduceMotion ? 3 : 1)
++    }
++
++    func updateLayout(size: CGSize, multiplier: Float) {
++        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
++        let motion = UIAccessibility.isReduceMotionEnabled
++        let rate = Self.rate(multiplier: multiplier, lowPower: lowPower, reduceMotion: motion)
++        let bounds = CGRect(origin: .zero, size: size)
++        if let layer = self.emitterLayer, self.currentRate == rate, self.frame == bounds,
++           layer.superlayer === self.layer {
++            return
++        }
++        self.frame = bounds
++        if self.emitterLayer == nil || self.currentRate != rate {
++            self.stop()
++            guard let image = UIImage(bundleImageName: "SGSnowflake")?.cgImage else {
++                WinterSnowDiagnostics.record("ERROR UIImage SGSnowflake")
++                return
++            }
++            let particlesLayer = CAEmitterLayer()
++            self.emitterLayer = particlesLayer
++            self.currentRate = rate
++            self.layer.addSublayer(particlesLayer)
++            self.layer.masksToBounds = true
++            particlesLayer.backgroundColor = UIColor.clear.cgColor
++            particlesLayer.emitterShape = .circle
++            particlesLayer.emitterMode = .surface
++            particlesLayer.renderMode = .oldestLast
++
++            let cell1 = CAEmitterCell()
++            cell1.contents = image
++            cell1.name = "snow"
++            cell1.scale = 0.04
++            cell1.scaleRange = 0.15
++            cell1.birthRate = rate
++            cell1.lifetime = 55.0
++            cell1.velocity = 1.0
++            cell1.velocityRange = -1.5
++            cell1.xAcceleration = 0.33
++            cell1.yAcceleration = 1.0
++            cell1.emissionRange = .pi
++            cell1.spin = -28.6 * (.pi / 180.0)
++            cell1.spinRange = 57.2 * (.pi / 180.0)
++            cell1.color = UIColor.white.withAlphaComponent(0.58).cgColor
++            particlesLayer.emitterCells = [cell1]
++            WinterSnowDiagnostics.record("CG \(image.width)×\(image.height) · rate \(rate) · LPM \(lowPower) · RM \(motion)")
++        }
++        guard let emitterLayer = self.emitterLayer else { return }
++        if emitterLayer.superlayer !== self.layer {
++            self.layer.addSublayer(emitterLayer)
++        }
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        emitterLayer.emitterPosition = CGPoint(x: 0.0, y: -size.height / 8.0)
++        emitterLayer.emitterSize = CGSize(width: size.width * 1.5, height: size.height)
++        emitterLayer.frame = bounds
++        CATransaction.commit()
++        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak emitterLayer] in
++            guard let self, let emitterLayer, self.emitterLayer === emitterLayer else { return }
++            var visible = self.view.window != nil
++            var ancestor: CALayer? = emitterLayer
++            while let layer = ancestor {
++                if layer.isHidden || layer.opacity == 0 || layer.speed == 0 { visible = false }
++                ancestor = layer.superlayer
++            }
++            let attached = emitterLayer.superlayer === self.layer && self.layer.superlayer != nil
++            let cell = emitterLayer.emitterCells?.first
++            WinterSnowDiagnostics.record("\(Int(self.bounds.width))×\(Int(self.bounds.height)) · attached \(attached) · visibleChain \(visible) · texture \(cell?.contents != nil) · rate \(cell?.birthRate ?? 0)")
++        }
++    }
++
++    func stop() {
++        self.emitterLayer?.removeFromSuperlayer()
++        self.emitterLayer?.emitterCells = nil
++        self.emitterLayer = nil
++        self.currentRate = 0
++    }
++}
++
++/// The controller supplies only a preference signal. All UI is local to the wallpaper.
++final class WallpaperSnowBinding {
++    private let settings: Signal<Float, NoError>
++    private var subscription: Disposable?
++    private var observers: [NSObjectProtocol] = []
++    private weak var host: ASDisplayNode?
++    private var node: WallpaperNYNode?
++    private var size = CGSize.zero
++    private var multiplier: Float = 0
++    private var detached = false
++
++    init(settings: Signal<Float, NoError>) {
++        self.settings = settings
++    }
++
++    deinit {
++        self.subscription?.dispose()
++        self.removeObservers()
++    }
++
++    func enter(_ host: ASDisplayNode) {
++        self.detached = false
++        self.layout(host, size: self.size)
++    }
++
++    func layout(_ host: ASDisplayNode, size: CGSize) {
++        self.size = size
++        guard !self.detached else { return }
++        self.host = host
++        if self.subscription == nil {
++            WinterSnowDiagnostics.record("wallpaper · subscribe")
++            self.subscription = (self.settings |> deliverOnMainQueue).start(next: { [weak self] value in
++                guard let self, !self.detached else { return }
++                self.multiplier = value
++                WinterSnowDiagnostics.record("snow ×\(value)")
++                self.update()
++            })
++        }
++        self.update()
++    }
++
++    func exit() {
++        self.detached = true
++        self.subscription?.dispose()
++        self.subscription = nil
++        self.multiplier = 0
++        self.update()
++        self.host = nil
++        WinterSnowDiagnostics.record("wallpaper · exit")
++    }
++
++    private func removeObservers() {
++        for observer in self.observers {
++            NotificationCenter.default.removeObserver(observer)
++        }
++        self.observers.removeAll()
++    }
++
++    private func update() {
++        guard let host = self.host, self.multiplier > 0, self.size.width > 0, self.size.height > 0 else {
++            self.node?.stop()
++            self.node?.removeFromSupernode()
++            self.node = nil
++            self.removeObservers()
++            if self.multiplier > 0 { WinterSnowDiagnostics.record("waiting for wallpaper size") }
++            return
++        }
++        if self.observers.isEmpty {
++            for name in [Notification.Name.NSProcessInfoPowerStateDidChange, UIAccessibility.reduceMotionStatusDidChangeNotification] {
++                self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
++                    self?.update()
++                })
++            }
++        }
++        let node = self.node ?? WallpaperNYNode()
++        self.node = node
++        if node.supernode !== host {
++            node.isUserInteractionEnabled = false
++            host.addSubnode(node)
++        }
++        node.updateLayout(size: self.size, multiplier: self.multiplier)
++    }
++}
 diff --git a/submodules/WidgetItems/Sources/WidgetItems.swift b/submodules/WidgetItems/Sources/WidgetItems.swift
 index 4a5eabe02498beff28756a0a71901fc5453c1f86..2c48b3ce2c9ebd65e613de050f8388787db7d882 100644
 --- a/submodules/WidgetItems/Sources/WidgetItems.swift

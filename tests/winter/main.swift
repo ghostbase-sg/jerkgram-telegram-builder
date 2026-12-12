@@ -188,125 +188,74 @@ check(JerkgramStrings(baseLanguageCode: "ru-RU").winter == "Праздничны
 check(JerkgramStrings(baseLanguageCode: "en").snowLevels.count == WinterSettings.Intensity.allCases.count, "en")
 print("settings, persistence, SwiftSignalKit:", checks)
 
-var input = WinterSnowPolicy.Input()
-var policy = WinterSnowPolicy()
-input.visible = true
-input.active = true
-input.primary = true
-check(policy.update(input) == .none, "off")
-input.multiplier = 1
-check(policy.update(input) == .replace(1, 10), "SGNY normal")
-check(policy.rate * WinterSnowPolicy.lifetime == 550, "normal steady-state estimate")
-check(policy.update(input) == .none, "idempotent")
-input.lowPower = true
-check(policy.update(input) == .replace(2, 10.0 / 3), "LPM replaces old cohort")
-check(!policy.accepts(1) && policy.accepts(2), "stale after throttle")
-input.lowPower = false
-check(policy.update(input) == .replace(3, 10), "recover")
-input.heat = .fair
-check(policy.update(input) == .none, "fair")
-for heat in [WinterSnowPolicy.Heat.serious, .critical] {
-    input.heat = heat
-    check(policy.update(input) == .remove, "heat")
-    input.heat = .nominal
-    _ = policy.update(input)
+let host = ASDisplayNode()
+let wallpaper = ASDisplayNode()
+host.addSubnode(wallpaper)
+let snow = WallpaperSnowBinding(settings: store.changes |> map { $0.snowMultiplier } |> distinctUntilChanged)
+let portrait = CGSize(width: 393, height: 852)
+let landscape = CGSize(width: 852, height: 393)
+func current() -> CAEmitterLayer? {
+    return host.nodes.last?.layer.emitters.first as? CAEmitterLayer
 }
-for i in 0 ..< 100 {
-    let old = policy.generation
-    switch i % 5 {
-    case 0: input.visible = false
-    case 1: input.active = false
-    case 2: input.primary = false
-    case 3: input.reducedMotion = true
-    default: input.multiplier = 0
-    }
-    check(policy.update(input) == .remove, "revoke")
-    check(!policy.accepts(old) && policy.rate == 0, "no stale install")
-    check(policy.update(input) == .none, "double revoke")
-    input = WinterSnowPolicy.Input(visible: true, primary: true, active: true, multiplier: 1)
-    check(policy.update(input) == .replace(old + 2, 10), "resume")
-    check(!policy.accepts(old) && policy.accepts(old + 2), "generation")
-}
-print("PASS total:", checks)
-
-let context = AccountContext()
-let shared = context.sharedContext
-shared.accounts.set(Accounts(primary: context))
-let parent = CALayer()
-let background = CALayer()
-parent.addSublayer(background)
-let history = CALayer()
-parent.addSublayer(history)
-var host: WinterChatSnow? = WinterChatSnow(context: context)
-weak var observedHost = host
-let rect = CGRect(x: 0, y: 0, width: 400, height: 800)
-host?.layout(below: history, bounds: rect, insets: UIEdgeInsets(top: 50))
-check(parent.emitters.isEmpty, "no layer OFF")
+var info = ""
+let diagnostic = WinterSnowDiagnostics.report.start(next: { info = $0 })
+WinterSnowDiagnostics.sampleChat(window: true, chat: false, wallpaper: true, focus: true)
+check(info.contains("window true · chatAS false · wallpaperAS true"), "visible custom view without AS callback")
+snow.layout(host, size: .zero)
+store.update(.snow(true))
+check(current() == nil, "zero size")
+snow.layout(host, size: portrait)
+let initial = current()!
+check(host.nodes.count == 2 && !host.nodes[1].isUserInteractionEnabled, "wallpaper child")
+check(host.nodes[1].layer.masksToBounds && !initial.masksToBounds, "clip on host")
+check(initial.emitterSize == CGSize(width: 589.5, height: 852), "SGNY field")
+check(initial.emitterPosition == CGPoint(x: 0, y: -106.5), "SGNY origin")
+check(initial.emitterCells?.first?.birthRate == 5, "light")
+snow.layout(host, size: landscape)
+check(current() === initial && initial.frame.size == landscape, "rotation no reset")
 store.update(.intensity(.normal))
-store.update(.snow(true))
-store.update(.snow(false))
-store.update(.snow(true))
-waitUntil { parent.emitters.count == 1 }
-weak var firstLayer = parent.emitters.first as? CAEmitterLayer
-weak var firstTexture = firstLayer?.emitterCells?.first?.contents as? Texture
-check(firstLayer?.emitterSize == CGSize(width: 600, height: 800), "field")
-check(firstLayer?.emitterPosition == CGPoint(x: 0, y: -150), "clipped field")
-check(firstLayer?.emitterCells?.first?.birthRate == 10 && firstTexture != nil, "normal")
-let placeholder = CALayer()
-parent.insertSublayer(placeholder, below: history)
-host?.layout(below: history, bounds: rect, insets: UIEdgeInsets(top: 50, left: 7, bottom: 80, right: 9))
-check(parent.children.count == 4 && parent.children[0] === background && parent.children[1] === firstLayer
-    && parent.children[2] === placeholder && parent.children[3] === history, "relative order around placeholder")
-check(firstLayer?.frame == CGRect(x: 7, y: 50, width: 384, height: 670), "four insets")
-check(firstLayer?.emitterPosition == CGPoint(x: -7, y: -150), "offset field")
-placeholder.removeFromSuperlayer()
-let alternate = CALayer()
-alternate.addSublayer(history)
-host?.layout(below: history, bounds: rect, insets: UIEdgeInsets(top: 50))
-check(parent.emitters.isEmpty && alternate.children.first === firstLayer && alternate.children.last === history, "move below history")
-parent.addSublayer(history)
-host?.layout(below: history, bounds: rect, insets: UIEdgeInsets(top: 50))
-check(alternate.emitters.isEmpty && parent.children[1] === firstLayer && parent.children.last === history, "return below history")
-shared.power.set(true)
-check(firstLayer == nil && parent.emitters.count == 1, "old emitter released")
-check((parent.emitters.first as? CAEmitterLayer)?.emitterCells?.first?.birthRate == Float(10) / 3, "throttle")
-shared.active.set(false)
-check(parent.emitters.isEmpty && firstTexture == nil, "background releases texture")
-shared.active.set(true)
-waitUntil { parent.emitters.count == 1 }
-let other = AccountContext()
-shared.accounts.set(Accounts(primary: other))
-check(parent.emitters.isEmpty, "account switch")
-shared.accounts.set(Accounts(primary: context))
-waitUntil { parent.emitters.count == 1 }
+check(initial.superlayer == nil && initial.emitterCells == nil, "retired immediately")
+check(current()?.emitterCells?.first?.birthRate == 10, "normal")
+store.update(.intensity(.high))
+check(current()?.emitterCells?.first?.birthRate == 15, "heavy")
 UIAccessibility.isReduceMotionEnabled = true
 NotificationCenter.default.post(name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
-check(parent.emitters.isEmpty, "reduce motion notification")
+check(current()?.emitterCells?.first?.birthRate == 5, "motion reduced, still visible")
+for mult: Float in [0.5, 1, 1.5] {
+    for power in [true, false] {
+        for motion in [true, false] {
+            check(WallpaperNYNode.rate(multiplier: mult, lowPower: power, reduceMotion: motion) == 10 * mult / (power || motion ? 3 : 1), "SGNY rate")
+        }
+    }
+}
 UIAccessibility.isReduceMotionEnabled = false
-NotificationCenter.default.post(name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
-waitUntil { parent.emitters.count == 1 }
+snow.exit()
+snow.layout(host, size: portrait)
+check(current() == nil && host.nodes.count == 1, "offscreen layout")
+snow.enter(host)
+check(current()?.emitterCells?.first?.birthRate == 15, "reenter")
 store.update(.snow(false))
-check(parent.emitters.isEmpty, "immediate off")
+check(current() == nil && host.nodes.count == 1, "off")
+UIImage.available = false
 store.update(.snow(true))
-waitUntil { parent.emitters.count == 1 }
-history.removeFromSuperlayer()
-host?.layout(below: history, bounds: rect, insets: UIEdgeInsets(top: 50))
-check(parent.emitters.isEmpty, "no parent")
-parent.addSublayer(history)
-host?.layout(below: history, bounds: rect, insets: UIEdgeInsets(top: 50))
-waitUntil { parent.emitters.count == 1 }
-host?.layout(below: history, bounds: rect, insets: UIEdgeInsets(top: 900))
-check(parent.emitters.isEmpty, "occluded")
-host?.layout(below: history, bounds: rect, insets: UIEdgeInsets(top: 50))
-waitUntil { parent.emitters.count == 1 }
-host = nil
-check(observedHost == nil && parent.emitters.isEmpty, "unmount releases host")
-shared.active.set(false)
-shared.active.set(true)
-RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-check(parent.emitters.isEmpty, "no resurrection")
-print("PASS including renderer lifecycle doubles:", checks)
-
+check(current() == nil && info.contains("ERROR UIImage"), "missing texture visible in diagnostics")
+UIImage.available = true
+snow.layout(host, size: portrait)
+check(current() != nil, "retry after texture error")
+waitUntil { info.contains("visibleChain true") }
+for _ in 0..<20 {
+    let emitter = current()
+    snow.layout(host, size: portrait)
+    check(current() === emitter && host.nodes.count == 2, "one layer")
+    store.update(.snow(false))
+    check(host.nodes.count == 1 && emitter?.superlayer == nil, "no residual")
+    store.update(.snow(true))
+}
+snow.layout(host, size: .zero)
+check(host.nodes.count == 1, "zero teardown")
+snow.exit()
+diagnostic.dispose()
+print("PASS wallpaper node lifecycle doubles:", checks)
 // The previous renderer cases finish with real writes. Drain before simulating a legacy external writer.
 drain(store)
 let low = WinterSettings(snow: false, flight: false, profileDecoration: true, intensity: .low)

@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "3d8dc04551487e1b9174bc17d4df60762a04d35561078adfa75b95ecc5ea659c",
+  "patch_sha256": "4734fae0065944ac614c673b15a963411543ca61d6457929b7df896aeeacb491",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -950,7 +950,7 @@
     },
     "submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift": {
       "before_sha256": null,
-      "after_sha256": "2ea56765e61fde7988ecd9d5bdf10ea5173746ced5f6cd11a6993b5af0b03621",
+      "after_sha256": "9f208ffa15118f758a85203476cb78a5a43caa2e7e368dd55dd067b5f4f9c660",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Language Selection/LocalizationListController.swift": {
@@ -2243,7 +2243,17 @@
       "after_sha256": "19c77cdf1e604ccd48dbac2fcfc4e228354b51867cf11c7b728f3d9b090decc8",
       "upstream_blob": null
     },
-    "submodules/TelegramUI/Resources/SGSnowflake.png": {
+    "submodules/TelegramUI/Resources/SGNY.xcassets/Contents.json": {
+      "before_sha256": null,
+      "after_sha256": "10e3b5dc202f1cd9fad1f688c8fc9fe9e9669bf3f8295e67d216b10fd99b6f49",
+      "upstream_blob": null
+    },
+    "submodules/TelegramUI/Resources/SGNY.xcassets/SGSnowflake.imageset/Contents.json": {
+      "before_sha256": null,
+      "after_sha256": "8d0ea77954687807245fcccc1cad0cdb4cf9f7f8ea56b1967588432681d6ad3b",
+      "upstream_blob": null
+    },
+    "submodules/TelegramUI/Resources/SGNY.xcassets/SGSnowflake.imageset/SGSnowflake.png": {
       "before_sha256": null,
       "after_sha256": "60ac39b2635407207d8f5f39e5c6e20139d2854e50af2afba4392ecec7f645a1",
       "upstream_blob": null
@@ -2290,7 +2300,7 @@
     },
     "submodules/TelegramUI/Sources/ChatController.swift": {
       "before_sha256": "bee4d7e1a9c439c32c213df31501932a22aa396e611b563adfd315ea30fb06a4",
-      "after_sha256": "cf4789277c0fc8dc44ea3524f9377059e68dc764669d77601dffc1579c91bf97",
+      "after_sha256": "bf0d059e45e6c27c5c83366f2e6ed674d99d1039353c281b896e7614979dae78",
       "upstream_blob": "51ea8df48173b5d055124954a6daafd2b450f026"
     },
     "submodules/TelegramUI/Sources/ChatControllerContentData.swift": {
@@ -2305,7 +2315,7 @@
     },
     "submodules/TelegramUI/Sources/ChatControllerNode.swift": {
       "before_sha256": "cd3576c721b73cd96e09a69f3d3c33dd93d04230b47bd20f8d42e0ac87a4882c",
-      "after_sha256": "809745b0f94ec98ccf10ccc78288086f68acd4ade59a8bd297c8263a42cf1bc3",
+      "after_sha256": "7c083bf9e85d6f40e376f4cd94b8eae760af5b9e22d3942eead750d5c4f5aa86",
       "upstream_blob": "ea9b3ab668867a02f2bade8296db21b88cdae45c"
     },
     "submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift": {
@@ -2463,16 +2473,6 @@
       "after_sha256": "2d535bcf5f6fec2b954dee18c90dda030c84a1dccd54663d743b18bb0d0e3e85",
       "upstream_blob": "8a3f1c923dbc373d1b9e3b33b043cc107df1beb7"
     },
-    "submodules/TelegramUI/Sources/WinterChatSnow.swift": {
-      "before_sha256": null,
-      "after_sha256": "9a6ef04fc66cb27af8084113e6b70bf0664b2a64ab4c851e06037012a8b8600f",
-      "upstream_blob": null
-    },
-    "submodules/TelegramUI/Sources/WinterSnowPolicy.swift": {
-      "before_sha256": null,
-      "after_sha256": "a7d1ede05189aa3536b588afcbb2ca95b527d36f61dd13e97f09f050823b8132",
-      "upstream_blob": null
-    },
     "submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift": {
       "before_sha256": "e95d09ec73c50241546b96d6a717d5b66b0d85cb9bba05479a9a460772ffc28a",
       "after_sha256": "f286d2f29efe2b82c1a28bc187f7e828eab87dff0eb1eeed447c81368c2f9db5",
@@ -2492,6 +2492,16 @@
       "before_sha256": "13ab6058c21c5636d02996e37535bc5c60da9c1ffd1261604c02b8d2bbb58263",
       "after_sha256": "ce894ec0f3ab50eea6c81af5e91634358189f67e107c8af3f94a3de29e930cec",
       "upstream_blob": "604d887457b17be0a88a08e84be48f70647f3765"
+    },
+    "submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift": {
+      "before_sha256": "60ba9eb768b55b0c77d24bdd614facd2257d6e77f262e8f1069607cd5a12942f",
+      "after_sha256": "7e4696d9c630e52ea4ffbe0b81dcef02b8289526899b399acb506b5537145b62",
+      "upstream_blob": "32043f2287b5159ecaf38bf15b3d715d8a08b423"
+    },
+    "submodules/WallpaperBackgroundNode/Sources/WallpaperNYNode.swift": {
+      "before_sha256": null,
+      "after_sha256": "d77eb37edbcf5818e1333753d769a85fb4929b49273518d9b8eee8a976d21886",
+      "upstream_blob": null
     },
     "submodules/WidgetItems/Sources/WidgetItems.swift": {
       "before_sha256": "8aa5bfd8ca553f273fc5592af7dad1b0515c3f777199133f40d0f39b77e33465",

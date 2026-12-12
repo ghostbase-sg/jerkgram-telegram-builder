@@ -9,6 +9,7 @@ docker run --rm --network none --pull=never --read-only --tmpfs /tmp:exec,size=7
     -v "$PWD/$S/Jerkgram:/winter/settings:ro" \
     -v "$PWD/$S/GhostBase/GhostBaseSettingsController.swift:/winter/settingsRoot.swift:ro" \
     -v "$PWD/submodules/TelegramPresentationData/Sources/JerkgramStrings.swift:/winter/strings.swift:ro" \
+    -v "$PWD/submodules/WallpaperBackgroundNode/Sources:/winter/wallpaper:ro" \
     -v "$PWD/$U:/winter/ui:ro" \
     -v "$PWD/submodules/SSignalKit/SwiftSignalKit/Source:/winter/ssk:ro" \
     -v "$tests:/winter/tests:ro" -w /winter swift:6.2.1-noble bash tests/check.sh

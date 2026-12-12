@@ -1,13 +1,7 @@
-// Linux only. Minimal CA, ImageIO and Telegram boundary doubles. No pixel simulation.
+// Linux only. Minimal CA, UIImage and ASDisplayNode boundary doubles. No pixel simulation.
 import Foundation
 import SwiftSignalKit
 
-struct UIEdgeInsets { var top: CGFloat = 0, left: CGFloat = 0, bottom: CGFloat = 0, right: CGFloat = 0 }
-extension CGRect {
-    func inset(by value: UIEdgeInsets) -> CGRect {
-        CGRect(x: minX + value.left, y: minY + value.top, width: width - value.left - value.right, height: height - value.top - value.bottom)
-    }
-}
 enum UIAccessibility {
     static var isReduceMotionEnabled = false
     static let reduceMotionStatusDidChangeNotification = Notification.Name("motion")
@@ -16,17 +10,20 @@ extension Notification.Name {
     static let NSProcessInfoPowerStateDidChange = Notification.Name("power")
 }
 extension ProcessInfo {
-    enum Thermal { case nominal, fair, serious, critical }
+    enum Thermal: Int { case nominal, fair, serious, critical }
     static let thermalStateDidChangeNotification = Notification.Name("heat")
     var isLowPowerModeEnabled: Bool { false }
     var thermalState: Thermal { .nominal }
 }
 struct UIColor {
+    static let clear = UIColor()
     static let white = UIColor()
     var cgColor: Int = 0
     func withAlphaComponent(_ alpha: Double) -> Self { self }
 }
 class CALayer {
+    var opacity: Float = 1, speed: Float = 1
+    var masksToBounds = false, isHidden = false
     weak var superlayer: CALayer?
     var children: [CALayer] = []
     var emitters: [CALayer] { children.filter { $0 is CAEmitterLayer } }
@@ -48,7 +45,7 @@ class CALayer {
 }
 final class CAEmitterLayer: CALayer {
     enum Mode { case circle, surface, oldestLast }
-    var masksToBounds = false
+    var backgroundColor = 0
     var emitterShape = Mode.circle, emitterMode = Mode.surface, renderMode = Mode.oldestLast
     var emitterCells: [CAEmitterCell]?
     var frame = CGRect.zero, emitterPosition = CGPoint.zero, emitterSize = CGSize.zero
@@ -67,36 +64,33 @@ enum CATransaction {
     static func setDisableActions(_ value: Bool) {}
     static func commit() {}
 }
-typealias CFURL = URL
-typealias CFDictionary = [String: Bool]
-let kCGImageSourceShouldCacheImmediately = "decode"
-struct BundleDouble {
-    func url(forResource: String, withExtension: String) -> URL? {
-        precondition(!Thread.isMainThread)
-        return URL(fileURLWithPath: "/tmp/example.png")
+final class Texture { let width = 128, height = 128 }
+final class UIImage {
+    static var available = true
+    let cgImage: Texture? = Texture()
+    init?(bundleImageName: String) {
+        precondition(bundleImageName == "SGSnowflake")
+        if !UIImage.available { return nil }
     }
 }
-func getAppBundle() -> BundleDouble { BundleDouble() }
-func CGImageSourceCreateWithURL(_ url: URL, _ options: Any?) -> URL? { url }
-final class Texture {}
-func CGImageSourceCreateImageAtIndex(_ source: URL, _ index: Int, _ options: CFDictionary) -> Texture? {
-    precondition(!Thread.isMainThread)
-    return Texture()
-}
-func automaticEnergyUsageShouldBeOn(settings: Bool) -> Signal<Bool, NoError> { .single(settings) }
-final class AccountContext {
-    let sharedContext = SharedDouble()
-}
-final class SharedDouble {
-    let accounts = ValuePromise<Accounts>()
-    let active = ValuePromise<Bool>(true)
-    let power = ValuePromise<Bool>(false)
-    var activeAccountContexts: Signal<Accounts, NoError> { accounts.get() }
-    var applicationBindings: SharedDouble { self }
-    var applicationIsActive: Signal<Bool, NoError> { active.get() }
-    var automaticMediaDownloadSettings: Signal<Bool, NoError> { power.get() }
-}
-struct Accounts: Equatable {
-    weak var primary: AccountContext?
-    static func ==(lhs: Self, rhs: Self) -> Bool { lhs.primary === rhs.primary }
+class ASDisplayNode {
+    var frame = CGRect.zero
+    var bounds: CGRect { frame }
+    var isUserInteractionEnabled = true
+    let layer = CALayer()
+    weak var supernode: ASDisplayNode?
+    var nodes = [ASDisplayNode]()
+    var view: ASDisplayNode { self }
+    var window: ASDisplayNode? { self.supernode }
+    func addSubnode(_ node: ASDisplayNode) {
+        node.removeFromSupernode()
+        node.supernode = self
+        nodes.append(node)
+        self.layer.addSublayer(node.layer)
+    }
+    func removeFromSupernode() {
+        supernode?.nodes.removeAll { $0 === self }
+        self.layer.removeFromSuperlayer()
+        supernode = nil
+    }
 }

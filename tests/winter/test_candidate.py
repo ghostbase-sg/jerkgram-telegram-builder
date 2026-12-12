@@ -3,7 +3,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import struct
+from unittest.mock import patch
 import sys
 import unittest
 import zipfile
@@ -17,9 +17,8 @@ from package_jg13 import native_files_candidate
 from settings2_release import configuration
 
 WORKFLOW = (ROOT / '.github/workflows/build-official.yml').read_text()
-IMAGE = 'Payload/Telegram.app/SGSnowflake.png'
-HEADER = b'\x89PNG\r\n\x1a\n'
-SIZE = struct.pack('>I4sII', 13, b'IHDR', 128, 128)
+CATALOG = 'Payload/Telegram.app/Assets.car'
+ENTRY = dict(Name='SGSnowflake', Scale=3, PixelWidth=128, PixelHeight=128)
 
 
 def archive(files):
@@ -37,38 +36,42 @@ class Candidate(unittest.TestCase):
         manifest = (base / 'manifest.json').read_bytes()
         self.assertIn(hashlib.sha256(manifest).hexdigest(), WORKFLOW)
         data = json.loads(manifest)
-        self.assertEqual(len(data['owners']), 511)
+        self.assertEqual(len(data['owners']), 513)
         self.assertIn('//submodules/TelegramUI:TelegramUIResources', resource_targets(data['owners']))
         patch = (base / 'candidate.patch').read_bytes()
         self.assertEqual(hashlib.sha256(patch).hexdigest(), data['patch_sha256'])
         self.assertIn(b'GIT binary patch', patch)
-        self.assertEqual(data['owners']['submodules/TelegramUI/Resources/SGSnowflake.png']['after_sha256'],
+        self.assertEqual(data['owners']['submodules/TelegramUI/Resources/SGNY.xcassets/SGSnowflake.imageset/SGSnowflake.png']['after_sha256'],
                          '60ac39b2635407207d8f5f39e5c6e20139d2854e50af2afba4392ecec7f645a1')
 
     def test_manual(self):
         self.assertIn("\non:\n  workflow_dispatch:", WORKFLOW)
         self.assertNotIn('\n  push:', WORKFLOW)
-        self.assertIn("github.ref == 'refs/heads/codex/winter-206'", WORKFLOW)
+        self.assertIn("github.ref == 'refs/heads/codex/winter-207'", WORKFLOW)
         self.assertIn('default: stop', WORKFLOW)
         self.assertIn("needs.baseline-receipt.result == 'success'", WORKFLOW)
 
     def test_files(self):
         config = configuration()
         self.assertTrue(native_files_candidate(config))
-        for changes in [dict(build_number=205), dict(build_number=207),
+        for changes in [dict(build_number=205), dict(build_number=206), dict(build_number=208),
                         dict(release_type='Stable'), dict(native_files_candidate=1)]:
             with self.assertRaises(RuntimeError):
                 native_files_candidate({**config, **changes})
 
-    def test_headers(self):
-        for prefix in [b'', struct.pack('>I4sII', 4, b'CgBI', 0, 0)]:
-            check_bundle(archive([(IMAGE, HEADER + prefix + SIZE)]))
+    @patch('check_bundle.catalog_info', return_value=[ENTRY])
+    def test_catalog(self, info):
+        check_bundle(archive([(CATALOG, b'catalog')]))
+        info.assert_called_once_with(b'catalog')
 
-    def test_reject_invalid_resource(self):
-        valid = (IMAGE, HEADER + SIZE)
-        nested = (IMAGE.replace('.app/', '.app/Resources/'), HEADER + SIZE)
-        for files in [[], [nested], [valid, nested], [(IMAGE, b'bad')],
-                      [(IMAGE, HEADER + SIZE[:-1] + b'X')]]:
+    @patch('check_bundle.catalog_info')
+    def test_reject_invalid_resource(self, info):
+        for entries in [[], [dict(ENTRY, Scale=1)], [dict(ENTRY, Name='other')], [dict(ENTRY, PixelWidth=64)]]:
+            info.return_value = entries
+            with self.assertRaises(ValueError):
+                check_bundle(archive([(CATALOG, b'bad')]))
+        info.return_value = [ENTRY]
+        for files in [[], [(CATALOG, b'ok'), ('Payload/Telegram.app/SGSnowflake.png', b'old')]]:
             with self.assertRaises(ValueError):
                 check_bundle(archive(files))
 
