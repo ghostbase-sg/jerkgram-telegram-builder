@@ -29,6 +29,44 @@ RESOURCE_OWNERS = {
 }
 
 
+TRIO_FILES = {'submodules/TelegramUI/Resources/' + name for name in (
+    'JGTrio1-chime-Ambient-Bow.tgs',
+    'JGTrio1-chime-Ambient-Glint.tgs',
+    'JGTrio1-chime-Ambient-Swing.tgs',
+    'JGTrio1-chime-Entry.tgs',
+    'JGTrio1-chime-Hide.tgs',
+    'JGTrio1-chime-Idle.tgs',
+    'JGTrio1-chime-Poster.png',
+    'JGTrio1-chime-Restore.tgs',
+    'JGTrio1-chime-Tap-Glide.tgs',
+    'JGTrio1-chime-Tap-Spring.tgs',
+    'JGTrio1-chime-Tap.tgs',
+    'JGTrio1-frost-Ambient-Drift.tgs',
+    'JGTrio1-frost-Ambient-Flurry.tgs',
+    'JGTrio1-frost-Ambient-Glaze.tgs',
+    'JGTrio1-frost-Entry.tgs',
+    'JGTrio1-frost-Hide.tgs',
+    'JGTrio1-frost-Idle.tgs',
+    'JGTrio1-frost-Poster.png',
+    'JGTrio1-frost-Restore.tgs',
+    'JGTrio1-frost-Tap-Slide.tgs',
+    'JGTrio1-frost-Tap-Vortex.tgs',
+    'JGTrio1-frost-Tap.tgs',
+    'JGTrio1-pole-Ambient-Bloom.tgs',
+    'JGTrio1-pole-Ambient-Light.tgs',
+    'JGTrio1-pole-Ambient-Stars.tgs',
+    'JGTrio1-pole-Entry.tgs',
+    'JGTrio1-pole-Hide.tgs',
+    'JGTrio1-pole-Idle.tgs',
+    'JGTrio1-pole-Poster.png',
+    'JGTrio1-pole-Restore.tgs',
+    'JGTrio1-pole-Tap-Burst.tgs',
+    'JGTrio1-pole-Tap-Orbit.tgs',
+    'JGTrio1-pole-Tap.tgs',
+)}
+RESOURCE_OWNERS.update(dict.fromkeys(TRIO_FILES, '//submodules/TelegramUI:TelegramUIResources'))
+
+
 def split_test_owners(owners):
     product, tests = {}, {}
     for name, digest in owners.items():
@@ -110,6 +148,11 @@ def product_graph_targets(source, bazel, owners, *, with_libraries=False):
     product_graph = 'deps(//Telegram:Telegram)'
     owners_targets = select_targets(query(product_graph, 'label_kind'), packages)
     resources = resource_targets(owners)
+    if TRIO_FILES.intersection(owners):
+        labels = set(query('labels(srcs, //submodules/TelegramUI:TelegramUIResources)', 'label').splitlines())
+        required = {'//submodules/TelegramUI:Resources/' + Path(name).name for name in TRIO_FILES}
+        if not TRIO_FILES.issubset(owners) or not required.issubset(labels):
+            raise RuntimeError('Incomplete Trio payload in manifest or TelegramUIResources')
     if resources:
         missing_resources = resources - set(query(product_graph, 'label').splitlines())
         if missing_resources:

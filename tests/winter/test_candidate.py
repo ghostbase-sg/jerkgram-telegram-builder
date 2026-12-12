@@ -12,7 +12,7 @@ from check_bundle import check_bundle
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from compile_settings2_135_modules import resource_targets
+from compile_settings2_135_modules import TRIO_FILES, resource_targets
 from package_jg13 import native_files_candidate
 from settings2_release import configuration
 
@@ -36,8 +36,11 @@ class Candidate(unittest.TestCase):
         manifest = (base / 'manifest.json').read_bytes()
         self.assertIn(hashlib.sha256(manifest).hexdigest(), WORKFLOW)
         data = json.loads(manifest)
-        self.assertEqual(len(data['owners']), 513)
+        self.assertEqual(len(data['owners']), 552)
         self.assertIn('//submodules/TelegramUI:TelegramUIResources', resource_targets(data['owners']))
+        self.assertEqual(len(TRIO_FILES), 33)
+        self.assertEqual(TRIO_FILES, {key for key in data['owners'] if '/JGTrio1-' in key})
+        self.assertIn('tests/winter/check-trio-bundle.py', WORKFLOW)
         patch = (base / 'candidate.patch').read_bytes()
         self.assertEqual(hashlib.sha256(patch).hexdigest(), data['patch_sha256'])
         self.assertIn(b'GIT binary patch', patch)
@@ -47,14 +50,14 @@ class Candidate(unittest.TestCase):
     def test_manual(self):
         self.assertIn("\non:\n  workflow_dispatch:", WORKFLOW)
         self.assertNotIn('\n  push:', WORKFLOW)
-        self.assertIn("github.ref == 'refs/heads/codex/winter-207'", WORKFLOW)
+        self.assertIn("github.ref == 'refs/heads/codex/winter-trio-208'", WORKFLOW)
         self.assertIn('default: stop', WORKFLOW)
         self.assertIn("needs.baseline-receipt.result == 'success'", WORKFLOW)
 
     def test_files(self):
         config = configuration()
         self.assertTrue(native_files_candidate(config))
-        for changes in [dict(build_number=205), dict(build_number=206), dict(build_number=208),
+        for changes in [dict(build_number=205), dict(build_number=206), dict(build_number=207),
                         dict(release_type='Stable'), dict(native_files_candidate=1)]:
             with self.assertRaises(RuntimeError):
                 native_files_candidate({**config, **changes})

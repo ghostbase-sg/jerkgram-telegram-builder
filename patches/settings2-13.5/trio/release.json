@@ -1,0 +1,983 @@
+{
+  "collection": "Winter Trio",
+  "version": "1.0",
+  "released": "2026-12-12",
+  "status": "frozen",
+  "fps": 60,
+  "canvasPx": [
+    512,
+    512
+  ],
+  "audio": false,
+  "loop": false,
+  "pathsRelativeTo": "release.json",
+  "catalog": "Native/manifest.json",
+  "catalogSHA256": "686f53300b43d097dca130d94c5c3cb93e30bd326d3e1d6d3c2d13a1f97420a0",
+  "boundsConvention": "[left, top, rightExclusive, bottomExclusive] alpha > 0",
+  "referenceDiameterPt": 120,
+  "creditFile": "CREDITS.md",
+  "decorations": [
+    {
+      "id": "winter.chime.01",
+      "name": "Колокольчик",
+      "manifest": "Native/Chime/manifest.json",
+      "manifestSHA256": "9b8df192569d2f6f149d855c7ca0fd7bf3af37f81921aca21cf93328c39a6088",
+      "poster": "Native/Chime/previews/Poster.png",
+      "posterSHA256": "aa018e9aed57b208e4278bf0f6aa4e3a6a0e167959769d0133e050c304fac921",
+      "sidePtAt120": 128.0,
+      "centerOffsetPtAt120": [
+        -40.0,
+        30.0
+      ],
+      "anchorPx": [
+        416,
+        136
+      ],
+      "angle": 0,
+      "gesture": {
+        "relativeToAvatarCenterPtAt120": [
+          -47,
+          43
+        ],
+        "sizePtAt120": [
+          44,
+          44
+        ],
+        "visibleOnly": true
+      },
+      "doubleTap": [
+        "Hide",
+        "Hidden",
+        "Restore",
+        "Idle"
+      ],
+      "hidden": {
+        "clientDelayMs": 5000,
+        "fromEvent": "confirmedHidden",
+        "hitTarget": false,
+        "graphics": false,
+        "earlyRestore": false
+      },
+      "ambient": [
+        "Ambient-Swing",
+        "Ambient-Glint",
+        "Ambient-Bow"
+      ],
+      "tap": [
+        "Tap",
+        "Tap-Spring",
+        "Tap-Glide"
+      ],
+      "clips": {
+        "Entry": {
+          "label": "Entry",
+          "tgs": "Native/Chime/assets/Entry.tgs",
+          "tgsSHA256": "675e459ac316b2d9a864dc65570b0d9edea4a75d4bcf3c8cf404a6ad2b3d66d1",
+          "lottie": "Native/Chime/assets/Entry.json",
+          "lottieSHA256": "df5e41d4b3fbfe25d7ce9fade452b3240497841ea37259b804e20d493929fee3",
+          "frames": 54,
+          "durationMs": 900.0,
+          "playback": "once",
+          "first": "clear",
+          "last": "Idle",
+          "bounds512": [
+            120,
+            122,
+            434,
+            400
+          ],
+          "minimumClearancePt": {
+            "status": 73.333,
+            "plus": 109.0,
+            "name": 8.0
+          }
+        },
+        "Idle": {
+          "label": "Idle",
+          "tgs": "Native/Chime/assets/Idle.tgs",
+          "tgsSHA256": "343a254e57293642b6797c48c16f0b6af7bad65c9e20255ecd3d9c2a4b1f75f0",
+          "lottie": "Native/Chime/assets/Idle.json",
+          "lottieSHA256": "cb669665d25a20c77486c1e5cd6eba9b6593194adb9aff35b9e1c5d6e72e8153",
+          "frames": 1,
+          "durationMs": 16.666667,
+          "playback": "still",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            141,
+            122,
+            434,
+            393
+          ],
+          "minimumClearancePt": {
+            "status": 73.333,
+            "plus": 109.933,
+            "name": 9.667
+          }
+        },
+        "Ambient-Swing": {
+          "label": "Качание",
+          "tgs": "Native/Chime/assets/Ambient-Swing.tgs",
+          "tgsSHA256": "7d57ce738ccfe3cce15dbc8ecff3065f808990652ca8f8da034cfda2f37a0e68",
+          "lottie": "Native/Chime/assets/Ambient-Swing.json",
+          "lottieSHA256": "def655cf70a94485bbb77bf824879607ddf4fd6f0ee23b51c035d9484493b8f7",
+          "frames": 78,
+          "durationMs": 1300.0,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            130,
+            122,
+            434,
+            398
+          ],
+          "minimumClearancePt": {
+            "status": 73.333,
+            "plus": 108.2,
+            "name": 8.667
+          }
+        },
+        "Ambient-Glint": {
+          "label": "Блик",
+          "tgs": "Native/Chime/assets/Ambient-Glint.tgs",
+          "tgsSHA256": "4798cb24a21b7c0d3b6c46ba3b0b13d846abfa7aa83ceb10852af1aa7d5d0625",
+          "lottie": "Native/Chime/assets/Ambient-Glint.json",
+          "lottieSHA256": "70133d9140895d26ec7d76757798602aebd1d938467acd62d4cd2681f482bb92",
+          "frames": 62,
+          "durationMs": 1033.333333,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            141,
+            122,
+            434,
+            393
+          ],
+          "minimumClearancePt": {
+            "status": 73.333,
+            "plus": 109.933,
+            "name": 9.667
+          }
+        },
+        "Ambient-Bow": {
+          "label": "Шёлк",
+          "tgs": "Native/Chime/assets/Ambient-Bow.tgs",
+          "tgsSHA256": "97b08cba3dedead2688aafa5a2e297a44f8930bb5f9bb71c9e16237e0c1df112",
+          "lottie": "Native/Chime/assets/Ambient-Bow.json",
+          "lottieSHA256": "253282fdf01ad996e66935d9f4a19cb59ae73e95789c31ae002663883350ff7f",
+          "frames": 66,
+          "durationMs": 1100.0,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            137,
+            122,
+            434,
+            396
+          ],
+          "minimumClearancePt": {
+            "status": 73.333,
+            "plus": 104.286,
+            "name": 9.0
+          }
+        },
+        "Tap": {
+          "label": "Двойной звон",
+          "tgs": "Native/Chime/assets/Tap.tgs",
+          "tgsSHA256": "b06ee2da7447031a3ed6e6cc539f1f4f154a173242e0541445a83b9bb1f64190",
+          "lottie": "Native/Chime/assets/Tap.json",
+          "lottieSHA256": "96a73421728e18eaa8502a405e0b0c69b0aafbf696fd4636a2220e7d4287bcea",
+          "frames": 88,
+          "durationMs": 1466.666667,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            55,
+            122,
+            434,
+            400
+          ],
+          "minimumClearancePt": {
+            "status": 73.333,
+            "plus": 100.095,
+            "name": 8.0
+          }
+        },
+        "Tap-Spring": {
+          "label": "Подскок",
+          "tgs": "Native/Chime/assets/Tap-Spring.tgs",
+          "tgsSHA256": "b2a96746ef9e8eccf446d4f1802550d7c52225b4548c4b7e736866cce3c7edbc",
+          "lottie": "Native/Chime/assets/Tap-Spring.json",
+          "lottieSHA256": "c86c85c2fed7367248ad7c132bb3e8989812f8d93404ddfcc3e37db80afc8c18",
+          "frames": 82,
+          "durationMs": 1366.666667,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            88,
+            121,
+            434,
+            400
+          ],
+          "minimumClearancePt": {
+            "status": 73.333,
+            "plus": 104.166,
+            "name": 8.0
+          }
+        },
+        "Tap-Glide": {
+          "label": "По нити",
+          "tgs": "Native/Chime/assets/Tap-Glide.tgs",
+          "tgsSHA256": "987c62f031726e58a99338f12fdba6b61186585bc3e6cf7ce8b26c2d1f81bef8",
+          "lottie": "Native/Chime/assets/Tap-Glide.json",
+          "lottieSHA256": "992cfd9d2aa2b642c46cfd345cd71be08baf6128adcfac39969e266eeaf265c8",
+          "frames": 104,
+          "durationMs": 1733.333333,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            88,
+            110,
+            434,
+            396
+          ],
+          "minimumClearancePt": {
+            "status": 70.333,
+            "plus": 101.3,
+            "name": 9.0
+          }
+        },
+        "Hide": {
+          "label": "Hide",
+          "tgs": "Native/Chime/assets/Hide.tgs",
+          "tgsSHA256": "5f6a09b80d919a89737d5b7d564bc8bec64fadfd4308eeb910b47d2c753054bc",
+          "lottie": "Native/Chime/assets/Hide.json",
+          "lottieSHA256": "f64fbcfa1c95959738842a8cabb210980c2aedb474959c01bd3c068838750fb7",
+          "frames": 42,
+          "durationMs": 700.0,
+          "playback": "once",
+          "first": "Idle",
+          "last": "clear",
+          "bounds512": [
+            140,
+            122,
+            434,
+            399
+          ],
+          "minimumClearancePt": {
+            "status": 73.333,
+            "plus": 105.002,
+            "name": 8.0
+          }
+        },
+        "Restore": {
+          "label": "Restore",
+          "tgs": "Native/Chime/assets/Restore.tgs",
+          "tgsSHA256": "5f5de1c051e87fbb759738a77d7001cf6a9c2fb83d7de8b7086500b59d67e285",
+          "lottie": "Native/Chime/assets/Restore.json",
+          "lottieSHA256": "30aee526b6393fe00e6bf6e747b72bc043e80a72adcedff2ff7b8672b249d37b",
+          "frames": 60,
+          "durationMs": 1000.0,
+          "playback": "once",
+          "first": "clear",
+          "last": "Idle",
+          "bounds512": [
+            123,
+            122,
+            434,
+            395
+          ],
+          "minimumClearancePt": {
+            "status": 73.333,
+            "plus": 105.126,
+            "name": 9.0
+          }
+        }
+      },
+      "motionBounds512": [
+        55,
+        110,
+        434,
+        400
+      ],
+      "motionBoundsPtRelativeToAvatarCenterAt120": [
+        -90.25,
+        -6.5,
+        4.5,
+        66.0
+      ],
+      "minimumClearancePt": {
+        "status": 70.333,
+        "plus": 100.095,
+        "name": 8.0
+      }
+    },
+    {
+      "id": "winter.frost.01",
+      "name": "Иней",
+      "manifest": "Native/Frost/manifest.json",
+      "manifestSHA256": "4b112525fa67c0c6034c69a1beb1112d2ff76c46ce4d88c6fa995347c737fac8",
+      "poster": "Native/Frost/previews/Poster.png",
+      "posterSHA256": "89217a4bdcdd87724b20e04df82ae2eceeccd9d83d6e3dc09160eb62031a6413",
+      "sidePtAt120": 160.0,
+      "centerOffsetPtAt120": [
+        0.0,
+        0.0
+      ],
+      "anchorPx": [
+        256.0,
+        256.0
+      ],
+      "angle": 0,
+      "gesture": {
+        "relativeToAvatarCenterPtAt120": [
+          0,
+          -47.5
+        ],
+        "sizePtAt120": [
+          110,
+          55
+        ],
+        "visibleOnly": true,
+        "clipPercent": [
+          [
+            0,
+            85
+          ],
+          [
+            8,
+            43
+          ],
+          [
+            26,
+            12
+          ],
+          [
+            44,
+            0
+          ],
+          [
+            62,
+            0
+          ],
+          [
+            84,
+            20
+          ],
+          [
+            100,
+            65
+          ],
+          [
+            100,
+            100
+          ],
+          [
+            85,
+            78
+          ],
+          [
+            72,
+            53
+          ],
+          [
+            51,
+            44
+          ],
+          [
+            29,
+            55
+          ],
+          [
+            14,
+            78
+          ],
+          [
+            0,
+            100
+          ]
+        ]
+      },
+      "doubleTap": [
+        "Hide",
+        "Hidden",
+        "Restore",
+        "Idle"
+      ],
+      "hidden": {
+        "clientDelayMs": 5000,
+        "fromEvent": "confirmedHidden",
+        "hitTarget": false,
+        "graphics": false,
+        "earlyRestore": false
+      },
+      "ambient": [
+        "Ambient-Flurry",
+        "Ambient-Glaze",
+        "Ambient-Drift"
+      ],
+      "tap": [
+        "Tap",
+        "Tap-Slide",
+        "Tap-Vortex"
+      ],
+      "clips": {
+        "Entry": {
+          "label": "Entry",
+          "tgs": "Native/Frost/assets/Entry.tgs",
+          "tgsSHA256": "5c961a35db6d00b01f2b4816cf9dd1eb4f4cb3a6a2374b26897ea6e978d135bd",
+          "lottie": "Native/Frost/assets/Entry.json",
+          "lottieSHA256": "aa95a6ed88c7e16ed37982b309e76cb0be2f1e38cfbca0315e3105d84c8ca8dd",
+          "frames": 63,
+          "durationMs": 1050.0,
+          "playback": "once",
+          "first": "clear",
+          "last": "Idle",
+          "bounds512": [
+            47,
+            25,
+            466,
+            451
+          ],
+          "minimumClearancePt": {
+            "status": 4.667,
+            "plus": 5.406,
+            "name": 13.0
+          }
+        },
+        "Idle": {
+          "label": "Idle",
+          "tgs": "Native/Frost/assets/Idle.tgs",
+          "tgsSHA256": "3216e3f7f8b6aae1023ea8ab2c6c8df9c9ad7e002d36218181414b31a656cd6a",
+          "lottie": "Native/Frost/assets/Idle.json",
+          "lottieSHA256": "692a3a82f0000d2be0f7228f0f3214c4e6b13a73c7b19554a1291b46cbc9bf61",
+          "frames": 1,
+          "durationMs": 16.666667,
+          "playback": "still",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            51,
+            27,
+            465,
+            444
+          ],
+          "minimumClearancePt": {
+            "status": 5.333,
+            "plus": 5.624,
+            "name": 15.333
+          }
+        },
+        "Ambient-Flurry": {
+          "label": "Первый снег",
+          "tgs": "Native/Frost/assets/Ambient-Flurry.tgs",
+          "tgsSHA256": "d3b56814f6f6cafbefb5b7776066143939c202193684b0741114570d28c5bfa5",
+          "lottie": "Native/Frost/assets/Ambient-Flurry.json",
+          "lottieSHA256": "94ff2523e6fbf1851b6801786e04e163d200f4f6f315cd3faaebbbc4293aefb2",
+          "frames": 110,
+          "durationMs": 1833.333333,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            51,
+            25,
+            465,
+            444
+          ],
+          "minimumClearancePt": {
+            "status": 5.0,
+            "plus": 5.62,
+            "name": 15.333
+          }
+        },
+        "Ambient-Glaze": {
+          "label": "Сосульки",
+          "tgs": "Native/Frost/assets/Ambient-Glaze.tgs",
+          "tgsSHA256": "0dc7d3d56d0483dc7b747f43044c20c03a6c20a5526621d8562a5122f2d6d77a",
+          "lottie": "Native/Frost/assets/Ambient-Glaze.json",
+          "lottieSHA256": "b5e22b527d5be0bfa9631627ca156ba5f86355034c2ec43dcd326c858d9db0ab",
+          "frames": 80,
+          "durationMs": 1333.333333,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            51,
+            27,
+            466,
+            444
+          ],
+          "minimumClearancePt": {
+            "status": 5.333,
+            "plus": 5.624,
+            "name": 15.333
+          }
+        },
+        "Ambient-Drift": {
+          "label": "Позёмка",
+          "tgs": "Native/Frost/assets/Ambient-Drift.tgs",
+          "tgsSHA256": "605ef5ab99e92b71038bd37a487d59ebb99c37db825beb6fdaef3fe7ac7ccfcd",
+          "lottie": "Native/Frost/assets/Ambient-Drift.json",
+          "lottieSHA256": "1a417dc38a656e8ff629b79e03de3237ef2e2a6dc934ca0668a428b3ced75f8f",
+          "frames": 92,
+          "durationMs": 1533.333333,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            51,
+            27,
+            465,
+            444
+          ],
+          "minimumClearancePt": {
+            "status": 5.333,
+            "plus": 5.624,
+            "name": 15.333
+          }
+        },
+        "Tap": {
+          "label": "Снегопад",
+          "tgs": "Native/Frost/assets/Tap.tgs",
+          "tgsSHA256": "742667a27ee080e5d68b94df9e0949457c625b0491f54129c7ecfd3c65fb33ba",
+          "lottie": "Native/Frost/assets/Tap.json",
+          "lottieSHA256": "952e6b493614754c6f78ed46e0bc50691a2d6239ed6751aa76e0ff90d86036c3",
+          "frames": 138,
+          "durationMs": 2300.0,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            51,
+            25,
+            465,
+            444
+          ],
+          "minimumClearancePt": {
+            "status": 4.667,
+            "plus": 5.514,
+            "name": 15.333
+          }
+        },
+        "Tap-Slide": {
+          "label": "С обрыва",
+          "tgs": "Native/Frost/assets/Tap-Slide.tgs",
+          "tgsSHA256": "d84fa5ab5fe413daf442ce91b8c5437aba7bf5d1eedc61b6d82e2934d1770cc6",
+          "lottie": "Native/Frost/assets/Tap-Slide.json",
+          "lottieSHA256": "80dcd25f4a5261084b0b4d97fe3da31c4385b8c0f486be73de4f6048651f7f74",
+          "frames": 104,
+          "durationMs": 1733.333333,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            51,
+            24,
+            486,
+            444
+          ],
+          "minimumClearancePt": {
+            "status": 4.333,
+            "plus": 5.406,
+            "name": 15.333
+          }
+        },
+        "Tap-Vortex": {
+          "label": "Вьюга",
+          "tgs": "Native/Frost/assets/Tap-Vortex.tgs",
+          "tgsSHA256": "13e9ba0af161c5261b2386c6f582ed1b070e3ef6983b031859b3dcec37a38973",
+          "lottie": "Native/Frost/assets/Tap-Vortex.json",
+          "lottieSHA256": "cee8c4502bb15902e5e7e5661700af5e050b25649dc98af387cffdc54edf34cb",
+          "frames": 123,
+          "durationMs": 2050.0,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            50,
+            25,
+            465,
+            444
+          ],
+          "minimumClearancePt": {
+            "status": 4.667,
+            "plus": 5.406,
+            "name": 15.333
+          }
+        },
+        "Hide": {
+          "label": "Hide",
+          "tgs": "Native/Frost/assets/Hide.tgs",
+          "tgsSHA256": "56924c90e06b3a75c98f630860f4d6d24bf96e32093263e178c0f9319dcb0e84",
+          "lottie": "Native/Frost/assets/Hide.json",
+          "lottieSHA256": "e9790d4657954c71c5849ee8a58f9d159f2236fcafaab8916c7e12dc7b88afdb",
+          "frames": 49,
+          "durationMs": 816.666667,
+          "playback": "once",
+          "first": "Idle",
+          "last": "clear",
+          "bounds512": [
+            46,
+            25,
+            466,
+            451
+          ],
+          "minimumClearancePt": {
+            "status": 5.0,
+            "plus": 5.459,
+            "name": 13.0
+          }
+        },
+        "Restore": {
+          "label": "Restore",
+          "tgs": "Native/Frost/assets/Restore.tgs",
+          "tgsSHA256": "b7f9d090ccd237eeaf9900c40d90230c2a0ed0d9886215417644f4c0ecc05e78",
+          "lottie": "Native/Frost/assets/Restore.json",
+          "lottieSHA256": "9c7e157d5c8c14b031323c222f6b178921941d676482a0aababe3504f9000e53",
+          "frames": 68,
+          "durationMs": 1133.333333,
+          "playback": "once",
+          "first": "clear",
+          "last": "Idle",
+          "bounds512": [
+            47,
+            25,
+            465,
+            451
+          ],
+          "minimumClearancePt": {
+            "status": 4.667,
+            "plus": 5.366,
+            "name": 13.0
+          }
+        }
+      },
+      "motionBounds512": [
+        46,
+        24,
+        486,
+        451
+      ],
+      "motionBoundsPtRelativeToAvatarCenterAt120": [
+        -65.625,
+        -72.5,
+        71.875,
+        60.9375
+      ],
+      "minimumClearancePt": {
+        "status": 4.333,
+        "plus": 5.366,
+        "name": 13.0
+      }
+    },
+    {
+      "id": "winter.pole.01",
+      "name": "Полюс",
+      "manifest": "Native/Pole/manifest.json",
+      "manifestSHA256": "c5909c9cd21c48da125f938c9006a11ff727401cc81e593c8fb9fb43d8459320",
+      "poster": "Native/Pole/previews/Poster.png",
+      "posterSHA256": "562c9f9e7a5d6508a8144ef60395c19b273bdd96be28bb721a3be53b5652551c",
+      "sidePtAt120": 128.0,
+      "centerOffsetPtAt120": [
+        38.0,
+        27.0
+      ],
+      "anchorPx": [
+        104.0,
+        148.0
+      ],
+      "angle": 0,
+      "gesture": {
+        "relativeToAvatarCenterPtAt120": [
+          46,
+          39.25
+        ],
+        "sizePtAt120": [
+          44,
+          44
+        ],
+        "visibleOnly": true,
+        "clipPercent": null
+      },
+      "doubleTap": [
+        "Hide",
+        "Hidden",
+        "Restore",
+        "Idle"
+      ],
+      "hidden": {
+        "clientDelayMs": 5000,
+        "fromEvent": "confirmedHidden",
+        "hitTarget": false,
+        "graphics": false,
+        "earlyRestore": false
+      },
+      "ambient": [
+        "Ambient-Light",
+        "Ambient-Bloom",
+        "Ambient-Stars"
+      ],
+      "tap": [
+        "Tap",
+        "Tap-Burst",
+        "Tap-Orbit"
+      ],
+      "clips": {
+        "Entry": {
+          "label": "Entry",
+          "tgs": "Native/Pole/assets/Entry.tgs",
+          "tgsSHA256": "78f9e93f91bb9e0551dd3452125385b4b29219d49bb693e9560d48dd59acd430",
+          "lottie": "Native/Pole/assets/Entry.json",
+          "lottieSHA256": "7217aa613160039a472ce02e385b3ef6b1c01c82918af2525d33fed257b93559",
+          "frames": 57,
+          "durationMs": 950.0,
+          "playback": "once",
+          "first": "clear",
+          "last": "Idle",
+          "bounds512": [
+            86,
+            102,
+            400,
+            406
+          ],
+          "minimumClearancePt": {
+            "status": 65.333,
+            "plus": 22.365,
+            "name": 9.667
+          }
+        },
+        "Idle": {
+          "label": "Idle",
+          "tgs": "Native/Pole/assets/Idle.tgs",
+          "tgsSHA256": "32b3c7809cd9558a3ebf77365e5103e3e8f0cbfd749fbda6d9a104661b636436",
+          "lottie": "Native/Pole/assets/Idle.json",
+          "lottieSHA256": "3d72da90f97dfcd138bd71ee756c67f46e27c75d829bd4687a2529b97459c57f",
+          "frames": 1,
+          "durationMs": 16.666667,
+          "playback": "still",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            86,
+            102,
+            386,
+            405
+          ],
+          "minimumClearancePt": {
+            "status": 65.333,
+            "plus": 22.365,
+            "name": 9.667
+          }
+        },
+        "Ambient-Light": {
+          "label": "Сияние",
+          "tgs": "Native/Pole/assets/Ambient-Light.tgs",
+          "tgsSHA256": "2f7faf44a2dd082267f0655e6625a3161a3fea2953eae6ba01b0f721c8b88c48",
+          "lottie": "Native/Pole/assets/Ambient-Light.json",
+          "lottieSHA256": "9b232b4b6410160fc172effb5a6e428baf0436ea13f5fa5dd3f92a74c7e6081f",
+          "frames": 75,
+          "durationMs": 1250.0,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            86,
+            102,
+            390,
+            406
+          ],
+          "minimumClearancePt": {
+            "status": 65.333,
+            "plus": 22.365,
+            "name": 9.333
+          }
+        },
+        "Ambient-Bloom": {
+          "label": "Дыхание",
+          "tgs": "Native/Pole/assets/Ambient-Bloom.tgs",
+          "tgsSHA256": "283ff55f9d7105c433dd78362036675088d8977c99bde0b4d05a5ac5bd588fcb",
+          "lottie": "Native/Pole/assets/Ambient-Bloom.json",
+          "lottieSHA256": "a4bc70ad9132e0c88faf9aa242e44f460ac6ef7b5f3a82aa338c8ef37e24740e",
+          "frames": 78,
+          "durationMs": 1300.0,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            86,
+            102,
+            393,
+            407
+          ],
+          "minimumClearancePt": {
+            "status": 65.333,
+            "plus": 22.365,
+            "name": 9.333
+          }
+        },
+        "Ambient-Stars": {
+          "label": "Искры",
+          "tgs": "Native/Pole/assets/Ambient-Stars.tgs",
+          "tgsSHA256": "ff610b0652f1524ff8da780595bd8e0cd1a8183feb380ce8e9d2d2f11726d169",
+          "lottie": "Native/Pole/assets/Ambient-Stars.json",
+          "lottieSHA256": "d4eb10c9f26cf48b9cf4c38bd373f3c1a76e38e78e62ee870d026e8cc3763508",
+          "frames": 89,
+          "durationMs": 1483.333333,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            86,
+            102,
+            387,
+            407
+          ],
+          "minimumClearancePt": {
+            "status": 65.333,
+            "plus": 22.365,
+            "name": 9.0
+          }
+        },
+        "Tap": {
+          "label": "Пируэт",
+          "tgs": "Native/Pole/assets/Tap.tgs",
+          "tgsSHA256": "cf0da84e63f4b6ae3cc883f9767cb46745e89a102390c1d77cbd20b856e2df28",
+          "lottie": "Native/Pole/assets/Tap.json",
+          "lottieSHA256": "04a2fd3cc67556473100511b87305b84a42c3eaa220ef2936fe4d93ada66a9e4",
+          "frames": 97,
+          "durationMs": 1616.666667,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            86,
+            102,
+            438,
+            405
+          ],
+          "minimumClearancePt": {
+            "status": 65.333,
+            "plus": 22.365,
+            "name": 9.667
+          }
+        },
+        "Tap-Burst": {
+          "label": "Шесть лучей",
+          "tgs": "Native/Pole/assets/Tap-Burst.tgs",
+          "tgsSHA256": "c88e8adb183bc369afb0331d9997bb5fac4fce530d5dab2d8ac3f511de70e9fd",
+          "lottie": "Native/Pole/assets/Tap-Burst.json",
+          "lottieSHA256": "566c56035bc8a8782c22c6784be6843e2df73d666430b5ef5250aff748be61fc",
+          "frames": 103,
+          "durationMs": 1716.666667,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            86,
+            102,
+            445,
+            408
+          ],
+          "minimumClearancePt": {
+            "status": 65.333,
+            "plus": 22.365,
+            "name": 9.0
+          }
+        },
+        "Tap-Orbit": {
+          "label": "Орбита",
+          "tgs": "Native/Pole/assets/Tap-Orbit.tgs",
+          "tgsSHA256": "5a7b4b5d83bcfd9d6354e3fc6b6841cca1ebbf2ef33966d67e0e354eac649fa8",
+          "lottie": "Native/Pole/assets/Tap-Orbit.json",
+          "lottieSHA256": "3f403ad15d3915ffe52809e4fd2be6ee22b72f1d5c529017258aace312d2d58c",
+          "frames": 114,
+          "durationMs": 1900.0,
+          "playback": "once",
+          "first": "Idle",
+          "last": "Idle",
+          "bounds512": [
+            86,
+            54,
+            432,
+            407
+          ],
+          "minimumClearancePt": {
+            "status": 53.333,
+            "plus": 10.278,
+            "name": 9.333
+          }
+        },
+        "Hide": {
+          "label": "Hide",
+          "tgs": "Native/Pole/assets/Hide.tgs",
+          "tgsSHA256": "1b86d81a8e8105068e664efc947732a6d644ca75067f7a1ee49278520ad58ecd",
+          "lottie": "Native/Pole/assets/Hide.json",
+          "lottieSHA256": "6ca34281ed26142ed21234f6747205570e60a526d25df31d1748a15fa42e6c0c",
+          "frames": 48,
+          "durationMs": 800.0,
+          "playback": "once",
+          "first": "Idle",
+          "last": "clear",
+          "bounds512": [
+            86,
+            102,
+            392,
+            409
+          ],
+          "minimumClearancePt": {
+            "status": 65.333,
+            "plus": 22.365,
+            "name": 8.667
+          }
+        },
+        "Restore": {
+          "label": "Restore",
+          "tgs": "Native/Pole/assets/Restore.tgs",
+          "tgsSHA256": "af09210da78a9ee14c951efaf174727a5e58c98e1eeae882546e42f35dae2a61",
+          "lottie": "Native/Pole/assets/Restore.json",
+          "lottieSHA256": "94de0e1050bbce5e17a0fa91e5750bb78abe43741b1a9a0282cf14ae9ac0383f",
+          "frames": 61,
+          "durationMs": 1016.666667,
+          "playback": "once",
+          "first": "clear",
+          "last": "Idle",
+          "bounds512": [
+            86,
+            102,
+            389,
+            405
+          ],
+          "minimumClearancePt": {
+            "status": 65.333,
+            "plus": 22.365,
+            "name": 9.667
+          }
+        }
+      },
+      "motionBounds512": [
+        86,
+        54,
+        445,
+        409
+      ],
+      "motionBoundsPtRelativeToAvatarCenterAt120": [
+        -4.5,
+        -23.5,
+        85.25,
+        65.25
+      ],
+      "minimumClearancePt": {
+        "status": 53.333,
+        "plus": 10.278,
+        "name": 8.667
+      }
+    }
+  ]
+}

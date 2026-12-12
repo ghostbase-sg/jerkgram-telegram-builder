@@ -59,7 +59,22 @@ peer = u / 'Components/PeerInfo'
 for view in ['PeerInfoScreen/Sources/PeerInfoSettingsItems.swift', 'ProfileScreen/Sources/Settings/SettingsRowViews.swift']:
     assert 'jerkgramSettingsRootEntries(' in (peer / view).read_text()
 page = (s / 'Sources/Jerkgram/WinterSettingsController.swift').read_text()
-assert not re.search(r'flight|decoration|украшени', page, re.I)
+assert not re.search(r'flight', page, re.I)
 assert page.count('ItemListSwitchItem(') == 1 and 'WinterSettings.Intensity.allCases' in page
-assert page.count('store.update(') == 2 and 'data.strings.jerkgram' in page
-print('PASS Winter source: exact PNG, Bazel inputs, SGNY emitter, wallpaper ownership, both Settings 2 routes, snow-only UI')
+assert page.count('store.update(') == 3 and 'data.strings.jerkgram' in page
+print('PASS Winter source: exact PNG, Bazel inputs, SGNY emitter, wallpaper ownership, both Settings 2 routes, snow and decorations UI')
+
+assert 'stableId: 20, section: 2, kind: .note' in page
+assert 'stableId: 30, section: 3, kind: .decorations' in page
+assert 'stableId: Int32(index), section: 0, kind: .choice' in page
+refs = Path(__file__).resolve().parents[2] / 'patches/settings2-13.5/trio'
+index = (refs / 'release.json').read_bytes()
+assert hashlib.sha256(index).hexdigest() == 'ad758a7ce270282dc55e3497edf0e45449c4bd6e60307af63b3fed1058f78de6'
+expected = {}
+for item in json.loads(index)['decorations']:
+    prefix = 'JGTrio1-' + item['id'].split('.')[1] + '-'
+    expected[prefix + 'Poster.png'] = item['posterSHA256']
+    expected.update({prefix + key + '.tgs': clip['tgsSHA256'] for key, clip in item['clips'].items()})
+assert len(expected) == 33
+assert expected == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (u/'Resources').glob('JGTrio1-*')}
+print('PASS frozen Trio source payload')
