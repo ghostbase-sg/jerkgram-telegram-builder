@@ -354,6 +354,19 @@ index 0a2644df7621745398f9cf8e8f88ed4891d2f97e..e7135502fdb6a3b8fd6dd4dba1c04303
          self.discardSingleCameraSwitch()
          self.pendingAudioBuffers.removeAll()
          self.pendingFirstVideoFrame = nil
+diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
+index 044aa75575c1c99de0ccec2c298fe2c91223b199..18ac729701b40632cb4c9f6dc3505058f9db81ed 100644
+--- a/submodules/ChatListUI/Sources/ChatListController.swift
++++ b/submodules/ChatListUI/Sources/ChatListController.swift
+@@ -3996,7 +3996,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+                 if let tabContainerData = strongSelf.tabContainerData {
+                     var found = false
+                     if let index = tabContainerData.0.firstIndex(where: { $0.id == selectedEntryId }) {
+-                        for i in (0 ..< index - 1).reversed() {
++                        for i in (0 ..< index).reversed() {
+                             if resolvedItems.contains(where: { $0.id == tabContainerData.0[i].id }) {
+                                 selectedEntryId = tabContainerData.0[i].id
+                                 found = true
 diff --git a/submodules/Display/Source/Navigation/NavigationContainer.swift b/submodules/Display/Source/Navigation/NavigationContainer.swift
 index c5c693a5ed344d414f318dc328053366ed2ed961..5a3affc2c2293b5a7cd542e5f0cf49c32e697be0 100644
 --- a/submodules/Display/Source/Navigation/NavigationContainer.swift
@@ -773,10 +786,10 @@ index 0000000000000000000000000000000000000000..1065a7807daa657a479691b3ecf245ba
 +}
 diff --git a/submodules/LegacyMediaPickerUI/Tests/PreparedDocumentExportTests.swift b/submodules/LegacyMediaPickerUI/Tests/PreparedDocumentExportTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..3a84c770803e54f150d3efb1b602666765fa51f1
+index 0000000000000000000000000000000000000000..ab6abfd616bf6af985099169131aa2582bd00049
 --- /dev/null
 +++ b/submodules/LegacyMediaPickerUI/Tests/PreparedDocumentExportTests.swift
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,109 @@
 +import Foundation
 +import XCTest
 +@testable import LegacyMediaPickerUI
@@ -802,7 +815,11 @@ index 0000000000000000000000000000000000000000..3a84c770803e54f150d3efb1b6026667
 +    private func prepare(_ source: URL, in staging: URL, name: String? = "Artist – Title", ext: String = "m4a") -> PreparedDocumentExport? {
 +        return PreparedDocumentExport(directory: staging, fileExtension: ext, expectedSize: Int64(bytes.count), releaseDirectory: {
 +            self.released += 1
-+            XCTAssertNoThrow(try self.manager.removeItem(at: staging))
++            do {
++                try self.manager.removeItem(at: staging)
++            } catch {
++                XCTFail("Could not release staging directory: \(error)")
++            }
 +        }, write: { staged in
 +            return (try? self.manager.copyItem(at: source, to: staged)) != nil
 +        }, suggestedName: { staged in
@@ -1867,6 +1884,316 @@ index 0000000000000000000000000000000000000000..804b2253d2edb1336522d99bfabe187b
 +        XCTAssertNil(version.build)
 +    }
 +}
+diff --git a/submodules/TelegramCallsUI/Sources/CallControllerNodeV2.swift b/submodules/TelegramCallsUI/Sources/CallControllerNodeV2.swift
+index b37752b81da40ade325c41e08208a8858d9e57ed..86c77f7ce17b26ec534693e075877782a388437f 100644
+--- a/submodules/TelegramCallsUI/Sources/CallControllerNodeV2.swift
++++ b/submodules/TelegramCallsUI/Sources/CallControllerNodeV2.swift
+@@ -76,6 +76,12 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
+     private var deviceOrientation: UIDeviceOrientation?
+     private var deviceOrientationObserver: NSObjectProtocol?
+     
++    private var backdrop: ProfileCallBackdrop?
++    private var backdropStyle: CallBackgroundStyle?
++    private var backdropObservers: [NSObjectProtocol] = []
++    private var backdropPreference: Disposable?
++    private var backdropTheme: Disposable?
++    private var backdropIsDark = false
+     private var currentPeer: EnginePeer?
+     private var peerAvatarDisposable: Disposable?
+     
+@@ -232,6 +238,11 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
+             enableVideoSharpening: enableVideoSharpening
+         )
+         
++        self.backdropPreference = (call.context.jerkgramGlass.changes
++        |> deliverOnMainQueue).startStrict(next: { [weak self] enabled in
++            self?.setProfileBackground(enabled)
++        })
++
+         self.isMicrophoneMutedDisposable = (call.isMuted
+         |> deliverOnMainQueue).startStrict(next: { [weak self] isMuted in
+             guard let self, var callScreenState = self.callScreenState else {
+@@ -326,6 +337,11 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
+     }
+     
+     deinit {
++        self.backdropPreference?.dispose()
++        self.backdropTheme?.dispose()
++        for observer in self.backdropObservers {
++            NotificationCenter.default.removeObserver(observer)
++        }
+         if let deviceOrientationObserver = self.deviceOrientationObserver {
+             NotificationCenter.default.removeObserver(deviceOrientationObserver)
+         }
+@@ -775,6 +791,59 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
+         self.updatePeer(peer: peer)
+     }
+     
++    private func setProfileBackground(_ enabled: Bool) {
++        if enabled {
++            self.backdropIsDark = self.presentationData.theme.overallDarkAppearance
++            self.backdropStyle = CallBackgroundStyle(accountId: self.call.context.account.peerId.toInt64())
++            for name in [UIAccessibility.reduceTransparencyStatusDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
++                self.backdropObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
++                    self?.refreshProfileBackground()
++                })
++            }
++            self.backdropTheme = (self.sharedContext.presentationData
++            |> map { $0.theme.overallDarkAppearance }
++            |> distinctUntilChanged
++            |> deliverOnMainQueue).startStrict(next: { [weak self] dark in
++                self?.backdropIsDark = dark
++                self?.refreshProfileBackground()
++            })
++        } else if self.backdropStyle != nil {
++            self.backdropStyle = nil
++            self.backdropTheme?.dispose()
++            self.backdropTheme = nil
++            for observer in self.backdropObservers {
++                NotificationCenter.default.removeObserver(observer)
++            }
++            self.backdropObservers.removeAll()
++            self.refreshProfileBackground()
++        }
++    }
++
++    private func refreshProfileBackground() {
++        if let style = self.backdropStyle, let peer = self.currentPeer, !UIAccessibility.isReduceTransparencyEnabled {
++            let colors = style.colors(peer: peer, context: self.call.context, dark: self.backdropIsDark)
++            let avatar = self.callScreenState?.avatarImage
++            if colors != nil || avatar != nil {
++                let view: ProfileCallBackdrop
++                if let existing = self.backdrop {
++                    view = existing
++                } else {
++                    view = ProfileCallBackdrop(frame: self.containerView.bounds)
++                    self.containerView.insertSubview(view, belowSubview: self.callScreen)
++                    self.backdrop = view
++                    self.callScreen.setProfileBackgroundVisible(true)
++                }
++                view.update(avatar: avatar, colors: colors, dark: self.backdropIsDark, style: style)
++                return
++            }
++        }
++        if let backdrop = self.backdrop {
++            backdrop.removeFromSuperview()
++            self.backdrop = nil
++            self.callScreen.setProfileBackgroundVisible(false)
++        }
++    }
++
+     private func updatePeer(peer: EnginePeer) {
+         guard var callScreenState = self.callScreenState else {
+             return
+@@ -782,39 +851,49 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
+         callScreenState.name = peer.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder)
+         callScreenState.shortName = peer.compactDisplayTitle
+         
+-        if (self.currentPeer?.smallProfileImage != peer.smallProfileImage) || self.callScreenState?.avatarImage == nil {
++        let loadSynchronously = callScreenState.avatarImage == nil
++        let avatarChanged = self.currentPeer?.id != peer.id || self.currentPeer?.smallProfileImage != peer.smallProfileImage || self.currentPeer?.largeProfileImage != peer.largeProfileImage
++        self.currentPeer = peer
++        if avatarChanged {
+             self.peerAvatarDisposable?.dispose()
+-            
+-            let size = CGSize(width: 128.0, height: 128.0)
+-            if let representation = peer.largeProfileImage, let signal = peerAvatarImage(account: self.call.context.account, peerReference: PeerReference(peer), authorOfMessage: nil, representation: representation, displayDimensions: size, synchronousLoad: self.callScreenState?.avatarImage == nil) {
+-                self.peerAvatarDisposable = (signal
+-                |> deliverOnMainQueue).startStrict(next: { [weak self] imageVersions in
+-                    guard let self else {
+-                        return
+-                    }
+-                    let image = imageVersions?.0
+-                    if let image {
+-                        callScreenState.avatarImage = image
+-                        self.callScreenState = callScreenState
+-                        self.update(transition: .immediate)
+-                    }
+-                })
+-            } else {
+-                let image = generateImage(size, rotatedContext: { size, context in
+-                    context.clear(CGRect(origin: CGPoint(), size: size))
+-                    drawPeerAvatarLetters(context: context, size: size, font: avatarPlaceholderFont(size: 50.0), letters: peer.displayLetters, peerId: peer.id, nameColor: peer.nameColor)
+-                })!
+-                callScreenState.avatarImage = image
+-                self.callScreenState = callScreenState
+-                self.update(transition: .immediate)
+-            }
++            self.peerAvatarDisposable = nil
++            callScreenState.avatarImage = nil
+         }
+-        self.currentPeer = peer
+-        
+         if callScreenState != self.callScreenState {
+             self.callScreenState = callScreenState
+             self.update(transition: .immediate)
+         }
++        if self.backdropStyle != nil {
++            self.refreshProfileBackground()
++        }
++        guard callScreenState.avatarImage == nil else { return }
++        self.peerAvatarDisposable?.dispose()
++        let size = CGSize(width: 128.0, height: 128.0)
++        if let representation = peer.largeProfileImage, let signal = peerAvatarImage(account: self.call.context.account, peerReference: PeerReference(peer), authorOfMessage: nil, representation: representation, displayDimensions: size, synchronousLoad: loadSynchronously) {
++            self.peerAvatarDisposable = (signal
++            |> deliverOnMainQueue).startStrict(next: { [weak self] imageVersions in
++                guard let self, self.currentPeer?.id == peer.id, self.currentPeer?.largeProfileImage == representation, let image = imageVersions?.0 else {
++                    return
++                }
++                self.applyPeerAvatar(image)
++            })
++        } else if let image = generateImage(size, rotatedContext: { size, context in
++            context.clear(CGRect(origin: CGPoint(), size: size))
++            drawPeerAvatarLetters(context: context, size: size, font: avatarPlaceholderFont(size: 50.0), letters: peer.displayLetters, peerId: peer.id, nameColor: peer.nameColor)
++        }) {
++            self.applyPeerAvatar(image)
++        }
++    }
++
++    private func applyPeerAvatar(_ image: UIImage) {
++        // Merge only the image. Mute, video and lifecycle can change during delivery.
++        guard var state = self.callScreenState, state.avatarImage !== image else { return }
++        state.avatarImage = image
++        self.callScreenState = state
++        if self.backdropStyle != nil {
++            self.refreshProfileBackground()
++        }
++        self.update(transition: .immediate)
+     }
+ 
+     func animateIn() {
+@@ -860,6 +939,16 @@ final class CallControllerNodeV2: ViewControllerTracingNode, CallControllerNodeP
+     }
+     
+     func animateOutToGroupChat(completion: @escaping () -> Void) -> CallController.AnimateOutToGroupChat {
++        self.backdropPreference?.dispose()
++        self.backdropTheme?.dispose()
++        self.backdropStyle = nil
++        for observer in self.backdropObservers {
++            NotificationCenter.default.removeObserver(observer)
++        }
++        self.backdropObservers.removeAll()
++        if let backdrop = self.backdrop {
++            UIView.animate(withDuration: 0.25) { backdrop.alpha = 0.0 }
++        }
+         self.callScreen.animateOutToGroupChat(completion: completion)
+         
+         let takeSource = self.callScreen.takeIncomingVideoLayer()
+diff --git a/submodules/TelegramCallsUI/Sources/ProfileCallBackdrop.swift b/submodules/TelegramCallsUI/Sources/ProfileCallBackdrop.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..286e2eb69d1d72ad0acc5bdb32704e89523e8ea1
+--- /dev/null
++++ b/submodules/TelegramCallsUI/Sources/ProfileCallBackdrop.swift
+@@ -0,0 +1,91 @@
++import UIKit
++import TelegramCore
++import AccountContext
++import TelegramPresentationData
++import Display
++
++/// Read the optional Build 203 styling choices only when the call opts in.
++/// The master switch belongs to the account, not to the call.
++struct CallBackgroundStyle {
++    let avatar: Bool
++    let tint: Bool
++    let reduced: Bool
++
++    init(accountId: Int64, defaults: UserDefaults = .standard) {
++        func value(_ name: String, fallback: Bool) -> Bool {
++            let key = "jerkgram.ProfileBlur." + name
++            if let scoped = defaults.object(forKey: "jerkgram.account.\(accountId).setting." + key) as? Bool {
++                return scoped
++            }
++            guard defaults.object(forKey: "jerkgram.Settings.ActiveProjectionAccount.V176") == nil else {
++                return fallback
++            }
++            return defaults.object(forKey: key) as? Bool ?? fallback
++        }
++        self.avatar = value("Avatar", fallback: true)
++        self.tint = value("Tint", fallback: true)
++        self.reduced = value("Reduced", fallback: false)
++    }
++
++    func colors(peer: EnginePeer, context: AccountContext, dark: Bool) -> (UIColor, UIColor)? {
++        guard !self.avatar else { return nil }
++        if let status = peer.emojiStatus, case let .starGift(_, _, _, _, _, inner, outer, _, _) = status.content {
++            return (UIColor(rgb: UInt32(bitPattern: inner)), UIColor(rgb: UInt32(bitPattern: outer)))
++        }
++        if let color = peer.effectiveProfileColor {
++            let colors = context.peerNameColors.getProfile(color, dark: dark)
++            return (colors.main, colors.secondary ?? colors.main)
++        }
++        return nil
++    }
++}
++
++final class ProfileCallBackdrop: UIView {
++    private let image = UIImageView()
++    private let gradient = CAGradientLayer()
++    private let material = UIVisualEffectView(effect: nil)
++    private var dark: Bool?
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.isUserInteractionEnabled = false
++        self.clipsToBounds = true
++        self.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++        self.image.contentMode = .scaleAspectFill
++        self.layer.addSublayer(self.gradient)
++        self.addSubview(self.image)
++        self.addSubview(self.material)
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        self.image.frame = self.bounds
++        self.gradient.frame = self.bounds
++        self.material.frame = self.bounds
++    }
++
++    func update(avatar: UIImage?, colors: (UIColor, UIColor)?, dark: Bool, style: CallBackgroundStyle) {
++        if self.dark != dark {
++            self.dark = dark
++            self.material.effect = UIBlurEffect(style: dark ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
++        }
++        let reduced = style.reduced || ProcessInfo.processInfo.isLowPowerModeEnabled
++        self.gradient.isHidden = colors == nil
++        self.image.image = colors == nil ? avatar : nil
++        self.backgroundColor = colors?.0 ?? .black
++        let tint: UIColor
++        if let colors {
++            self.gradient.startPoint = CGPoint(x: 0.15, y: 0.0)
++            self.gradient.endPoint = CGPoint(x: 0.85, y: 1.0)
++            self.gradient.colors = [colors.0.cgColor, colors.1.cgColor]
++            tint = style.tint ? colors.0.withAlphaComponent(reduced ? 0.03 : 0.05) : UIColor.black.withAlphaComponent(reduced ? 0.02 : 0.03)
++        } else {
++            tint = UIColor.black.withAlphaComponent(style.tint ? (reduced ? 0.03 : 0.06) : (reduced ? 0.02 : 0.04))
++        }
++        self.material.contentView.backgroundColor = tint
++    }
++}
+diff --git a/submodules/TelegramUI/Components/Calls/CallScreen/Sources/PrivateCallScreen.swift b/submodules/TelegramUI/Components/Calls/CallScreen/Sources/PrivateCallScreen.swift
+index bb3d0b70df6fa0578b273f44906ec4a15b57d887..9417a749f56a6289db6ce2b992ebd8109d0eb924 100644
+--- a/submodules/TelegramUI/Components/Calls/CallScreen/Sources/PrivateCallScreen.swift
++++ b/submodules/TelegramUI/Components/Calls/CallScreen/Sources/PrivateCallScreen.swift
+@@ -607,6 +607,13 @@ public final class PrivateCallScreen: OverlayMaskContainerView, AVPictureInPictu
+         }
+     }
+     
++    public func setProfileBackgroundVisible(_ visible: Bool) {
++        // Keep the independent button-mask material and the native opacity
++        // animation that completes handoff to a group call.
++        self.backgroundLayer.isHidden = visible
++        self.blobBackgroundLayer.isHidden = visible
++    }
++
+     public func animateOutToGroupChat(completion: @escaping () -> Void) {
+         self.isAnimatedOutToGroupCall = true
+         self.animateOutToGroupCallCompletion = completion
 diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 index 22e73b77c090cb7be5d80cd8308ab6849fc151a7..5fe37bb257ad46a52ac607b717c32edf5dc1c6b6 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
