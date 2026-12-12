@@ -1,5 +1,5 @@
 diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-index 2879e01f..4b51c55e 100644
+index 2879e01f..a2783d25 100644
 --- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 @@ -36,6 +36,7 @@ private final class ThemeSettingsControllerArguments {
@@ -89,7 +89,7 @@ index 2879e01f..4b51c55e 100644
                      arguments.toggleShowNextMediaOnTap(value)
                  }, tag: ThemeSettingsEntryTag.tapForNextMedia)
 +            case .projectHeader:
-+                return ItemListSectionHeaderItem(presentationData: presentationData, text: "Jerkgram")
++                return ItemListSectionHeaderItem(presentationData: presentationData, text: "Jerkgram", sectionId: self.section)
 +            case let .projectAbout(_, title):
 +                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: arguments.openJerkgramAbout)
 +            case let .memoryFootprint(_, title, enabled):

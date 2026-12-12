@@ -22,3 +22,20 @@ git -C ../official diff --name-only | while IFS= read -r source; do
     xcrun swiftc -frontend -parse -target arm64-apple-ios15.0 "../official/$source"
     echo "PARSED $source"
 done
+
+# Run the two Foundation-only suites exactly as committed, in a disposable host package.
+host="$out/host"
+mkdir -p "$host/Sources/SettingsUI" "$host/Tests/Controls"
+cp JerkgramSettingsStrings.swift "$host/Sources/SettingsUI/"
+cp ComposerInputEcho.swift ComposerInputEchoTests.swift JerkgramSettingsStringsTests.swift "$host/Tests/Controls/"
+cat > "$host/Package.swift" <<'SWIFT'
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: "HostControls", platforms: [.macOS(.v13)], targets: [
+    .target(name: "SettingsUI"),
+    .testTarget(name: "Controls", dependencies: ["SettingsUI"])
+])
+SWIFT
+xcrun swift test --package-path "$host"
+xcrun swiftc -O ComposerInputEcho.swift EchoCost.swift -o "$out/cost"
+"$out/cost"
