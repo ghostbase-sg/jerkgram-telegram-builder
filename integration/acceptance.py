@@ -60,7 +60,7 @@ ios_test_runner(name="Runner",device_type="iPhone 17",os_version="%s")
 ios_unit_test(name="FR09Tests",minimum_os_version="15.0",runner=":Runner",deps=[":FR09TestsLib"],linkopts=["-framework","MediaPlayer"])
 '''%version)
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
-flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--remote_cache=','--remote_executor=','--jobs=6','--swiftcopt=-DJERKGRAM_PERF_AUDIT','--swiftcopt=-enable-testing','--test_output=errors','--test_timeout=600','--keep_going']
+flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--remote_cache=','--remote_executor=','--jobs=6','--@build_bazel_rules_swift//swift:copt=-DJERKGRAM_PERF_AUDIT','--@build_bazel_rules_swift//swift:copt=-enable-testing','--test_output=errors','--test_timeout=600','--keep_going']
 r=subprocess.run(start+['test',*flags,'//FR09Tests:FR09Tests'],cwd=SOURCE)
 for f in (SOURCE/'bazel-testlogs/FR09Tests/FR09Tests').glob('test.*'):
     if f.name in ['test.log','test.xml']: shutil.copyfile(f,EVIDENCE/f.name)
