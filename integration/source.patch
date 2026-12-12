@@ -1,9 +1,178 @@
+diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..21c8dc50cf2585f4de8d11b0a85958cc8078099f
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift
+@@ -0,0 +1,116 @@
++import Foundation
++import UIKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import ItemListUI
++import PresentationDataUtils
++import AccountContext
++
++private enum ProjectPage {
++    case about
++    case support
++}
++
++private enum ProjectDestination: String {
++    case channel = "https://t.me/JerkgramApp"
++    case community = "https://t.me/JerkgramCommunity"
++    case repository = "https://github.com/jerkgram/Jerkgram-iOS"
++    case support
++}
++
++private final class ProjectActions {
++    weak var controller: ViewController?
++    let context: AccountContext
++
++    init(context: AccountContext) {
++        self.context = context
++    }
++
++    func open(_ destination: ProjectDestination) {
++        guard let controller = self.controller, let navigation = controller.navigationController as? NavigationController else {
++            return
++        }
++        if destination == .support {
++            navigation.pushViewController(projectController(context: self.context, page: .support))
++            return
++        }
++        self.context.sharedContext.openExternalUrl(
++            context: self.context, urlContext: .generic, url: destination.rawValue, forceExternal: false,
++            presentationData: self.context.sharedContext.currentPresentationData.with { $0 },
++            navigationController: navigation, dismissInput: { [weak controller] in
++                controller?.view.endEditing(true)
++            }
++        )
++    }
++}
++
++private struct ProjectEntry: ItemListNodeEntry {
++    let stableId: Int32
++    let section: ItemListSectionId
++    let title: String
++    let detail: String
++    let destination: ProjectDestination?
++
++    static func < (lhs: Self, rhs: Self) -> Bool {
++        return lhs.stableId < rhs.stableId
++    }
++
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        guard let destination = self.destination else {
++            // A disclosure node reports itself as a button to VoiceOver even without an action.
++            let text = self.detail.isEmpty ? self.title : self.title + "\n" + self.detail
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section, textSize: .larger, textAlignment: .center)
++        }
++        let actions = arguments as! ProjectActions
++        return ItemListDisclosureItem(
++            presentationData: presentationData, systemStyle: .glass, title: self.title,
++            label: self.detail, labelStyle: self.detail.isEmpty ? .text : .multilineDetailText,
++            sectionId: self.section, style: .blocks, action: { actions.open(destination) }
++        )
++    }
++}
++
++private func projectController(context: AccountContext, page: ProjectPage) -> ViewController {
++    let actions = ProjectActions(context: context)
++    let signal = context.sharedContext.presentationData
++    |> deliverOnMainQueue
++    |> map { data -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        let strings = JerkgramSettingsStrings(language: data.strings.baseLanguageCode)
++        let presentation = ItemListPresentationData(data)
++        let title: String
++        var entries: [ProjectEntry] = []
++        switch page {
++        case .about:
++            title = strings.about
++            let identity = JerkgramReleaseIdentity.current
++            var lines: [String] = []
++            if let build = identity.build {
++                lines.append("\(strings.build) \(build)")
++            }
++            if let base = identity.telegramBase {
++                lines.append("\(strings.base) \(base)")
++            }
++            entries.append(ProjectEntry(stableId: 0, section: 0, title: identity.displayVersion.map { "Jerkgram \($0)" } ?? "Jerkgram", detail: lines.joined(separator: "\n"), destination: nil))
++            entries.append(ProjectEntry(stableId: 1, section: 1, title: strings.channel, detail: "@JerkgramApp", destination: .channel))
++            entries.append(ProjectEntry(stableId: 2, section: 1, title: strings.community, detail: "@JerkgramCommunity", destination: .community))
++            entries.append(ProjectEntry(stableId: 3, section: 1, title: "GitHub", detail: "jerkgram/Jerkgram-iOS", destination: .repository))
++            entries.append(ProjectEntry(stableId: 4, section: 2, title: strings.support, detail: "", destination: .support))
++        case .support:
++            title = strings.support
++            entries.append(ProjectEntry(stableId: 0, section: 0, title: strings.community, detail: "@JerkgramCommunity", destination: .community))
++            entries.append(ProjectEntry(stableId: 1, section: 0, title: strings.channel, detail: "@JerkgramApp", destination: .channel))
++        }
++        let state = ItemListControllerState(presentationData: presentation, title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
++        let list = ItemListNodeState(presentationData: presentation, entries: entries, style: .blocks, animateChanges: false)
++        return (state, (list, actions))
++    }
++    let controller = ItemListController(context: context, state: signal)
++    actions.controller = controller
++    return controller
++}
++
++func jerkgramAboutController(context: AccountContext) -> ViewController {
++    return projectController(context: context, page: .about)
++}
+diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..044e7a622a1b6287a55bc88a94a49793afdf63c0
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift
+@@ -0,0 +1,41 @@
++import Foundation
++
++/// Ordinary settings copy follows the current Telegram interface language.
++struct JerkgramSettingsStrings {
++    private let russian: Bool
++
++    init(language: String) {
++        self.russian = language.prefix { $0 != "-" && $0 != "_" }.lowercased() == "ru"
++    }
++
++    var about: String { self.russian ? "О Jerkgram" : "About Jerkgram" }
++    var support: String { self.russian ? "Сообщество и поддержка" : "Community and Support" }
++    var channel: String { self.russian ? "Канал Jerkgram" : "Jerkgram Channel" }
++    var community: String { self.russian ? "Сообщество" : "Community" }
++    var build: String { self.russian ? "Сборка" : "Build" }
++    var base: String { self.russian ? "На основе Telegram" : "Telegram Base" }
++    var memory: String { self.russian ? "Память приложения под часами" : "App memory under clock" }
++}
++
++/// Only read public metadata of this process. A raw Telegram build has no Jerkgram version.
++struct JerkgramReleaseIdentity: Equatable {
++    static let current = JerkgramReleaseIdentity(info: Bundle.main.infoDictionary ?? [:])
++
++    let displayVersion: String?
++    let technicalVersion: String?
++    let build: String?
++    let telegramBase: String?
++
++    init(info: [String: Any]) {
++        func field(_ key: String) -> String? {
++            guard let raw = info[key] as? String else { return nil }
++            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
++            guard !value.isEmpty, !value.contains("$("), !value.contains("${") else { return nil }
++            return value
++        }
++        self.displayVersion = field("JerkgramProductDisplayVersion")
++        self.technicalVersion = field("JerkgramProductTechnicalVersion")
++        self.build = field("CFBundleVersion")
++        self.telegramBase = field("CFBundleShortVersionString")
++    }
++}
 diff --git a/submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift b/submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..bbcadadba35c00a179177a218eb4f4cf137654e3
+index 0000000000000000000000000000000000000000..26243fdf8ef64c96acf669edaae99396e52ac5e4
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,30 @@
 +import Foundation
 +import SwiftSignalKit
 +
@@ -25,52 +194,93 @@ index 0000000000000000000000000000000000000000..bbcadadba35c00a179177a218eb4f4cf
 +
 +    func setEnabled(_ value: Bool) {
 +        precondition(Thread.isMainThread)
-+        guard (self.defaults.object(forKey: Self.key) as? Bool ?? false) != value else {
-+            return
++        let current = self.defaults.object(forKey: Self.key) as? Bool ?? false
++        if current != value {
++            self.defaults.set(value, forKey: Self.key)
 +        }
-+        self.defaults.set(value, forKey: Self.key)
-+        self.enabled.set(value)
-+    }
-+
-+    static func title(language: String) -> String {
-+        let base = language.lowercased().prefix { $0 != "-" && $0 != "_" }
-+        return base == "ru" ? "Память приложения под часами" : "App memory under clock"
++        // A prior restore can already have written the requested value. Reconcile
++        // the live stream even then. ValuePromise suppresses equal emissions.
++        self.enabled.set(self.defaults.object(forKey: Self.key) as? Bool ?? false)
 +    }
 +}
 diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..4609dcf749117e07453a4a5b40b3c96cd7ac7b79 100644
+index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..4b51c55e42b599271c3283cea96c13549842d553 100644
 --- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-@@ -144,6 +144,7 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -36,6 +36,7 @@ private final class ThemeSettingsControllerArguments {
+     let toggleBubbleMode: (Bool) -> Void
+     let toggleNightTheme: (Bool) -> Void
+     let openAutoNightTheme: () -> Void
++    let openJerkgramAbout: () -> Void
+     let openTextSize: () -> Void
+     let openBubbleSettings: () -> Void
+     let openPowerSavingSettings: () -> Void
+@@ -58,6 +59,7 @@ private final class ThemeSettingsControllerArguments {
+         toggleBubbleMode: @escaping (Bool) -> Void,
+         toggleNightTheme: @escaping (Bool) -> Void,
+         openAutoNightTheme: @escaping () -> Void,
++        openJerkgramAbout: @escaping () -> Void,
+         openTextSize: @escaping () -> Void,
+         openBubbleSettings: @escaping () -> Void,
+         openPowerSavingSettings: @escaping () -> Void,
+@@ -79,6 +81,7 @@ private final class ThemeSettingsControllerArguments {
+         self.toggleBubbleMode = toggleBubbleMode
+         self.toggleNightTheme = toggleNightTheme
+         self.openAutoNightTheme = openAutoNightTheme
++        self.openJerkgramAbout = openJerkgramAbout
+         self.openTextSize = openTextSize
+         self.openBubbleSettings = openBubbleSettings
+         self.openPowerSavingSettings = openPowerSavingSettings
+@@ -99,6 +102,7 @@ private enum ThemeSettingsControllerSection: Int32 {
+     case icon
+     case powerSaving
+     case other
++    case jerkgram
+ }
+ 
+ public enum ThemeSettingsEntryTag: ItemListItemTag {
+@@ -144,6 +148,9 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
      case sendWithCmdEnter(PresentationTheme, String, Bool)
      case showNextMediaOnTap(PresentationTheme, String, Bool)
      case showNextMediaOnTapInfo(PresentationTheme, String)
 +    case memoryFootprint(PresentationTheme, String, Bool)
++    case projectHeader
++    case projectAbout(PresentationTheme, String)
      
      var section: ItemListSectionId {
          switch self {
-@@ -157,7 +158,7 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
-                 return ThemeSettingsControllerSection.icon.rawValue
-             case .powerSaving, .stickersAndEmoji:
+@@ -159,6 +166,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                  return ThemeSettingsControllerSection.message.rawValue
--            case .otherHeader, .sendWithCmdEnter, .showNextMediaOnTap, .showNextMediaOnTapInfo:
-+            case .otherHeader, .sendWithCmdEnter, .showNextMediaOnTap, .showNextMediaOnTapInfo, .memoryFootprint:
+             case .otherHeader, .sendWithCmdEnter, .showNextMediaOnTap, .showNextMediaOnTapInfo:
                  return ThemeSettingsControllerSection.other.rawValue
-         }
-     }
-@@ -202,6 +203,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
-             return 17
-         case .showNextMediaOnTapInfo:
-             return 18
-+        case .memoryFootprint:
-+            return 19
++            case .projectHeader, .memoryFootprint, .projectAbout:
++                return ThemeSettingsControllerSection.jerkgram.rawValue
          }
      }
      
-@@ -315,6 +318,11 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -202,6 +211,12 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+             return 17
+         case .showNextMediaOnTapInfo:
+             return 18
++        case .projectHeader:
++            return 19
++        case .memoryFootprint:
++            return 20
++        case .projectAbout:
++            return 21
+         }
+     }
+     
+@@ -315,6 +330,17 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                  } else {
                      return false
                  }
++            case .projectHeader:
++                if case .projectHeader = rhs { return true }
++                return false
++            case let .projectAbout(theme, title):
++                guard case let .projectAbout(otherTheme, otherTitle) = rhs else { return false }
++                return theme === otherTheme && title == otherTitle
 +            case let .memoryFootprint(theme, title, enabled):
 +                guard case let .memoryFootprint(otherTheme, otherTitle, otherEnabled) = rhs else {
 +                    return false
@@ -79,10 +289,14 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..4609dcf749117e07453a4a5b40b3c96c
              case let .showNextMediaOnTapInfo(lhsTheme, lhsText):
                  if case let .showNextMediaOnTapInfo(rhsTheme, rhsText) = rhs, lhsTheme === rhsTheme, lhsText == rhsText {
                      return true
-@@ -409,6 +417,10 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -409,6 +435,14 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                  return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
                      arguments.toggleShowNextMediaOnTap(value)
                  }, tag: ThemeSettingsEntryTag.tapForNextMedia)
++            case .projectHeader:
++                return ItemListSectionHeaderItem(presentationData: presentationData, text: "Jerkgram")
++            case let .projectAbout(_, title):
++                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: arguments.openJerkgramAbout)
 +            case let .memoryFootprint(_, title, enabled):
 +                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, sectionId: self.section, style: .blocks, updated: { value in
 +                    JerkgramMemoryPreference.shared.setEnabled(value)
@@ -90,7 +304,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..4609dcf749117e07453a4a5b40b3c96c
              case let .showNextMediaOnTapInfo(_, text):
                  return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
          }
-@@ -416,6 +428,7 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
+@@ -416,6 +450,7 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
  }
  
  private func themeSettingsControllerEntries(
@@ -98,15 +312,27 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..4609dcf749117e07453a4a5b40b3c96c
      presentationData: PresentationData,
      presentationThemeSettings: PresentationThemeSettings,
      chatSettings: ChatSettings,
-@@ -518,6 +531,7 @@ private func themeSettingsControllerEntries(
+@@ -518,6 +553,10 @@ private func themeSettingsControllerEntries(
      }
      entries.append(.showNextMediaOnTap(presentationData.theme, strings.Appearance_ShowNextMediaOnTap, mediaSettings.showNextMediaOnTap))
      entries.append(.showNextMediaOnTapInfo(presentationData.theme, strings.Appearance_ShowNextMediaOnTapInfo))
-+    entries.append(.memoryFootprint(presentationData.theme, JerkgramMemoryPreference.title(language: strings.baseLanguageCode), showMemory))
++    let projectStrings = JerkgramSettingsStrings(language: strings.baseLanguageCode)
++    entries.append(.projectHeader)
++    entries.append(.memoryFootprint(presentationData.theme, projectStrings.memory, showMemory))
++    entries.append(.projectAbout(presentationData.theme, projectStrings.about))
      
      return entries
  }
-@@ -1133,9 +1147,10 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -633,6 +672,8 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+         presentCrossfadeControllerImpl?(true)
+     }, openAutoNightTheme: {
+         pushControllerImpl?(themeAutoNightSettingsController(context: context))
++    }, openJerkgramAbout: {
++        pushControllerImpl?(jerkgramAboutController(context: context))
+     }, openTextSize: {
+         let _ = (context.sharedContext.accountManager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
+         |> take(1)
+@@ -1133,9 +1174,10 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          removedThemeIndexesPromise.get(),
          animatedEmojiStickers,
          context.account.postbox.peerView(id: context.account.peerId),
@@ -119,7 +345,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..4609dcf749117e07453a4a5b40b3c96c
          let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
          let chatSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.chatSettings]?.get(ChatSettings.self) ?? ChatSettings.defaultSettings
          let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings
-@@ -1188,7 +1203,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+@@ -1188,7 +1230,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
          let showsBubbleModeSwitch = showsBubbleFreeModeSetting(isBubbleFreeModeAvailable: isBubbleFreeModeAvailable(appConfiguration: context.currentAppConfiguration.with { $0 }), isInUse: !bubbleMode)
          
          let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.Appearance_Title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
@@ -128,50 +354,68 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..4609dcf749117e07453a4a5b40b3c96c
          
          return (controllerState, (listState, arguments))
      }
+diff --git a/submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift b/submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..5e6b0d82d3862b70fe023e8f6bdcdb2e84a3634c
+--- /dev/null
++++ b/submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift
+@@ -0,0 +1,29 @@
++import XCTest
++@testable import SettingsUI
++
++final class JerkgramSettingsStringsTests: XCTestCase {
++    func testNativeLocaleAndEnglishFallback() {
++        for language in ["ru", "RU-ru", "ru_RU"] {
++            XCTAssertEqual(JerkgramSettingsStrings(language: language).about, "О Jerkgram")
++        }
++        for language in ["en", "de", "rug", ""] {
++            XCTAssertEqual(JerkgramSettingsStrings(language: language).about, "About Jerkgram")
++        }
++    }
++
++    func testNoFabricatedVersionOnRawBuild() {
++        let version = JerkgramReleaseIdentity(info: ["CFBundleShortVersionString": "13.5", "CFBundleVersion": " 203 ", "JerkgramProductDisplayVersion": "$(PRODUCT_VERSION)"])
++        XCTAssertNil(version.displayVersion)
++        XCTAssertNil(version.technicalVersion)
++        XCTAssertEqual(version.telegramBase, "13.5")
++        XCTAssertEqual(version.build, "203")
++    }
++
++    func testSeparateVersionFields() {
++        let version = JerkgramReleaseIdentity(info: ["JerkgramProductDisplayVersion": "2.0.0 beta", "JerkgramProductTechnicalVersion": "2.0.0", "CFBundleVersion": " ", "CFBundleShortVersionString": 135])
++        XCTAssertEqual(version.displayVersion, "2.0.0 beta")
++        XCTAssertEqual(version.technicalVersion, "2.0.0")
++        XCTAssertNil(version.telegramBase)
++        XCTAssertNil(version.build)
++    }
++}
 diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
-index 22e73b77c090cb7be5d80cd8308ab6849fc151a7..df9e2207965d8a898de0fcd6488681bf6f13b684 100644
+index 22e73b77c090cb7be5d80cd8308ab6849fc151a7..ef0cb18dfb8c13142c3ac7fc2ec69802b7e1f65e 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
-@@ -216,6 +216,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
-     public let textInputNodeClippingContainer: UIView
-     public let textInputSeparator: GlassBackgroundView.ContentColorView
-     public private(set) var richTextInputNode: ChatRichTextInputNode?
-+    private typealias LegacyEcho = ComposerInputEcho<ChatInputContent>
-+    private var synchronousEcho: LegacyEcho?
-     private var textInputNodeLayout: (frame: CGRect, insets: UIEdgeInsets)?
-     
-     public let textInputBackgroundNode: ASImageNode
-@@ -585,7 +587,29 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+@@ -585,6 +585,21 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
          }
      }
              
-+    private func applyComposerState(_ state: ChatTextInputState, to node: ChatRichTextInputNode, context: AccountContext, interface: ChatPresentationInterfaceState, echo: LegacyEcho?) {
-+        let range = NSRange(location: state.selectionRange.lowerBound, length: state.selectionRange.count)
++    // The chat owner already reconciles its live input before sending a model change.
++    // Preserve native replacement, decoration and undo semantics for every change that reaches us.
++    private func applyComposerState(_ state: ChatTextInputState, to node: ChatRichTextInputNode, context: AccountContext, interface: ChatPresentationInterfaceState) {
++        let selection = state.selectionRange
++        let range = NSRange(location: selection.lowerBound, length: selection.count)
 +        if !node.usesNativeRichTextEngine {
 +            let palette = interface.theme.chat.inputPanel
 +            let fontSize = chatTextInputBaseFontSize(for: interface.fontSize)
 +            let emojis = Set(context.animatedEmojiStickersValue.keys)
 +            node.applyRenderingConfig(context: context, baseFontSize: fontSize, textColor: palette.inputTextColor, primaryTextColor: palette.primaryTextColor, accentTextColor: palette.panelControlAccentColor, spoilersRevealed: node.spoilersRevealed, availableEmojis: emojis, emojiViewProvider: self.emojiViewProvider)
-+            if let echo, let view = node.inputView as? UITextView, let display = node.attributedText {
-+                let rendering = LegacyEcho.Rendering(theme: ObjectIdentifier(interface.theme), fontSize: fontSize, spoilersRevealed: node.spoilersRevealed, fullTranslucency: context.sharedContext.energyUsageSettings.fullTranslucency, availableEmojis: emojis)
-+                if echo.matches(editor: node, value: state.content, selection: range, rendering: rendering,
-+                                marked: view.markedTextRange != nil, liveSelection: node.selectedRange,
-+                                liveText: node.text, display: display, literal: state.content.plainText,
-+                                liveValue: node.currentInputContent().content) {
-+                    return
-+                }
-+            }
 +        }
 +        // Preserve the model directly, including native structural blocks and native undo handling.
 +        node.setInputContent(state.content, selection: ChatInputSelection(nsRange: range, in: state.content))
 +    }
 +
      public func updateInputTextState(_ state: ChatTextInputState, keepSendButtonEnabled: Bool, extendedSearchLayout: Bool, accessoryItems: [ChatTextInputAccessoryItem], animated: Bool) {
-+        let echo = LegacyEcho.take(&self.synchronousEcho)
          if self.ignoreInputStateUpdates {
              return
-         }
-@@ -638,40 +662,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+@@ -638,40 +653,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
              self.ensureInputNodeKind(for: state.content)
          }
          
@@ -210,19 +454,11 @@ index 22e73b77c090cb7be5d80cd8308ab6849fc151a7..df9e2207965d8a898de0fcd6488681bf
 -                )
 -            }
 -
-+            self.applyComposerState(state, to: richTextInputNode, context: context, interface: interface, echo: echo)
++            self.applyComposerState(state, to: richTextInputNode, context: context, interface: interface)
              self.updatingInputState = false
              self.keepSendButtonEnabled = keepSendButtonEnabled
              self.extendedSearchLayout = extendedSearchLayout
-@@ -681,6 +675,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
-     }
-     
-     public func updateInputTextState(_ state: ChatTextInputState) {
-+        let echo = LegacyEcho.take(&self.synchronousEcho)
-         if self.ignoreInputStateUpdates {
-             return
-         }
-@@ -688,40 +683,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+@@ -688,40 +673,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
              self.ensureInputNodeKind(for: state.content)
          }
          
@@ -261,56 +497,20 @@ index 22e73b77c090cb7be5d80cd8308ab6849fc151a7..df9e2207965d8a898de0fcd6488681bf
 -                )
 -            }
 -
-+            self.applyComposerState(state, to: richTextInputNode, context: context, interface: interface, echo: echo)
++            self.applyComposerState(state, to: richTextInputNode, context: context, interface: interface)
              self.updatingInputState = false
              self.updateTextNodeText(animated: false)
              self.updateSpoiler()
-@@ -4808,6 +4773,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
-     }
-     
-     public func chatInputTextNodeDidUpdateText() {
-+        // A nested edit must invalidate any pending outer observation.
-+        self.synchronousEcho = nil
-         if self.ignoreChatInputTextNodeDidUpdateText {
-             return
-         }
-@@ -4815,13 +4782,24 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
-         if let richTextInputNode = self.richTextInputNode, let presentationInterfaceState = self.presentationInterfaceState, let context = self.context {
-             let baseFontSize = chatTextInputBaseFontSize(for: presentationInterfaceState.fontSize)
-             let fullTranslucency = self.context?.sharedContext.energyUsageSettings.fullTranslucency ?? true
-+            let emojis = Set(context.animatedEmojiStickersValue.keys)
-+            let spoilersRevealed = richTextInputNode.spoilersRevealed
-             // The node owns the per-keystroke decoration (in-place fix-up + caret typing attrs + spoiler/emoji
-             // overlays) now; the panel hands it the current theme/energy inputs and then reads interface state back.
--            richTextInputNode.decorateAfterTextChange(context: context, baseFontSize: baseFontSize, textColor: presentationInterfaceState.theme.chat.inputPanel.inputTextColor, primaryTextColor: presentationInterfaceState.theme.chat.inputPanel.primaryTextColor, accentTextColor: presentationInterfaceState.theme.chat.inputPanel.panelControlAccentColor, spoilersRevealed: richTextInputNode.spoilersRevealed, fullTranslucency: fullTranslucency, availableEmojis: (self.context?.animatedEmojiStickersValue.keys).flatMap(Set.init) ?? Set(), emojiViewProvider: self.emojiViewProvider)
-+            richTextInputNode.decorateAfterTextChange(context: context, baseFontSize: baseFontSize, textColor: presentationInterfaceState.theme.chat.inputPanel.inputTextColor, primaryTextColor: presentationInterfaceState.theme.chat.inputPanel.primaryTextColor, accentTextColor: presentationInterfaceState.theme.chat.inputPanel.panelControlAccentColor, spoilersRevealed: spoilersRevealed, fullTranslucency: fullTranslucency, availableEmojis: emojis, emojiViewProvider: self.emojiViewProvider)
- 
-             let inputTextState = self.inputTextState
-             
--            self.interfaceInteraction?.updateTextInputStateAndMode({ _, inputMode in return (inputTextState, inputMode) })
-+            if let interaction = self.interfaceInteraction {
-+                if !richTextInputNode.usesNativeRichTextEngine,
-+                   let view = richTextInputNode.inputView as? UITextView, view.markedTextRange == nil,
-+                   let display = richTextInputNode.attributedText {
-+                    let rendering = LegacyEcho.Rendering(theme: ObjectIdentifier(presentationInterfaceState.theme), fontSize: baseFontSize, spoilersRevealed: spoilersRevealed, fullTranslucency: fullTranslucency, availableEmojis: emojis)
-+                    self.synchronousEcho = LegacyEcho(editor: richTextInputNode, value: inputTextState.content, selection: richTextInputNode.selectedRange, rendering: rendering, display: display)
-+                }
-+                defer { self.synchronousEcho = nil }
-+                interaction.updateTextInputStateAndMode({ _, inputMode in return (inputTextState, inputMode) })
-+            }
-             self.interfaceInteraction?.updateInputLanguage({ _ in return self.richTextInputNode?.primaryLanguage })
-             self.updateTextNodeText(animated: true)
-         }
-diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ComposerInputEcho.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ComposerInputEcho.swift
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEcho.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEcho.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..4dc496bed98d36caec32d89cf3ee6dbf2757740a
+index 0000000000000000000000000000000000000000..ade8a09cedfd711559890b1867cbe1918a263f0c
 --- /dev/null
-+++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ComposerInputEcho.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEcho.swift
 @@ -0,0 +1,47 @@
 +import Foundation
 +
-+/// A one-shot observation of a decorated legacy editor during synchronous model publication.
-+/// The panel owns its lifetime. A programmatic or delayed update always takes the ordinary setter.
++/// Experimental comparator retained only for regression and cost controls.
++/// Application edits no longer construct or consume this observation.
 +struct ComposerInputEcho<Value: Equatable> {
 +    struct Rendering: Equatable {
 +        let theme: ObjectIdentifier
@@ -356,13 +556,12 @@ index 0000000000000000000000000000000000000000..4dc496bed98d36caec32d89cf3ee6dbf
 +}
 diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEchoTests.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEchoTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..ba38354125e92a38ef59bbd1720b3710e6b3c731
+index 0000000000000000000000000000000000000000..26ffcf3f76d20bd33e87932675afda3a223beb29
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Tests/ComposerInputEchoTests.swift
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,89 @@
 +import Foundation
 +import XCTest
-+@testable import ChatTextInputPanelNode
 +
 +final class ComposerInputEchoTests: XCTestCase {
 +    private typealias Echo = ComposerInputEcho<Int>
@@ -385,6 +584,34 @@ index 0000000000000000000000000000000000000000..ba38354125e92a38ef59bbd1720b3710
 +        return echo.matches(editor: editor ?? self.editor, value: value, selection: selection ?? self.selection,
 +                            rendering: self.rendering(spoilers), marked: marked, liveSelection: liveSelection ?? self.selection,
 +                            liveText: display.string, display: display, literal: literal, liveValue: liveValue)
++    }
++
++    func testComparisonCostOnlyAfterLiteralAndMarkedChecks() {
++        let display = NSAttributedString(string: "é")
++        let echo = self.observation(display)
++        var literalReads = 0
++        var modelReads = 0
++        func literal(_ value: String) -> String {
++            literalReads += 1
++            return value
++        }
++        func model() -> Int {
++            modelReads += 1
++            return 1
++        }
++        func attempt(_ value: String, marked: Bool) -> Bool {
++            return echo.matches(editor: self.editor, value: 1, selection: self.selection, rendering: self.rendering(),
++                                marked: marked, liveSelection: self.selection, liveText: display.string, display: display,
++                                literal: literal(value), liveValue: model())
++        }
++        XCTAssertFalse(attempt("é", marked: true))
++        XCTAssertEqual(literalReads, 0)
++        XCTAssertFalse(attempt("e\u{301}", marked: false))
++        XCTAssertEqual(literalReads, 1)
++        XCTAssertEqual(modelReads, 0)
++        XCTAssertTrue(attempt("é", marked: false))
++        XCTAssertEqual(literalReads, 2)
++        XCTAssertEqual(modelReads, 1)
 +    }
 +
 +    func testConsumedOnceEvenOnMismatch() throws {
@@ -423,28 +650,93 @@ index 0000000000000000000000000000000000000000..ba38354125e92a38ef59bbd1720b3710
 +    }
 +}
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
-index 6444271d57e366de89bc3974befc5873eccec2cc..cea6278d67855b06e3d02f1aff90cc0281d9772d 100644
+index 6444271d57e366de89bc3974befc5873eccec2cc..5805df73d6be8feebd312cea32afd7ad5a6e1dcf 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
 +++ b/submodules/TelegramUI/Sources/AppDelegate.swift
-@@ -1785,6 +1785,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -235,7 +235,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     private var statusBarHost: ApplicationStatusBarHost?
+     private var dataImportSplash: LegacyDataImportSplash?
+     private var memoryUsageOverlayView: UILabel?
+-    
++    private var memoryPreferenceDisposable: Disposable?
++    private var memoryOverlayEnabled = false
++
++    deinit {
++        self.memoryPreferenceDisposable?.dispose()
++    }
++
++    // Only the installed root owns a visible label. Transitional roots do not subscribe.
++    private func refreshMemoryOverlay() {
++        guard let root = self.mainWindow?.viewController as? TelegramRootController else { return }
++        if self.memoryOverlayEnabled && self.isActiveValue {
++            root.displayMemoryFootprint(getMemoryConsumption())
++        } else {
++            root.hideMemoryFootprint()
++        }
++    }
++
+     private let crashReportPromptDisposable = MetaDisposable()
+     private var buildConfig: BuildConfig?
+     let episodeId = arc4random()
+@@ -243,7 +259,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     private let isInForegroundPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+     private var isInForegroundValue = false
+     private let isActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
+-    private var isActiveValue = false
++    private var isActiveValue = false {
++        didSet {
++            if self.memoryOverlayEnabled && self.isActiveValue != oldValue {
++                self.refreshMemoryOverlay()
++            }
++        }
++    }
+     private let chatReadHold = ApplicationChatReadHold()
+     let hasActiveAudioSession = Promise<Bool>(false)
+     
+@@ -1514,7 +1536,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+                     print("Launch to ready took \((CFAbsoluteTimeGetCurrent() - launchStartTime) * 1000.0) ms")
+ 
+                     self.mainWindow.debugAction = nil
++                    if self.memoryOverlayEnabled {
++                        (self.mainWindow.viewController as? TelegramRootController)?.hideMemoryFootprint()
++                    }
+                     self.mainWindow.viewController = context.rootController
++                    if self.memoryOverlayEnabled {
++                        self.refreshMemoryOverlay()
++                    }
+                     
+                     #if DEBUG
+                     if firstTime {
+@@ -1547,6 +1575,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+                     }))
+                 }))
+             } else {
++                if self.memoryOverlayEnabled {
++                    (self.mainWindow.viewController as? TelegramRootController)?.hideMemoryFootprint()
++                }
+                 self.mainWindow.viewController = nil
+                 self.mainWindow.topLevelOverlayControllers = []
+                 contextReadyDisposable.set(nil)
+@@ -1782,9 +1813,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         
+         let _ = self.urlSession(identifier: "\(baseAppBundleId).backroundSession")
+         
++        // The app owns one preference subscription, regardless of retained account roots.
++        self.memoryPreferenceDisposable = JerkgramMemoryPreference.shared.changes.startStrict(next: { [weak self] enabled in
++            guard let self, self.memoryOverlayEnabled != enabled else { return }
++            self.memoryOverlayEnabled = enabled
++            self.refreshMemoryOverlay()
++        })
++
          var previousReportedMemoryConsumption = 0
          let _ = Foundation.Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true, block: { _ in
              let value = getMemoryConsumption()
-+            if self.isActiveValue, let root = self.mainWindow?.viewController as? TelegramRootController, root.showsMemoryFootprint {
-+                root.displayMemoryFootprint(value)
++            if self.memoryOverlayEnabled && self.isActiveValue {
++                (self.mainWindow?.viewController as? TelegramRootController)?.displayMemoryFootprint(value)
 +            }
              if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
                  previousReportedMemoryConsumption = value
                  Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
-@@ -3747,7 +3750,7 @@ private func downloadHTTPData(url: URL) -> Signal<Data, DownloadFileError> {
-     }
- }
- 
--private func getMemoryConsumption() -> Int {
-+func getMemoryConsumption() -> Int {
-     guard let memory_offset = MemoryLayout.offset(of: \task_vm_info_data_t.min_address) else {
-         return 0
-     }
 diff --git a/submodules/TelegramUI/Sources/JerkgramContactReference.swift b/submodules/TelegramUI/Sources/JerkgramContactReference.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..0ac0cf7b5f79850e242ea527dfb15e13b8914762
@@ -486,13 +778,13 @@ index 0000000000000000000000000000000000000000..0ac0cf7b5f79850e242ea527dfb15e13
 +}
 diff --git a/submodules/TelegramUI/Sources/JerkgramMemoryDisplay.swift b/submodules/TelegramUI/Sources/JerkgramMemoryDisplay.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..06b0c8a8192d5a6f77db2e285e3073987ce18c1e
+index 0000000000000000000000000000000000000000..b772c2f53760b3adef25ffc0bb7c2a10645a7961
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/JerkgramMemoryDisplay.swift
 @@ -0,0 +1,17 @@
 +/// Root-local presentation state. Each new activation starts with an empty value.
 +struct JerkgramMemoryDisplay {
-+    private var previousMB: Int?
++    private var previousMiB: Int?
 +    private var previousTime: Double?
 +
 +    mutating func update(bytes: Int, time: Double) -> String? {
@@ -501,10 +793,10 @@ index 0000000000000000000000000000000000000000..06b0c8a8192d5a6f77db2e285e307398
 +            return nil
 +        }
 +        self.previousTime = time
-+        let mb = bytes > 0 ? bytes / 1_048_576 + (bytes % 1_048_576 >= 524_288 ? 1 : 0) : -1
-+        guard self.previousMB != mb else { return nil }
-+        self.previousMB = mb
-+        return mb < 0 ? "RAM —" : "RAM \(mb) MB"
++        let mib = bytes > 0 ? bytes / 1_048_576 + (bytes % 1_048_576 >= 524_288 ? 1 : 0) : -1
++        guard self.previousMiB != mib else { return nil }
++        self.previousMiB = mib
++        return mib < 0 ? "RAM —" : "RAM \(mib) MiB"
 +    }
 +}
 diff --git a/submodules/TelegramUI/Sources/OpenUrl.swift b/submodules/TelegramUI/Sources/OpenUrl.swift
@@ -523,21 +815,19 @@ index b98b89022b549b56ac734471acddd1f5d8f460dc..9b79a6ed252bf71b03f1b26e155e1000
                      if let shareUrl = params["url"] {
                          var queryItems: [URLQueryItem] = [URLQueryItem(name: "url", value: shareUrl)]
 diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
-index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..f58e3444e6c65948b700cc59ac56002c74e70c5e 100644
+index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..38199a5e12bea296452add55ce2631582ef53dc4 100644
 --- a/submodules/TelegramUI/Sources/TelegramRootController.swift
 +++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
-@@ -93,6 +93,10 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+@@ -93,6 +93,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
      private var detailsPlaceholderNode: DetailsChatPlaceholderNode?
      
      private var applicationInFocusDisposable: Disposable?
 +    private var memoryLabel: UILabel?
-+    private var memoryFrame: CGRect?
 +    private var memoryDisplay = JerkgramMemoryDisplay()
-+    private(set) var showsMemoryFootprint = false
      private var storyUploadEventsDisposable: Disposable?
      
      override public var minimizedContainer: MinimizedContainer? {
-@@ -119,6 +123,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+@@ -119,6 +121,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                  let previousTheme = strongSelf.presentationData.theme
                  strongSelf.presentationData = presentationData
                  if previousTheme !== presentationData.theme {
@@ -545,51 +835,34 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..f58e3444e6c65948b700cc59ac56002c
                      (strongSelf.rootTabController as? TabBarControllerImpl)?.updateTheme(theme: presentationData.theme)
                      strongSelf.rootTabController?.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
                  }
-@@ -126,12 +131,28 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
-         })
-         
-         if context.sharedContext.applicationBindings.isMainApp {
--            self.applicationInFocusDisposable = (context.sharedContext.applicationBindings.applicationIsActive
-+            let active = context.sharedContext.applicationBindings.applicationIsActive
-             |> distinctUntilChanged
--            |> deliverOn(Queue.mainQueue())).startStrict(next: { value in
-+            |> deliverOn(Queue.mainQueue())
-+            |> beforeNext { value in
+@@ -131,7 +134,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+             |> deliverOn(Queue.mainQueue())).startStrict(next: { value in
                  context.sharedContext.mainWindow?.setForceBadgeHidden(!value)
-+            }
-+            self.applicationInFocusDisposable = (combineLatest(queue: .mainQueue(), active, JerkgramMemoryPreference.shared.changes)
-+            |> map { active, enabled in active && enabled }
-+            |> distinctUntilChanged).startStrict(next: { [weak self] visible in
-+                guard let self else { return }
-+                self.showsMemoryFootprint = visible
-+                if visible {
-+                    if self.memoryFrame != nil {
-+                        self.displayMemoryFootprint(getMemoryConsumption())
-+                    }
-+                } else {
-+                    self.memoryLabel?.removeFromSuperview()
-+                    self.memoryLabel = nil
-+                    self.memoryDisplay = JerkgramMemoryDisplay()
-+                }
              })
 -            
 +
              self.storyUploadEventsDisposable = (context.engine.messages.allStoriesUploadEvents()
              |> deliverOnMainQueue).startStrict(next: { [weak self] event in
                  guard let self else {
-@@ -201,6 +222,35 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+@@ -201,6 +204,41 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
          }
      
          super.containerLayoutUpdated(layout, transition: transition)
-+        let top = max(layout.statusBarHeight ?? 0, layout.safeInsets.top)
-+        let frame = CGRect(x: max(6, layout.safeInsets.left + 6), y: top >= 40 ? top - 13 : top + 1, width: 76, height: 11)
-+        self.memoryFrame = frame
 +        if let label = self.memoryLabel {
-+            label.frame = frame
++            label.frame = self.memoryLabelFrame(layout)
 +            self.view.bringSubviewToFront(label)
-+        } else if self.showsMemoryFootprint {
-+            self.displayMemoryFootprint(getMemoryConsumption())
 +        }
++    }
++
++    private func memoryLabelFrame(_ layout: ContainerViewLayout) -> CGRect {
++        let top = max(layout.statusBarHeight ?? 0, layout.safeInsets.top)
++        return CGRect(x: max(6, layout.safeInsets.left + 6), y: top >= 40 ? top - 13 : top + 1, width: 76, height: 11)
++    }
++
++    func hideMemoryFootprint() {
++        self.memoryLabel?.removeFromSuperview()
++        self.memoryLabel = nil
++        self.memoryDisplay = JerkgramMemoryDisplay()
 +    }
 +
 +    private func updateMemoryColor() {
@@ -599,10 +872,10 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..f58e3444e6c65948b700cc59ac56002c
 +
 +    // Consume the app's existing sample before its logging threshold. No second timer or queued callbacks.
 +    func displayMemoryFootprint(_ bytes: Int) {
-+        guard self.showsMemoryFootprint, let frame = self.memoryFrame else { return }
++        guard let layout = self.validLayout else { return }
 +        guard let text = self.memoryDisplay.update(bytes: bytes, time: CACurrentMediaTime()) else { return }
 +        if self.memoryLabel == nil {
-+            let label = UILabel(frame: frame)
++            let label = UILabel(frame: self.memoryLabelFrame(layout))
 +            label.isUserInteractionEnabled = false
 +            label.font = .monospacedDigitSystemFont(ofSize: 8.5, weight: .semibold)
 +            self.memoryLabel = label
@@ -614,17 +887,57 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..f58e3444e6c65948b700cc59ac56002c
      
      public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
 diff --git a/submodules/TelegramUI/Sources/TextLinkHandling.swift b/submodules/TelegramUI/Sources/TextLinkHandling.swift
-index 8a3f1c923dbc373d1b9e3b33b043cc107df1beb7..d10b46527a9bc5a111837be0eeb95493a0467c66 100644
+index 8a3f1c923dbc373d1b9e3b33b043cc107df1beb7..819614bc0228ee241d6c62773c7055edc689398f 100644
 --- a/submodules/TelegramUI/Sources/TextLinkHandling.swift
 +++ b/submodules/TelegramUI/Sources/TextLinkHandling.swift
-@@ -131,6 +131,10 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
+@@ -74,13 +74,16 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
+         present: presentImpl, dismissInput: {}, contentContext: nil, progress: nil, completion: nil)
+     }
+     
+-    let openLinkImpl: (String) -> Void = { [weak controller] url in
++    let openLinkImpl: (String, Bool) -> Void = { [weak controller] url, isNumericMention in
+         navigateDisposable.set((context.sharedContext.resolveUrl(context: context, peerId: peerId, url: url, skipUrlAuth: true) |> deliverOnMainQueue).start(next: { result in
+             if let controller = controller {
+                 switch result {
+                     case let .externalUrl(url):
+                         context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: false, presentationData: presentationData, navigationController: controller.navigationController as? NavigationController, dismissInput: {
+                         })
++                    case .inaccessiblePeer where isNumericMention:
++                        // Same unavailable-contact feedback as an unresolved username.
++                        openResolvedPeerImpl(nil, .default)
+                     case let .peer(peer, navigation):
+                         openResolvedPeerImpl(peer.flatMap(EnginePeer.init), navigation)
+                     case let .botStart(peer, payload):
+@@ -131,6 +134,10 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
      }
      
      let openPeerMentionImpl: (String) -> Void = { mention in
 +        if let url = JerkgramContactReference.mentionURL(mention) {
-+            openLinkImpl(url)
++            openLinkImpl(url, true)
 +            return
 +        }
          navigateDisposable.set((context.engine.peers.resolvePeerByName(name: mention, referrer: nil, ageLimit: 10)
          |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
              guard case let .result(result) = result else {
+@@ -168,10 +175,10 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
+                             if let loginPartUrl {
+                                 noteLoginPartConfirmed(loginPartUrl)
+                             }
+-                            openLinkImpl(url)
++                            openLinkImpl(url, false)
+                         })]), in: .window(.root))
+                     } else {
+-                        openLinkImpl(url)
++                        openLinkImpl(url, false)
+                     }
+                 case let .mention(mention):
+                     openPeerMentionImpl(mention)
+@@ -223,7 +230,7 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
+                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Browser"), color: theme.contextMenu.primaryColor)
+                     }, action: { _, f in
+                         f(.default)
+-                        openLinkImpl(url)
++                        openLinkImpl(url, false)
+                     })))
+                     items.append(.action(ContextMenuActionItem(text: presentationData.strings.ShareMenu_CopyShareLink, icon: { theme in
+                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor)
