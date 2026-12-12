@@ -23,7 +23,11 @@ final class PreparedDocumentExportTests: XCTestCase {
     private func prepare(_ source: URL, in staging: URL, name: String? = "Artist – Title", ext: String = "m4a") -> PreparedDocumentExport? {
         return PreparedDocumentExport(directory: staging, fileExtension: ext, expectedSize: Int64(bytes.count), releaseDirectory: {
             self.released += 1
-            XCTAssertNoThrow(try self.manager.removeItem(at: staging))
+            do {
+                try self.manager.removeItem(at: staging)
+            } catch {
+                XCTFail("Could not release staging directory: \(error)")
+            }
         }, write: { staged in
             return (try? self.manager.copyItem(at: source, to: staged)) != nil
         }, suggestedName: { staged in
