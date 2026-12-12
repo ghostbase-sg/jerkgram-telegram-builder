@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "dde7ebab89703539e1a74638496dc1d9510a6e775dd5e0e1bff353321c978c40",
+  "patch_sha256": "3d8dc04551487e1b9174bc17d4df60762a04d35561078adfa75b95ecc5ea659c",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -845,7 +845,7 @@
     },
     "submodules/SettingsUI/Sources/GhostBase/GhostBaseSettingsController.swift": {
       "before_sha256": null,
-      "after_sha256": "32534aefa68d7cd01c933ecd47efcf1d853b967ff3d6dce890667d13d5a5bb1f",
+      "after_sha256": "29139c6310888d461d93f154c79c5a4054c5b02f5b43348a42d05aaa4940719f",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutSettingsHeaderItem.swift": {
@@ -936,6 +936,21 @@
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramStorageSettingsHeaderItem.swift": {
       "before_sha256": null,
       "after_sha256": "3dad33d3a449a38e72d19249fc5c12b4c2f3d8d2009b07f422d12cb306122e26",
+      "upstream_blob": null
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/WinterPreferences.swift": {
+      "before_sha256": null,
+      "after_sha256": "c7e83bda630cc9d19e6722f1b1a0745ebcb1dba77c81ac424ec58b6a1c39c410",
+      "upstream_blob": null
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/WinterSettings.swift": {
+      "before_sha256": null,
+      "after_sha256": "63356dba4b9a55d663a18a520e6c1581081ca00a056283016bb4cdb3daee9cb3",
+      "upstream_blob": null
+    },
+    "submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift": {
+      "before_sha256": null,
+      "after_sha256": "2ea56765e61fde7988ecd9d5bdf10ea5173746ced5f6cd11a6993b5af0b03621",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Language Selection/LocalizationListController.swift": {
@@ -2228,6 +2243,11 @@
       "after_sha256": "19c77cdf1e604ccd48dbac2fcfc4e228354b51867cf11c7b728f3d9b090decc8",
       "upstream_blob": null
     },
+    "submodules/TelegramUI/Resources/SGSnowflake.png": {
+      "before_sha256": null,
+      "after_sha256": "60ac39b2635407207d8f5f39e5c6e20139d2854e50af2afba4392ecec7f645a1",
+      "upstream_blob": null
+    },
     "submodules/TelegramUI/Sources/AccountContext.swift": {
       "before_sha256": "7a937a3db85745d7e7397862e9dde2891adf4f61767e09feade533dbe6fa0553",
       "after_sha256": "3cd41c6118d6027b3fc34902f231520b6c7be92d98d56ba42a5eaa27ab18274b",
@@ -2285,7 +2305,7 @@
     },
     "submodules/TelegramUI/Sources/ChatControllerNode.swift": {
       "before_sha256": "cd3576c721b73cd96e09a69f3d3c33dd93d04230b47bd20f8d42e0ac87a4882c",
-      "after_sha256": "7c083bf9e85d6f40e376f4cd94b8eae760af5b9e22d3942eead750d5c4f5aa86",
+      "after_sha256": "809745b0f94ec98ccf10ccc78288086f68acd4ade59a8bd297c8263a42cf1bc3",
       "upstream_blob": "ea9b3ab668867a02f2bade8296db21b88cdae45c"
     },
     "submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift": {
@@ -2442,6 +2462,16 @@
       "before_sha256": "fb43251e1701a87490a2fa1dcef659b51bb9918916c2318c583caeb4834246a3",
       "after_sha256": "2d535bcf5f6fec2b954dee18c90dda030c84a1dccd54663d743b18bb0d0e3e85",
       "upstream_blob": "8a3f1c923dbc373d1b9e3b33b043cc107df1beb7"
+    },
+    "submodules/TelegramUI/Sources/WinterChatSnow.swift": {
+      "before_sha256": null,
+      "after_sha256": "9a6ef04fc66cb27af8084113e6b70bf0664b2a64ab4c851e06037012a8b8600f",
+      "upstream_blob": null
+    },
+    "submodules/TelegramUI/Sources/WinterSnowPolicy.swift": {
+      "before_sha256": null,
+      "after_sha256": "a7d1ede05189aa3536b588afcbb2ca95b527d36f61dd13e97f09f050823b8132",
+      "upstream_blob": null
     },
     "submodules/TelegramUniversalVideoContent/Sources/NativeVideoContent.swift": {
       "before_sha256": "e95d09ec73c50241546b96d6a717d5b66b0d85cb9bba05479a9a460772ffc28a",

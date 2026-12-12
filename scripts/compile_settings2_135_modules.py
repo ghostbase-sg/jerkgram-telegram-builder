@@ -23,6 +23,7 @@ TEST_PACKAGES = {
     'submodules/TelegramUI/Components/PeerInfo/ProfileModel': ('ProfileModelTestsLib', 'ProfileModelTests'),
 }
 RESOURCE_OWNERS = {
+    'submodules/TelegramUI/Resources/SGSnowflake.png': '//submodules/TelegramUI:TelegramUIResources',
     'third-party/recaptcha/BUILD': '//third-party/recaptcha:RecaptchaEnterprisePrivacyBundle',
     'third-party/webrtc/absl/BUILD': '//third-party/webrtc/absl:AbseilPrivacyBundle',
 }

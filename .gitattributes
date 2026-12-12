@@ -10,3 +10,6 @@ patches/jg131-*.patch -whitespace
 patches/jg132-*.patch -whitespace
 
 patches/beta3-*.patch -whitespace
+
+# Preserve upstream context in the hash-verified Settings 2 unified diff.
+patches/settings2-13.5/candidate.patch -whitespace
