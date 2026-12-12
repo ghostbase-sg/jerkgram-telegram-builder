@@ -103,9 +103,15 @@ def main(mode):
     attempt = env['GITHUB_RUN_ATTEMPT']
     if mode == 'restore':
         start = time.monotonic()
-        previous = find_generation(prefix, sha)
+        # Pinned previous generation used identical production flags, but a
+        # shorter library allowlist. Verify both route hashes independently.
+        assert config['route'] == "e8d74f76e2f36660cf5f333e9755bb6c50300729ec42ba9533beb1c68b7c882c"
+        prior = dict(config, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
+        prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
+        assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
+        previous = find_generation('jg2-dev-v1-'+prior_key+'-', sha)
         if not previous or previous[0]["id"] != 49006615467:
-            raise ValueError("FR09 requires development generation 49006615467")
+            raise ValueError("This snapshot requires development generation 49006615467")
         receipt = dict(config=config, fingerprint=fingerprint, source='Build202', artifacts=[])
         if previous:
             run, parts = previous
@@ -132,7 +138,19 @@ def main(mode):
     elif mode == 'seal':
         start = time.monotonic()
         result = baseline.read_json(evidence/'modules.json')
-        assert result['exit']==0 and result['targets'] and set(result['targets'])=={t for t,ok in result['completed'] if ok}
+        verified = baseline.read_json(evidence/'verified.json')
+        assert verified == baseline.read_json(HERE/'source.json')
+        assert result['targets'] and result['targets'] == verified['targets']
+        completed = {t for t,ok in result['completed'] if ok}
+        assert completed and completed <= set(result['targets'])
+        assert all(any(a['target'].lstrip('@') == t and a['mnemonic'] == 'SwiftCompile' and a['digest'] for a in result['selected']) for t in completed)
+        partial = result['exit'] != 0
+        if not partial:
+            assert set(result['targets']) == completed
+        # Failed builds are never promoted to the automatically restorable prefix.
+        with open(env['GITHUB_OUTPUT'], 'a') as out:
+            kind = 'jg2-partial-v1-' if partial else 'jg2-dev-v1-'
+            print('generation='+kind+fingerprint+'-'+run_id+'-'+attempt, file=out)
         initial = baseline.read_json(work/'initial.json')
         entries = inventory(root)
         if not initial.keys() <= entries.keys():
@@ -146,7 +164,7 @@ def main(mode):
             dest = work/('bundle-'+str(i))
             baseline.seal(work/'parts'/str(i),dest,work/'producer.json')
             archives.append((dest/'cache.tar.zst').stat().st_size)
-        save(evidence/'seal.json',dict(files=len(entries),new_files=len(entries)-len(initial),bytes=sizes,
+        save(evidence/'seal.json',dict(partial=partial,successful_targets=sorted(completed),files=len(entries),new_files=len(entries)-len(initial),bytes=sizes,
                                       compressed=archives,seconds=time.monotonic()-start,producer=producer))
     else:
         raise ValueError(mode)

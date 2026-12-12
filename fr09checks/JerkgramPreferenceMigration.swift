@@ -10,11 +10,14 @@ enum JerkgramPreferenceMigration {
         let migration = "jerkgram.Settings.VisualTextMigration.V2"
         let needsRAM = defaults.object(forKey: ramMigration) == nil
         let needsVisualText = defaults.object(forKey: migration) == nil
-        guard needsRAM || needsVisualText else { return }
+        let phoneMigration = "jerkgram.Settings.OwnPhoneMigration.V1"
+        let needsPhone = defaults.object(forKey: phoneMigration) == nil
+        guard needsRAM || needsVisualText || needsPhone else { return }
 
         // FR07 could already have migrated text and glass while RAM was
         // still app-wide. Settings.Translucency was always scoped-only.
         var boolKeys: [String] = []
+        if needsPhone { boolKeys.append("jerkgram.Appearance.HideOwnPhone") }
         if needsRAM {
             boolKeys.append("jerkgram.Appearance.ShowRamUnderClock")
         }
@@ -48,6 +51,7 @@ enum JerkgramPreferenceMigration {
             }
             defaults.set(true, forKey: migration)
         }
+        if needsPhone { defaults.set(true, forKey: phoneMigration) }
         if needsRAM {
             defaults.set(true, forKey: ramMigration)
         }

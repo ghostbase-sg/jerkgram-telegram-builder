@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// A single, already admitted local file for UIDocumentPicker's copy-out mode.
 /// The caller supplies a fresh, private scratch directory and its disposal action.
@@ -6,10 +7,20 @@ import Foundation
 public final class PreparedDocumentExport {
     let url: URL
     private struct StagedFile: Equatable {
-        let volume: UInt64
-        let number: UInt64
-        let size: Int64
-        let modified: Date
+        let volume: dev_t
+        let number: ino_t
+        let size: off_t
+        let modifiedSeconds: time_t
+        let modifiedNanos: Int
+        let changedSeconds: time_t
+        let changedNanos: Int
+
+        // Renaming a file can advance its inode change time. Re-pin that time
+        // after our own rename, keeping all other identity checks intact.
+        func matchesBeforeRename(_ other: StagedFile) -> Bool {
+            return self.volume == other.volume && self.number == other.number && self.size == other.size
+                && self.modifiedSeconds == other.modifiedSeconds && self.modifiedNanos == other.modifiedNanos
+        }
     }
 
     private struct DirectoryIdentity: Equatable {
@@ -70,35 +81,40 @@ public final class PreparedDocumentExport {
         }
         let name = suggestedName(staged)
         guard !isCancelled(), DirectoryIdentity(directory) == owner, Self.inspect(staged) == stagedFile else { return nil }
+        var renamed = false
         if let name, Self.validComponent(name) {
             let filename = name + "." + ext
             if filename.utf8.count <= 255 && filename != staged.lastPathComponent {
                 let target = directory.appendingPathComponent(filename, isDirectory: false)
                 if (try? manager.moveItem(at: staged, to: target)) != nil {
                     staged = target
+                    renamed = true
                 }
             }
         }
-        guard !isCancelled(), DirectoryIdentity(directory) == owner, Self.inspect(staged) == stagedFile else {
+        guard !isCancelled(), DirectoryIdentity(directory) == owner,
+              let finalFile = Self.inspect(staged),
+              (renamed ? finalFile.matchesBeforeRename(stagedFile) : finalFile == stagedFile) else {
             return nil
         }
         self.directoryIdentity = owner
-        self.stagedFile = stagedFile
+        self.stagedFile = finalFile
         self.url = staged
         self.releaseDirectory = releaseDirectory
         transferred = true
     }
 
     private static func inspect(_ url: URL) -> StagedFile? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              attributes[.type] as? FileAttributeType == .typeRegular,
-              let volume = attributes[.systemNumber] as? NSNumber,
-              let number = attributes[.systemFileNumber] as? NSNumber,
-              let size = attributes[.size] as? NSNumber,
-              let modified = attributes[.modificationDate] as? Date else {
-            return nil
+        return url.withUnsafeFileSystemRepresentation { path in
+            var info = stat()
+            guard let path, lstat(path, &info) == 0,
+                  (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+            return StagedFile(
+                volume: info.st_dev, number: info.st_ino, size: info.st_size,
+                modifiedSeconds: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
+                changedSeconds: info.st_ctimespec.tv_sec, changedNanos: info.st_ctimespec.tv_nsec
+            )
         }
-        return StagedFile(volume: volume.uint64Value, number: number.uint64Value, size: size.int64Value, modified: modified)
     }
 
     private static func validComponent(_ value: String) -> Bool {

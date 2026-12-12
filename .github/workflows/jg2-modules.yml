@@ -51,32 +51,37 @@ jobs:
         id: compile
         run: python3 -B integration/modules.py
       - name: Seal cumulative development AC and CAS
+        id: seal
+        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
         run: python3 -B integration/continuity.py seal
       - name: Save development part 0
+        if: "!cancelled() && steps.seal.outcome == 'success'"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ steps.cache_restore.outputs.generation }}-0
+          name: ${{ steps.seal.outputs.generation }}-0
           path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-0/
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
       - name: Save development part 1
+        if: "!cancelled() && steps.seal.outcome == 'success'"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ steps.cache_restore.outputs.generation }}-1
+          name: ${{ steps.seal.outputs.generation }}-1
           path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-1/
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
       - name: Save development part 2
+        if: "!cancelled() && steps.seal.outcome == 'success'"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ steps.cache_restore.outputs.generation }}-2
+          name: ${{ steps.seal.outputs.generation }}-2
           path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-2/
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
-      - name: Verify the fourteen changed module actions
+      - name: Verify the twenty production module actions
         if: always() && steps.compile.outcome == 'success'
         run: python3 -B integration/acceptance.py owners
       - name: Run accumulated functional controls

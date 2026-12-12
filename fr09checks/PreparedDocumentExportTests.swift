@@ -143,6 +143,20 @@ final class PreparedDocumentExportTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), bytes)
     }
 
+    func testInPlaceEditCannotReuseLeaseByRestoringTheModificationDate() throws {
+        let source = try directory().appendingPathComponent("source")
+        try bytes.write(to: source)
+        let export = try XCTUnwrap(prepare(source, in: try directory()))
+        let attributes = try manager.attributesOfItem(atPath: export.url.path)
+        let modified = try XCTUnwrap(attributes[.modificationDate] as? Date)
+        let handle = try FileHandle(forWritingTo: export.url)
+        try handle.write(contentsOf: Data(bytes.reversed()))
+        try handle.close()
+        try manager.setAttributes([.modificationDate: modified], ofItemAtPath: export.url.path)
+        XCTAssertFalse(export.isReadyForExport)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+
     func testRejectsSameLengthReplacementWithOriginalTimestamp() throws {
         let source = try directory().appendingPathComponent("original")
         try bytes.write(to: source)

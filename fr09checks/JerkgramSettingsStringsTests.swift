@@ -7,8 +7,30 @@ final class JerkgramSettingsStringsTests: XCTestCase {
             XCTAssertEqual(JerkgramSettingsStrings(language: language).about, "О Jerkgram")
         }
         for language in ["en", "de", "rug", ""] {
-            XCTAssertEqual(JerkgramSettingsStrings(language: language).about, "About Jerkgram")
+            XCTAssertEqual(JerkgramSettingsStrings(language: language).about, "About")
         }
+    }
+
+    func testLocalPhoneChoiceExplainsScopeAndKeepsEditingAvailable() {
+        let ru = JerkgramSettingsStrings(language: "RU_ru")
+        XCTAssertEqual(ru.hideMyPhone, "Скрывать мой номер")
+        XCTAssertTrue(ru.hidePhoneHint.contains("только на этом устройстве"))
+        XCTAssertTrue(ru.hidePhoneHint.contains("Конфиденциальность"))
+        XCTAssertTrue(ru.hidePhoneHint.contains("Изменение профиля и номера"))
+        let fallback = JerkgramSettingsStrings(language: "rug")
+        XCTAssertEqual(fallback.hideMyPhone, "Hide My Phone Number")
+        XCTAssertTrue(fallback.hidePhoneHint.contains("this device only"))
+        XCTAssertTrue(fallback.hidePhoneHint.contains("Privacy and Security"))
+        XCTAssertTrue(fallback.hidePhoneHint.contains("edit your profile and change your number"))
+    }
+
+    func testSendStyleDescriptionFollowsInterfaceLanguage() {
+        let ru = JerkgramSettingsStrings(language: "ru-RU")
+        let en = JerkgramSettingsStrings(language: "en")
+        XCTAssertEqual(ru.textSending, "Отправка текста")
+        XCTAssertEqual(ru.sendStyleHint, "Стиль применяется после нажатия кнопки отправки.")
+        XCTAssertEqual(en.textSending, "Text Sending")
+        XCTAssertEqual(en.sendStyleHint, "The style is applied after tapping the send button.")
     }
 
     func testTimeAndProfileLocaleFallback() {

@@ -12,3 +12,9 @@
 //submodules/TelegramUI/Components/StorageUsageScreen:StorageUsageScreen
 //submodules/TelegramUI/Components/TextProcessingScreen:TextProcessingScreen
 //submodules/TelegramUIPreferences:TelegramUIPreferences
+//submodules/Postbox:Postbox
+//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine:ChatInputDictationEngine
+//submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode:ChatMessageInteractiveFileNode
+//submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription:ChatMessageLocalTranscription
+//Telegram:ShareExtensionLib
+//Telegram:WidgetExtensionLib

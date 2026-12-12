@@ -431,10 +431,10 @@ index 22e73b77..5fe37bb2 100644
              self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
          }
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
-index 6444271d..51902d86 100644
+index 6444271d..29111a44 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
 +++ b/submodules/TelegramUI/Sources/AppDelegate.swift
-@@ -235,7 +235,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -235,7 +235,31 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      private var statusBarHost: ApplicationStatusBarHost?
      private var dataImportSplash: LegacyDataImportSplash?
      private var memoryUsageOverlayView: UILabel?
@@ -444,6 +444,14 @@ index 6444271d..51902d86 100644
 +
 +    deinit {
 +        self.memoryPreferenceDisposable?.dispose()
++    }
++
++    private func observeMemoryPreference(_ memory: JerkgramMemoryPreference) {
++        self.memoryPreferenceDisposable = memory.changes.startStrict(next: { [weak self] enabled in
++            guard let self, self.memoryOverlayEnabled != enabled else { return }
++            self.memoryOverlayEnabled = enabled
++            self.refreshMemoryOverlay()
++        })
 +    }
 +
 +    // Only the installed root owns a visible label. Transitional roots do not subscribe.
@@ -459,7 +467,7 @@ index 6444271d..51902d86 100644
      private let crashReportPromptDisposable = MetaDisposable()
      private var buildConfig: BuildConfig?
      let episodeId = arc4random()
-@@ -243,7 +259,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -243,7 +267,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      private let isInForegroundPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
      private var isInForegroundValue = false
      private let isActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
@@ -474,7 +482,26 @@ index 6444271d..51902d86 100644
      private let chatReadHold = ApplicationChatReadHold()
      let hasActiveAudioSession = Promise<Bool>(false)
      
-@@ -1499,8 +1521,20 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -996,7 +1026,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         }, getAvailableAlternateIcons: {
+             if #available(iOS 10.3, *) {
+                 var icons = [
+-                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon", isDefault: buildConfig.isAppStoreBuild),
++                    PresentationAppIcon(name: "JerkGramSteelReveal", imageName: "JerkGramSteelReveal"),
++                    PresentationAppIcon(name: "JerkGramSteelSolid", imageName: "JerkGramSteelSolid"),
++                    PresentationAppIcon(name: "JerkGramRustReveal", imageName: "JerkGramRustReveal"),
++                    PresentationAppIcon(name: "JerkGramRustSolid", imageName: "JerkGramRustSolid"),
++                    PresentationAppIcon(name: "JerkGramInkReveal", imageName: "JerkGramInkReveal"),
++                    PresentationAppIcon(name: "JerkGramInkSolid", imageName: "JerkGramInkSolid"),
++                    PresentationAppIcon(name: "JerkGramOliveReveal", imageName: "JerkGramOliveReveal"),
++                    PresentationAppIcon(name: "JerkGramOliveSolid", imageName: "JerkGramOliveSolid"),
++                    PresentationAppIcon(name: "JerkgramGlassReveal", imageName: "JerkgramGlassRevealPreview", isDefault: true),
++                    PresentationAppIcon(name: "JerkgramGlassSolid", imageName: "JerkgramGlassSolidPreview"),
++                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon"),
+                     PresentationAppIcon(name: "New2", imageName: "New2"),
+                     PresentationAppIcon(name: "New1", imageName: "New1"),
+                     PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
+@@ -1499,8 +1539,21 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                  contextValue.context.account.shouldKeepBackgroundDownloadConnections.set(.single(false))
              }
              self.crashReportPromptDisposable.set(nil)
@@ -487,29 +514,26 @@ index 6444271d..51902d86 100644
              self.contextValue = context
              if let context = context {
 +                JerkgramPreferenceMigration.activate(accountId: context.context.account.peerId.toInt64())
-+                let memory = JerkgramMemoryPreference.forContext(context.context)
++                let memory = context.context.jerkgramMemory
 +                memory.refresh()
++                context.context.jerkgramOwnPhone.refresh()
 +                context.context.jerkgramGlass.refresh()
-+                (context.context as? JerkgramSendStyleProviding)?.jerkgramSendStyle.refresh()
-+                JerkgramMessageSecondsPreference.forContext(context.context).refresh()
++                context.context.jerkgramSendStyle.refresh()
++                context.context.jerkgramMessageSeconds.refresh()
                  setupLegacyComponents(context: context.context)
                  let isReady = context.isReady.get()
                  contextReadyDisposable.set((isReady
-@@ -1515,6 +1549,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1515,6 +1568,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
  
                      self.mainWindow.debugAction = nil
                      self.mainWindow.viewController = context.rootController
 +                    // Subscribe only after installing this account's root. The first
 +                    // emission includes any change made while it was getting ready.
-+                    self.memoryPreferenceDisposable = memory.changes.startStrict(next: { [weak self] enabled in
-+                        guard let self, self.memoryOverlayEnabled != enabled else { return }
-+                        self.memoryOverlayEnabled = enabled
-+                        self.refreshMemoryOverlay()
-+                    })
++                    self.observeMemoryPreference(memory)
                      
                      #if DEBUG
                      if firstTime {
-@@ -1785,6 +1826,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1785,6 +1841,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          var previousReportedMemoryConsumption = 0
          let _ = Foundation.Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true, block: { _ in
              let value = getMemoryConsumption()
@@ -519,7 +543,7 @@ index 6444271d..51902d86 100644
              if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
                  previousReportedMemoryConsumption = value
                  Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
-@@ -2161,6 +2205,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2161,6 +2220,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleDidEnterBackground() {
@@ -527,7 +551,7 @@ index 6444271d..51902d86 100644
          let _ = (self.sharedContextPromise.get()
          |> take(1)
          |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-@@ -3494,72 +3539,71 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3494,72 +3554,71 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          completionHandler()
      }
      
@@ -659,7 +683,7 @@ index 6444271d..51902d86 100644
      override var next: UIResponder? {
          if let context = self.contextValue, let controller = context.context.keyShortcutsController {
              return controller
-@@ -3721,32 +3765,6 @@ private func storyIdFromNotification(peerId: PeerId, notification: UNNotificatio
+@@ -3721,32 +3780,6 @@ private func storyIdFromNotification(peerId: PeerId, notification: UNNotificatio
      return nil
  }
  

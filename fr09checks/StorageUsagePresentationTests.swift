@@ -2,6 +2,37 @@ import XCTest
 @testable import StorageUsageScreen
 
 final class StorageUsagePresentationTests: XCTestCase {
+    func testOtherUsesVisibleBytesInsteadOfSummingFractions() {
+        var group = StorageCategoryGroup()
+        group.add(bytes: 1, selected: true)
+        group.add(bytes: 7, selected: true)
+        group.add(bytes: 9, selected: false)
+        let partial = group.display(overview: false, chartBytes: 10)
+        XCTAssertEqual(partial.bytes, 8)
+        XCTAssertEqual(StorageUsagePresentation.percentage(partial.fraction, decimalSeparator: ","), "80%")
+        let overview = group.display(overview: true, chartBytes: 20)
+        XCTAssertEqual(overview.bytes, 17)
+        XCTAssertEqual(overview.fraction, 0.85)
+    }
+
+    func testUncheckedGroupRetainsAvailableSizeWithoutContributingToSelection() {
+        var group = StorageCategoryGroup()
+        XCTAssertEqual(group.display(overview: true, chartBytes: 0).fraction, 0)
+        group.add(bytes: 42, selected: false)
+        let unchecked = group.display(overview: false, chartBytes: 2)
+        XCTAssertEqual(unchecked.bytes, 42)
+        XCTAssertEqual(unchecked.fraction, 0)
+        XCTAssertEqual(group.display(overview: true, chartBytes: 42).fraction, 1)
+    }
+
+    func testLegendWrapsWithoutTruncatingPercentageToFitTheSize() {
+        XCTAssertEqual(StorageUsagePresentation.legendLayout(width: 224, fraction: 50, size: 70), .inline)
+        XCTAssertEqual(StorageUsagePresentation.legendLayout(width: 223, fraction: 50, size: 70), .detailsBelow)
+        XCTAssertEqual(StorageUsagePresentation.legendLayout(width: 124, fraction: 50, size: 70), .detailsBelow)
+        XCTAssertEqual(StorageUsagePresentation.legendLayout(width: 123, fraction: 50, size: 70), .separateLines)
+        XCTAssertEqual(StorageUsagePresentation.legendLayout(width: 70, fraction: 0, size: 70), .detailsBelow)
+    }
+
     func testFractionBoundariesAndSeparators() {
         for separator in [".", ",", "٫"] {
             XCTAssertEqual(StorageUsagePresentation.percentage(0, decimalSeparator: separator), "")

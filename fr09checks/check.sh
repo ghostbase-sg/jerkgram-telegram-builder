@@ -41,14 +41,14 @@ mkdir -p "$host/Sources/StorageUsageScreen" "$host/Sources/TelegramUIPreferences
 cp ../"$src"/*.swift "$host/Sources/SwiftSignalKit/"
 cp StorageUsagePresentation.swift "$host/Sources/StorageUsageScreen/"
 cp JerkgramMessageSecondsPreference.swift "$host/Sources/TelegramUIPreferences/"
-cp JerkgramSettingsStrings.swift JerkgramPerformanceStatistics.swift "$host/Sources/SettingsUI/"
-cp JerkgramPerformanceStatisticsTests.swift JerkgramMessageSecondsPreferenceTests.swift StorageUsagePresentationTests.swift "$host/Tests/Controls/"
+cp JerkgramSettingsStrings.swift JerkgramUsagePreference.swift JerkgramPerformanceStatistics.swift "$host/Sources/SettingsUI/"
+cp JerkgramUsagePreferenceTests.swift JerkgramPerformanceStatisticsTests.swift JerkgramMessageSecondsPreferenceTests.swift StorageUsagePresentationTests.swift "$host/Tests/Controls/"
 cp ComposerInputEcho.swift ComposerInputEchoTests.swift JerkgramSettingsStringsTests.swift "$host/Tests/Controls/"
 cat > "$host/Package.swift" <<'SWIFT'
 // swift-tools-version: 5.9
 import PackageDescription
 let package = Package(name: "HostControls", platforms: [.macOS(.v13)], targets: [
-    .target(name: "SettingsUI"),
+    .target(name: "SettingsUI", dependencies: ["SwiftSignalKit"]),
     .target(name: "LegacyMediaPickerUI"),
     .target(name: "SwiftSignalKit"),
     .target(name: "StorageUsageScreen"),

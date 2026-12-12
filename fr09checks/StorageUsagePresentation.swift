@@ -11,8 +11,42 @@ enum StorageUsagePresentation {
         return "\(tenths / 10)\(decimalSeparator)\(tenths % 10)%"
     }
 
+    enum LegendLayout: Equatable {
+        case inline
+        case detailsBelow
+        case separateLines
+    }
+
+    static func legendLayout(width: CGFloat, fraction: CGFloat, size: CGFloat) -> LegendLayout {
+        let detailWidth = fraction + (fraction > 0 ? 4.0 : 0.0) + size
+        if detailWidth > width { return .separateLines }
+        return width - detailWidth - 4.0 < 96.0 ? .detailsBelow : .inline
+    }
+
     static func progress(_ value: Float) -> Float {
         return value.isFinite ? min(1.0, max(0.0, value)) : 0.0
+    }
+}
+
+/// "Other" is a presentation group, never another storage category. Sum
+/// the selected bytes before dividing, so the legend and the tooltip use
+/// the same numerator even for partial selection. Unselected rows still
+/// show their available size. An empty selection uses Telegram's overview.
+struct StorageCategoryGroup {
+    private(set) var available: Int64 = 0
+    private(set) var selected: Int64 = 0
+
+    mutating func add(bytes: Int64, selected: Bool) {
+        self.available += bytes
+        if selected {
+            self.selected += bytes
+        }
+    }
+
+    func display(overview: Bool, chartBytes: Int64) -> (bytes: Int64, fraction: Double) {
+        let contribution = overview ? self.available : self.selected
+        let fraction = chartBytes > 0 ? Double(contribution) / Double(chartBytes) : 0.0
+        return (contribution > 0 ? contribution : self.available, fraction)
     }
 }
 

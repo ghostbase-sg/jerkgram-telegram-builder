@@ -10,11 +10,28 @@ struct JerkgramSettingsStrings {
 
     var about: String { self.russian ? "О Jerkgram" : "About" }
     var support: String { self.russian ? "Поддержать проект" : "Support the Project" }
+    var privacy: String { self.russian ? "КОНФИДЕНЦИАЛЬНОСТЬ" : "PRIVACY" }
+    var usage: String { self.russian ? "Статистика использования" : "Usage Statistics" }
+    var usageNote: String {
+        return self.russian
+            ? "Выбор сохраняется на этом устройстве для всех аккаунтов. Эта версия Jerkgram не собирает и не отправляет статистику использования. Выключение не удаляет данные, отправленные ранее."
+            : "Your choice is saved on this device for all accounts. This version of Jerkgram does not collect or send usage statistics. Turning this off does not delete data sent previously."
+    }
     var channel: String { self.russian ? "Канал Jerkgram" : "Jerkgram Channel" }
     var community: String { self.russian ? "Сообщество" : "Community" }
     var version: String { self.russian ? "Версия Jerkgram" : "Jerkgram Version" }
     var build: String { self.russian ? "Сборка" : "Build" }
     var base: String { self.russian ? "База Telegram" : "Telegram Base" }
+    var textSending: String { self.russian ? "Отправка текста" : "Text Sending" }
+    var sendStyleHint: String {
+        self.russian ? "Стиль применяется после нажатия кнопки отправки." : "The style is applied after tapping the send button."
+    }
+    var hideMyPhone: String { self.russian ? "Скрывать мой номер" : "Hide My Phone Number" }
+    var hidePhoneHint: String {
+        self.russian
+            ? "Номер скрывается только на этом устройстве. Видимость номера для других пользователей Telegram настраивается в разделе «Конфиденциальность». Изменение профиля и номера остаётся доступно."
+            : "Hides your number on this device only. To change who can see your number, use Telegram’s Privacy and Security settings. You can still edit your profile and change your number."
+    }
     var messageSeconds: String { self.russian ? "Секунды в сообщениях" : "Message Seconds" }
     var glass: String { self.russian ? "Эффект фона профиля" : "Profile Background Effect" }
     #if DEBUG || JERKGRAM_PERF_AUDIT

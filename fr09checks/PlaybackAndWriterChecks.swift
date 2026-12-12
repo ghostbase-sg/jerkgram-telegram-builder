@@ -15,14 +15,19 @@ struct PlaybackAndWriterChecks {
         let ram = "jerkgram.Appearance.ShowRamUnderClock"
         let style = "jerkgram.Messages.SendTextStyle"
         let animated = "jerkgram.ProfileBlur.Animated"
+        let phone = "jerkgram.Appearance.HideOwnPhone"
         JerkgramPreferenceMigration.activate(accountId: account, defaults: defaults)
         precondition(defaults.object(forKey: owner) == nil)
         defaults.removePersistentDomain(forName: suite)
         defaults.set(true, forKey: ram)
         defaults.set("italic", forKey: style)
         defaults.set(true, forKey: animated)
+        defaults.set(true, forKey: phone)
         JerkgramPreferenceMigration.activate(accountId: account, defaults: defaults)
         precondition((defaults.object(forKey: owner) as? NSNumber)?.int64Value == account)
+        precondition(defaults.bool(forKey: first + phone))
+        defaults.removeObject(forKey: "jerkgram.Settings.OwnPhoneMigration.V1")
+        defaults.set(false, forKey: first + phone)
         // Recreate an interrupted import with RAM already scoped. Restart on
         // another account first, then resume without undoing a local edit.
         defaults.removeObject(forKey: "jerkgram.Settings.VisualTextMigration.V2")
@@ -31,12 +36,13 @@ struct PlaybackAndWriterChecks {
         defaults.removeObject(forKey: first + animated)
         defaults.set(false, forKey: first + ram)
         JerkgramPreferenceMigration.activate(accountId: 9, defaults: defaults)
-        for key in [ram, style, animated] {
+        for key in [ram, style, animated, phone] {
             precondition(defaults.object(forKey: second + key) == nil)
         }
         JerkgramPreferenceMigration.activate(accountId: account, defaults: defaults)
         precondition(defaults.string(forKey: first + style) == "italic")
         precondition(defaults.bool(forKey: first + animated))
+        precondition(defaults.object(forKey: first + phone) as? Bool == false)
         precondition(defaults.object(forKey: first + ram) as? Bool == false)
     }
 
