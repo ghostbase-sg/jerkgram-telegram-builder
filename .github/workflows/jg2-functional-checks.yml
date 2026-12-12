@@ -1,0 +1,26 @@
+name: Jerkgram 2 · Functional Swift checks
+on:
+  push:
+    branches: [infra/jg2-campaign02-apple]
+permissions:
+  contents: read
+jobs:
+  swift:
+    if: contains(github.event.head_commit.message, '[jg2-functional-checks]')
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: TelegramMessenger/Telegram-iOS
+          ref: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
+          path: official
+          sparse-checkout: submodules/SSignalKit/SwiftSignalKit/Source
+          persist-credentials: false
+      - name: Compile the actual development sources for iOS and run macOS controls
+        run: bash functional/check.sh
