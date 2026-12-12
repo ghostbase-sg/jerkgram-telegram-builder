@@ -1,0 +1,7 @@
+SGSnowflake.png — Swiftgram (SGNY)
+Original artwork from the Swiftgram project. Individual artist unconfirmed.
+Source: https://github.com/Swiftgram/Telegram-iOS/blob/04e310c425b89525d6b21afd64ce3045c21fb98e/Swiftgram/SGNY/Images.xcassets/SGSnowflake.imageset/SGSnowflake.png
+Original Git blob: f781e571612bfa9fdef756e6f9526bc4461cd55b
+SHA-256: 60ac39b2635407207d8f5f39e5c6e20139d2854e50af2afba4392ecec7f645a1
+Unmodified source image, 128 x 128 RGBA. Experimental Winter candidate.
+No separate license grant for this image has been verified. Attribution does not imply permission for redistribution.
