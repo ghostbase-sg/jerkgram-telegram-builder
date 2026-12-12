@@ -204,7 +204,7 @@ index 0000000000000000000000000000000000000000..26243fdf8ef64c96acf669edaae99396
 +    }
 +}
 diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
-index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..4b51c55e42b599271c3283cea96c13549842d553 100644
+index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..a2783d25756ba28bf368d8f3ad3f4146d7db7345 100644
 --- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
 @@ -36,6 +36,7 @@ private final class ThemeSettingsControllerArguments {
@@ -294,7 +294,7 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..4b51c55e42b599271c3283cea96c1354
                      arguments.toggleShowNextMediaOnTap(value)
                  }, tag: ThemeSettingsEntryTag.tapForNextMedia)
 +            case .projectHeader:
-+                return ItemListSectionHeaderItem(presentationData: presentationData, text: "Jerkgram")
++                return ItemListSectionHeaderItem(presentationData: presentationData, text: "Jerkgram", sectionId: self.section)
 +            case let .projectAbout(_, title):
 +                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: arguments.openJerkgramAbout)
 +            case let .memoryFootprint(_, title, enabled):
