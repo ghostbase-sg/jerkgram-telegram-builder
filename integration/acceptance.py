@@ -6,7 +6,7 @@ sys.path.insert(0,str(here.parent/'campaign02'))
 from prepare import SOURCE, EVIDENCE, SCRATCH, BAZEL, sha, write_json
 
 m=json.loads((here/'source.json').read_text())
-assert m['head']=='365d4b74e11e805abe9efb56b160e26f3e6db0c4'
+assert m['head']=='70ac6d2724f790fd92c87f0c9d52e52b6ed07bb4'
 assert all(sha(SOURCE/p)==h for p,h in m['files'].items())
 if sys.argv[1]=='owners':
     rows=json.loads((EVIDENCE/'actions.json').read_text())

@@ -400,6 +400,8 @@ def main(mode):
         entries = inventory(root)
         if not initial.keys() <= entries.keys():
             raise ValueError('cache lost entries during build')
+        if not partial:
+            save(evidence/'sealed-inventory.json', production_inventory(root, entries))
         producer = dict(source_run=run_id, source_attempt=attempt, source_sha=sha, checkout_sha=sha,
                         toolchain_namespace=env['TOOLCHAIN_NAMESPACE'], development=fingerprint)
         save(work/'producer.json', producer)
