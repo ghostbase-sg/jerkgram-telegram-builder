@@ -6,7 +6,7 @@ sys.path.insert(0,str(here.parent/'campaign02'))
 from prepare import SOURCE, EVIDENCE, SCRATCH, BAZEL, sha, write_json
 
 m=json.loads((here/'source.json').read_text())
-assert m['head']=='70ac6d2724f790fd92c87f0c9d52e52b6ed07bb4'
+assert m['head']=='de57b166f8fba7dab3f7144d9f908f334966557a'
 assert all(sha(SOURCE/p)==h for p,h in m['files'].items())
 if sys.argv[1]=='owners':
     rows=json.loads((EVIDENCE/'actions.json').read_text())
@@ -17,7 +17,7 @@ if sys.argv[1]=='owners':
     write_json(EVIDENCE/'zip-actions.json',zip_actions)
     write_json(EVIDENCE/'owners.json',audit)
     print({t:len(v) for t,v in audit.items()})
-    assert len(owners)==30 and all(audit.values())
+    assert len(owners)==35 and all(audit.values())
     assert zip_actions, 'no compiled ZipArchive action'
     sys.exit()
 
@@ -51,7 +51,7 @@ shutil.copyfile(SOURCE/fixture,tests/fixture.name)
 assert sha(tests/fixture.name)==fixture_sha
 groups['Display'].append(fixture.name)
 write_json(EVIDENCE/'support-files.json',{str(fixture):fixture_sha})
-assert len(inputs)==35 and all(groups.values()) and 'JerkgramDiagnosticSessionTests.swift' in inputs
+assert len(inputs)==37 and all(groups.values()) and 'JerkgramDiagnosticSessionTests.swift' in inputs
 write_json(EVIDENCE/'xctest-inputs.json',inputs)
 runtimes=json.loads(subprocess.check_output(['xcrun','simctl','list','runtimes','-j']))['runtimes']
 versions=[r['version'] for r in runtimes if r['isAvailable'] and '.iOS-' in r['identifier']]

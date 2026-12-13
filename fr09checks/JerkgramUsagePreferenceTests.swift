@@ -28,4 +28,25 @@ final class JerkgramUsagePreferenceTests: XCTestCase {
         XCTAssertEqual(JerkgramSettingsStrings(language: "ru-RU").usage, "Статистика использования")
         XCTAssertEqual(JerkgramSettingsStrings(language: "en").usage, "Usage Statistics")
     }
+
+    @MainActor
+    func testTwoVisiblePagesObserveRevocationAndReopeningReadsTheStore() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let choice = JerkgramUsagePreference(defaults: defaults)
+        let key = "jerkgram.telemetry.anonymous.enabled"
+        defaults.set(true, forKey: key)
+        var a: [Bool] = []
+        var b: [Bool] = []
+        let first = choice.changes.startStrict(next: { a.append($0) })
+        let second = choice.changes.startStrict(next: { b.append($0) })
+        choice.set(false)
+        choice.set(false)
+        first.dispose()
+        second.dispose()
+        XCTAssertEqual(a, [true, false])
+        XCTAssertEqual(b, a)
+        XCTAssertEqual(defaults.object(forKey: key) as? Bool, false)
+    }
 }

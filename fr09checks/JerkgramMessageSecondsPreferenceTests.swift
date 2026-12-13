@@ -77,3 +77,32 @@ final class JerkgramMessageSecondsPreferenceTests: XCTestCase {
         XCTAssertFalse(preference.current)
     }
 }
+
+final class GroupVisibilityTests: XCTestCase {
+    func testIndependentDefaultOffChoicesAndArchiveRefresh() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let first = JerkgramGroupVisibility(accountPeerId: 7, defaults: defaults)
+        let second = JerkgramGroupVisibility(accountPeerId: 8, defaults: defaults)
+        var events = 0
+        let subscription = first.changes.startStrict(next: { _ in events += 1 })
+        defer { subscription.dispose() }
+        XCTAssertFalse(first.current.messages)
+        XCTAssertFalse(first.current.reactions)
+        first.setMessages(true)
+        first.setMessages(true)
+        first.setReactions(true)
+        first.setMessages(false)
+        XCTAssertEqual(events, 4)
+        XCTAssertFalse(first.current.messages)
+        XCTAssertTrue(first.current.reactions)
+        XCTAssertFalse(second.current.reactions)
+        XCTAssertEqual(JerkgramGroupVisibility(accountPeerId: 7, defaults: defaults).current, first.current)
+        defaults.set(false, forKey: "jerkgram.account.7.setting.jerkgram.Messages.HideBlockedReactions")
+        first.refresh()
+        first.refresh()
+        XCTAssertEqual(events, 5)
+        XCTAssertFalse(first.current.reactions)
+    }
+}

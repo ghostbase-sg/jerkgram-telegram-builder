@@ -35,6 +35,7 @@ jobs:
         id: cache_restore
         env:
           GH_TOKEN: ${{ github.token }}
+          JG2_CACHE_RUN: "49036487325"
           SETTINGS2_RELEASE_CACHE: ${{ env.CAMPAIGN_SCRATCH }}/seed
         shell: bash
         run: |
@@ -55,6 +56,7 @@ jobs:
         if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
         run: python3 -B integration/continuity.py seal
       - name: Save development part 0
+        id: cache0
         if: "!cancelled() && steps.seal.outcome == 'success'"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -64,6 +66,7 @@ jobs:
           compression-level: 0
           retention-days: 30
       - name: Save development part 1
+        id: cache1
         if: "!cancelled() && steps.seal.outcome == 'success'"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -73,6 +76,7 @@ jobs:
           compression-level: 0
           retention-days: 30
       - name: Save development part 2
+        id: cache2
         if: "!cancelled() && steps.seal.outcome == 'success'"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -81,6 +85,113 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+      - name: Save development part 3
+        id: cache3
+        if: "!cancelled() && steps.seal.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.generation }}-3
+          path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-3/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Save development part 4
+        id: cache4
+        if: "!cancelled() && steps.seal.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.generation }}-4
+          path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-4/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Save development part 5
+        id: cache5
+        if: "!cancelled() && steps.seal.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.generation }}-5
+          path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-5/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Save development part 6
+        id: cache6
+        if: "!cancelled() && steps.seal.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.generation }}-6
+          path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-6/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Save development part 7
+        id: cache7
+        if: "!cancelled() && steps.seal.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.generation }}-7
+          path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-7/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Save development part 8
+        id: cache8
+        if: "!cancelled() && steps.seal.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.generation }}-8
+          path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-8/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Save development part 9
+        id: cache9
+        if: "!cancelled() && steps.seal.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.generation }}-9
+          path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-9/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Save development part 10
+        id: cache10
+        if: "!cancelled() && steps.seal.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.generation }}-10
+          path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-10/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Save development part 11
+        id: cache11
+        if: "!cancelled() && steps.seal.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.seal.outputs.generation }}-11
+          path: ${{ env.CAMPAIGN_SCRATCH }}/bundle-11/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Verify cache publication against upload digests
+        if: success() && steps.seal.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST_0: ${{ steps.cache0.outputs.artifact-digest }}
+          DIGEST_1: ${{ steps.cache1.outputs.artifact-digest }}
+          DIGEST_2: ${{ steps.cache2.outputs.artifact-digest }}
+          DIGEST_3: ${{ steps.cache3.outputs.artifact-digest }}
+          DIGEST_4: ${{ steps.cache4.outputs.artifact-digest }}
+          DIGEST_5: ${{ steps.cache5.outputs.artifact-digest }}
+          DIGEST_6: ${{ steps.cache6.outputs.artifact-digest }}
+          DIGEST_7: ${{ steps.cache7.outputs.artifact-digest }}
+          DIGEST_8: ${{ steps.cache8.outputs.artifact-digest }}
+          DIGEST_9: ${{ steps.cache9.outputs.artifact-digest }}
+          DIGEST_10: ${{ steps.cache10.outputs.artifact-digest }}
+          DIGEST_11: ${{ steps.cache11.outputs.artifact-digest }}
+        run: python3 -B integration/continuity.py publication
       - name: Verify production module and native ZIP actions
         if: always() && steps.compile.outcome == 'success'
         run: python3 -B integration/acceptance.py owners
@@ -97,8 +208,7 @@ jobs:
           retention-days: 14
 
   simulator:
-    needs: controls
-    if: "!cancelled() && (needs.controls.result == 'success' || needs.controls.result == 'failure')"
+    if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-modules]')
     runs-on: xcode-27
     timeout-minutes: 240
     env:

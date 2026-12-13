@@ -19,7 +19,8 @@ BRANCH = 'infra/jg2-campaign02-apple'
 WORKFLOW = '.github/workflows/jg2-modules.yml'
 INSTALLER = TOOLS / 'cache_snapshot.py'
 PIN = '1bf94b003f9e4ec959f4b7300a385e85b8978f26f6a174a7c83cb9516220639d'
-PARTS = 3
+PARTS = 3  # Historical input generations only
+OUTPUT_PARTS = 12
 
 def save(path, data):
     path.write_text(json.dumps(data, indent=2) + '\n')
@@ -37,15 +38,15 @@ def inventory(root):
                 entries[str(file.relative_to(root))] = file.stat().st_size
     return entries
 
-def split(root, work, entries):
+def split(root, work, entries, count=PARTS):
     # Self-contained generation. Hard links exist only in this run's private scratch.
-    sizes = [0] * PARTS
+    sizes = [0] * count
     for kind in ('ac', 'cas'):
         files = sorted((p for p in entries if p.startswith(kind+'/')), key=lambda p: (-entries[p], p))
-        if len(files) < PARTS:
+        if len(files) < count:
             raise ValueError('incomplete cache')
         for n, file in enumerate(files):
-            i = n if n < PARTS else sizes.index(min(sizes))
+            i = n if n < count else sizes.index(min(sizes))
             path = work / str(i) / file
             path.parent.mkdir(parents=True, exist_ok=True)
             os.link(root / file, path)
@@ -438,6 +439,8 @@ def main(mode):
     config = dict(toolchain=b0['toolchain'], official=b0['official'], pins=b0['gitlinks'],
                   namespace=env['TOOLCHAIN_NAMESPACE'], parts=PARTS,
                   route=baseline.sha256(HERE/'modules.py'), prepare=baseline.sha256(HERE.parent/'campaign02/prepare.py'))
+    if mode == 'seal':
+        config['parts'] = OUTPUT_PARTS
     fingerprint = hashlib.sha256(json.dumps(config,sort_keys=True).encode()).hexdigest()
     prefix = 'jg2-dev-v1-'+fingerprint+'-'
     sha = env['GITHUB_SHA']
@@ -447,7 +450,7 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "c87cbfd49e735da416594b72b3fa3bc28cc8c4886bdbae59c1cf6174ceba4a15"
+        assert config['route'] == "9755b589a29d2d9fe470d7e9b70c6d693d1968010c2e2cbd616576245e480d16"
         prior = dict(config, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
@@ -527,14 +530,36 @@ def main(mode):
         producer = dict(source_run=run_id, source_attempt=attempt, source_sha=sha, checkout_sha=sha,
                         toolchain_namespace=env['TOOLCHAIN_NAMESPACE'], development=fingerprint)
         save(work/'producer.json', producer)
-        sizes = split(root, work/'parts', entries)
+        sizes = split(root, work/'parts', entries, OUTPUT_PARTS)
         archives = []
-        for i in range(PARTS):
+        for i in range(OUTPUT_PARTS):
             dest = work/('bundle-'+str(i))
             baseline.seal(work/'parts'/str(i),dest,work/'producer.json')
             archives.append((dest/'cache.tar.zst').stat().st_size)
         save(evidence/'seal.json',dict(partial=partial,successful_targets=sorted(completed),files=len(entries),new_files=len(entries)-len(initial),bytes=sizes,
                                       compressed=archives,seconds=time.monotonic()-start,producer=producer))
+    elif mode == 'publication':
+        seal = baseline.read_json(evidence/'seal.json')
+        prefix = ('jg2-partial-v1-' if seal['partial'] else 'jg2-dev-v1-') + seal['producer']['development'] + '-' + run_id + '-' + attempt + '-'
+        endpoint = 'repos/'+REPO+'/actions/runs/'+run_id+'/artifacts?per_page=100'
+        for delay in (0, 5, 15):
+            time.sleep(delay)
+            items = baseline.gh_json(endpoint)['artifacts']
+            parts = [item for item in items if item['name'].startswith(prefix)]
+            if len(parts) == OUTPUT_PARTS:
+                break
+        assert len(parts) == OUTPUT_PARTS and len({a['id'] for a in parts}) == OUTPUT_PARTS
+        verified = []
+        for i, size in enumerate(seal['compressed']):
+            item, = [a for a in parts if a['name'] == prefix + str(i)]
+            assert not item['expired'] and item['workflow_run']['head_sha'] == sha
+            assert item['workflow_run']['id'] == int(run_id)
+            digest = env['DIGEST_'+str(i)]
+            assert len(bytes.fromhex(digest)) == 32 and item['digest'] == 'sha256:' + digest
+            assert size <= item['size_in_bytes'] <= size + 8 * 1024**2
+            verified.append({k:item[k] for k in ('id','name','size_in_bytes','digest')})
+        assert len(verified) == OUTPUT_PARTS
+        save(evidence/'publication.json', verified)
     else:
         raise ValueError(mode)
 

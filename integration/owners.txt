@@ -1,6 +1,9 @@
 //Telegram:ShareExtensionLib
 //Telegram:WidgetExtensionLib
 //submodules/AccountContext:AccountContext
+//submodules/Camera/CameraNeo:CameraNeo
+//submodules/ChatListUI:ChatListUI
+//submodules/Display:Display
 //submodules/ItemListUI:ItemListUI
 //submodules/LegacyMediaPickerUI:LegacyMediaPickerUI
 //submodules/Media/ConvertOpusToAAC:ConvertOpusToAAC
@@ -11,6 +14,8 @@
 //submodules/SettingsUI:SettingsUI
 //submodules/TelegramCallsUI:TelegramCallsUI
 //submodules/TelegramCore:TelegramCore
+//submodules/TelegramUI/Components/Calls/CallScreen:CallScreen
+//submodules/TelegramUI/Components/Chat/ChatHistoryEntry:ChatHistoryEntry
 //submodules/TelegramUI/Components/Chat/ChatInputDictationEngine:ChatInputDictationEngine
 //submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode:ChatMessageDateAndStatusNode
 //submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode:ChatMessageInteractiveFileNode

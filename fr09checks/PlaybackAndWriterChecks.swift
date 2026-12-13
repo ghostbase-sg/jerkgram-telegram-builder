@@ -16,16 +16,22 @@ struct PlaybackAndWriterChecks {
         let style = "jerkgram.Messages.SendTextStyle"
         let animated = "jerkgram.ProfileBlur.Animated"
         let phone = "jerkgram.Appearance.HideOwnPhone"
+        let messages = "jerkgram.Messages.HideBlockedMessages"
+        let reactions = "jerkgram.Messages.HideBlockedReactions"
         JerkgramPreferenceMigration.activate(accountId: account, defaults: defaults)
         precondition(defaults.object(forKey: owner) == nil)
         defaults.removePersistentDomain(forName: suite)
         defaults.set(true, forKey: ram)
         defaults.set("italic", forKey: style)
         defaults.set(true, forKey: animated)
+        defaults.set(true, forKey: messages)
+        defaults.set(true, forKey: reactions)
+        defaults.set(false, forKey: first + reactions)
         defaults.set(true, forKey: phone)
         JerkgramPreferenceMigration.activate(accountId: account, defaults: defaults)
         precondition((defaults.object(forKey: owner) as? NSNumber)?.int64Value == account)
         precondition(defaults.bool(forKey: first + phone))
+        precondition(defaults.bool(forKey: first + messages) && !defaults.bool(forKey: first + reactions))
         defaults.removeObject(forKey: "jerkgram.Settings.OwnPhoneMigration.V1")
         defaults.set(false, forKey: first + phone)
         // Recreate an interrupted import with RAM already scoped. Restart on
@@ -36,7 +42,7 @@ struct PlaybackAndWriterChecks {
         defaults.removeObject(forKey: first + animated)
         defaults.set(false, forKey: first + ram)
         JerkgramPreferenceMigration.activate(accountId: 9, defaults: defaults)
-        for key in [ram, style, animated, phone] {
+        for key in [ram, style, animated, phone, messages, reactions] {
             precondition(defaults.object(forKey: second + key) == nil)
         }
         JerkgramPreferenceMigration.activate(accountId: account, defaults: defaults)
@@ -56,7 +62,39 @@ struct PlaybackAndWriterChecks {
         precondition(defaults.object(forKey: first + ram) as? Bool == false)
     }
 
+    private final class RefusingDefaults: UserDefaults {
+        var rejected: String?
+        override func set(_ value: Bool, forKey key: String) {
+            if key != self.rejected { super.set(value, forKey: key) }
+        }
+        override func set(_ value: Any?, forKey key: String) {
+            if key != self.rejected { super.set(value, forKey: key) }
+        }
+    }
+
+    private static func checkInterruptedCopy() {
+        let suite = UUID().uuidString
+        let store = RefusingDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let key = "jerkgram.Appearance.MessageSeconds"
+        let scoped = "jerkgram.account.11.setting." + key
+        store.set(false, forKey: key)
+        store.rejected = "jerkgram.Settings.LegacyVisualTextOwner.V1"
+        JerkgramPreferenceMigration.activate(accountId: 11, defaults: store)
+        precondition(store.object(forKey: scoped) == nil)
+        store.rejected = scoped
+        JerkgramPreferenceMigration.activate(accountId: 11, defaults: store)
+        precondition(store.object(forKey: "jerkgram.Settings.VisualTextMigration.V2") == nil)
+        store.rejected = nil
+        JerkgramPreferenceMigration.activate(accountId: 12, defaults: store)
+        precondition(store.object(forKey: "jerkgram.account.12.setting." + key) == nil)
+        JerkgramPreferenceMigration.activate(accountId: 11, defaults: store)
+        precondition(store.object(forKey: scoped) as? Bool == false)
+        precondition(store.bool(forKey: "jerkgram.Settings.VisualTextMigration.V2"))
+    }
+
     static func main() {
+        checkInterruptedCopy()
         checkLegacyClaim()
         let suite = "JGGlassTests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!

@@ -8,6 +8,42 @@ struct JerkgramSettingsStrings {
         self.russian = language.prefix { $0 != "-" && $0 != "_" }.lowercased() == "ru"
     }
 
+    // Keep file sizes exact in the confirmation and receipt. Follow the UI
+    // language even when the device region or the active account differs.
+    func byteCount(_ bytes: Int64) -> String {
+        let digits = String(bytes)
+        var result = ""
+        for (index, digit) in digits.enumerated() {
+            if index > 0 && (digits.count - index) % 3 == 0 {
+                result += self.russian ? "\u{00a0}" : ","
+            }
+            result.append(digit)
+        }
+        return result + (self.russian ? " Б" : " B")
+    }
+
+    func linkCount(_ count: Int) -> String {
+        guard self.russian else { return count == 1 ? "1 link" : "\(count) links" }
+        if !(11 ... 14).contains(count % 100) {
+            switch count % 10 {
+            case 1: return "\(count) связь"
+            case 2 ... 4: return "\(count) связи"
+            default: break
+            }
+        }
+        return "\(count) связей"
+    }
+
+    func tagMerge(adding tags: Int, links: Int, preserved: Int, skipped: Int) -> String {
+        if self.russian {
+            return "Новых меток — \(tags), новых связей — \(links). Сохранится местных названий — \(preserved). Недоступных связей будет пропущено — \(skipped)."
+        }
+        let additions = tags == 1 ? "1 tag" : "\(tags) tags"
+        let names = preserved == 1 ? "1 local name" : "\(preserved) local names"
+        let unavailable = skipped == 1 ? "1 unavailable link" : "\(skipped) unavailable links"
+        return "Add \(additions) and \(self.linkCount(links)). Keep \(names). Skip \(unavailable)."
+    }
+
     var about: String { self.russian ? "О Jerkgram" : "About" }
     var support: String { self.russian ? "Поддержать проект" : "Support the Project" }
     var privacy: String { self.russian ? "КОНФИДЕНЦИАЛЬНОСТЬ" : "PRIVACY" }

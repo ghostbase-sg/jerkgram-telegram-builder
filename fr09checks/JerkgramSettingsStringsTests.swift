@@ -2,6 +2,19 @@ import XCTest
 @testable import SettingsUI
 
 final class JerkgramSettingsStringsTests: XCTestCase {
+    func testTransferQuantitiesUseTheCurrentInterfaceLanguage() {
+        let ru = JerkgramSettingsStrings(language: "ru-RU")
+        let en = JerkgramSettingsStrings(language: "unknown")
+        XCTAssertEqual([0,1,2,5,11,12,14,21,24,111].map { ru.linkCount($0) },
+                       ["0 связей","1 связь","2 связи","5 связей","11 связей","12 связей","14 связей","21 связь","24 связи","111 связей"])
+        XCTAssertEqual(en.linkCount(0), "0 links")
+        XCTAssertEqual(en.tagMerge(adding: 1, links: 1, preserved: 1, skipped: 1),
+                       "Add 1 tag and 1 link. Keep 1 local name. Skip 1 unavailable link.")
+        XCTAssertEqual(ru.byteCount(1234567), "1\u{00a0}234\u{00a0}567 Б")
+        XCTAssertEqual(en.byteCount(1234567), "1,234,567 B")
+        XCTAssertEqual(ru.byteCount(0), "0 Б")
+    }
+
     func testNativeLocaleAndEnglishFallback() {
         for language in ["ru", "RU-ru", "ru_RU"] {
             XCTAssertEqual(JerkgramSettingsStrings(language: language).about, "О Jerkgram")

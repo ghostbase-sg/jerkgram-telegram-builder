@@ -21,7 +21,12 @@ final class JerkgramUsagePreference {
         self.value.set(self.current)
     }
 
-    var changes: Signal<Bool, NoError> { self.value.get() }
+    var changes: Signal<Bool, NoError> {
+        // Read back before the first row is constructed, including when a
+        // different About page has just revoked a previously stored choice.
+        self.refresh()
+        return self.value.get()
+    }
 
     func set(_ enabled: Bool) {
         precondition(Thread.isMainThread)
