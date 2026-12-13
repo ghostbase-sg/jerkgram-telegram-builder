@@ -265,9 +265,18 @@ def install_production_part(archive, part, policy, index):
 def fetch_production_part(part, policy, index):
     with tempfile.TemporaryDirectory(dir=part.parent) as temp:
         archive = Path(temp)/'artifact.zip'
-        with archive.open('xb') as stream:
-            subprocess.run(['gh','api',f"repos/{REPO}/actions/artifacts/{policy['artifact_id']}/zip"],
-                           stdout=stream, check=True)
+        for attempt in range(3):
+            with archive.open('wb') as stream:
+                result = subprocess.run(['gh','api',f"repos/{REPO}/actions/artifacts/{policy['artifact_id']}/zip"],
+                                        stdout=stream, stderr=subprocess.PIPE)
+            if result.returncode == 0:
+                break
+            transient = (b'connection reset by peer', b'unexpected EOF', b'i/o timeout')
+            if attempt == 2 or not any(msg in result.stderr for msg in transient):
+                print(result.stderr.decode(errors='replace'), file=sys.stderr)
+                result.check_returncode()
+            print('Interrupted transfer, restarting verified part', index, flush=True)
+            time.sleep(3 * (attempt + 1))
         return install_production_part(archive, part, policy, index)
 
 
