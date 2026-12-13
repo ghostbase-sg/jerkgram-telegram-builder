@@ -88,3 +88,18 @@ for item in json.loads(index)['decorations']:
 assert len(expected) == 33
 assert expected == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (u/'Resources').glob('JGTrio1-*')}
 print('PASS frozen Trio source payload')
+
+plane = u / 'Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Plane.svg'
+assert hashlib.sha256(plane.read_bytes()).hexdigest() == 'bf53330c359bb661f93b86f292d48206a31027b107e7b92d274c8663d2ceb61a'
+ambient = (u / 'Sources/JerkgramAmbientCoordinator.swift').read_text()
+assert 'CAKeyframeAnimation' not in ambient
+for token in ['.emitterShape = .circle', '.emitterMode = .surface', '.renderMode = .oldestLast',
+              'cell.scale = 0.15', 'cell.scaleRange = 0.25', 'cell.lifetime = 55.0',
+              'cell.velocityRange = -1.5', 'cell.birthRate = rate', 'mode == .flight ? 10',
+              'cell.spin = -28.6', 'cell.spinRange = 57.2', 'withAlphaComponent(0.58)']:
+    assert token in ambient, token
+owner = peer / 'PeerInfoScreen'
+assert '"//submodules/LottieBinding:LottieBinding"' in (owner / 'BUILD').read_text()
+assert 'instance.renderFrame(with: Int32(sample.index)' in (owner / 'Sources/WinterTrioPlayer.swift').read_text()
+assert 'photoCursor.sample(progress, art: art)' in (owner / 'Sources/WinterTrioView.swift').read_text()
+print('PASS Flight mask and emitter, Trio photo renderer and direct dependency')

@@ -70213,7 +70213,7 @@ index 584f93db2bec97adbcdf0455adba0f242017c344..d950b088eff46a8b12865256f7c4fe58
          }, presentReplyOptions: { _ in
          }, presentLinkOptions: { _ in
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
-index 422acfb1b0498c0ed03abcd0742921e3f8abc43a..7288fefc5e622c818af8c0050d845a12f4eba570 100644
+index 422acfb1b0498c0ed03abcd0742921e3f8abc43a..c4d845e663822474bdd7e6573db6c145f59d84a4 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD
 @@ -21,6 +21,7 @@ swift_library(
@@ -70233,6 +70233,14 @@ index 422acfb1b0498c0ed03abcd0742921e3f8abc43a..7288fefc5e622c818af8c0050d845a12
          "//submodules/TelegramUI/Components/PeerInfo/PeerInfoStoryGridScreen",
          "//submodules/TelegramUI/Components/QrStudioScreen",
          "//submodules/PeerInfoUI",
+@@ -141,6 +144,7 @@ swift_library(
+         "//submodules/TelegramUI/Components/Chat/ChatHistorySearchContainerNode",
+         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent",
+         "//submodules/TelegramUI/Components/LottieComponent",
++        "//submodules/LottieBinding:LottieBinding",
+         "//submodules/SolidRoundedButtonNode",
+         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode",
+         "//submodules/TelegramUI/Components/PeerInfo/PeerInfoData",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/GhostBaseProfileFullscreenBackground.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..6f3c6c282321877e804fc7f8dec45d9679b6e5bf
@@ -74970,11 +74978,33 @@ index 0000000000000000000000000000000000000000..77f9e81a5825962c882447b2f596b20a
 +}
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayback.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayback.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..28dd7c423f21016d0ef46bde7ddd2b1231c40bdf
+index 0000000000000000000000000000000000000000..15051c390eee9974bf59a20e0b5682b09df34097
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayback.swift
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,133 @@
 +import Foundation
++
++// Only the two endpoints agree. A reversal retraces the current clip.
++struct TrioPhotoCursor {
++    struct Sample: Equatable {
++        let restore: Bool
++        let index: Int
++    }
++    private(set) var fromPhoto = false
++
++    mutating func observe(_ progress: CGFloat) {
++        if progress <= 0 { fromPhoto = false }
++        if progress >= 1 { fromPhoto = true }
++    }
++
++    mutating func sample(_ progress: CGFloat, art: TrioArt) -> Sample {
++        let p = min(1, max(0, progress))
++        observe(p)
++        let count = fromPhoto ? art.restore.frames : art.hide.frames
++        let position = fromPhoto ? 1 - p : p
++        return Sample(restore: fromPhoto, index: Int((position * CGFloat(count - 1)).rounded()))
++    }
++}
 +
 +// One instance per profile opening. Only a confirmed clean frame starts the hidden interval.
 +struct TrioPlayback {
@@ -74990,6 +75020,7 @@ index 0000000000000000000000000000000000000000..28dd7c423f21016d0ef46bde7ddd2b12
 +    private(set) var phase: Phase = .idle
 +    private(set) var deadline: Double?
 +    private(set) var consumed = false
++    mutating func photoTookOver() { consumed = true }
 +    private var lastAmbient: Int?
 +    private var lastTap: Int?
 +    private(set) var failed = Set<Phase>()
@@ -75086,10 +75117,10 @@ index 0000000000000000000000000000000000000000..28dd7c423f21016d0ef46bde7ddd2b12
 +}
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayer.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayer.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..c87f5d0c8f00d1b09867cec08e1afa4270178d0c
+index 0000000000000000000000000000000000000000..4186b4f85f9c47ba741db60d60233e8064970949
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayer.swift
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,225 @@
 +import Foundation
 +import UIKit
 +import Darwin
@@ -75099,6 +75130,9 @@ index 0000000000000000000000000000000000000000..c87f5d0c8f00d1b09867cec08e1afa42
 +import SwiftSignalKit
 +import GZip
 +import LottieComponent
++import LottieBinding
++import Display
++import WallpaperBackgroundNode
 +
 +func trioNow() -> Double {
 +    var info = mach_timebase_info_data_t()
@@ -75128,20 +75162,24 @@ index 0000000000000000000000000000000000000000..c87f5d0c8f00d1b09867cec08e1afa42
 +        canDecode = nil
 +    }
 +
++    static func validated(_ clip: TrioClip) -> Data? {
++        return autoreleasepool {
++            guard let url = getAppBundle().url(forResource: clip.name, withExtension: "tgs"),
++                  let gz = try? Data(contentsOf: url), gz.count < 1024 * 1024,
++                  SHA256.hash(data: gz).map({ String(format: "%02x", $0) }).joined() == clip.digest,
++                  let json = TGGUnzipData(gz, 5 * 1024 * 1024),
++                  let meta = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
++                  meta["w"] as? Int == 512, meta["h"] as? Int == 512,
++                  meta["fr"] as? Int == 60, meta["ip"] as? Int == 0,
++                  meta["op"] as? Int == clip.frames else { return nil }
++            return json
++        }
++    }
++
 +    override func load(_ f: @escaping (LottieComponent.ContentData) -> Void) -> Disposable {
 +        let clip = self.clip
 +        let job = DispatchWorkItem { [weak self] in
-+            let raw: Data? = autoreleasepool {
-+                guard let url = getAppBundle().url(forResource: clip.name, withExtension: "tgs"),
-+                      let gz = try? Data(contentsOf: url), gz.count < 1024 * 1024,
-+                      SHA256.hash(data: gz).map({ String(format: "%02x", $0) }).joined() == clip.digest,
-+                      let json = TGGUnzipData(gz, 5 * 1024 * 1024),
-+                      let meta = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
-+                      meta["w"] as? Int == 512, meta["h"] as? Int == 512,
-+                      meta["fr"] as? Int == 60, meta["ip"] as? Int == 0,
-+                      meta["op"] as? Int == clip.frames else { return nil }
-+                return json
-+            }
++            let raw = TrioContent.validated(clip)
 +            DispatchQueue.main.async { [weak self] in
 +                guard let self, self.work != nil else { return }
 +                if let raw, self.canDecode?() == true { f(.animation(data: raw)) } else { self.error?(raw == nil) }
@@ -75150,6 +75188,58 @@ index 0000000000000000000000000000000000000000..c87f5d0c8f00d1b09867cec08e1afa42
 +        work = job
 +        Self.reader.async(execute: job)
 +        return ActionDisposable { job.cancel() }
++    }
++}
++
++// Only preparation runs on the background queue. Once published, each
++// decoder belongs to this profile's main-thread scrubbing session.
++final class TrioPhotoRenderer {
++    private static let queue = DispatchQueue(label: "Jerkgram.Trio.Photo", qos: .userInitiated)
++    private var pair: (LottieInstance, LottieInstance)?
++    private var work: DispatchWorkItem?
++    private var last: TrioPhotoCursor.Sample?
++    private var image: UIImage?
++
++    init(art: TrioArt, ready: @escaping () -> Void) {
++        let job = DispatchWorkItem { [weak self] in
++            guard self != nil else { return }
++            func decode(_ clip: TrioClip) -> LottieInstance? {
++                guard let data = TrioContent.validated(clip),
++                      let instance = makeLottieInstance(data: data, fitzModifier: .none, colorReplacements: nil),
++                      instance.frameCount == Int32(clip.frames) else { return nil }
++                return instance
++            }
++            let hide = decode(art.hide)
++            guard self != nil else { return }
++            let restore = decode(art.restore)
++            DispatchQueue.main.async { [weak self] in
++                guard let self else { return }
++                self.work = nil
++                guard let hide, let restore else {
++                    WinterSnowDiagnostics.record("Trio · photo decode failed")
++                    return
++                }
++                self.pair = (hide, restore)
++                ready()
++            }
++        }
++        work = job
++        Self.queue.async(execute: job)
++    }
++
++    deinit { work?.cancel() }
++
++    func frame(_ sample: TrioPhotoCursor.Sample) -> UIImage? {
++        if sample == last { return image }
++        guard let pair else { return nil }
++        let instance = sample.restore ? pair.1 : pair.0
++        guard let context = DrawingContext(size: CGSize(width: 512, height: 512), scale: 1, opaque: false, clear: true) else { return nil }
++        instance.renderFrame(with: Int32(sample.index), into: context.bytes.assumingMemoryBound(to: UInt8.self),
++                             width: 512, height: 512, bytesPerRow: Int32(context.bytesPerRow))
++        guard let rendered = context.generateImage() else { return nil }
++        last = sample
++        image = rendered
++        return rendered
 +    }
 +}
 +
@@ -75258,10 +75348,10 @@ index 0000000000000000000000000000000000000000..c87f5d0c8f00d1b09867cec08e1afa42
 +}
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..4ca1d8678b3381f9ec0408f3eb37b39c9e058a80
+index 0000000000000000000000000000000000000000..ea4eef5c2220e5b4b653c25dbce144a166c8cea7
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift
-@@ -0,0 +1,574 @@
+@@ -0,0 +1,608 @@
 +import Foundation
 +import UIKit
 +import AppBundle
@@ -75317,13 +75407,16 @@ index 0000000000000000000000000000000000000000..4ca1d8678b3381f9ec0408f3eb37b39c
 +    private var choice: WinterSettings.Decoration?
 +    private var art: TrioArt?
 +    private var playback = TrioPlayback()
++    private var photoCursor = TrioPhotoCursor()
++    private var photoRenderer: TrioPhotoRenderer?
++    private var showingPhotoFrame = false
 +    private var player: TrioPlayer?
 +    private var pending: DispatchWorkItem?
 +    private var schedule = 0
 +    private var fence: TrioFrames?
 +    private var tracking: TrioFrames?
 +    private var expanded = false
-+    private var progress: CGFloat = 0
++    private var progress: CGFloat = 0 { didSet { photoCursor.observe(progress) } }
 +    private var transitionActive = false
 +    private var hit = CGRect.zero
 +    private var polygon: UIBezierPath?
@@ -75502,7 +75595,7 @@ index 0000000000000000000000000000000000000000..4ca1d8678b3381f9ec0408f3eb37b39c
 +    }
 +
 +    // Legacy has no continuous expand scalar. Read the actual presentation width, including
-+    // interrupted springs. New layout passes with the same target must not snap the alpha.
++    // interrupted springs. Never synthesize progress from elapsed time.
 +    func trackLegacy(_ layer: CALayer, round: CGFloat, full: CGFloat, expanded: Bool, animated: Bool) {
 +        let changed = self.expanded != expanded
 +        self.expanded = expanded
@@ -75630,6 +75723,8 @@ index 0000000000000000000000000000000000000000..4ca1d8678b3381f9ec0408f3eb37b39c
 +    }
 +
 +    private func releaseGraphics() {
++        photoRenderer = nil
++        showingPhotoFrame = false
 +        if let tracking {
 +            tracking.invalidate()
 +            self.tracking = nil
@@ -75658,7 +75753,17 @@ index 0000000000000000000000000000000000000000..4ca1d8678b3381f9ec0408f3eb37b39c
 +            return
 +        }
 +        mounted = true
-+        alpha = safeAlpha * visibility * CGFloat(TrioPlayback.opacity(progress: Double(progress)))
++        // Header scrolling/safe-area visibility stays independent of the photo clip.
++        alpha = safeAlpha * visibility
++        let sample = photoCursor.sample(progress, art: art)
++        if motion && photoRenderer == nil {
++            photoRenderer = TrioPhotoRenderer(art: art) { [weak self] in
++                guard let self, self.progress > 0, self.progress < 1 else { return }
++                self.reconcile()
++            }
++        } else if !motion {
++            photoRenderer = nil
++        }
 +        if moving || !motion {
 +            if playback.phase != .hidden && playback.phase != .clearing {
 +                if player != nil && playback.phase != .idle { stopPlayer() }
@@ -75678,17 +75783,36 @@ index 0000000000000000000000000000000000000000..4ca1d8678b3381f9ec0408f3eb37b39c
 +                if pending == nil { after(left) { $0.reconcile() } }
 +                return
 +            }
-+            guard !moving else { return }
++            guard !moving || progress > 0 else { return }
 +            cancelTimer()
-+            playback.expire(at: trioNow(), animated: motion)
++            playback.expire(at: trioNow(), animated: motion && progress == 0)
 +            if playback.phase == .restore { play(art.restore); return }
 +        }
-+        if progress >= 1 {
-+            // Keep at most one still for an interactive reversal, never an active player.
++        if progress > 0 {
 +            input(false)
-+            stopPlayer()
-+            alpha = 0
++            if player != nil { stopPlayer() }
++            if fallback != nil {
++                generation &+= 1
++                fallback?.cancel()
++                fallback = nil
++            }
++            if progress >= 1 || !motion {
++                alpha = 0
++                return
++            }
++            playback.photoTookOver()
++            if let image = photoRenderer?.frame(sample) {
++                poster.image = image
++                showingPhotoFrame = true
++            } else if sample.restore {
++                // A cold close cannot display the visible round pose ahead of readiness.
++                alpha = 0
++            }
 +            return
++        }
++        if showingPhotoFrame {
++            showingPhotoFrame = false
++            poster.image = photoRenderer?.frame(sample)
 +        }
 +        if player == nil && poster.image == nil {
 +            if idleFailed {
@@ -76604,7 +76728,7 @@ index 7c29a49887b361fd85880763b9da6fea7873ba42..6942b090b9579fa1e035bb3a23224f6c
          self.photoView.listContainer?.view.isUserInteractionEnabled = self.isPhotoExpanded
          let restCollapse = profileCollapse(restGeometry)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift
-index dc1114d26e17e52ce7ab7b2bce5a78c06e03a07c..99640f7ebebc363929cd0ad775f7870ffed5cd7d 100644
+index dc1114d26e17e52ce7ab7b2bce5a78c06e03a07c..21be20c8a37f9f82847a2816d6ec9108cda3f935 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Pass.swift
 @@ -8,6 +8,7 @@ import AccountContext
@@ -76625,7 +76749,7 @@ index dc1114d26e17e52ce7ab7b2bce5a78c06e03a07c..99640f7ebebc363929cd0ad775f7870f
 +                let center = CGPoint(x: collapse.avatarCenter.x, y: collapse.avatarCenter.y + (carries ? 0 : input.scroll))
 +                trio.update(center: center, diameter: collapse.avatarRadius * 2 * scale,
 +                    visibility: 1 - max(0, input.scroll) / max(1, input.header.avatarFrame.height * 0.5),
-+                    expansion: abs(pose.photoGrowth), transitioning: pose.isShown, ring: scale < 1,
++                    expansion: max(0, pose.photoGrowth), transitioning: pose.isShown, ring: scale < 1,
 +                    available: self.peer != nil && !self.isEditing && !isSearching && !self.isSelecting && !self.headerView.hidesAvatarForStories)
 +            }
 +        }
@@ -99296,10 +99420,10 @@ index 0000000000000000000000000000000000000000..be764e4ec7aeea0ea0e0f1147a506024
 +}
 diff --git a/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift b/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..309f4f39bc04180de897ec1a0bc9fdad677904ff
+index 0000000000000000000000000000000000000000..34bd0579cc53b2d0891cfa96c362751d52fbbe76
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,233 @@
 +import UIKit
 +import Display
 +import AccountContext
@@ -99376,20 +99500,20 @@ index 0000000000000000000000000000000000000000..309f4f39bc04180de897ec1a0bc9fdad
 +        guard let area = area(owner, root: root) else { stop(); return }
 +        let mode = settings.effect(in: area)
 +        let snow = area == .chats ? Float(0) : settings.snowRate(in: area)
-+        let planes = mode == .combined ? 2 : (mode == .flight ? 4 : 0)
-+        guard snow > 0 || planes > 0 else { stop(); return }
++        let flight: Float = mode == .flight ? 10 : (mode == .combined ? 2.8 : 0)
++        guard snow > 0 || flight > 0 else { stop(); return }
 +        let field = surface ?? AmbientSurface(frame: .zero)
 +        surface = field
-+        field.attach(to: owner.view, snow: snow, planes: planes)
++        field.attach(to: owner.view, snow: snow, flight: flight)
 +    }
 +}
 +
 +private final class AmbientSurface: UIView {
 +    private var snow: AmbientSnowSurface?
 +    private var multiplier: Float = 0
-+    private var count = 0
-+    private var planes: [CALayer] = []
-+    private var flightSize = CGSize.zero
++    private var flightRate: Float = 0
++    private var emitter: CAEmitterLayer?
++    private var installedRate: Float = 0
 +    private var transferring = false
 +    private var paused = false
 +
@@ -99406,9 +99530,9 @@ index 0000000000000000000000000000000000000000..309f4f39bc04180de897ec1a0bc9fdad
 +
 +    required init?(coder: NSCoder) { fatalError() }
 +
-+    func attach(to host: UIView, snow: Float, planes: Int) {
++    func attach(to host: UIView, snow: Float, flight: Float) {
 +        multiplier = snow
-+        count = planes
++        flightRate = flight
 +        if superview !== host {
 +            transferring = true
 +            removeFromSuperview()
@@ -99463,56 +99587,74 @@ index 0000000000000000000000000000000000000000..309f4f39bc04180de897ec1a0bc9fdad
 +            snow?.view.removeFromSuperview()
 +            snow = nil
 +        }
-+        let saving = process.isLowPowerModeEnabled || process.thermalState == .serious
-+        let target = visible && !UIAccessibility.isReduceMotionEnabled ? (saving ? count / 2 : count) : 0
-+        guard target != planes.count || flightSize != bounds.size else { return }
-+        for plane in planes {
-+            plane.removeAllAnimations()
-+            plane.removeFromSuperlayer()
++        // Retain 209's accessibility opt-out. Low Power Mode uses SGNY's divisor.
++        let rate = FlightPolicy.rate(base: flightRate, visible: visible, reduceMotion: UIAccessibility.isReduceMotionEnabled,
++                                     lowPower: process.isLowPowerModeEnabled, serious: process.thermalState == .serious)
++        if installedRate != rate {
++            emitter?.removeFromSuperlayer()
++            emitter = nil
++            installedRate = 0
 +        }
-+        planes.removeAll()
-+        flightSize = bounds.size
-+        guard target > 0, let source = UIImage(bundleImageName: "Jerkgram/Settings/AboutPlane") else { return }
-+        // The same vector template used in About. Rasterize once at a bounded scale per field.
-+        let format = UIGraphicsImageRendererFormat()
-+        format.scale = 2
-+        let rect = CGRect(x: 0, y: 0, width: 80, height: 80)
-+        let texture = UIGraphicsImageRenderer(size: rect.size, format: format).image { _ in
-+            source.withTintColor(.systemBlue, renderingMode: .alwaysOriginal).draw(in: rect)
++        guard rate > 0 else { return }
++        if emitter == nil {
++            guard let texture = Self.plane else {
++                WinterSnowDiagnostics.record("Flight · missing AboutPlane")
++                return
++            }
++            // Swiftgram SGNY lightning, 04e310c425b89525d6b21afd64ce3045c21fb98e.
++            let particles = CAEmitterLayer()
++            particles.backgroundColor = UIColor.clear.cgColor
++            particles.emitterShape = .circle
++            particles.emitterMode = .surface
++            particles.renderMode = .oldestLast
++            let cell = CAEmitterCell()
++            cell.contents = texture
++            cell.name = "lightning"
++            cell.scale = 0.15
++            cell.scaleRange = 0.25
++            cell.birthRate = rate
++            cell.lifetime = 55.0
++            cell.velocity = 1.0
++            cell.velocityRange = -1.5
++            cell.xAcceleration = 0.33
++            cell.yAcceleration = 1.0
++            cell.emissionRange = .pi
++            cell.spin = -28.6 * (.pi / 180.0)
++            cell.spinRange = 57.2 * (.pi / 180.0)
++            cell.color = UIColor.white.withAlphaComponent(0.58).cgColor
++            particles.emitterCells = [cell]
++            layer.addSublayer(particles)
++            emitter = particles
++            installedRate = rate
++            WinterSnowDiagnostics.record("Flight · rate \(rate) · mask \(texture.width)")
++        }
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        emitter?.emitterPosition = CGPoint(x: 0.0, y: -bounds.height / 8.0)
++        emitter?.emitterSize = CGSize(width: bounds.width * 1.5, height: bounds.height)
++        emitter?.frame = bounds
++        CATransaction.commit()
++    }
++
++    // The reference mask has a 24 pt canvas, 889/1024 visible height.
++    // AboutPlane's icon artboard has built-in padding. Fit its 413 x 371 ink
++    // uniformly, centred on the same canvas. No change to the bundled vector.
++    private static let plane: CGImage? = {
++        guard let source = UIImage(bundleImageName: "Jerkgram/Settings/AboutPlane") else { return nil }
++        let unit: CGFloat = 24 * 889 / (1024 * 413)
++        let destination = CGRect(x: 12 - 512.5 * unit, y: 12 - 530.5 * unit,
++                                 width: 1024 * unit, height: 1024 * unit)
++        return UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { _ in
++            source.withTintColor(.white, renderingMode: .alwaysOriginal).draw(in: destination)
 +        }.cgImage
-+        let width = bounds.width, height = bounds.height
-+        for i in 0..<target {
-+            let plane = CALayer()
-+            let depth = CGFloat([0.3, 0.85, 0.55, 1.0][i])
-+            let side = 32 + 38 * depth
-+            plane.contents = texture
-+            plane.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-+            plane.opacity = Float(0.13 + 0.16 * depth)
-+            let y = height * CGFloat([0.65, 0.93, 0.39, 0.78][i])
-+            let path = CGMutablePath()
-+            path.move(to: CGPoint(x: -side, y: y))
-+            path.addCurve(to: CGPoint(x: width + side, y: y - 0.32 * height),
-+                          control1: CGPoint(x: width * 0.28, y: y - height * (0.05 + depth * 0.28)),
-+                          control2: CGPoint(x: width * 0.66, y: y - height * 0.08))
-+            let route = CAKeyframeAnimation(keyPath: "position")
-+            route.path = path
-+            route.calculationMode = .paced
-+            let bank = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-+            bank.values = [-0.12, 0.17, 0.09, -0.15]
-+            bank.calculationMode = .cubic
-+            let fade = CAKeyframeAnimation(keyPath: "opacity")
-+            fade.values = [0, plane.opacity, plane.opacity, 0]
-+            fade.keyTimes = [0, 0.14, 0.86, 1]
-+            let cycle = CAAnimationGroup()
-+            cycle.duration = 24 - Double(depth) * 11
-+            for animation in [route, bank, fade] { animation.duration = cycle.duration }
-+            cycle.animations = [route, bank, fade]
-+            cycle.repeatCount = .infinity
-+            cycle.timeOffset = cycle.duration * (Double(i) + 0.4) / Double(target)
-+            layer.addSublayer(plane)
-+            plane.add(cycle, forKey: "Jerkgram.Flight")
-+            planes.append(plane)
-+        }
++    }()
++}
++
++enum FlightPolicy {
++    static func rate(base: Float, visible: Bool, reduceMotion: Bool, lowPower: Bool, serious: Bool) -> Float {
++        guard visible && !reduceMotion else { return 0 }
++        if lowPower { return base / 3 }
++        return serious ? base / 2 : base
 +    }
 +}
 diff --git a/submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift b/submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift

@@ -60,8 +60,8 @@ def native_files_candidate(config):
     value = config.get("native_files_candidate", False)
     require(type(value) is bool, "Invalid native Files candidate setting")
     if value:
-        require(config.get("release_type") == "Candidate" and config.get("build_number") == 209,
-                "Native Files test configuration is limited to the individual Build209 candidate")
+        require(config.get("release_type") == "Candidate" and config.get("build_number") == 210,
+                "Native Files test configuration is limited to the individual Build210 candidate")
     return value
 
 
