@@ -263,20 +263,35 @@ def install_production_part(archive, part, policy, index):
 
 
 def fetch_production_part(part, policy, index):
+    parts = SWIFT_PARTS if policy['source_run'] == str(SWIFT_RUN) else PRODUCTION_PARTS
+    artifact, total, digest = parts[index]
+    if (artifact, digest) != (policy['artifact_id'], policy['artifact_zip_sha256']):
+        raise ValueError('unexpected artifact')
     with tempfile.TemporaryDirectory(dir=part.parent) as temp:
         archive = Path(temp)/'artifact.zip'
-        for attempt in range(3):
-            with archive.open('wb') as stream:
-                result = subprocess.run(['gh','api',f"repos/{REPO}/actions/artifacts/{policy['artifact_id']}/zip"],
-                                        stdout=stream, stderr=subprocess.PIPE)
-            if result.returncode == 0:
-                break
-            transient = (b'connection reset by peer', b'unexpected EOF', b'i/o timeout')
-            if attempt == 2 or not any(msg in result.stderr for msg in transient):
-                print(result.stderr.decode(errors='replace'), file=sys.stderr)
-                result.check_returncode()
-            print('Interrupted transfer, restarting verified part', index, flush=True)
-            time.sleep(3 * (attempt + 1))
+        # The runner's connection repeatedly dropped mid-archive. Keep only
+        # complete ranges in private scratch. No installation or extraction
+        # until the entire ZIP matches the independently pinned digest.
+        block = 96 * 1024 * 1024
+        with archive.open('xb') as stream:
+            for start in range(0, total, block):
+                end = min(start + block, total)
+                for attempt in range(4):
+                    stream.seek(start)
+                    stream.truncate()
+                    result = subprocess.run(['gh','api','-H',f'Range: bytes={start}-{end-1}',
+                                             f'repos/{REPO}/actions/artifacts/{artifact}/zip'],
+                                            stdout=stream, stderr=subprocess.PIPE)
+                    if result.returncode == 0:
+                        if stream.tell() != end:
+                            raise ValueError('wrong range length')
+                        break
+                    transient = (b'connection reset by peer', b'unexpected EOF', b'i/o timeout')
+                    if attempt == 3 or not any(msg in result.stderr for msg in transient):
+                        result.check_returncode()
+                    print('Interrupted transfer, restarting range', index, start, flush=True)
+                    time.sleep(3 * (attempt + 1))
+        print('Checking full pinned ZIP', artifact, total, flush=True)
         return install_production_part(archive, part, policy, index)
 
 
