@@ -57,11 +57,13 @@ runtimes=json.loads(subprocess.check_output(['xcrun','simctl','list','runtimes',
 versions=[r['version'] for r in runtimes if r['isAvailable'] and '.iOS-' in r['identifier']]
 print('iOS simulator runtimes:',versions,flush=True)
 version='27.1' if '27.1' in versions else max(versions,key=lambda s:tuple(map(int,s.split('.'))))
+record=next(r for r in runtimes if r['isAvailable'] and '.iOS-' in r['identifier'] and r['version']==version)
+phone=next((v['name'] for v in record.get('supportedDeviceTypes',[]) if v['name'].startswith('iPhone ')), 'iPhone 16')
 header='''load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 load("@build_bazel_rules_apple//apple:ios.bzl", "ios_unit_test")
 load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl", "ios_test_runner")
-ios_test_runner(name="Runner",device_type="iPhone 17",os_version="%s")
-'''%version
+ios_test_runner(name="Runner",device_type=%s,os_version="%s")
+'''%(json.dumps(phone),version)
 deps={
     'Postbox':['Postbox','SSignalKit/SwiftSignalKit'],
     'TelegramCore':['TelegramCore','Postbox','SSignalKit/SwiftSignalKit'],
@@ -77,7 +79,7 @@ for group,files in groups.items():
     native = group in ('Postbox', 'TelegramCore')
     package = 'submodules/'+group if native else 'AccumulatedTests'
     runner = label+'Runner' if native else 'Runner'
-    snippet = ('ios_test_runner(name="%s",device_type="iPhone 17",os_version="%s")\n'%(runner,version)) if native else ''
+    snippet = ('ios_test_runner(name="%s",device_type=%s,os_version="%s")\n'%(runner,json.dumps(phone),version)) if native else ''
     snippet+='swift_library(name="%sLib",testonly=True,srcs=%r,deps=%r)\n'%(label,files,libs)
     snippet+='ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%s",deps=[":%sLib"],linkopts=["-framework","MediaPlayer"])\n'%(label,runner,label)
     if native:
@@ -93,9 +95,9 @@ for group,files in groups.items():
 widget=SOURCE/'Telegram/BUILD.bazel'
 assert not widget.exists()
 widget.write_text((SOURCE/'Telegram/BUILD').read_text()+'''
-ios_test_runner(name="WidgetChecksRunner",device_type="iPhone 17",os_version="%s")
+ios_test_runner(name="WidgetChecksRunner",device_type=%s,os_version="%s")
 ios_unit_test(name="WidgetChecks",minimum_os_version=minimum_os_version,runner=":WidgetChecksRunner",deps=[":WidgetExtensionTestsLib"])
-'''%version)
+'''%(json.dumps(phone),version))
 targets.append('//Telegram:WidgetChecks')
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--remote_cache=','--remote_executor=','--jobs=6','--@build_bazel_rules_swift//swift:copt=-DJERKGRAM_PERF_AUDIT','--@build_bazel_rules_swift//swift:copt=-enable-testing','--test_output=errors','--test_timeout=600','--keep_going']
@@ -112,12 +114,12 @@ if space['before_tests'] < 32 * 1024**3:
 # Select a dedicated simulator through the pinned rules_apple runner.
 # A failed boot must be visible separately from a failed XCTest assertion.
 def run_simulator():
-    import uuid
+    from simulator_device import create_device
     runtime=next(r['identifier'] for r in runtimes if r['isAvailable'] and '.iOS-' in r['identifier'] and r['version']==version)
     ctl=['xcrun','simctl']
-    device=str(uuid.UUID(subprocess.check_output(ctl+['create','JGChecks-'+uuid.uuid4().hex,'com.apple.CoreSimulator.SimDeviceType.iPhone-17',runtime],text=True).strip())).upper()
+    model,device=create_device(runtime)
     try:
-        status=dict(runtime=runtime,device=device,booted=False)
+        status=dict(runtime=runtime,model=model,device=device,booted=False)
         write_json(EVIDENCE/'device.json',status)
         subprocess.run(ctl+['bootstatus',device,'-b'],check=True,timeout=180)
         status['booted']=True
