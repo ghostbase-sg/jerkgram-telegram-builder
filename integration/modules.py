@@ -23,6 +23,11 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
 allowed=['//submodules/AccountContext:AccountContext', '//submodules/ItemListUI:ItemListUI', '//submodules/LegacyMediaPickerUI:LegacyMediaPickerUI', '//submodules/SettingsUI:SettingsUI', '//submodules/TelegramCallsUI:TelegramCallsUI', '//submodules/TelegramCore:TelegramCore', '//submodules/TelegramUI:TelegramUI', '//submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode:ChatMessageDateAndStatusNode', '//submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon:PeerInfoCommon', '//submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen:PeerInfoScreen', '//submodules/TelegramUI/Components/PeerInfo/ProfileScreen:ProfileScreen', '//submodules/TelegramUI/Components/StorageUsageScreen:StorageUsageScreen', '//submodules/TelegramUI/Components/TextProcessingScreen:TextProcessingScreen', '//submodules/TelegramUIPreferences:TelegramUIPreferences', '//submodules/Postbox:Postbox', '//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine:ChatInputDictationEngine', '//submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode:ChatMessageInteractiveFileNode', '//submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription:ChatMessageLocalTranscription', '//Telegram:ShareExtensionLib', '//Telegram:WidgetExtensionLib']
 targets=manifest['targets']
 assert targets and set(targets) <= set(allowed)
+# The isolated simulator runner needs the same checked patch and dummy
+# configuration but no production outputs, AC/CAS restoration or deployment.
+if sys.argv[1:] == ['prepare-simulator']:
+    sys.exit(0)
+assert len(sys.argv) == 1
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 flags=['-c','opt','--ios_minimum_os=15.0','--xcode_version=27.1','--cpu=ios_arm64','--ios_multi_cpus=arm64','--platforms=@build_bazel_apple_support//platforms:ios_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--disk_cache='+os.environ['SETTINGS2_RELEASE_CACHE'],'--remote_cache=','--remote_executor=','--jobs=6','--keep_going']
 log=SCRATCH/'execution.zst'

@@ -20,7 +20,7 @@ if sys.argv[1]=='owners':
 tests=SOURCE/'AccumulatedTests'
 tests.mkdir()
 inputs={}
-groups={'Core':[], 'UI':[], 'Display':[]}
+groups={'Postbox':[], 'TelegramCore':[], 'UI':[], 'Display':[]}
 for name,digest in m['files'].items():
     if 'Tests/' not in name or not name.endswith('.swift'):
         continue
@@ -29,7 +29,12 @@ for name,digest in m['files'].items():
     inputs[base]=digest
     if name.startswith('Telegram/WidgetKitWidgetTests/'):
         continue
-    group = 'Core' if name.startswith(('submodules/Postbox/','submodules/TelegramCore/')) else 'Display' if name.startswith(('submodules/Display/','submodules/LegacyMediaPickerUI/','submodules/TelegramUIPreferences/','submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/')) else 'UI'
+    if name.startswith(('submodules/Postbox/', 'submodules/TelegramCore/')):
+        _,package,relative=name.split('/',2)
+        assert relative.startswith('Tests/') and sha(SOURCE/name)==digest
+        groups[package].append(relative)
+        continue
+    group = 'Display' if name.startswith(('submodules/Display/','submodules/LegacyMediaPickerUI/','submodules/TelegramUIPreferences/','submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/')) else 'UI'
     groups[group].append(base)
     shutil.copyfile(SOURCE/name,tests/base)
     assert sha(tests/base)==digest
@@ -45,17 +50,30 @@ load("@build_bazel_rules_apple//apple/testing/default_runner:ios_test_runner.bzl
 ios_test_runner(name="Runner",device_type="iPhone 17",os_version="%s")
 '''%version
 deps={
-    'Core':['Postbox','TelegramCore','SSignalKit/SwiftSignalKit'],
+    'Postbox':['Postbox','SSignalKit/SwiftSignalKit'],
+    'TelegramCore':['TelegramCore','Postbox','SSignalKit/SwiftSignalKit'],
     'Display':['Display','AsyncDisplayKit','LegacyMediaPickerUI','TelegramUIPreferences','SSignalKit/SwiftSignalKit','TelegramUI/Components/Chat/ChatInputDictationEngine'],
-    'UI':['SettingsUI','AccountContext','Postbox','Display','TelegramCore','TelegramUIPreferences','TelegramPresentationData','SSignalKit/SwiftSignalKit','TelegramUI/Components/Chat/ChatMessageDateAndStatusNode','TelegramUI/Components/PeerInfo/PeerInfoCommon','TelegramUI/Components/StorageUsageScreen','TelegramUI/Components/TextProcessingScreen'],
+    'UI':['SettingsUI','AccountContext','Display','TelegramCore','TelegramUIPreferences','TelegramPresentationData','SSignalKit/SwiftSignalKit','TelegramUI/Components/Chat/ChatMessageDateAndStatusNode','TelegramUI/Components/PeerInfo/PeerInfoCommon','TelegramUI/Components/StorageUsageScreen','TelegramUI/Components/TextProcessingScreen'],
 }
 targets=[]
 for group,files in groups.items():
     label=group+'Checks'
     libs=['//submodules/'+dep for dep in deps[group]]
-    header+='swift_library(name="%sLib",testonly=True,srcs=%r,deps=%r)\n'%(label,files,libs)
-    header+='ios_unit_test(name="%s",minimum_os_version="15.0",runner=":Runner",deps=[":%sLib"],linkopts=["-framework","MediaPlayer"])\n'%(label,label)
-    targets.append('//AccumulatedTests:'+label)
+    # Postbox has package-scoped visibility. Keep these tests at their
+    # native source locations. No visibility edits or duplicate Swift sources.
+    native = group in ('Postbox', 'TelegramCore')
+    package = 'submodules/'+group if native else 'AccumulatedTests'
+    runner = label+'Runner' if native else 'Runner'
+    snippet = ('ios_test_runner(name="%s",device_type="iPhone 17",os_version="%s")\n'%(runner,version)) if native else ''
+    snippet+='swift_library(name="%sLib",testonly=True,srcs=%r,deps=%r)\n'%(label,files,libs)
+    snippet+='ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%s",deps=[":%sLib"],linkopts=["-framework","MediaPlayer"])\n'%(label,runner,label)
+    if native:
+        overlay=SOURCE/package/'BUILD.bazel'
+        assert not overlay.exists()
+        overlay.write_text((SOURCE/package/'BUILD').read_text()+'\n'+snippet)
+    else:
+        header+=snippet
+    targets.append('//'+package+':'+label)
 (tests/'BUILD').write_text(header)
 # Use the native widget test library in its own package, selecting the
 # installed runtime only in this temporary test overlay after production.
@@ -68,6 +86,8 @@ ios_unit_test(name="WidgetChecks",minimum_os_version=minimum_os_version,runner="
 targets.append('//Telegram:WidgetChecks')
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--remote_cache=','--remote_executor=','--jobs=6','--@build_bazel_rules_swift//swift:copt=-DJERKGRAM_PERF_AUDIT','--@build_bazel_rules_swift//swift:copt=-enable-testing','--test_output=errors','--test_timeout=600','--keep_going']
+# Reject invalid graph/visibility before any simulator compilation.
+subprocess.run(start+['cquery',*flags[:flags.index('--test_output=errors')],'--output=label','set('+' '.join(targets)+')'],cwd=SOURCE,check=True)
 r=subprocess.run(start+['test',*flags,'--local_test_jobs=1',*targets],cwd=SOURCE)
 for target in targets:
     folder=SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
