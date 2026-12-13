@@ -262,6 +262,20 @@ def install_production_part(archive, part, policy, index):
     return entries
 
 
+def download_ranges(artifact, total):
+    block = 96 * 1024 * 1024
+    # Check the region which lost four consecutive connections first.
+    # The result is always verified as a single ZIP before any extraction.
+    suspect = 805306368 if artifact == 16682356080 and total == 3105156840 else None
+    if suspect is not None:
+        small = 4 * 1024 * 1024
+        for offset in range(suspect, suspect + block, small):
+            yield offset, offset + small
+    for start in range(0, total, block):
+        if start != suspect:
+            yield start, min(start + block, total)
+
+
 def fetch_production_part(part, policy, index):
     parts = SWIFT_PARTS if policy['source_run'] == str(SWIFT_RUN) else PRODUCTION_PARTS
     artifact, total, digest = parts[index]
@@ -272,13 +286,10 @@ def fetch_production_part(part, policy, index):
         # The runner's connection repeatedly dropped mid-archive. Keep only
         # complete ranges in private scratch. No installation or extraction
         # until the entire ZIP matches the independently pinned digest.
-        block = 96 * 1024 * 1024
         with archive.open('xb') as stream:
-            for start in range(0, total, block):
-                end = min(start + block, total)
+            for start, end in download_ranges(artifact, total):
                 for attempt in range(4):
                     stream.seek(start)
-                    stream.truncate()
                     result = subprocess.run(['gh','api','-H',f'Range: bytes={start}-{end-1}',
                                              f'repos/{REPO}/actions/artifacts/{artifact}/zip'],
                                             stdout=stream, stderr=subprocess.PIPE)
@@ -289,7 +300,7 @@ def fetch_production_part(part, policy, index):
                     transient = (b'connection reset by peer', b'unexpected EOF', b'i/o timeout')
                     if attempt == 3 or not any(msg in result.stderr for msg in transient):
                         result.check_returncode()
-                    print('Interrupted transfer, restarting range', index, start, flush=True)
+                    print('Interrupted transfer, restarting range', index, start, end, stream.tell(), flush=True)
                     time.sleep(3 * (attempt + 1))
         print('Checking full pinned ZIP', artifact, total, flush=True)
         return install_production_part(archive, part, policy, index)
@@ -461,7 +472,9 @@ def main(mode):
             raise ValueError('expected a fresh seed path')
         with tempfile.TemporaryDirectory(dir=work) as temporary:
             staged = Path(temporary)/'cache'
-            for i, artifact in enumerate(parts):
+            indices = (1, 0, 2) if run['id'] == SWIFT_RUN else range(len(parts))
+            for i in indices:
+                artifact = parts[i]
                 assert artifact['digest'].startswith('sha256:') and artifact['workflow_run']['head_sha'] == run['head_sha']
                 policy = dict(repository=REPO, source_sha=run['head_sha'], checkout_sha=run['head_sha'],
                               source_run=str(run['id']), source_attempt=str(run['run_attempt']),
@@ -475,6 +488,7 @@ def main(mode):
                     baseline.restore_github(part, policy, INSTALLER)
                 merge(part, staged)
                 receipt['artifacts'].append(policy)
+            receipt['artifacts'].sort(key=lambda item: item['artifact_name'])
             entries = inventory(staged)
             if run['id'] == PRODUCTION_RUN:
                 receipt['archive_files'] = len(entries)
