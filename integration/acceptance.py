@@ -12,13 +12,13 @@ if sys.argv[1]=='owners':
     rows=json.loads((EVIDENCE/'actions.json').read_text())
     owners=(here/'owners.txt').read_text().splitlines()
     audit={t:[a for a in rows if a['target'].lstrip('@')==t and a['mnemonic']=='SwiftCompile' and a['digest']] for t in owners}
-    # Compiled as a transitive native dependency of SettingsUI.
+    # Capture both proofs, including when either owner is missing.
     zip_actions=[a for a in rows if a['target'].lstrip('@')=='//third-party/ZipArchive:ZipArchive' and a['mnemonic'] in ('ObjcCompile','CppCompile') and a['digest']]
     write_json(EVIDENCE/'zip-actions.json',zip_actions)
-    assert zip_actions, 'no compiled ZipArchive action'
     write_json(EVIDENCE/'owners.json',audit)
     print({t:len(v) for t,v in audit.items()})
     assert len(owners)==30 and all(audit.values())
+    assert zip_actions, 'no compiled ZipArchive action'
     sys.exit()
 
 tests=SOURCE/'AccumulatedTests'

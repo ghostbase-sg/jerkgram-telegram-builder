@@ -22,7 +22,11 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
 (conf/'variables.bzl').write_text(text+'\ntelegram_bazel_path = "."\ntelegram_use_xcode_managed_codesigning = False\n')
 allowed=['//Telegram:ShareExtensionLib', '//Telegram:WidgetExtensionLib', '//submodules/AccountContext:AccountContext', '//submodules/ItemListUI:ItemListUI', '//submodules/LegacyMediaPickerUI:LegacyMediaPickerUI', '//submodules/Media/ConvertOpusToAAC:ConvertOpusToAAC', '//submodules/Media/LocalAudioTranscription:LocalAudioTranscription', '//submodules/MediaPlayer:UniversalMediaPlayer', '//submodules/PeerInfoAvatarListNode:PeerInfoAvatarListNode', '//submodules/Postbox:Postbox', '//submodules/SettingsUI:SettingsUI', '//submodules/TelegramCallsUI:TelegramCallsUI', '//submodules/TelegramCore:TelegramCore', '//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine:ChatInputDictationEngine', '//submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode:ChatMessageDateAndStatusNode', '//submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode:ChatMessageInteractiveFileNode', '//submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode:ChatMessageInteractiveInstantVideoNode', '//submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription:ChatMessageLocalTranscription', '//submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode:ChatTextInputPanelNode', '//submodules/TelegramUI/Components/LegacyMessageInputPanel:LegacyMessageInputPanel', '//submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon:PeerInfoCommon', '//submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen:PeerInfoScreen', '//submodules/TelegramUI/Components/PeerInfo/ProfileScreen:ProfileScreen', '//submodules/TelegramUI/Components/RichTextAttachmentScreen:RichTextAttachmentScreen', '//submodules/TelegramUI/Components/ShareExtensionContext:ShareExtensionContext', '//submodules/TelegramUI/Components/StorageUsageScreen:StorageUsageScreen', '//submodules/TelegramUI/Components/TextProcessingScreen:TextProcessingScreen', '//submodules/TelegramUI:TelegramUI', '//submodules/TelegramUIPreferences:TelegramUIPreferences', '//submodules/TelegramUniversalVideoContent:TelegramUniversalVideoContent']
 targets=manifest['targets']
-assert targets and set(targets) <= set(allowed)
+assert targets and set(targets) == set(allowed) and len(targets) == len(set(targets))
+# Importing the module from Swift need not compile the Objective-C archive.
+# Ask for its actual library output in this same production invocation.
+native_zip = '//third-party/ZipArchive:ZipArchive'
+requested = [*targets, native_zip]
 # The isolated simulator runner needs the same checked patch and dummy
 # configuration but no production outputs, AC/CAS restoration or deployment.
 if sys.argv[1:] == ['prepare-simulator']:
@@ -33,8 +37,8 @@ flags=['-c','opt','--ios_minimum_os=15.0','--xcode_version=27.1','--cpu=ios_arm6
 log=SCRATCH/'execution.zst'
 try:
     with (EVIDENCE/'configured.txt').open('w') as f:
-        subprocess.run(start+['cquery',*flags,'--output=label','set('+' '.join(targets)+')'],cwd=SOURCE,stdout=f,check=True)
-    cmd=start+['build',*flags,'--execution_log_compact_file='+str(log),'--build_event_json_file='+str(SCRATCH/'events.jsonl'),*targets]
+        subprocess.run(start+['cquery',*flags,'--output=label','set('+' '.join(requested)+')'],cwd=SOURCE,stdout=f,check=True)
+    cmd=start+['build',*flags,'--execution_log_compact_file='+str(log),'--build_event_json_file='+str(SCRATCH/'events.jsonl'),*requested]
     begin=time.monotonic()
     result=subprocess.run(cmd,cwd=SOURCE)
     elapsed=time.monotonic()-begin
@@ -45,14 +49,14 @@ try:
     write_json(EVIDENCE/'actions.json', rows)
     assert rows and (result.returncode != 0 or all(any(a['target'].lstrip('@')==t and a['mnemonic']=='SwiftCompile' and a['digest'] for a in rows) for t in targets))
     summary=dict(seconds=elapsed,exit=result.returncode,targets=targets,flags=flags,spawns=len(rows),hits=sum(a['cache_hit'] for a in rows),
-                 selected=[a for a in rows if a['target'].lstrip('@') in targets],completed=[])
+                 selected=[a for a in rows if a['target'].lstrip('@') in requested],completed=[])
     for line in (SCRATCH/'events.jsonl').open():
         e=json.loads(line)
         name=e.get('id',{}).get('targetCompleted',{}).get('label','').lstrip('@')
-        if name in targets and 'completed' in e:
+        if name in requested and 'completed' in e:
             summary['completed'].append([name,e['completed'].get('success',False)])
     write_json(EVIDENCE/'modules.json',summary)
     print(summary['completed'],flush=True)
-    assert result.returncode==0 and set(n for n,ok in summary['completed'] if ok)==set(targets)
+    assert result.returncode==0 and set(n for n,ok in summary['completed'] if ok)==set(requested)
 finally:
     subprocess.run(start+['shutdown'],cwd=SOURCE,check=False)

@@ -308,6 +308,19 @@ def verify_production_inventory(root, entries):
     return result
 
 
+def validated_actions(result):
+    native = '//third-party/ZipArchive:ZipArchive'
+    requested = set(result['targets']) | {native}
+    completed = {t for t, ok in result['completed'] if ok}
+    assert completed and completed <= requested
+    for target in completed:
+        kinds = ('ObjcCompile', 'CppCompile') if target == native else ('SwiftCompile',)
+        assert any(row['target'].lstrip('@') == target and row['mnemonic'] in kinds and row['digest']
+                   for row in result['selected']), ('missing compile action', target)
+    if result['exit'] == 0:
+        assert requested == completed and all(ok for _, ok in result['completed'])
+    return completed
+
 def main(mode):
     env = os.environ
     if not __debug__ or env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/'+BRANCH:
@@ -330,7 +343,7 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "7a79420a2d2fe08cc964b9c663a73b8bab5e9f090c849510b6d8662157a5f224"
+        assert config['route'] == "c87cbfd49e735da416594b72b3fa3bc28cc8c4886bdbae59c1cf6174ceba4a15"
         prior = dict(config, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
@@ -386,12 +399,8 @@ def main(mode):
         verified = baseline.read_json(evidence/'verified.json')
         assert verified == baseline.read_json(HERE/'source.json')
         assert result['targets'] and result['targets'] == verified['targets']
-        completed = {t for t,ok in result['completed'] if ok}
-        assert completed and completed <= set(result['targets'])
-        assert all(any(a['target'].lstrip('@') == t and a['mnemonic'] == 'SwiftCompile' and a['digest'] for a in result['selected']) for t in completed)
+        completed = validated_actions(result)
         partial = result['exit'] != 0
-        if not partial:
-            assert set(result['targets']) == completed
         # Failed builds are never promoted to the automatically restorable prefix.
         with open(env['GITHUB_OUTPUT'], 'a') as out:
             kind = 'jg2-partial-v1-' if partial else 'jg2-dev-v1-'
