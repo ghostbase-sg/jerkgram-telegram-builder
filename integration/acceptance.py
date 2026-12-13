@@ -42,6 +42,15 @@ for name,digest in m['files'].items():
     groups[group].append(base)
     shutil.copyfile(SOURCE/name,tests/base)
     assert sha(tests/base)==digest
+# The unmodified native clock belongs to the same test module as the
+# navigation tests. It is support code, not an additional XCTest input.
+fixture=Path('submodules/Display/Tests/ManualAnimationTime.swift')
+fixture_sha='00d7afa63f355115c7a76ec7916cd4b25c49c16a4c84f5585b6ab84ca4f030f7'
+assert fixture.name not in inputs and sha(SOURCE/fixture)==fixture_sha
+shutil.copyfile(SOURCE/fixture,tests/fixture.name)
+assert sha(tests/fixture.name)==fixture_sha
+groups['Display'].append(fixture.name)
+write_json(EVIDENCE/'support-files.json',{str(fixture):fixture_sha})
 assert len(inputs)==35 and all(groups.values()) and 'JerkgramDiagnosticSessionTests.swift' in inputs
 write_json(EVIDENCE/'xctest-inputs.json',inputs)
 runtimes=json.loads(subprocess.check_output(['xcrun','simctl','list','runtimes','-j']))['runtimes']
@@ -100,7 +109,29 @@ space['before_tests']=shutil.disk_usage(SCRATCH).free
 write_json(EVIDENCE/'simulator-space.json',space)
 if space['before_tests'] < 32 * 1024**3:
     raise RuntimeError('Simulator requires a fresh runner with at least 32 GiB available after configuration')
-r=subprocess.run(start+['test',*flags,'--local_test_jobs=1',*targets],cwd=SOURCE)
+# Select a dedicated simulator through the pinned rules_apple runner.
+# A failed boot must be visible separately from a failed XCTest assertion.
+def run_simulator():
+    import uuid
+    runtime=next(r['identifier'] for r in runtimes if r['isAvailable'] and '.iOS-' in r['identifier'] and r['version']==version)
+    ctl=['xcrun','simctl']
+    device=str(uuid.UUID(subprocess.check_output(ctl+['create','JGChecks-'+uuid.uuid4().hex,'com.apple.CoreSimulator.SimDeviceType.iPhone-17',runtime],text=True).strip())).upper()
+    try:
+        status=dict(runtime=runtime,device=device,booted=False)
+        write_json(EVIDENCE/'device.json',status)
+        subprocess.run(ctl+['bootstatus',device,'-b'],check=True,timeout=180)
+        status['booted']=True
+        write_json(EVIDENCE/'device.json',status)
+        flags.extend(['--local_test_jobs=1','--nocache_test_results','--test_arg=--destination=platform=ios_simulator,id='+device])
+        return subprocess.run(start+['test',*flags,*targets],cwd=SOURCE)
+    finally:
+        for action in ('shutdown','delete'):
+            try:
+                subprocess.run(ctl+[action,device],check=False,timeout=60)
+            except subprocess.TimeoutExpired:
+                print('Simulator cleanup timed out:',action,device,flush=True)
+
+r=run_simulator()
 space['after_tests']=shutil.disk_usage(SCRATCH).free
 write_json(EVIDENCE/'simulator-space.json',space)
 for target in targets:
