@@ -94,8 +94,8 @@ jobs:
             fi
           fi
           git merge-base --is-ancestor b7429bc2352d7363b49197ccee1738fd932ae685 HEAD
-          echo "fefe90d5608ab9354f616baa5a0339e3a66883bce59a7399ee1f89579b939de4  patches/settings2-13.5/manifest.json" | shasum -a 256 -c -
-          jq -e '(.owners | length) == 556 and .patch_sha256 == "87094797fc92a611812d5d3c19487ae8fc60093f72a91097ac57d09d781c8855"' \
+          echo "66e97c76714420133617bf8e93f1d179123c6484a39f439fd90ccf5c003e5d22  patches/settings2-13.5/manifest.json" | shasum -a 256 -c -
+          jq -e '(.owners | length) == 556 and .patch_sha256 == "c947c78a109a95303d9f260299b627b11ae4e5b5bc5003bd8722dd08c5ef2501"' \
             patches/settings2-13.5/manifest.json >/dev/null
           python3 -B tests/test_settings2_phase1_pipeline.py
           python3 -B tests/winter/test_candidate.py
