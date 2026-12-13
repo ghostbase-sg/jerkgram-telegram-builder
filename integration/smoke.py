@@ -1,5 +1,5 @@
 """Standalone hostless XCTest. No dependency on client modules or production outputs."""
-import json, shutil, subprocess, sys
+import atexit, json, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'campaign02'))
 from prepare import SOURCE, EVIDENCE, SCRATCH, BAZEL, write_json
@@ -8,10 +8,17 @@ from simulator_device import create_device
 
 ctl=['xcrun','simctl']
 runtime='com.apple.CoreSimulator.SimRuntime.iOS-27-1'
+result={'runtime':runtime,'phase':'create'}
+def checkpoint(phase):
+    result['phase']=phase
+    write_json(EVIDENCE/'probe.json',result)
+    print('Simulator probe',result,flush=True)
+checkpoint('create')
 model,device=create_device(runtime)
-import atexit
+result['model']=model
 atexit.register(subprocess.run,ctl+['delete',device],check=False,timeout=60)
 atexit.register(subprocess.run,ctl+['shutdown',device],check=False,timeout=60)
+checkpoint('boot')
 subprocess.run(ctl+['bootstatus',device,'-b'],check=True,timeout=180)
 package=SOURCE/'RunnerProbe'
 package.mkdir()
@@ -38,17 +45,22 @@ command=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'
          'test','-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64',
          '--define=buildNumber=1','--remote_cache=','--remote_executor=','--jobs=4','--nocache_test_results',
          '--test_output=all','--test_timeout=180','//RunnerProbe:Probe']
-result={'model':model,'runtime':runtime}
+checkpoint('bazel')
 def attempt(name,*args):
     log=SOURCE/'bazel-testlogs/RunnerProbe/Probe/test.log'
-    r=subprocess.run(command+list(args),cwd=SOURCE)
+    try:
+        r=subprocess.run(command+list(args),cwd=SOURCE,timeout=600)
+    except subprocess.TimeoutExpired:
+        if log.exists():
+            shutil.copyfile(log,EVIDENCE/(name+'.log'))
+        checkpoint('bazel-timeout')
+        raise
     result[name]=dict(exit=r.returncode,passed=False)
     if log.exists():
         shutil.copyfile(log,EVIDENCE/(name+'.log'))
         lines=log.read_text(errors='replace').splitlines()
         result[name]['passed']=r.returncode==0 and any("testSimulatorRuntime]' passed" in line for line in lines)
-    print(name,result[name],flush=True)
-    write_json(EVIDENCE/'probe.json',result)
+    checkpoint('finished')
 
 attempt('explicit_booted','--test_arg=--destination=platform=ios_simulator,id='+device)
 assert result['explicit_booted']['passed']

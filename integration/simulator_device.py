@@ -6,7 +6,7 @@ import uuid
 
 def create_device(runtime):
     ctl = ['xcrun', 'simctl']
-    inventory = json.loads(subprocess.check_output(ctl + ['list', '-j']))
+    inventory = json.loads(subprocess.check_output(ctl + ['list', '-j'], timeout=60))
     record, = [v for v in inventory['runtimes'] if v['identifier'] == runtime and v['isAvailable']]
     supported = {d['identifier'] for d in record.get('supportedDeviceTypes', [])}
     existing = {d.get('deviceTypeIdentifier') for d in inventory['devices'].get(runtime, []) if d.get('isAvailable')}

@@ -7,7 +7,7 @@ permissions:
   actions: read
 jobs:
   probe:
-    if: startsWith(github.event.head_commit.message, '[jg2-probe] FR13 ')
+    if: startsWith(github.event.head_commit.message, '[jg2-probe] FR13 cache-only ') || startsWith(github.event.head_commit.message, '[jg2-probe] FR13 runner-only ')
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -30,9 +30,11 @@ jobs:
           fi
           python3 -B campaign02/prepare.py
       - name: Run standalone hostless XCTest with the pinned runner
+        if: startsWith(github.event.head_commit.message, '[jg2-probe] FR13 runner-only ')
+        timeout-minutes: 15
         run: python3 -B integration/smoke.py
       - name: Verify FR12 cache in private scratch without building
-        if: "!cancelled() && steps.preflight.outcome == 'success'"
+        if: startsWith(github.event.head_commit.message, '[jg2-probe] FR13 cache-only ')
         env:
           GH_TOKEN: ${{ github.token }}
           JG2_CACHE_RUN: '49123176059'
