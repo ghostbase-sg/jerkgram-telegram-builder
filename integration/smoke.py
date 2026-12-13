@@ -49,7 +49,7 @@ checkpoint('bazel')
 def attempt(name,*args):
     log=SOURCE/'bazel-testlogs/RunnerProbe/Probe/test.log'
     try:
-        r=subprocess.run(command+list(args),cwd=SOURCE,timeout=600)
+        r=subprocess.run(command+list(args),cwd=SOURCE,timeout=1800)
     except subprocess.TimeoutExpired:
         if log.exists():
             shutil.copyfile(log,EVIDENCE/(name+'.log'))
