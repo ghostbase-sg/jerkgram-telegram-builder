@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "ffc12b5e6b6631ad61e59250cd288976fa75314a2fd20388cb901b232ac45aff",
+  "patch_sha256": "6ba014a8eba83bd584adf806c7654bdb1184a4a6d0a17b402ed95896e3187e9e",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -945,12 +945,12 @@
     },
     "submodules/SettingsUI/Sources/Jerkgram/WinterSettings.swift": {
       "before_sha256": null,
-      "after_sha256": "11029bddf8208a325e0492b4b9a6e5070baf961a050348ac9ce2059620f3a286",
+      "after_sha256": "15a7e45fdef70f3a406323e1a4fa53e33d480abc829eb49f488d03af42f3d261",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift": {
       "before_sha256": null,
-      "after_sha256": "ec0ad5e3885284003896b211f29cdc8d9358e0aceef7335401daeb7430d0a150",
+      "after_sha256": "2d3b01e33c0563b7bcd8615147bffa3b946319d03c7845dd68fff446ca8c39ca",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Language Selection/LocalizationListController.swift": {
@@ -1022,6 +1022,11 @@
       "before_sha256": "452cc8ec022acfe803d92461a04d5deaaddb20e3be40acf430fd8f763efacda4",
       "after_sha256": "62c037e78abee68080768abddb200b7cb74453e72c12f9da19be3dab5a18ebd7",
       "upstream_blob": "2879e01ff68e863dc908b439ebebdb9c9c1e72a4"
+    },
+    "submodules/TabBarUI/Sources/TabBarController.swift": {
+      "before_sha256": "52ed5a832e06f539a9a3c06451828cbce5fb27c5d5265ecee41bae9352b3c5ca",
+      "upstream_blob": "ff6ddbf6b84ff13c08e932d28bf87f54108df552",
+      "after_sha256": "c8854d7ce55c3d09fcdc4f20ee33ced153cdf577619e006ec6883d366c85b5ee"
     },
     "submodules/TelegramApi/Sources/TLObjectSupport.swift": {
       "before_sha256": "87619709cebb49b64ebb11bbf0ff41f18b0035d4ebdc0165deae7ff1e7c6c39e",
@@ -1870,7 +1875,7 @@
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift": {
       "before_sha256": "c2a467fac3845a6f83d9a40ee27226e3f653729a8bf37f92d1d6c37e28849fac",
-      "after_sha256": "03d4b2a429fec869bd69f1f7d56ae535ab911d1ceee0582d160a7bf020595139",
+      "after_sha256": "85ecabe0898aef0842db71ed815a51b4e9b54a9e2383047214516e4c3c264b07",
       "upstream_blob": "e0f1b15309fa5085288c94e7e197705745487762"
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderSingleLineTextFieldNode.swift": {
@@ -1913,6 +1918,11 @@
       "upstream_blob": "ba736db80f2cb077b2a38fdcf88be1d50e51989e",
       "after_sha256": "21b096ff72809fc9bd985813b5c77b9cc393f490c56ec0d7fc6a3685e7eac424"
     },
+    "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift": {
+      "before_sha256": "35a4069a6dd5ec893607e6bc9ae72c7d29d2684fa4657eabbbf32dc6e7a19b64",
+      "upstream_blob": "d0857f9b7ec20f085b15d927291563bb9970e135",
+      "after_sha256": "c01fc9bb0bcc86455161dcc328ebb705794bd35e356ad3b900666452a43f6789"
+    },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift": {
       "before_sha256": "3be16200bb91a6e8f60f46057fa93536a029a2b4310af7143de8d26436fb3c1d",
       "after_sha256": "dd3ff7effe39e19de2cbd937df67cb1cdadc2b16cffd08e4d8027c8dfb5bf01c",
@@ -1931,17 +1941,17 @@
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayback.swift": {
       "before_sha256": null,
       "upstream_blob": null,
-      "after_sha256": "5b72c95a0ff848a8290e76b143aa0858b2e0f3f5edeb6b62d6541d204b31d600"
+      "after_sha256": "1477845741ea516e6ea5a12721a3346474b666d2c187424538e0a5900e5b2d0f"
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayer.swift": {
       "before_sha256": null,
       "upstream_blob": null,
-      "after_sha256": "39bb32fee48e8969dbbef3d890de649706cfabf96cd3d741496796c07fcb431e"
+      "after_sha256": "1f2dfce65be64c409d4a4d7bca9650eeac7426e2ec4a77a02737431846cfa491"
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift": {
       "before_sha256": null,
       "upstream_blob": null,
-      "after_sha256": "00b381b74922d3b9f1074e40e60e8caece8243d84babb9c8cfe2e3d67e4a8f3c"
+      "after_sha256": "64e4345a0815997162c31512d7fe5e460682c4436e8fb83f2d1ded1dff5b778d"
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift": {
       "before_sha256": "c25bb08dac5a0d68d96ee158efe2d037d3ae9005ffcbead06d291c134cd1a2ef",
@@ -2008,6 +2018,11 @@
       "after_sha256": "945d9137e8e051c4c752a7d7ef4637d0d6dafdf42f2748318f6c85fcb5882f06",
       "upstream_blob": "58fa87d317b910892d6b2bb13dcee38cfa1ec424"
     },
+    "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuPresenter.swift": {
+      "before_sha256": "6cef89a73fe12e96ac881381f28784e15efc3f1011d8b7d9d131dad7d75f1230",
+      "upstream_blob": "7a0012ae15a0c236acd2d06ccf90eb9571bc5ac8",
+      "after_sha256": "c1452f8f4f8c78d21c3494b0e4b2c1e94f0f02ca4d5f2682ef66978375dd955a"
+    },
     "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift": {
       "before_sha256": "7989bcd57247dffda90033f280258b725afe8a9215b6acbf61c017dfab5ecacc",
       "after_sha256": "1172feed33b7319b0a4b0c9c6b259f30303c9e006c8828ce07d5f33fecff6636",
@@ -2070,7 +2085,7 @@
     },
     "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift": {
       "before_sha256": "a306e9674fa311536a1a527b6cfb1f1543070dfe9d09a983e77ad9b115d9d55d",
-      "after_sha256": "b866128237bce3f04f830a57629fabe8fbb289a9f31feef2c44f0f0fc774132f",
+      "after_sha256": "265adf026ab19f7ab68b86693261a064a4458e554094bfc86c6c78ad33aa47a2",
       "upstream_blob": "2ed1688f60c40e4b71d0105f2c7ba18a8a3b63e3"
     },
     "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift": {
@@ -2495,7 +2510,7 @@
     },
     "submodules/TelegramUI/Sources/ChatController.swift": {
       "before_sha256": "bee4d7e1a9c439c32c213df31501932a22aa396e611b563adfd315ea30fb06a4",
-      "after_sha256": "bf0d059e45e6c27c5c83366f2e6ed674d99d1039353c281b896e7614979dae78",
+      "after_sha256": "f650909d9625b00161b304f1df01e4308874684ce6c52f77453a25abec690a30",
       "upstream_blob": "51ea8df48173b5d055124954a6daafd2b450f026"
     },
     "submodules/TelegramUI/Sources/ChatControllerContentData.swift": {
@@ -2577,6 +2592,11 @@
       "before_sha256": null,
       "after_sha256": "13ba60b68e4f1595dc80e381911a201b90f13ca3ad6b788bf589872368ff1e46",
       "upstream_blob": null
+    },
+    "submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift": {
+      "before_sha256": null,
+      "upstream_blob": null,
+      "after_sha256": "bf52293f73fc76773eb1f7f29d00ce36f2b346e2eb513a481d3dbf3888fc765c"
     },
     "submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift": {
       "before_sha256": null,
@@ -2660,7 +2680,7 @@
     },
     "submodules/TelegramUI/Sources/TelegramRootController.swift": {
       "before_sha256": "66358c014ef7d5e90f2d7fd8d3e4eee4af21a7311d85319dfe2c0d7936b3dde3",
-      "after_sha256": "c4821250614f19d568c760f405e043cd24d0f388827d1d4e941b55d5c93d3741",
+      "after_sha256": "990ae80b003a36fa60c735e1627ac3831ac59e8014d2d82ba75971a5778aa134",
       "upstream_blob": "66e74ffebe12e295a3f297687ff5eff0853a9bf4"
     },
     "submodules/TelegramUI/Sources/TextLinkHandling.swift": {
@@ -2690,12 +2710,12 @@
     },
     "submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift": {
       "before_sha256": "60ba9eb768b55b0c77d24bdd614facd2257d6e77f262e8f1069607cd5a12942f",
-      "after_sha256": "7e4696d9c630e52ea4ffbe0b81dcef02b8289526899b399acb506b5537145b62",
+      "after_sha256": "894b2ebeaf46f6701c4d23bdb1f326953010542d5870775e0016b256d9e0d4bc",
       "upstream_blob": "32043f2287b5159ecaf38bf15b3d715d8a08b423"
     },
     "submodules/WallpaperBackgroundNode/Sources/WallpaperNYNode.swift": {
       "before_sha256": null,
-      "after_sha256": "d77eb37edbcf5818e1333753d769a85fb4929b49273518d9b8eee8a976d21886",
+      "after_sha256": "9d365b4cd3d0fa6d82089a9e213a45904193d682be19c94deb0479e5459f1805",
       "upstream_blob": null
     },
     "submodules/WidgetItems/Sources/WidgetItems.swift": {

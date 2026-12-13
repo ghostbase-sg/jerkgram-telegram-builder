@@ -1,16 +1,16 @@
 {
-  "source_run": "49024389696",
-  "source_attempt": "1",
-  "source_sha": "c2b190b0f64ad088b085c763397c329200a84703",
-  "checkout_sha": "c2b190b0f64ad088b085c763397c329200a84703",
-  "source_branch": "codex/winter-207",
+  "source_run": "49037463792",
+  "source_attempt": "2",
+  "source_sha": "ca306dae0f7bc0cf08e4cb0c27b6520406d0ee09",
+  "checkout_sha": "ca306dae0f7bc0cf08e4cb0c27b6520406d0ee09",
+  "source_branch": "codex/winter-trio-208",
   "repository": "ghostbase-sg/jerkgram-telegram-builder",
   "producer_job": "compile",
   "source_workflow": ".github/workflows/build-official.yml",
   "toolchain_namespace": "settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882",
-  "index_sha256": "85ab3c806a993ced6c216f2218c233cfd540b40c1a3b29a8af125a542a7a3db2",
+  "index_sha256": "4598335fd296702f2765ea13c3eac9ccebe333e8102dd4e2ad06797b98d523e6",
   "installer_sha256": "9b99bae990fb0799ca35c19893a7d1aa8d9c43eec393f1a2ea7848d88187f525",
-  "artifact_id": 16640726685,
-  "artifact_name": "settings2-build207-release-baseline-1",
-  "artifact_zip_sha256": "933598ebce3f5402f49b35f1db0b08680d98f996388886370d9d4dc2988e96a4"
+  "artifact_id": 16646465732,
+  "artifact_name": "settings2-build208-release-baseline-2",
+  "artifact_zip_sha256": "0e5affb3683843256417d8da4007b6d4e384b2eb7aa3194d8cce9c6776b3459d"
 }

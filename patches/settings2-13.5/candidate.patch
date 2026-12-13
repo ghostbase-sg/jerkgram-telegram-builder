@@ -45322,10 +45322,10 @@ index 0000000000000000000000000000000000000000..daaf6d3468bdde4cd1ffe69b5761201e
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/WinterSettings.swift b/submodules/SettingsUI/Sources/Jerkgram/WinterSettings.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..b2ece06526d7c3e049c37f0866f3004f98a19d56
+index 0000000000000000000000000000000000000000..52d4badefd36ebc828e3a5767b67e763476771e2
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/WinterSettings.swift
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,145 @@
 +import Foundation
 +
 +/// Installation-local. An account switch ends a rendering session, not this preference.
@@ -45354,11 +45354,61 @@ index 0000000000000000000000000000000000000000..b2ece06526d7c3e049c37f0866f3004f
 +    public private(set) var decoration: Decoration? = nil
 +    var intensity: Intensity = .normal
 +
++    public enum Area: String, Codable, CaseIterable {
++        case lists, chats, own, others, communities, settings, main
++    }
++    public enum Mode: String, Codable, CaseIterable {
++        case off, snow, flight, combined
++    }
++    public enum Assignment: String, Codable, CaseIterable {
++        case none, mine, random, chime, frost, pole
++    }
++    var areas: Set<Area> = [.chats]
++    var others: Assignment = .mine
++    private(set) var overrides: [String: Assignment] = [:]
++    public var mode: Mode {
++        snow ? (flight ? .combined : .snow) : (flight ? .flight : .off)
++    }
++    public func effect(in area: Area) -> Mode { areas.contains(area) ? mode : .off }
++    public func snowRate(in area: Area) -> Float {
++        switch effect(in: area) {
++        case .snow: return intensity.multiplier
++        case .combined: return intensity.multiplier * 0.72
++        default: return 0
++        }
++    }
++
++    static func key(account: Int64, peer: Int64) -> String { "\(account)/\(peer)" }
++    func assignment(account: Int64, peer: Int64) -> Assignment? {
++        overrides[Self.key(account: account, peer: peer)]
++    }
++    public func resolve(account: Int64, own: Int64, peer: Int64) -> Decoration? {
++        if own == peer { return decoration }
++        let value = assignment(account: account, peer: peer) ?? others
++        switch value {
++        case .mine: return decoration
++        case .none: return nil
++        case .random:
++            // Stable SplitMix64 finalizer. Swift Hasher is seeded per process.
++            var x = UInt64(bitPattern: peer) &+ 0x9e3779b97f4a7c15
++            x = (x ^ (x >> 30)) &* 0xbf58476d1ce4e5b9
++            x = (x ^ (x >> 27)) &* 0x94d049bb133111eb
++            let choices = Decoration.allCases
++            return choices[Int((x ^ (x >> 31)) % UInt64(choices.count))]
++        default: return Decoration(rawValue: value.rawValue)
++        }
++    }
++
 +    public var snowMultiplier: Float {
-+        return self.snow ? self.intensity.multiplier : 0
++        return snow ? intensity.multiplier : 0
 +    }
 +
 +    enum Change {
++        case mode(Mode)
++        case area(Area, Bool)
++        case global(Bool)
++        case others(Assignment)
++        case override(Int64, Int64, Assignment?)
 +        case snow(Bool)
 +        case flight(Bool)
 +        case profileDecoration(Bool)
@@ -45368,6 +45418,16 @@ index 0000000000000000000000000000000000000000..b2ece06526d7c3e049c37f0866f3004f
 +
 +    mutating func apply(_ change: Change) {
 +        switch change {
++        case let .mode(value):
++            snow = value == .snow || value == .combined
++            flight = value == .flight || value == .combined
++        case let .area(area, enabled):
++            if enabled { areas.insert(area) } else { areas.remove(area) }
++        case let .global(enabled): areas = enabled ? Set(Area.allCases) : []
++        case let .others(value): others = value
++        case let .override(account, peer, value):
++            guard value != .mine && value != .random else { return }
++            overrides[Self.key(account: account, peer: peer)] = value
 +        case let .snow(value): self.snow = value
 +        case let .flight(value): self.flight = value
 +        case let .profileDecoration(value):
@@ -45398,6 +45458,13 @@ index 0000000000000000000000000000000000000000..b2ece06526d7c3e049c37f0866f3004f
 +        snow = try c.decode(Bool.self, forKey: .snow)
 +        flight = try c.decode(Bool.self, forKey: .flight)
 +        intensity = try c.decode(Intensity.self, forKey: .intensity)
++        if let values = try? c.decode([String].self, forKey: .areas) {
++            areas = Set(values.compactMap(Area.init(rawValue:)))
++        }
++        others = (try? c.decode(Assignment.self, forKey: .others)) ?? .mine
++        if let raw = try? c.decode([String: String].self, forKey: .overrides) {
++            overrides = raw.compactMapValues(Assignment.init(rawValue:)).filter { $0.value != .mine && $0.value != .random }
++        }
 +        // The v1 switch is authoritative. Unknown or malformed choices disable only art.
 +        let enabled = (try? c.decode(Bool.self, forKey: .profileDecoration)) == true
 +        decoration = enabled ? (try? c.decode(Decoration.self, forKey: .decoration)) : nil
@@ -45406,10 +45473,10 @@ index 0000000000000000000000000000000000000000..b2ece06526d7c3e049c37f0866f3004f
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift b/submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..f79ded7d474d4a0b4df697105b11b207bae1ba14
+index 0000000000000000000000000000000000000000..1063f7a2d33513e7a4c8b2ba2385a218aa05714b
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,187 @@
 +import Foundation
 +import UIKit
 +import AppBundle
@@ -45419,6 +45486,7 @@ index 0000000000000000000000000000000000000000..f79ded7d474d4a0b4df697105b11b207
 +import ItemListUI
 +import PresentationDataUtils
 +import AccountContext
++import TelegramCore
 +import WallpaperBackgroundNode
 +
 +extension JerkgramStrings {
@@ -45429,8 +45497,8 @@ index 0000000000000000000000000000000000000000..f79ded7d474d4a0b4df697105b11b207
 +    }
 +    var winterScope: String {
 +        return self.languageCode == "ru"
-+            ? "Для всех аккаунтов на этом устройстве. Сейчас снег виден в обычных чатах."
-+            : "For all accounts on this device. Snow appears in regular chats."
++            ? "Локально для всех аккаунтов. Другие основные экраны — контакты, звонки и новости."
++            : "Local to all accounts. Other main screens include Contacts, Calls and News."
 +    }
 +    var snowLevels: [String] {
 +        return self.languageCode == "ru" ? ["Лёгкий снег", "Обычный снег", "Сильный снег"] : ["Light Snow", "Regular Snow", "Heavy Snow"]
@@ -45452,7 +45520,10 @@ index 0000000000000000000000000000000000000000..f79ded7d474d4a0b4df697105b11b207
 +
 +private struct WinterEntry: ItemListNodeEntry {
 +    enum Kind: Equatable {
-+        case snow, note
++        case note
++        case mode(WinterSettings.Mode)
++        case area(WinterSettings.Area?)
++        case assignment(Int64, Int64?, WinterSettings.Assignment?, UIImage?)
 +        case decorations(String)
 +        case choice(WinterSettings.Decoration?, UIImage?)
 +        case intensity(WinterSettings.Intensity)
@@ -45484,9 +45555,18 @@ index 0000000000000000000000000000000000000000..f79ded7d474d4a0b4df697105b11b207
 +            return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, title: self.title, style: .left, checked: self.selected, zeroSeparatorInsets: false, sectionId: self.section, action: {
 +                store.update(.intensity(level))
 +            })
-+        case .snow:
++        case let .assignment(account, peer, value, preview):
++            return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, icon: preview, iconSize: CGSize(width: 42, height: 42), title: self.title, style: .right, checked: self.selected, zeroSeparatorInsets: false, sectionId: self.section, action: {
++                if let peer { store.update(.override(account, peer, value)) }
++                else if let value { store.update(.others(value)) }
++            })
++        case let .mode(mode):
++            return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, title: self.title, style: .left, checked: self.selected, zeroSeparatorInsets: false, sectionId: self.section, action: {
++                store.update(.mode(mode))
++            })
++        case let .area(area):
 +            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: self.title, value: self.selected, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { enabled in
-+                store.update(.snow(enabled))
++                if let area { store.update(.area(area, enabled)) } else { store.update(.global(enabled)) }
 +            })
 +        }
 +    }
@@ -45500,16 +45580,23 @@ index 0000000000000000000000000000000000000000..f79ded7d474d4a0b4df697105b11b207
 +    |> map { data, settings, report -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        let strings = data.strings.jerkgram
 +        let presentation = ItemListPresentationData(data)
-+        var entries = [
-+            WinterEntry(stableId: 0, section: 0, kind: .snow, title: strings.snowfall, selected: settings.snow),
-+            WinterEntry(stableId: 3, section: 0, kind: .note, title: strings.winterScope, selected: false)
-+        ]
++        let ru = strings.languageCode == "ru"
++        var entries: [WinterEntry] = []
++        let modes = ru ? ["Выключено", "Снегопад", "Полёт", "Снег и полёт"] : ["Off", "Snow", "Flight", "Combined"]
++        for (index, mode) in WinterSettings.Mode.allCases.enumerated() {
++            entries.append(WinterEntry(stableId: Int32(index), section: 0, kind: .mode(mode), title: modes[index], selected: settings.mode == mode))
++        }
 +        for (index, level) in WinterSettings.Intensity.allCases.enumerated() {
 +            entries.append(WinterEntry(stableId: 10 + Int32(index), section: 1, kind: .intensity(level), title: strings.snowLevels[index], selected: level == settings.intensity))
 +        }
-+        entries.append(WinterEntry(stableId: 20, section: 2, kind: .note, title: strings.winterDiagnostics + "\n" + report, selected: false))
-+        let ru = strings.languageCode == "ru"
++        entries.append(WinterEntry(stableId: 14, section: 2, kind: .area(nil), title: ru ? "Все области" : "All areas", selected: settings.areas.count == WinterSettings.Area.allCases.count))
++        let names = ru ? ["Список чатов", "Переписки", "Мой профиль", "Чужие профили", "Группы и каналы", "Настройки", "Другие основные экраны"] : ["Chat list", "Chats", "My profile", "Other profiles", "Groups and channels", "Settings", "Other main screens"]
++        for (index, area) in WinterSettings.Area.allCases.enumerated() {
++            entries.append(WinterEntry(stableId: 15 + Int32(index), section: 2, kind: .area(area), title: names[index], selected: settings.areas.contains(area)))
++        }
++        entries.append(WinterEntry(stableId: 25, section: 2, kind: .note, title: strings.winterScope, selected: false))
 +        entries.append(WinterEntry(stableId: 30, section: 3, kind: .decorations(decorationName(settings.decoration, ru: ru)), title: ru ? "Украшения профиля" : "Profile Decorations", selected: false))
++        entries.append(WinterEntry(stableId: 40, section: 4, kind: .note, title: (ru ? "Диагностика эффектов" : "Effect diagnostics") + "\n" + report, selected: false))
 +        let state = ItemListControllerState(presentationData: presentation, title: .text(strings.winter), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
 +        let list = ItemListNodeState(presentationData: presentation, entries: entries, style: .blocks, animateChanges: false)
 +        return (state, (list, actions))
@@ -45522,7 +45609,7 @@ index 0000000000000000000000000000000000000000..f79ded7d474d4a0b4df697105b11b207
 +    return controller
 +}
 +
-+private func winterDecorationsController(context: AccountContext) -> ViewController {
++public func winterDecorationsController(context: AccountContext, peer: Int64? = nil) -> ViewController {
 +    let previews = Signal<[WinterSettings.Decoration: UIImage], NoError> { subscriber in
 +        let work = DispatchWorkItem {
 +            var images: [WinterSettings.Decoration: UIImage] = [:]
@@ -45543,15 +45630,39 @@ index 0000000000000000000000000000000000000000..f79ded7d474d4a0b4df697105b11b207
 +    |> map { data, settings, images -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        let ru = data.strings.jerkgram.languageCode == "ru"
 +        let choices: [WinterSettings.Decoration?] = [nil] + WinterSettings.Decoration.allCases.map { Optional($0) }
-+        let entries = choices.enumerated().map { index, choice in
-+            WinterEntry(stableId: Int32(index), section: 0, kind: .choice(choice, choice.flatMap { images[$0] }), title: decorationName(choice, ru: ru), selected: choice == settings.decoration)
++        let account = context.account.id.int64
++        var entries: [WinterEntry] = []
++        if peer == nil {
++            entries.append(WinterEntry(stableId: 0, section: 0, kind: .note, title: ru ? "Мой профиль" : "My profile", selected: false))
++            for (index, choice) in choices.enumerated() {
++                entries.append(WinterEntry(stableId: 1 + Int32(index), section: 0, kind: .choice(choice, choice.flatMap { images[$0] }), title: decorationName(choice, ru: ru), selected: choice == settings.decoration))
++            }
++        }
++        let label = peer == nil ? (ru ? "Чужие профили" : "Other profiles") : (ru ? "Только для этого пользователя в этом аккаунте" : "Only this user in this account")
++        entries.append(WinterEntry(stableId: 20, section: 1, kind: .note, title: label, selected: false))
++        let current: WinterSettings.Assignment?
++        if let peer { current = settings.assignment(account: account, peer: peer) } else { current = settings.others }
++        let options: [WinterSettings.Assignment?] = (peer == nil ? [] : [nil]) + WinterSettings.Assignment.allCases.filter { peer == nil || ($0 != .mine && $0 != .random) }.map { Optional($0) }
++        for (index, value) in options.enumerated() {
++            let choice = value.flatMap { WinterSettings.Decoration(rawValue: $0.rawValue) }
++            let title: String
++            switch value {
++            case nil: title = ru ? "По общим настройкам" : "Use general settings"
++            case .some(.none): title = ru ? "Без украшений" : "No decoration"
++            case .some(.mine): title = ru ? "Как у меня" : "Same as mine"
++            case .some(.random): title = ru ? "Случайные украшения" : "Random decorations"
++            default: title = decorationName(choice, ru: ru)
++            }
++            entries.append(WinterEntry(stableId: 21 + Int32(index), section: 1, kind: .assignment(account, peer, value, choice.flatMap { images[$0] }), title: title, selected: current == value))
 +        }
 +        let presentation = ItemListPresentationData(data)
 +        let state = ItemListControllerState(presentationData: presentation, title: .text(ru ? "Украшения профиля" : "Profile Decorations"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back))
 +        let list = ItemListNodeState(presentationData: presentation, entries: entries, style: .blocks, animateChanges: false)
 +        return (state, (list, WinterActions()))
 +    }
-+    return ItemListController(context: context, state: signal)
++    let controller = ItemListController(context: context, state: signal)
++    controller.jerkgramSettingsScope = true
++    return controller
 +}
 diff --git a/submodules/SettingsUI/Sources/Language Selection/LocalizationListController.swift b/submodules/SettingsUI/Sources/Language Selection/LocalizationListController.swift
 index dd19c5d1086f8e47d7968e8aec401abe8d2b9ef8..6ceda0ba5b77d10fb8a1bc3e0dfacaff1146dbfd 100644
@@ -46204,6 +46315,24 @@ index 2879e01ff68e863dc908b439ebebdb9c9c1e72a4..8bf5ea6314c026709aadec4a4f4860f2
                  var replaceImpl: ((ViewController) -> Void)?
                  let controller = PremiumDemoScreen(context: context, subject: .appIcons, source: .other, action: {
                      let controller = PremiumIntroScreen(context: context, source: .appIcons)
+diff --git a/submodules/TabBarUI/Sources/TabBarController.swift b/submodules/TabBarUI/Sources/TabBarController.swift
+index ff6ddbf6b84ff13c08e932d28bf87f54108df552..9a33b57a9a949716e6ae1145522365f158c0040c 100644
+--- a/submodules/TabBarUI/Sources/TabBarController.swift
++++ b/submodules/TabBarUI/Sources/TabBarController.swift
+@@ -174,7 +174,12 @@ open class TabBarControllerImpl: ViewController, TabBarController {
+         }
+     }
+     
+-    public var currentController: ViewController?
++    public var currentControllerUpdated: (() -> Void)?
++    public var currentController: ViewController? {
++        didSet {
++            if oldValue !== currentController { currentControllerUpdated?() }
++        }
++    }
+     
+     override public var transitionNavigationBar: NavigationBar? {
+         return self.currentController?.navigationBar
 diff --git a/submodules/TelegramApi/Sources/TLObjectSupport.swift b/submodules/TelegramApi/Sources/TLObjectSupport.swift
 index 8b3cf95e00d654db0f69ff1db4748bfc86227bd7..9ce9b84d68fc86f77736a36aece73eaa118c546c 100644
 --- a/submodules/TelegramApi/Sources/TLObjectSupport.swift
@@ -72665,7 +72794,7 @@ index 027642388d91cdf03be74742a1eb321e0f2a1ab4..a9ec1d49075f04a9181474c7aed71087
          
          return height
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
-index e0f1b15309fa5085288c94e7e197705745487762..b2a8043cce1c6d99e6d41c811a48943f5958a09c 100644
+index e0f1b15309fa5085288c94e7e197705745487762..a9485a38f0d746f76db2ed4b3db5bbe3c6f71115 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
 @@ -46,6 +46,11 @@ import MarqueeComponent
@@ -72711,7 +72840,7 @@ index e0f1b15309fa5085288c94e7e197705745487762..b2a8043cce1c6d99e6d41c811a48943f
          self.regularContentNode.addSubnode(self.avatarClippingNode)
          self.avatarClippingNode.addSubnode(self.avatarListNode)
 +        if !isSettings && !isMediaOnly && forumTopicThreadId == nil {
-+            let trio = WinterTrioView(context: context)
++            let trio = WinterTrioView(context: context, peer: controller.peerId.toInt64())
 +            self.winterTrio = trio
 +            // The clipping node has the island mask. Mount outside it, below native controls.
 +            self.regularContentNode.view.addSubview(trio)
@@ -74523,6 +74652,34 @@ index ba736db80f2cb077b2a38fdcf88be1d50e51989e..0572bb9f2927ee692b14519a1681c9b0
                              }
                          )
                      }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
+index d0857f9b7ec20f085b15d927291563bb9970e135..004654493f180b0af94366e0ad046797babba810 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
+@@ -15,6 +15,7 @@ import AlertComponent
+ import WalletContext
+ import WalletSendScreen
+ import PeerInfoData
++import SettingsUI
+ 
+ extension PeerInfoScreenNode {
+     func performButtonAction(key: PeerInfoHeaderButtonKey, buttonNode: PeerInfoHeaderButtonNode?, gesture: ContextGesture?) {
+@@ -395,6 +396,15 @@ extension PeerInfoScreenNode {
+                 guard let strongSelf = self else {
+                     return .single(items)
+                 }
++                if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser, strongSelf.peerId != strongSelf.context.account.peerId {
++                    let ru = presentationData.strings.baseLanguageCode.hasPrefix("ru")
++                    items.append(.action(ContextMenuActionItem(text: ru ? "Украшение профиля" : "Profile decoration", icon: { _ in nil }, action: { [weak self] _, finish in
++                        finish(.dismissWithoutContent)
++                        guard let self else { return }
++                        let screen = winterDecorationsController(context: self.context, peer: self.peerId.toInt64())
++                        (self.controller?.navigationController as? NavigationController)?.pushViewController(screen)
++                    })))
++                }
+                 
+                 let allHeaderButtons = Set(peerInfoHeaderButtons(peer: peer, cachedData: data.cachedData, isOpenedFromChat: strongSelf.headerIsInUserChat, isExpanded: false, videoCallsEnabled: strongSelf.videoCallsEnabled, isSecretChat: strongSelf.peerId.namespace == Namespaces.Peer.SecretChat, isContact: strongSelf.data?.isContact ?? false, threadInfo: data.threadData?.info))
+                 let headerButtons = Set(peerInfoHeaderButtons(peer: peer, cachedData: data.cachedData, isOpenedFromChat: strongSelf.headerIsInUserChat, isExpanded: true, videoCallsEnabled: strongSelf.videoCallsEnabled, isSecretChat: strongSelf.peerId.namespace == Namespaces.Peer.SecretChat, isContact: strongSelf.data?.isContact ?? false, threadInfo: strongSelf.data?.threadData?.info))
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
 index fc2a50f562900cea4d4ac9125fe6bb09f97110ef..e66dcb279b55f27fa85a3152766de5190acbc7be 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
@@ -74813,14 +74970,20 @@ index 0000000000000000000000000000000000000000..77f9e81a5825962c882447b2f596b20a
 +}
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayback.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayback.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..86b3cf130cb097cf23f3bc0ec0ec67e215226ac4
+index 0000000000000000000000000000000000000000..28dd7c423f21016d0ef46bde7ddd2b1231c40bdf
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayback.swift
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,110 @@
 +import Foundation
 +
 +// One instance per profile opening. Only a confirmed clean frame starts the hidden interval.
 +struct TrioPlayback {
++    static func allowsMotion(reduceMotion: Bool, serious: Bool) -> Bool {
++        !reduceMotion && !serious
++    }
++    static func interval(telegramSaving: Bool, lowPower: Bool) -> Double {
++        lowPower || telegramSaving ? 30 : 15
++    }
 +    enum Phase: Equatable {
 +        case idle, entry, ambient, tap, hide, clearing, hidden, restore
 +    }
@@ -74923,10 +75086,10 @@ index 0000000000000000000000000000000000000000..86b3cf130cb097cf23f3bc0ec0ec67e2
 +}
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayer.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayer.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..7def884fde18444efcd2a39f6d33abff4a171ad9
+index 0000000000000000000000000000000000000000..c87f5d0c8f00d1b09867cec08e1afa4270178d0c
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioPlayer.swift
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,166 @@
 +import Foundation
 +import UIKit
 +import Darwin
@@ -74992,6 +75155,7 @@ index 0000000000000000000000000000000000000000..7def884fde18444efcd2a39f6d33abff
 +
 +// One fresh native view per request. Object identity is the play token.
 +final class TrioPlayer {
++    private(set) var reason = "mount"
 +    enum Outcome { case completed(UIImage), failed, invalid, cancelled }
 +    private let component = ComponentView<Empty>()
 +    private let content: TrioContent
@@ -75010,7 +75174,10 @@ index 0000000000000000000000000000000000000000..7def884fde18444efcd2a39f6d33abff
 +            guard let self else { return false }
 +            return self.completion != nil && allowed() && trioNow() < self.deadline
 +        }
-+        content.error = { [weak self] invalid in self?.finish(invalid ? .invalid : .failed) }
++        content.error = { [weak self] invalid in
++            self?.reason = invalid ? "asset" : "decode denied"
++            self?.finish(invalid ? .invalid : .failed)
++        }
 +        let size = CGSize(width: 512, height: 512)
 +        let _ = component.update(transition: .immediate, component: AnyComponent(LottieComponent(
 +            content: content, startingPosition: .begin, size: size, renderingScale: 1, loop: false
@@ -75032,6 +75199,7 @@ index 0000000000000000000000000000000000000000..7def884fde18444efcd2a39f6d33abff
 +                guard let self, self.completion != nil, !self.started, let view else { return }
 +                guard allowed(), view.window != nil, trioNow() < self.deadline, self.lastIndex == 0,
 +                      let image = view.image, image.cgImage?.width == 512, image.cgImage?.height == 512 else {
++                    self.reason = "first frame window=\(view.window != nil) index=\(self.lastIndex) image=\(view.image != nil)"
 +                    self.finish(.failed)
 +                    return
 +                }
@@ -75044,12 +75212,13 @@ index 0000000000000000000000000000000000000000..7def884fde18444efcd2a39f6d33abff
 +                view.playOnce(force: false, completion: { [weak self, weak view] in
 +                    guard let self else { return }
 +                    guard self.lastIndex == self.content.clip.frames - 1, let image = view?.image, allowed() else {
++                        self.reason = "incomplete frame=\(self.lastIndex)"
 +                        self.finish(.failed)
 +                        return
 +                    }
 +                    self.finish(.completed(image))
 +                })
-+                guard view.isPlaying else { self.finish(.failed); return }
++                guard view.isPlaying else { self.reason = "playOnce rejected"; self.finish(.failed); return }
 +                view.alpha = 1
 +                onStart()
 +                self.arm(until: trioNow() + Double(self.content.clip.frames) / 60 * 2 + 0.5)
@@ -75061,7 +75230,10 @@ index 0000000000000000000000000000000000000000..7def884fde18444efcd2a39f6d33abff
 +        timeout?.cancel()
 +        let task = DispatchWorkItem { [weak self] in
 +            guard let self else { return }
-+            if trioNow() < time { self.arm(until: time) } else { self.finish(.failed) }
++            if trioNow() < time { self.arm(until: time) } else {
++                self.reason = self.started ? "playback timeout frame=\(self.lastIndex)" : "readiness timeout"
++                self.finish(.failed)
++            }
 +        }
 +        timeout = task
 +        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, time - trioNow()), execute: task)
@@ -75086,15 +75258,17 @@ index 0000000000000000000000000000000000000000..7def884fde18444efcd2a39f6d33abff
 +}
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe7898e9448f1
+index 0000000000000000000000000000000000000000..4ca1d8678b3381f9ec0408f3eb37b39c9e058a80
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/WinterTrioView.swift
-@@ -0,0 +1,535 @@
+@@ -0,0 +1,574 @@
 +import Foundation
 +import UIKit
 +import AppBundle
++import TelegramCore
 +import AccountContext
 +import SettingsUI
++import WallpaperBackgroundNode
 +import SwiftSignalKit
 +import TelegramPresentationData
 +import TelegramUIPreferences
@@ -75177,7 +75351,7 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +    private lazy var single = UITapGestureRecognizer(target: self, action: #selector(tap))
 +    private lazy var double = TrioDoubleTap(target: self, action: #selector(hideDecoration))
 +
-+    public init(context: AccountContext) {
++    public init(context: AccountContext, peer: Int64) {
 +        self.context = context
 +        super.init(frame: .zero)
 +        isUserInteractionEnabled = false
@@ -75192,8 +75366,10 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +            }
 +        }
 +        accessibilityTraits = .button
++        let account = context.account.id.int64
++        let own = context.account.peerId.toInt64()
 +        selection.set((WinterPreferences.shared.changes
-+        |> map { $0.decoration }
++        |> map { $0.resolve(account: account, own: own, peer: peer) }
 +        |> distinctUntilChanged
 +        |> deliverOnMainQueue).start(next: { [weak self] in self?.select($0) }))
 +    }
@@ -75201,6 +75377,7 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +    required init?(coder: NSCoder) { fatalError() }
 +
 +    deinit {
++        recovery?.cancel()
 +        fallback?.cancel()
 +        selection.dispose()
 +        environment.dispose()
@@ -75245,7 +75422,8 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +        |> mapToSignal { settings in
 +            automaticEnergyUsageShouldBeOn(settings: settings) |> map { $0 || !settings.energyUsageSettings.loopEmoji }
 +        }
-+        environment.set((combineLatest(current, shared.applicationBindings.applicationIsActive, conserve)
++        // A delayed battery sample must never gate the first frame.
++        environment.set((combineLatest(current, shared.applicationBindings.applicationIsActive, Signal<Bool, NoError>.single(false) |> then(conserve))
 +        |> deliverOnMainQueue).start(next: { [weak self] primary, active, saving in
 +            guard let self, self.choice == value else { return }
 +            if self.primary && !primary {
@@ -75253,6 +75431,7 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +            }
 +            self.primary = primary
 +            self.active = active
++            if self.saving != saving && self.playback.phase == .idle { self.cancelTimer() }
 +            self.saving = saving
 +            self.reconcile()
 +        }))
@@ -75263,16 +75442,35 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +            DispatchQueue.main.async { [weak self] in self?.systemChanged(notification) }
 +            return
 +        }
-+        if notification.name == UIApplication.didReceiveMemoryWarningNotification { pressure = true }
++        if notification.name == UIApplication.didReceiveMemoryWarningNotification {
++            pauseForPressure()
++            return
++        }
++        if notification.name == .NSProcessInfoPowerStateDidChange && playback.phase == .idle { cancelTimer() }
 +        if notification.name == UIScene.willDeactivateNotification, notification.object as? UIWindowScene === window?.windowScene {
 +            scenePaused = true
-+            releaseGraphics()
++            reconcile()
 +            return
 +        }
 +        if notification.name == UIScene.didActivateNotification, notification.object as? UIWindowScene === window?.windowScene {
 +            scenePaused = false
 +        }
 +        reconcile()
++    }
++
++    private var recovery: DispatchWorkItem?
++    private func pauseForPressure() {
++        pressure = true
++        releaseGraphics()
++        trace("pressure")
++        recovery?.cancel()
++        let work = DispatchWorkItem { [weak self] in
++            guard let self, self.pressure else { return }
++            self.pressure = false
++            self.reconcile()
++        }
++        recovery = work
++        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
 +    }
 +
 +    public override func didMoveToWindow() {
@@ -75376,7 +75574,19 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +            && window?.windowScene?.activationState == .foregroundActive && ProcessInfo.processInfo.thermalState != .critical
 +    }
 +    private var motion: Bool {
-+        !saving && !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled && ProcessInfo.processInfo.thermalState != .serious
++        TrioPlayback.allowsMotion(reduceMotion: UIAccessibility.isReduceMotionEnabled, serious: ProcessInfo.processInfo.thermalState == .serious)
++    }
++    private var ambientInterval: Double {
++        TrioPlayback.interval(telegramSaving: saving, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
++    }
++
++    private var lastTrace = ""
++    private func trace(_ event: String) {
++        let process = ProcessInfo.processInfo
++        let state = "\(event) \(playback.phase) focus=\(profileFocused) app=\(active) primary=\(primary) window=\(window != nil) scene=\(!scenePaused) visible=\(available && visibility > 0.01 && safeAlpha > 0) moving=\(moving) gallery=\(gallery || story || suspended) LPM=\(process.isLowPowerModeEnabled) TG=\(saving) RM=\(UIAccessibility.isReduceMotionEnabled) thermal=\(process.thermalState.rawValue)"
++        guard lastTrace != state else { return }
++        lastTrace = state
++        WinterSnowDiagnostics.record("Trio " + state)
 +    }
 +    private var moving: Bool { safeAlpha < 1 || transitionActive || progress > 0 || visibility < 0.999 }
 +
@@ -75442,6 +75652,7 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +    }
 +
 +    private func reconcile() {
++        if choice != nil { trace(permitted ? (motion ? "ready" : "still") : "paused") }
 +        guard let art, permitted else {
 +            if mounted { releaseGraphics() }
 +            return
@@ -75495,7 +75706,7 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +            input(!moving && playback.acceptsTouch && poster.image != nil)
 +        }
 +        if !moving && motion && playback.phase == .idle && !touching && player == nil && poster.image != nil && pending == nil && playback.canAmbient {
-+            after(15) { owner in
++            after(ambientInterval) { owner in
 +                guard owner.permitted, owner.motion, !owner.moving, !owner.touching, let art = owner.art, owner.playback.start(.ambient) else { return }
 +                owner.play(art.ambient[owner.playback.variant(tap: false)])
 +            }
@@ -75546,6 +75757,7 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +                if idle || self.playback.phase != .hide { self.poster.image = image }
 +                if !idle { self.playback.stop() }
 +            case .failed, .invalid:
++                self.trace(clip.name + " " + (request?.reason ?? "cancelled"))
 +                if idle {
 +                    self.idleFailed = true
 +                } else {
@@ -75582,8 +75794,7 @@ index 0000000000000000000000000000000000000000..20c1c0527bc11f5f1d21dfed6b9fe789
 +            guard self.poster.layer.presentation()?.contents == nil, self.player == nil else {
 +                if trioNow() >= limit {
 +                    // Fail closed rather than spin if the render server never catches up.
-+                    self.pressure = true
-+                    self.releaseGraphics()
++                    self.pauseForPressure()
 +                    return false
 +                }
 +                return true
@@ -76142,6 +76353,58 @@ index 58fa87d317b910892d6b2bb13dcee38cfa1ec424..a5f8c169ddd64e250bf0f023b2ed305c
      case .forward:
          return ProfileMenuItemAppearance(text: strings.Conversation_ContextMenuForward, icon: contextIcon("Forward"), actsAfterDismissal: true)
      case .delete:
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuPresenter.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuPresenter.swift
+index 7a0012ae15a0c236acd2d06ccf90eb9571bc5ac8..27beaa574ae12ab71f82d7184869b14e55cef712 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuPresenter.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuPresenter.swift
+@@ -9,6 +9,7 @@ import AccountContext
+ import ContextUI
+ import PeerInfoCommon
+ import ProfileModel
++import SettingsUI
+ 
+ /// Where a menu opens from: a header button (a reference source, as today's buttons), a row taken into the menu (an
+ /// extracted source, as today's rows), a tab's list row (a node, K §1.3), a preview controller (the grid's long press,
+@@ -237,18 +238,18 @@ final class ProfileMenuPresenter {
+     }
+ 
+     /// Opens `entries` from `anchor`. `dismissed` runs when the menu goes away, however it closes.
+-    func present(_ entries: [ProfileMenuEntry], tip: ProfileMenuTip? = nil, anchor: ProfileMenuAnchor, gesture: ContextGesture?, dismissed: @escaping () -> Void) {
++    func present(_ entries: [ProfileMenuEntry], tip: ProfileMenuTip? = nil, anchor: ProfileMenuAnchor, gesture: ContextGesture?, decoration: Bool = false, dismissed: @escaping () -> Void) {
+         guard !entries.isEmpty else {
+             dismissed()
+             return
+         }
+-        self.present(.single(entries), tip: tip, anchor: anchor, gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: dismissed)
++        self.present(.single(entries), tip: tip, anchor: anchor, gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, decoration: decoration, dismissed: dismissed)
+     }
+ 
+     /// The general form: the entries are a signal, so a stay-open item's change redraws the menu, and the menu goes into
+     /// `overlay`. Returns the menu, for a caller that dismisses it later (a bar menu, on the pane's scroll).
+     @discardableResult
+-    func present(_ entries: Signal<[ProfileMenuEntry], NoError>, tip: ProfileMenuTip?, anchor: ProfileMenuAnchor, gesture: ContextGesture?, overlay: ProfileMenuOverlay, passthroughTouchEvent: ((UIView, CGPoint) -> ContextControllerHandledTouchEvent)?, dismissed: @escaping () -> Void) -> ContextControllerProtocol? {
++    func present(_ entries: Signal<[ProfileMenuEntry], NoError>, tip: ProfileMenuTip?, anchor: ProfileMenuAnchor, gesture: ContextGesture?, overlay: ProfileMenuOverlay, passthroughTouchEvent: ((UIView, CGPoint) -> ContextControllerHandledTouchEvent)?, decoration: Bool = false, dismissed: @escaping () -> Void) -> ContextControllerProtocol? {
+         guard let controller = self.environment.controller else {
+             dismissed()
+             return nil
+@@ -272,7 +273,16 @@ final class ProfileMenuPresenter {
+         let contextTip = tip.flatMap { self.contextTip($0) }
+         let items = entries
+         |> map { [weak self] entries -> ContextController.Items in
+-            return ContextController.Items(content: .list(self?.contextItems(entries) ?? []), tip: contextTip)
++            var result = self?.contextItems(entries) ?? []
++            if decoration, let environment = self?.environment, environment.chatPeerId.namespace == Namespaces.Peer.CloudUser, environment.chatPeerId != environment.context.account.peerId {
++                let ru = environment.presentationData.strings.baseLanguageCode.hasPrefix("ru")
++                result.insert(.action(ContextMenuActionItem(text: ru ? "Украшение профиля" : "Profile decoration", icon: { _ in nil }, action: { [weak environment] _, finish in
++                    finish(.dismissWithoutContent)
++                    guard let environment else { return }
++                    environment.push(winterDecorationsController(context: environment.context, peer: environment.chatPeerId.toInt64()))
++                })), at: 0)
++            }
++            return ContextController.Items(content: .list(result), tip: contextTip)
+         }
+         let contextController = makeContextController(presentationData: self.environment.presentationData, source: source, items: items, gesture: gesture)
+         if let passthroughTouchEvent {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
 index e0ea4760c3f2ce831b0095b1eaaa9fba23b7673a..c33ac6a4bc8b0c9c9a27f0363713b4cda6da5834 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMessageActions.swift
@@ -76809,7 +77072,7 @@ index a1e90cd28b15e8ead5dc0db59cb4b8005e89c05e..4fcbf480103dd5a9a444b183b0f25d6e
          // The chat-title expansion's intro waits for the page's return (`ProfileOrbitIntro.landsOnReturn`).
          if !(self.orbitIntro.landsOnReturn && self.pageView?.isLentToExpansion == true) {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
-index 2ed1688f60c40e4b71d0105f2c7ba18a8a3b63e3..65565f851a5ee2e9f60eaca3d7b3799916f70d04 100644
+index 2ed1688f60c40e4b71d0105f2c7ba18a8a3b63e3..fec2ad941aad14785d505e6846481cf4084e12e1 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 @@ -17,6 +17,8 @@ import EncryptionKeyVisualization
@@ -76840,7 +77103,7 @@ index 2ed1688f60c40e4b71d0105f2c7ba18a8a3b63e3..65565f851a5ee2e9f60eaca3d7b37999
              self.core.controller = self.controller
 +            // Only the profile host opts in. SettingsScreen also uses ProfilePageCore.
 +            if let controller = self.controller, self.core.winterTrio == nil, controller.chatLocation.threadId == nil {
-+                let trio = WinterTrioView(context: component.context)
++                let trio = WinterTrioView(context: component.context, peer: component.peerId.toInt64())
 +                self.core.winterTrio = trio
 +                self.headerView.insertSubview(trio, aboveSubview: self.headerView.avatarContainer)
 +                trio.occupied = { [weak self, weak trio] point in
@@ -76965,6 +77228,15 @@ index 2ed1688f60c40e4b71d0105f2c7ba18a8a3b63e3..65565f851a5ee2e9f60eaca3d7b37999
                  self.pocketContent = (pageColor, CGRect(origin: CGPoint(), size: CGSize(width: availableSize.width, height: self.pocketHeight)))
                  self.headerColorPocketColor = UIColor(headerColorGradient.top)
              } else {
+@@ -3922,7 +3967,7 @@ final class ProfileScreenComponent: Component {
+         /// The other buttons dim while the menu is open, as today's header does.
+         private func presentButtonMenu(_ entries: [ProfileMenuEntry], kind: ProfileButtonKind, view: UIView, gesture: ContextGesture?, controller: ProfileScreen) {
+             self.buttonsView.setHighlighted(kind)
+-            controller.menuPresenter.present(entries, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
++            controller.menuPresenter.present(entries, anchor: .button(view), gesture: gesture, decoration: kind == .more, dismissed: { [weak self] in
+                 self?.buttonsView.setHighlighted(nil)
+             })
+         }
 @@ -4271,6 +4316,7 @@ final class ProfileScreenComponent: Component {
              // A coloured profile's colour reaches every tab but the chat panes (the user's decision of 2026-11-12): they
              // are created on the colours' signal and laid out in them; the chat panes keep the theme's own.
@@ -96262,7 +96534,7 @@ index ce8fcaf0624dd2c3b0664531a0320af57791b78e..7fe1f7ab5f0ca3334948d4fb2a0a6ad9
      
      if selfController.presentationInterfaceState.hasBirthdayToday {
 diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
-index 51ea8df48173b5d055124954a6daafd2b450f026..f0eb887cbdb88401a7fcc18ff431fdb8c2061b30 100644
+index 51ea8df48173b5d055124954a6daafd2b450f026..97c44f1972aa7f1e5e28084f61839648adda1941 100644
 --- a/submodules/TelegramUI/Sources/ChatController.swift
 +++ b/submodules/TelegramUI/Sources/ChatController.swift
 @@ -158,6 +158,7 @@ import ChatMediaEditorScreen
@@ -96296,8 +96568,8 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..f0eb887cbdb88401a7fcc18ff431fdb8
              self.externalWallpaper = externalWallpaper
          } else {
 -            self.chatBackgroundNode = createWallpaperBackgroundNode(context: context, forChatDisplay: true, useSharedAnimationPhase: useSharedAnimationPhase)
-+            let snowfall = WinterPreferences.shared.changes
-+            |> map { $0.snowMultiplier }
++            let snowfall = combineLatest(WinterPreferences.shared.changes, context.sharedContext.applicationBindings.applicationIsActive)
++            |> map { settings, active -> Float in active ? settings.snowRate(in: .chats) : 0 }
 +            |> distinctUntilChanged
 +            self.chatBackgroundNode = createWallpaperBackgroundNode(context: context, forChatDisplay: true, useSharedAnimationPhase: useSharedAnimationPhase, snowfall: snowfall)
              self.externalWallpaper = nil
@@ -99021,6 +99293,227 @@ index 0000000000000000000000000000000000000000..be764e4ec7aeea0ea0e0f1147a506024
 +    static func record(_ name: String, amount: Int = 1) { JerkgramPushProbe.record(name, amount: amount) }
 +    static func set(_ key: String, _ value: String) { JerkgramPushProbe.set(key, value) }
 +    static func preview(_ value: String, limit: Int = 160) -> String { "error" }
++}
+diff --git a/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift b/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..309f4f39bc04180de897ec1a0bc9fdad677904ff
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift
+@@ -0,0 +1,215 @@
++import UIKit
++import Display
++import AccountContext
++import TelegramCore
++import SettingsUI
++import SwiftSignalKit
++import WallpaperBackgroundNode
++import AppBundle
++import ContactListUI
++import CallListUI
++import NewsScreen
++
++/// One reusable field per account navigation root. Chat snow stays inside the wallpaper.
++final class JerkgramAmbientCoordinator {
++    private weak var root: TelegramRootController?
++    private let own: Int64
++    private var settings: WinterSettings?
++    private let subscriptions = DisposableSet()
++    private var surface: AmbientSurface?
++    private var scheduled = false
++
++    init(root: TelegramRootController, context: AccountContext) {
++        self.root = root
++        self.own = context.account.peerId.toInt64()
++        let shared = context.sharedContext
++        let primary = shared.activeAccountContexts |> map { [weak context] accounts in
++            guard let context else { return false }
++            return accounts.primary === context
++        } |> distinctUntilChanged
++        subscriptions.add((combineLatest(WinterPreferences.shared.changes, primary, shared.applicationBindings.applicationIsActive)
++        |> deliverOnMainQueue).start(next: { [weak self] value, current, active in
++            guard let self else { return }
++            self.settings = current && active && value.mode != .off ? value : nil
++            if self.settings == nil { self.stop() } else { self.schedule() }
++        }))
++        subscriptions.add(root.viewControllersSignal.start(next: { [weak self] _ in self?.schedule() }))
++        subscriptions.add(root.overlayControllersSignal.start(next: { [weak self] _ in self?.schedule() }))
++    }
++
++    deinit { subscriptions.dispose(); stop() }
++
++    func schedule() {
++        guard settings != nil, !scheduled else { return }
++        scheduled = true
++        DispatchQueue.main.async { [weak self] in
++            guard let self else { return }
++            self.scheduled = false
++            self.update()
++        }
++    }
++
++    private func stop() {
++        surface?.removeFromSuperview()
++        surface = nil
++    }
++
++    private func area(_ owner: ViewController, root: TelegramRootController) -> WinterSettings.Area? {
++        if owner === root.accountSettingsController || owner.jerkgramSettingsScope == true { return .settings }
++        if owner is ChatListController { return .lists }
++        if owner is ChatController { return .chats }
++        if let profile = owner as? PeerInfoScreen {
++            let id = profile.peerId
++            if id.toInt64() == own { return .own }
++            return id.namespace == Namespaces.Peer.CloudChannel || id.namespace == Namespaces.Peer.CloudGroup ? .communities : .others
++        }
++        if owner is ContactsController || owner is CallListController || owner is NewsScreen { return .main }
++        return nil
++    }
++
++    private func update() {
++        guard let root, let settings, root.overlayControllers.isEmpty,
++              let top = root.topViewController as? ViewController else { stop(); return }
++        let owner = (top as? TabBarController)?.currentController ?? top
++        guard let area = area(owner, root: root) else { stop(); return }
++        let mode = settings.effect(in: area)
++        let snow = area == .chats ? Float(0) : settings.snowRate(in: area)
++        let planes = mode == .combined ? 2 : (mode == .flight ? 4 : 0)
++        guard snow > 0 || planes > 0 else { stop(); return }
++        let field = surface ?? AmbientSurface(frame: .zero)
++        surface = field
++        field.attach(to: owner.view, snow: snow, planes: planes)
++    }
++}
++
++private final class AmbientSurface: UIView {
++    private var snow: AmbientSnowSurface?
++    private var multiplier: Float = 0
++    private var count = 0
++    private var planes: [CALayer] = []
++    private var flightSize = CGSize.zero
++    private var transferring = false
++    private var paused = false
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        clipsToBounds = true
++        isUserInteractionEnabled = false
++        accessibilityElementsHidden = true
++        translatesAutoresizingMaskIntoConstraints = false
++        for name: Notification.Name in [.NSProcessInfoPowerStateDidChange, UIAccessibility.reduceMotionStatusDidChangeNotification, ProcessInfo.thermalStateDidChangeNotification, UIScene.willDeactivateNotification, UIScene.didActivateNotification] {
++            NotificationCenter.default.addObserver(self, selector: #selector(changed(_:)), name: name, object: nil)
++        }
++    }
++
++    required init?(coder: NSCoder) { fatalError() }
++
++    func attach(to host: UIView, snow: Float, planes: Int) {
++        multiplier = snow
++        count = planes
++        if superview !== host {
++            transferring = true
++            removeFromSuperview()
++            host.addSubview(self)
++            NSLayoutConstraint.activate([
++                leadingAnchor.constraint(equalTo: host.leadingAnchor),
++                trailingAnchor.constraint(equalTo: host.trailingAnchor),
++                topAnchor.constraint(equalTo: host.topAnchor),
++                bottomAnchor.constraint(equalTo: host.keyboardLayoutGuide.topAnchor)
++            ])
++            transferring = false
++            paused = false
++        }
++        update()
++    }
++
++    @objc private func changed(_ note: Notification) {
++        if !Thread.isMainThread {
++            DispatchQueue.main.async { [weak self] in self?.changed(note) }
++            return
++        }
++        if let scene = note.object as? UIWindowScene {
++            guard scene === window?.windowScene else { return }
++            paused = note.name == UIScene.willDeactivateNotification
++        }
++        update()
++    }
++
++    override func didMoveToWindow() {
++        super.didMoveToWindow()
++        if !transferring { update() }
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        update()
++    }
++
++    private func update() {
++        let process = ProcessInfo.processInfo
++        let visible = !paused && window?.windowScene?.activationState == .foregroundActive && !bounds.isEmpty && process.thermalState != .critical
++        if visible && multiplier > 0 {
++            let field = snow ?? AmbientSnowSurface()
++            if snow == nil {
++                snow = field
++                field.view.alpha = 0.56
++                insertSubview(field.view, at: 0)
++            }
++            field.layout(size: bounds.size, multiplier: multiplier)
++        } else {
++            snow?.stop()
++            snow?.view.removeFromSuperview()
++            snow = nil
++        }
++        let saving = process.isLowPowerModeEnabled || process.thermalState == .serious
++        let target = visible && !UIAccessibility.isReduceMotionEnabled ? (saving ? count / 2 : count) : 0
++        guard target != planes.count || flightSize != bounds.size else { return }
++        for plane in planes {
++            plane.removeAllAnimations()
++            plane.removeFromSuperlayer()
++        }
++        planes.removeAll()
++        flightSize = bounds.size
++        guard target > 0, let source = UIImage(bundleImageName: "Jerkgram/Settings/AboutPlane") else { return }
++        // The same vector template used in About. Rasterize once at a bounded scale per field.
++        let format = UIGraphicsImageRendererFormat()
++        format.scale = 2
++        let rect = CGRect(x: 0, y: 0, width: 80, height: 80)
++        let texture = UIGraphicsImageRenderer(size: rect.size, format: format).image { _ in
++            source.withTintColor(.systemBlue, renderingMode: .alwaysOriginal).draw(in: rect)
++        }.cgImage
++        let width = bounds.width, height = bounds.height
++        for i in 0..<target {
++            let plane = CALayer()
++            let depth = CGFloat([0.3, 0.85, 0.55, 1.0][i])
++            let side = 32 + 38 * depth
++            plane.contents = texture
++            plane.bounds = CGRect(x: 0, y: 0, width: side, height: side)
++            plane.opacity = Float(0.13 + 0.16 * depth)
++            let y = height * CGFloat([0.65, 0.93, 0.39, 0.78][i])
++            let path = CGMutablePath()
++            path.move(to: CGPoint(x: -side, y: y))
++            path.addCurve(to: CGPoint(x: width + side, y: y - 0.32 * height),
++                          control1: CGPoint(x: width * 0.28, y: y - height * (0.05 + depth * 0.28)),
++                          control2: CGPoint(x: width * 0.66, y: y - height * 0.08))
++            let route = CAKeyframeAnimation(keyPath: "position")
++            route.path = path
++            route.calculationMode = .paced
++            let bank = CAKeyframeAnimation(keyPath: "transform.rotation.z")
++            bank.values = [-0.12, 0.17, 0.09, -0.15]
++            bank.calculationMode = .cubic
++            let fade = CAKeyframeAnimation(keyPath: "opacity")
++            fade.values = [0, plane.opacity, plane.opacity, 0]
++            fade.keyTimes = [0, 0.14, 0.86, 1]
++            let cycle = CAAnimationGroup()
++            cycle.duration = 24 - Double(depth) * 11
++            for animation in [route, bank, fade] { animation.duration = cycle.duration }
++            cycle.animations = [route, bank, fade]
++            cycle.repeatCount = .infinity
++            cycle.timeOffset = cycle.duration * (Double(i) + 0.4) / Double(target)
++            layer.addSublayer(plane)
++            plane.add(cycle, forKey: "Jerkgram.Flight")
++            planes.append(plane)
++        }
++    }
 +}
 diff --git a/submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift b/submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift
 new file mode 100644
@@ -101758,7 +102251,7 @@ index 0e41f69498474062111f39d02909480e890f2403..e222f1f0b153604ddef082d49df3a0fd
          self.nextBackgroundStoryProcessingTaskId += 1
          self.backgroundStoryProcessingTaskProgressByKey = [:]
 diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
-index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..4e0431c91178514d3c0660bfa36356817bd3f997 100644
+index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..c4c2d0ffed40b4c4e7e6c12c45606d5c0bf3e4ff 100644
 --- a/submodules/TelegramUI/Sources/TelegramRootController.swift
 +++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
 @@ -1,5 +1,6 @@
@@ -101768,7 +102261,15 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..4e0431c91178514d3c0660bfa3635681
  import Display
  import AsyncDisplayKit
  import TelegramCore
-@@ -95,6 +96,13 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+@@ -78,6 +79,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+     private let context: AccountContext
+     
+     public var rootTabController: TabBarController?
++    private var ambient: JerkgramAmbientCoordinator?
+     
+     public var contactsController: ContactsController?
+     private weak var pushedContactsController: ContactsController?
+@@ -95,6 +97,13 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
      private var applicationInFocusDisposable: Disposable?
      private var storyUploadEventsDisposable: Disposable?
      
@@ -101782,7 +102283,15 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..4e0431c91178514d3c0660bfa3635681
      override public var minimizedContainer: MinimizedContainer? {
          didSet {
              self.minimizedContainer?.navigationController = self
-@@ -119,6 +127,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+@@ -110,6 +119,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         
+         super.init(mode: .automaticMasterDetail, theme: NavigationControllerTheme(presentationTheme: self.presentationData.theme))
++        self.ambient = JerkgramAmbientCoordinator(root: self, context: context)
+         
+         self.presentationDataDisposable = (context.sharedContext.presentationData
+         |> deliverOnMainQueue).startStrict(next: { [weak self] presentationData in
+@@ -119,6 +129,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                  let previousTheme = strongSelf.presentationData.theme
                  strongSelf.presentationData = presentationData
                  if previousTheme !== presentationData.theme {
@@ -101790,7 +102299,7 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..4e0431c91178514d3c0660bfa3635681
                      (strongSelf.rootTabController as? TabBarControllerImpl)?.updateTheme(theme: presentationData.theme)
                      strongSelf.rootTabController?.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
                  }
-@@ -141,6 +150,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+@@ -141,6 +152,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
                  moveStorySource(engine: self.context.engine, peerId: self.context.account.peerId, from: Int64(stableId), to: Int64(id))
              })
          }
@@ -101799,7 +102308,7 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..4e0431c91178514d3c0660bfa3635681
      }
      
      required public init(coder aDecoder: NSCoder) {
-@@ -152,6 +163,135 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+@@ -152,6 +165,135 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
          self.presentationDataDisposable?.dispose()
          self.applicationInFocusDisposable?.dispose()
          self.storyUploadEventsDisposable?.dispose()
@@ -101935,7 +102444,7 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..4e0431c91178514d3c0660bfa3635681
      }
      
      public func getContactsController() -> ViewController? {
-@@ -201,6 +341,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+@@ -201,10 +343,13 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
          }
      
          super.containerLayoutUpdated(layout, transition: transition)
@@ -101944,7 +102453,12 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..4e0431c91178514d3c0660bfa3635681
      }
      
      public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
-@@ -232,7 +374,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)
++        tabBarController.currentControllerUpdated = { [weak self] in self?.ambient?.schedule() }
+         tabBarController.navigationPresentation = .master
+         // The server's killswitch for swipes between tabs: any value turns them off, from the next swipe on.
+         tabBarController.swipesBetweenTabsDisabled = { [weak self] in
+@@ -232,7 +377,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
              controllers.append(contactsController)
          }
          
@@ -101953,7 +102467,7 @@ index 66e74ffebe12e295a3f297687ff5eff0853a9bf4..4e0431c91178514d3c0660bfa3635681
              controllers.append(callListController)
          }
          if showNewsTab {
-@@ -289,7 +431,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+@@ -289,7 +434,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
          if !showNewsTab {
              controllers.append(self.contactsController!)
          }
@@ -102822,7 +103336,7 @@ index 604d887457b17be0a88a08e84be48f70647f3765..bf1f63dd090ad1f87b552f8655d3d2e7
  }
 +
 diff --git a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
-index 32043f2287b5159ecaf38bf15b3d715d8a08b423..c6508442db54188ecb1afd2526e16c844d9ed2fb 100644
+index 32043f2287b5159ecaf38bf15b3d715d8a08b423..81302413ca9b2d9154fa0dfa9f4419e2e3437951 100644
 --- a/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
 +++ b/submodules/WallpaperBackgroundNode/Sources/WallpaperBackgroundNode.swift
 @@ -1233,7 +1233,20 @@ public final class WallpaperBackgroundNodeImpl: ASDisplayNode, WallpaperBackgrou
@@ -102866,9 +103380,23 @@ index 32043f2287b5159ecaf38bf15b3d715d8a08b423..c6508442db54188ecb1afd2526e16c84
  }
  
  private extension StarGift {
+@@ -2130,3 +2144,13 @@ private extension StarGift {
+         }
+     }
+ }
++// The navigation surface reuses SGNY without constructing a wallpaper or chat history.
++public final class AmbientSnowSurface {
++    private let node = WallpaperNYNode()
++    public init() { node.isUserInteractionEnabled = false }
++    public var view: UIView { node.view }
++    public func layout(size: CGSize, multiplier: Float) {
++        node.updateLayout(size: size, multiplier: multiplier)
++    }
++    public func stop() { node.stop() }
++}
 diff --git a/submodules/WallpaperBackgroundNode/Sources/WallpaperNYNode.swift b/submodules/WallpaperBackgroundNode/Sources/WallpaperNYNode.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..46726aebe0e23c3df8d0172f4c0d2728daff9313
+index 0000000000000000000000000000000000000000..ec3b11be74af798ae5efa321c225bb12634b1cc2
 --- /dev/null
 +++ b/submodules/WallpaperBackgroundNode/Sources/WallpaperNYNode.swift
 @@ -0,0 +1,195 @@
@@ -102893,9 +103421,9 @@ index 0000000000000000000000000000000000000000..46726aebe0e23c3df8d0172f4c0d2728
 +        events.set(lastChat + recent.joined(separator: "\n"))
 +    }
 +
-+    static func record(_ message: String) {
++    public static func record(_ message: String) {
 +        let line = "\(Int(ProcessInfo.processInfo.systemUptime))s · \(message)"
-+        recent = Array((recent + [line]).suffix(6))
++        recent = Array((recent + [line]).suffix(12))
 +        events.set(lastChat + recent.joined(separator: "\n"))
 +    }
 +}

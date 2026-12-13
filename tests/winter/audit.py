@@ -59,14 +59,24 @@ peer = u / 'Components/PeerInfo'
 for view in ['PeerInfoScreen/Sources/PeerInfoSettingsItems.swift', 'ProfileScreen/Sources/Settings/SettingsRowViews.swift']:
     assert 'jerkgramSettingsRootEntries(' in (peer / view).read_text()
 page = (s / 'Sources/Jerkgram/WinterSettingsController.swift').read_text()
-assert not re.search(r'flight', page, re.I)
+assert 'Flight' in page and 'Combined' in page and 'WinterSettings.Area.allCases' in page
+ambient = (u / 'Sources/JerkgramAmbientCoordinator.swift').read_text()
+plane = (u / 'Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Plane.svg').read_bytes()
+assert plane == Path('Telegram/Telegram-iOS/JerkgramGlassSolid.icon/Assets/Plane.svg').read_bytes()
+assert hashlib.sha256(plane).hexdigest() == 'bf53330c359bb661f93b86f292d48206a31027b107e7b92d274c8663d2ceb61a'
+assert 'Jerkgram/Settings/AboutPlane' in ambient and 'keyboardLayoutGuide' in ambient
+assert 'isUserInteractionEnabled = false' in ambient and 'area == .chats ? Float(0)' in ambient
+assert 'settings.snowRate(in: .chats)' in chat
 assert page.count('ItemListSwitchItem(') == 1 and 'WinterSettings.Intensity.allCases' in page
-assert page.count('store.update(') == 3 and 'data.strings.jerkgram' in page
+assert page.count('store.update(') == 7 and 'data.strings.jerkgram' in page
 print('PASS Winter source: exact PNG, Bazel inputs, SGNY emitter, wallpaper ownership, both Settings 2 routes, snow and decorations UI')
 
-assert 'stableId: 20, section: 2, kind: .note' in page
+assert 'stableId: 40, section: 4, kind: .note' in page
 assert 'stableId: 30, section: 3, kind: .decorations' in page
-assert 'stableId: Int32(index), section: 0, kind: .choice' in page
+assert 'stableId: 1 + Int32(index), section: 0, kind: .choice' in page
+assert 'kind: .assignment(account, peer, value' in page
+for source in ['PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift', 'ProfileScreen/Sources/Actions/ProfileMenuPresenter.swift']:
+    assert 'winterDecorationsController(' in (peer/source).read_text()
 refs = Path(__file__).resolve().parents[2] / 'patches/settings2-13.5/trio'
 index = (refs / 'release.json').read_bytes()
 assert hashlib.sha256(index).hexdigest() == 'ad758a7ce270282dc55e3497edf0e45449c4bd6e60307af63b3fed1058f78de6'
