@@ -1,0 +1,53 @@
+name: Jerkgram 2 · Isolated runner and cache readback
+on:
+  push:
+    branches: [infra/jg2-campaign02-apple]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    if: startsWith(github.event.head_commit.message, '[jg2-probe] FR13 ')
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Pin official Bazel and Apple inputs
+        id: preflight
+        run: |
+          set -euo pipefail
+          export CAMPAIGN_SCRATCH="$RUNNER_TEMP/jg2-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          export CAMPAIGN_EVIDENCE="$GITHUB_WORKSPACE/probe-evidence"
+          echo "CAMPAIGN_SCRATCH=$CAMPAIGN_SCRATCH" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_EVIDENCE=$CAMPAIGN_EVIDENCE" >> "$GITHUB_ENV"
+          if ! command -v zstd >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install zstd
+          fi
+          python3 -B campaign02/prepare.py
+      - name: Run standalone hostless XCTest with the pinned runner
+        run: python3 -B integration/smoke.py
+      - name: Verify FR12 cache in private scratch without building
+        if: "!cancelled() && steps.preflight.outcome == 'success'"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JG2_CACHE_RUN: '49123176059'
+        run: |
+          set -euo pipefail
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          export TOOLCHAIN_NAMESPACE=settings2-public-release-v1-$fingerprint
+          test "$TOOLCHAIN_NAMESPACE" = settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
+          df -h "$CAMPAIGN_SCRATCH"
+          python3 -B integration/continuity.py restore
+          cat "$CAMPAIGN_EVIDENCE/restore.json"
+      - name: Save only diagnostic receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: probe-evidence/
+          retention-days: 14

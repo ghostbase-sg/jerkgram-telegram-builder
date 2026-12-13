@@ -126,6 +126,74 @@ PRODUCTION_STEPS = (
 )
 
 
+
+# FR12 completed all requested Swift actions and uploaded the sealed cache
+# before the separate ZIP coverage assertion. This is a cache-only exception.
+SWIFT_RUN = 49123176059
+SWIFT_SHA = '98b3f6557bba62d878cb528713e14125f9f62f70'
+SWIFT_ROUTE = '7a79420a2d2fe08cc964b9c663a73b8bab5e9f090c849510b6d8662157a5f224'
+SWIFT_KEY = '5c0f7badcb1382aa2c81324dd51a42bb0cc0007e965dc06d4bed0e9f99063393'
+SWIFT_PARTS = ((16681464274, 3125112106, '05fe0019d77fd6cf1ecb603f9037a4ffded23ed92b4b76d7003a1f9ca552ed3f'), (16682356080, 3105156840, '0e05c64767974c3723174e7deb3281e01de1c458576f9c3a36b2be5458b5e934'), (16682550404, 3141803076, '7c3f21d3887cbf84e0834dc02cd885e779e437ffeef5ecd86744ec6fb0b893c6'))
+SWIFT_INVENTORY = {'cas': {'files': 70125, 'bytes': 23173888848, 'sha256': 'e1d9bf302b4bf58f54c47a12af46a432355fb73f510cc26a8486bbb200b013be'}, 'ac': {'files': 32939, 'bytes': 36785831, 'sha256': 'cf439ea79d83cc153385d69a7d3692d27b7fd18ba3f428439421e6b4223ab05c'}, 'references': 180777, 'trees': 18}
+SWIFT_STEPS = PRODUCTION_STEPS[:4] + (
+    'Restore pinned production cache after verifying every part',
+    *PRODUCTION_STEPS[5:10],
+    'Verify production module and native ZIP actions',
+)
+
+
+def swift_parts(config, run, job, artifacts, relation):
+    key = hashlib.sha256(json.dumps(dict(config, route=SWIFT_ROUTE), sort_keys=True).encode()).hexdigest()
+    if key != SWIFT_KEY or relation not in ('ahead','identical'):
+        raise ValueError('incompatible compiler, dependencies or ancestry')
+    if not (run['id'] == SWIFT_RUN and run['run_attempt'] == 1 and run['workflow_id'] == 451043135
+            and run['status'] == 'completed' and run['conclusion'] == 'failure' and run['event'] == 'push'
+            and run['repository']['full_name'] == run['head_repository']['full_name'] == REPO
+            and run['head_sha'] == SWIFT_SHA and run['head_branch'] == BRANCH
+            and run['path'] == WORKFLOW and '[jg2-modules]' in run['head_commit']['message']):
+        raise ValueError('wrong Swift invocation')
+    if not (job['id'] == 151108890551 and job['name'] == 'controls' and job['run_id'] == SWIFT_RUN
+            and job['run_attempt'] == 1 and job['head_sha'] == SWIFT_SHA and job['head_branch'] == BRANCH
+            and job['status'] == 'completed' and job['conclusion'] == 'failure'):
+        raise ValueError('wrong Swift producer')
+    steps = job['steps'][:11]
+    if tuple(step['name'] for step in steps) != SWIFT_STEPS:
+        raise ValueError('unexpected producer steps')
+    for number, step in enumerate(steps, 1):
+        if not (step['number'] == number and step['status'] == 'completed'
+                and step['conclusion'] == ('failure' if number == 11 else 'success')
+                and step['started_at'] and step['completed_at'] and step['started_at'] <= step['completed_at']
+                and (number == 1 or step['started_at'] >= steps[number-2]['completed_at'])):
+            raise ValueError('Swift build, seal and three uploads must precede the known audit failure')
+    if len(artifacts) != PARTS:
+        raise ValueError('incomplete Swift generation')
+    parts = sorted(artifacts, key=lambda a: a['name'])
+    for i, (artifact, (ident, size, digest)) in enumerate(zip(parts, SWIFT_PARTS)):
+        source = artifact['workflow_run']
+        if not (artifact['id'] == ident and artifact['size_in_bytes'] == size and artifact['expired'] is False
+                and artifact['digest'] == 'sha256:'+digest
+                and artifact['name'] == f'jg2-dev-v1-{key}-{SWIFT_RUN}-1-{i}'
+                and source['id'] == SWIFT_RUN and source['head_sha'] == SWIFT_SHA
+                and source['repository_id'] == source['head_repository_id'] == 1237883391
+                and source['head_branch'] == BRANCH):
+            raise ValueError('untrusted Swift cache part')
+    return parts
+
+
+def swift_generation(config, sha):
+    api = 'repos/'+REPO+'/'
+    attempt = api+f'actions/runs/{SWIFT_RUN}/attempts/1'
+    run = baseline.gh_json(attempt)
+    jobs = baseline.gh_json(attempt+'/jobs?per_page=100')
+    artifacts = baseline.gh_json(api+f'actions/runs/{SWIFT_RUN}/artifacts?per_page=100')
+    relation = baseline.gh_json(api+'compare/'+SWIFT_SHA+'...'+sha+'?per_page=1')
+    if jobs['total_count'] != 2 or artifacts['total_count'] != len(artifacts['artifacts']):
+        raise ValueError('unexpected producer inventory')
+    job, = [j for j in jobs['jobs'] if j['name'] == 'controls']
+    caches = [a for a in artifacts['artifacts'] if a['name'].startswith('jg2-dev-') or a['name'].startswith('jg2-partial-')]
+    return run, swift_parts(config, run, job, caches, relation['status'])
+
+
 def production_parts(config, run, jobs, artifacts, relation):
     key = hashlib.sha256(json.dumps(dict(config, route=PRODUCTION_ROUTE), sort_keys=True).encode()).hexdigest()
     if key != PRODUCTION_KEY or relation not in ('identical', 'ahead'):
@@ -178,13 +246,14 @@ def production_generation(config, sha):
 
 
 def install_production_part(archive, part, policy, index):
-    ident, size, digest = PRODUCTION_PARTS[index]
+    swift = policy['source_run'] == str(SWIFT_RUN)
+    ident, size, digest = (SWIFT_PARTS if swift else PRODUCTION_PARTS)[index]
     if policy['artifact_id'] != ident or policy['artifact_zip_sha256'] != digest or archive.stat().st_size != size:
         raise ValueError('archive differs from pinned part')
     with tempfile.TemporaryDirectory(dir=part.parent) as temp:
         bundle = Path(temp)
         baseline.unpack_verified(archive, bundle, digest)
-        if baseline.read_json(bundle/'cache.json')['development'] != PRODUCTION_KEY:
+        if baseline.read_json(bundle/'cache.json')['development'] != (SWIFT_KEY if swift else PRODUCTION_KEY):
             raise ValueError('wrong generation in sealed manifest')
         baseline.restore(bundle, part, policy, INSTALLER)
     entries = inventory(part)
@@ -352,6 +421,8 @@ def main(mode):
         selected = env.get('JG2_CACHE_RUN', str(PRODUCTION_RUN))
         if selected == str(PRODUCTION_RUN):
             run, parts = production_generation(config, sha)
+        elif selected == str(SWIFT_RUN):
+            run, parts = swift_generation(config, sha)
         elif selected == '49006615467':
             previous = find_generation('jg2-dev-v1-'+prior_key+'-', sha)
             if not previous or previous[0]['id'] != 49006615467:
@@ -360,7 +431,7 @@ def main(mode):
         else:
             raise ValueError('unapproved cache generation')
         receipt = dict(config=config, fingerprint=fingerprint, source=run['id'], artifacts=[],
-                       production='success', workflow=run['conclusion'], cache='verifying',
+                       production='swift_only_zip_unverified' if run['id'] == SWIFT_RUN else 'success', workflow=run['conclusion'], cache='verifying',
                        simulator='no_confirmed_result' if run['id'] == PRODUCTION_RUN else 'separate')
         if root.exists() or root.is_symlink():
             raise ValueError('expected a fresh seed path')
@@ -374,7 +445,7 @@ def main(mode):
                               source_workflow=WORKFLOW, producer_job='controls', installer_sha256=PIN,
                               artifact_zip_sha256=artifact['digest'][7:], artifact_id=artifact['id'], artifact_name=artifact['name'])
                 part = Path(temporary)/('restore-'+str(i))
-                if run['id'] == PRODUCTION_RUN:
+                if run['id'] in (PRODUCTION_RUN, SWIFT_RUN):
                     fetch_production_part(part, policy, i)
                 else:
                     baseline.restore_github(part, policy, INSTALLER)
@@ -386,6 +457,10 @@ def main(mode):
                 materialize_empty_blob(staged, entries)
                 receipt['materialized_empty_sha256'] = hashlib.sha256(b'').hexdigest()
                 receipt['inventory'] = verify_production_inventory(staged, entries)
+            elif run['id'] == SWIFT_RUN:
+                receipt['inventory'] = production_inventory(staged, entries)
+                if receipt['inventory'] != SWIFT_INVENTORY:
+                    raise ValueError('Swift generation AC/CAS mismatch')
             staged.rename(root)
         receipt['cache'] = 'verified'
         save(work/'initial.json', entries)
