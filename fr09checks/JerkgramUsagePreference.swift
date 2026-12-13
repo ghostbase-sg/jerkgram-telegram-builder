@@ -14,6 +14,13 @@ final class JerkgramUsagePreference {
         self.value = ValuePromise(defaults.object(forKey: Self.key) as? Bool ?? false, ignoreRepeated: true)
     }
 
+    var current: Bool { self.defaults.object(forKey: Self.key) as? Bool ?? false }
+
+    func refresh() {
+        precondition(Thread.isMainThread)
+        self.value.set(self.current)
+    }
+
     var changes: Signal<Bool, NoError> { self.value.get() }
 
     func set(_ enabled: Bool) {
@@ -21,6 +28,6 @@ final class JerkgramUsagePreference {
         if self.defaults.object(forKey: Self.key) as? Bool != enabled {
             self.defaults.set(enabled, forKey: Self.key)
         }
-        self.value.set(self.defaults.object(forKey: Self.key) as? Bool ?? false)
+        self.refresh()
     }
 }

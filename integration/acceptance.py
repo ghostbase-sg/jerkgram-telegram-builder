@@ -6,15 +6,19 @@ sys.path.insert(0,str(here.parent/'campaign02'))
 from prepare import SOURCE, EVIDENCE, SCRATCH, BAZEL, sha, write_json
 
 m=json.loads((here/'source.json').read_text())
-assert m['head']=='b6a028fa28e0ef8343d7053f66e338cfe6e0f4ab'
+assert m['head']=='365d4b74e11e805abe9efb56b160e26f3e6db0c4'
 assert all(sha(SOURCE/p)==h for p,h in m['files'].items())
 if sys.argv[1]=='owners':
     rows=json.loads((EVIDENCE/'actions.json').read_text())
     owners=(here/'owners.txt').read_text().splitlines()
     audit={t:[a for a in rows if a['target'].lstrip('@')==t and a['mnemonic']=='SwiftCompile' and a['digest']] for t in owners}
+    # Compiled as a transitive native dependency of SettingsUI.
+    zip_actions=[a for a in rows if a['target'].lstrip('@')=='//third-party/ZipArchive:ZipArchive' and a['mnemonic'] in ('ObjcCompile','CppCompile') and a['digest']]
+    write_json(EVIDENCE/'zip-actions.json',zip_actions)
+    assert zip_actions, 'no compiled ZipArchive action'
     write_json(EVIDENCE/'owners.json',audit)
     print({t:len(v) for t,v in audit.items()})
-    assert len(owners)==20 and all(audit.values())
+    assert len(owners)==30 and all(audit.values())
     sys.exit()
 
 tests=SOURCE/'AccumulatedTests'
@@ -38,7 +42,7 @@ for name,digest in m['files'].items():
     groups[group].append(base)
     shutil.copyfile(SOURCE/name,tests/base)
     assert sha(tests/base)==digest
-assert len(inputs)==23 and all(groups.values()) and 'JerkgramDiagnosticSessionTests.swift' in inputs
+assert len(inputs)==35 and all(groups.values()) and 'JerkgramDiagnosticSessionTests.swift' in inputs
 write_json(EVIDENCE/'xctest-inputs.json',inputs)
 runtimes=json.loads(subprocess.check_output(['xcrun','simctl','list','runtimes','-j']))['runtimes']
 versions=[r['version'] for r in runtimes if r['isAvailable'] and '.iOS-' in r['identifier']]
@@ -53,7 +57,7 @@ deps={
     'Postbox':['Postbox','SSignalKit/SwiftSignalKit'],
     'TelegramCore':['TelegramCore','Postbox','SSignalKit/SwiftSignalKit'],
     'Display':['Display','AsyncDisplayKit','LegacyMediaPickerUI','TelegramUIPreferences','SSignalKit/SwiftSignalKit','TelegramUI/Components/Chat/ChatInputDictationEngine'],
-    'UI':['SettingsUI','AccountContext','Display','TelegramCore','TelegramUIPreferences','TelegramPresentationData','SSignalKit/SwiftSignalKit','TelegramUI/Components/Chat/ChatMessageDateAndStatusNode','TelegramUI/Components/PeerInfo/PeerInfoCommon','TelegramUI/Components/StorageUsageScreen','TelegramUI/Components/TextProcessingScreen'],
+    'UI':['ItemListUI','Media/ConvertOpusToAAC','TelegramUI/Components/Chat/ChatTextInputPanelNode','TelegramUI/Components/ShareExtensionContext','SettingsUI','AccountContext','Display','TelegramCore','TelegramUIPreferences','TelegramPresentationData','SSignalKit/SwiftSignalKit','TelegramUI/Components/Chat/ChatMessageDateAndStatusNode','TelegramUI/Components/PeerInfo/PeerInfoCommon','TelegramUI/Components/StorageUsageScreen','TelegramUI/Components/TextProcessingScreen'],
 }
 targets=[]
 for group,files in groups.items():
@@ -86,9 +90,19 @@ ios_unit_test(name="WidgetChecks",minimum_os_version=minimum_os_version,runner="
 targets.append('//Telegram:WidgetChecks')
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--remote_cache=','--remote_executor=','--jobs=6','--@build_bazel_rules_swift//swift:copt=-DJERKGRAM_PERF_AUDIT','--@build_bazel_rules_swift//swift:copt=-enable-testing','--test_output=errors','--test_timeout=600','--keep_going']
+# Do not share production output bases, disk-cache bytes or uploaded bundles.
+# Record available space on the actual volume used by Bazel before checkout tests.
+space={'before_graph':shutil.disk_usage(SCRATCH).free}
+write_json(EVIDENCE/'simulator-space.json',space)
 # Reject invalid graph/visibility before any simulator compilation.
 subprocess.run(start+['cquery',*flags[:flags.index('--test_output=errors')],'--output=label','set('+' '.join(targets)+')'],cwd=SOURCE,check=True)
+space['before_tests']=shutil.disk_usage(SCRATCH).free
+write_json(EVIDENCE/'simulator-space.json',space)
+if space['before_tests'] < 32 * 1024**3:
+    raise RuntimeError('Simulator requires a fresh runner with at least 32 GiB available after configuration')
 r=subprocess.run(start+['test',*flags,'--local_test_jobs=1',*targets],cwd=SOURCE)
+space['after_tests']=shutil.disk_usage(SCRATCH).free
+write_json(EVIDENCE/'simulator-space.json',space)
 for target in targets:
     folder=SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
     for f in folder.glob('test.*'):

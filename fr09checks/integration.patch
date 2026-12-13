@@ -250,7 +250,7 @@ index 2879e01f..aa8e5725 100644
      pushControllerImpl = { [weak controller] c in
          (controller?.navigationController as? NavigationController)?.pushViewController(c)
 diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
-index 22e73b77..5fe37bb2 100644
+index 22e73b77..ecdd5fbb 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
 @@ -585,6 +585,21 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
@@ -394,7 +394,65 @@ index 22e73b77..5fe37bb2 100644
                          if strongSelf.richTextInputNode?.isInputFirstResponder != true {
                              strongSelf.ensureFocusedOnTap()
                          }
-@@ -7210,6 +7168,16 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+@@ -6108,30 +6066,39 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+     }
+     
++    private var translationRequest: UInt64 = 0
++
+     @objc public func _translate(_ sender: Any) {
+-        var text = NSAttributedString()
+-        self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
+-            text = current.inputText.attributedSubstring(from: NSMakeRange(current.selectionRange.lowerBound, current.selectionRange.count))
++        guard let interaction = self.interfaceInteraction, let state = self.presentationInterfaceState,
++              let editor = self.richTextInputNode,
++              (getFirstResponderAndAccessoryHeight(editor.inputView).0 as? UITextInput)?.markedTextRange == nil else { return }
++        var selection: ComposerTranslationSelection?
++        interaction.updateTextInputStateAndMode { current, inputMode in
++            selection = ComposerTranslationSelection(current)
+             return (current, inputMode)
+         }
+-        self.interfaceInteraction?.presentInputTextTranslation(text, { [weak self] attributedString in
+-            guard let self else {
+-                return
+-            }
+-            self.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
+-                if !current.selectionRange.isEmpty {
+-                    let range = NSRange(location: current.selectionRange.lowerBound, length: current.selectionRange.count)
+-                    return (current.replacingFlatRange(range, with: attributedString), .text)
+-                } else {
+-                    // No selection: the whole composer is replaced by newly translated text. Building a
+-                    // fresh state is correct here — there is no existing structure to preserve, and
+-                    // mapping one blob of translation back onto blocks is not well defined.
+-                    return (ChatTextInputState(inputText: attributedString), inputMode)
+-                }
++        guard let selection else { return }
++        let location = state.chatLocation
++        let edit = state.interfaceState.editMessage?.messageId
++        self.translationRequest &+= 1
++        let request = self.translationRequest
++        interaction.presentInputTextTranslation(selection.text, { [weak self, weak interaction, weak editor] replacement in
++            guard let self, self.translationRequest == request else { return }
++            self.translationRequest &+= 1
++            guard let interaction, self.interfaceInteraction === interaction,
++                  let editor, self.richTextInputNode === editor,
++                  (getFirstResponderAndAccessoryHeight(editor.inputView).0 as? UITextInput)?.markedTextRange == nil,
++                  let state = self.presentationInterfaceState, state.chatLocation == location,
++                  state.interfaceState.editMessage?.messageId == edit else { return }
++            interaction.updateTextInputStateAndMode { current, inputMode in
++                guard let updated = selection.applying(replacement, to: current) else {
++                    return (current, inputMode)
++                }
++                return (updated, .text)
+             }
+         })
+     }
+-    
++
+     @objc public func _showTextStyleOptions(_ sender: Any) {
+         if let richTextInputNode = self.richTextInputNode {
+             self.inputMenu.format(view: richTextInputNode.inputView, rect: richTextInputNode.selectionRect.offsetBy(dx: 0.0, dy: -richTextInputNode.inputContentOffset.y).insetBy(dx: 0.0, dy: -1.0))
+@@ -7210,6 +7177,16 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
          }
      }
      
@@ -411,7 +469,7 @@ index 22e73b77..5fe37bb2 100644
      public var isFocused: Bool {
          return self.richTextInputNode?.isInputFirstResponder ?? false
      }
-@@ -7228,7 +7196,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+@@ -7228,7 +7205,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
      }
      
      public func ensureFocused() {
@@ -420,7 +478,7 @@ index 22e73b77..5fe37bb2 100644
              return
          }
          
-@@ -7243,6 +7211,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+@@ -7243,6 +7220,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
      
      private var switching = false
      public func ensureFocusedOnTap() {

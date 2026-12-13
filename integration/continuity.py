@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import tempfile
 from urllib.parse import urlencode
 
 HERE = Path(__file__).resolve().parent
@@ -84,9 +85,233 @@ def find_generation(prefix, sha):
             return None
         page += 1
 
+# Production and its three uploads completed before the simulator ran out
+# of space. This exception is pinned to one producer, attempt and exact bytes.
+# The shared release installer and general success-only selector are unchanged.
+PRODUCTION_RUN = 49036487325
+PRODUCTION_INVENTORY = {
+    "cas": {
+        "files": 69284,
+        "bytes": 22879425007,
+        "sha256": "ef59e5ce05d05636c3b784c3cf395023fdaff8e95a16c50bdee48f66462b3006"
+    },
+    "ac": {
+        "files": 32314,
+        "bytes": 35525174,
+        "sha256": "5cefb4390dcfd0128d78ea7db03badeac3372d7610ce8311de20431cacd06ee7"
+    },
+    "references": 174697,
+    "trees": 18
+}
+PRODUCTION_JOB = 150832462594
+PRODUCTION_SHA = 'b93e3a94f98bff3ad95e1c65f487d3540c399c71'
+PRODUCTION_ROUTE = 'e8d74f76e2f36660cf5f333e9755bb6c50300729ec42ba9533beb1c68b7c882c'
+PRODUCTION_KEY = '70601f263f5c1c0a774619a420b6dafc594d2a271f78e3295151c66dae3f3ddf'
+PRODUCTION_PARTS = (
+    (16645548574, 3071757243, "f0020af432d8e021d41c8c8617a7b351d9315c9c7a016619315581b62a148259"),
+    (16646326143, 3010575315, "1cdcf82a1310e957c02589bed9c6ec6a235d368a7b20b2aeff536e64c4b73845"),
+    (16646326235, 3211344514, "72ded35f0487c1a7e876e9c0290c11a71f685facbb7699a17a0a2c408810faf5"),
+)
+PRODUCTION_STEPS = (
+    "Set up job",
+    "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+    "Set runner-local paths and check the log decoder",
+    "B0 — public Official pin, toolchain and dependencies",
+    "Restore verified development generation or bootstrap once",
+    "Verify development sources and compile selected libraries",
+    "Seal cumulative development AC and CAS",
+    "Save development part 0", "Save development part 1", "Save development part 2",
+    "Verify the twenty production module actions",
+    "Run accumulated functional controls",
+)
+
+
+def production_parts(config, run, jobs, artifacts, relation):
+    key = hashlib.sha256(json.dumps(dict(config, route=PRODUCTION_ROUTE), sort_keys=True).encode()).hexdigest()
+    if key != PRODUCTION_KEY or relation not in ('identical', 'ahead'):
+        raise ValueError('incompatible Apple configuration or producer ancestry')
+    if not (run['id'] == PRODUCTION_RUN and run['run_attempt'] == 1 and run['workflow_id'] == 451043135
+            and run['status'] == 'completed' and run['conclusion'] == 'failure' and run['event'] == 'push'
+            and run['repository']['full_name'] == run['head_repository']['full_name'] == REPO
+            and run['head_sha'] == PRODUCTION_SHA and run['head_branch'] == BRANCH
+            and run['path'] == WORKFLOW and '[jg2-modules]' in run['head_commit']['message']):
+        raise ValueError('wrong production invocation')
+    if len(jobs) != 1:
+        raise ValueError('unexpected job set')
+    job = jobs[0]
+    if not (job['id'] == PRODUCTION_JOB and job['name'] == 'controls' and job['run_id'] == PRODUCTION_RUN
+            and job['run_attempt'] == 1 and job['head_sha'] == PRODUCTION_SHA and job['head_branch'] == BRANCH
+            and job['status'] == 'completed' and job['conclusion'] == 'failure'):
+        raise ValueError('wrong producer job')
+    steps = job['steps']
+    if (len(steps) < 13 or tuple(step['name'] for step in steps[:12]) != PRODUCTION_STEPS
+            or any(step['number'] != n or step['status'] != 'completed' or step['conclusion'] != 'success'
+                   or not step['completed_at'] for n, step in enumerate(steps[:12], 1))
+            or steps[12]['number'] != 13 or steps[12]['name'] != 'Run accumulated simulator XCTest including diagnostics'
+            or not steps[12]['started_at'] or steps[12]['started_at'] < steps[11]['completed_at']):
+        raise ValueError('production, cache upload or owner audit not proven')
+    if len(artifacts) != PARTS:
+        raise ValueError('incomplete production cache')
+    parts = sorted(artifacts, key=lambda a: a['name'])
+    for i, (artifact, (ident, size, digest)) in enumerate(zip(parts, PRODUCTION_PARTS)):
+        source = artifact['workflow_run']
+        if not (artifact['id'] == ident and artifact['size_in_bytes'] == size and artifact['expired'] is False
+                and artifact['digest'] == 'sha256:'+digest
+                and artifact['name'] == f'jg2-dev-v1-{key}-{PRODUCTION_RUN}-1-{i}'
+                and source['id'] == PRODUCTION_RUN and source['head_sha'] == PRODUCTION_SHA
+                and source['repository_id'] == source['head_repository_id'] == 1237883391
+                and source['head_branch'] == BRANCH):
+            raise ValueError('untrusted production cache part')
+    return parts
+
+
+def production_generation(config, sha):
+    api = 'repos/'+REPO+'/'
+    attempt = api+f'actions/runs/{PRODUCTION_RUN}/attempts/1'
+    run = baseline.gh_json(attempt)
+    jobs = baseline.gh_json(attempt+'/jobs?per_page=100')
+    artifacts = baseline.gh_json(api+f'actions/runs/{PRODUCTION_RUN}/artifacts?per_page=100')
+    if jobs['total_count'] != 1 or artifacts['total_count'] != PARTS:
+        raise ValueError('unexpected producer inventory')
+    relation = baseline.gh_json(api+'compare/'+PRODUCTION_SHA+'...'+sha+'?per_page=1')
+    return run, production_parts(config, run, jobs['jobs'], artifacts['artifacts'], relation['status'])
+
+
+def install_production_part(archive, part, policy, index):
+    ident, size, digest = PRODUCTION_PARTS[index]
+    if policy['artifact_id'] != ident or policy['artifact_zip_sha256'] != digest or archive.stat().st_size != size:
+        raise ValueError('archive differs from pinned part')
+    with tempfile.TemporaryDirectory(dir=part.parent) as temp:
+        bundle = Path(temp)
+        baseline.unpack_verified(archive, bundle, digest)
+        if baseline.read_json(bundle/'cache.json')['development'] != PRODUCTION_KEY:
+            raise ValueError('wrong generation in sealed manifest')
+        baseline.restore(bundle, part, policy, INSTALLER)
+    entries = inventory(part)
+    if not all(any(name.startswith(kind+'/') for name in entries) for kind in ('ac', 'cas')):
+        raise ValueError('empty AC or CAS segment')
+    return entries
+
+
+def fetch_production_part(part, policy, index):
+    with tempfile.TemporaryDirectory(dir=part.parent) as temp:
+        archive = Path(temp)/'artifact.zip'
+        with archive.open('xb') as stream:
+            subprocess.run(['gh','api',f"repos/{REPO}/actions/artifacts/{policy['artifact_id']}/zip"],
+                           stdout=stream, check=True)
+        return install_production_part(archive, part, policy, index)
+
+
+# The original producer pinned the exact archive contents. Additionally audit
+# Bazel's REv2 output references, including files nested inside Tree blobs.
+def fields(blob):
+    offset = 0
+
+    def varint():
+        nonlocal offset
+        value = 0
+        for shift in range(0, 70, 7):
+            if offset >= len(blob):
+                break
+            byte = blob[offset]
+            offset += 1
+            value |= (byte & 127) << shift
+            if byte < 128:
+                return value
+        raise ValueError('invalid protobuf integer')
+
+    while offset < len(blob):
+        tag = varint()
+        kind = tag & 7
+        if tag < 8 or kind not in (0, 1, 2, 5):
+            raise ValueError('invalid protobuf field')
+        if kind == 0:
+            yield tag >> 3, varint()
+        else:
+            size = varint() if kind == 2 else (8 if kind == 1 else 4)
+            end = offset + size
+            if end > len(blob):
+                raise ValueError('truncated protobuf')
+            yield tag >> 3, blob[offset:end]
+            offset = end
+
+
+def materialize_empty_blob(root, entries):
+    # The pinned producer omitted only SHA256(b'') (size 0). Never accept a
+    # missing nonempty blob or replace an existing object. Normalize in the
+    # isolated staging directory, then verify every byte and AC reference.
+    if len(entries) != 101597 or sum(entries.values()) != 22914950181:
+        raise ValueError('incomplete pinned archive set')
+    empty = hashlib.sha256(b'').hexdigest()
+    name = f'cas/{empty[:2]}/{empty}'
+    path = root/name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('xb'):
+        pass
+    entries[name] = 0
+
+
+def production_inventory(root, entries):
+    result = {}
+    refs = 0
+    trees = set()
+
+    def require(digest):
+        nonlocal refs
+        info = dict(fields(digest))
+        name = info[1].decode('ascii')
+        path = f'cas/{name[:2]}/{name}'
+        if entries.get(path) != info.get(2, 0):
+            raise ValueError('missing CAS object or wrong size: '+name)
+        refs += 1
+        return path
+
+    for kind in ('cas', 'ac'):
+        checksum = hashlib.sha256()
+        count = size = 0
+        for path in sorted(p for p in entries if p.startswith(kind+'/')):
+            key = path.split('/')[-1]
+            if len(key) != 64 or not set(key) <= set('0123456789abcdef') or path != f'{kind}/{key[:2]}/{key}':
+                raise ValueError('unexpected cache path')
+            file = root/path
+            digest = baseline.sha256(file)
+            if kind == 'cas':
+                if key != digest:
+                    raise ValueError('corrupt CAS object')
+            else:
+                for field, value in fields(file.read_bytes()):
+                    if field in (6, 8):  # stdout / stderr digest
+                        require(value)
+                    elif field == 2:  # OutputFile
+                        require(dict(fields(value))[2])
+                    elif field == 3:  # OutputDirectory
+                        tree = require(dict(fields(value))[3])
+                        if tree not in trees:
+                            trees.add(tree)
+                            for number, directory in fields((root/tree).read_bytes()):
+                                if number in (1, 2):  # root / embedded children
+                                    for part, node in fields(directory):
+                                        if part == 1:  # FileNode
+                                            require(dict(fields(node))[2])
+            checksum.update(f'{path} {entries[path]} {digest}\n'.encode('ascii'))
+            count += 1
+            size += entries[path]
+        result[kind] = dict(files=count, bytes=size, sha256=checksum.hexdigest())
+    result.update(references=refs, trees=len(trees))
+    return result
+
+
+def verify_production_inventory(root, entries):
+    result = production_inventory(root, entries)
+    if result != PRODUCTION_INVENTORY:
+        raise ValueError('unexpected production inventory')
+    return result
+
+
 def main(mode):
     env = os.environ
-    assert env['GITHUB_REPOSITORY'] == REPO and env['GITHUB_REF'] == 'refs/heads/'+BRANCH
+    if not __debug__ or env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/'+BRANCH:
+        raise ValueError('unexpected runtime or builder')
     assert baseline.sha256(INSTALLER) == PIN
     assert baseline.sha256(TOOLS/'baseline.py') == '5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637'
     work = Path(env['CAMPAIGN_SCRATCH'])
@@ -105,17 +330,29 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "2845ac2f9573f5502102917a64eb82452f612ba1373a9df395cdad7133b81937"
+        assert config['route'] == "7a79420a2d2fe08cc964b9c663a73b8bab5e9f090c849510b6d8662157a5f224"
         prior = dict(config, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
-        previous = find_generation('jg2-dev-v1-'+prior_key+'-', sha)
-        if not previous or previous[0]["id"] != 49006615467:
-            raise ValueError("This snapshot requires development generation 49006615467")
-        receipt = dict(config=config, fingerprint=fingerprint, source='Build202', artifacts=[])
-        if previous:
+        # Only an explicit selection uses the older, fully green reserve.
+        # Corruption, missing parts or failed checks never trigger silent fallback.
+        selected = env.get('JG2_CACHE_RUN', str(PRODUCTION_RUN))
+        if selected == str(PRODUCTION_RUN):
+            run, parts = production_generation(config, sha)
+        elif selected == '49006615467':
+            previous = find_generation('jg2-dev-v1-'+prior_key+'-', sha)
+            if not previous or previous[0]['id'] != 49006615467:
+                raise ValueError('pinned reserve unavailable')
             run, parts = previous
-            receipt['source'] = run['id']
+        else:
+            raise ValueError('unapproved cache generation')
+        receipt = dict(config=config, fingerprint=fingerprint, source=run['id'], artifacts=[],
+                       production='success', workflow=run['conclusion'], cache='verifying',
+                       simulator='no_confirmed_result' if run['id'] == PRODUCTION_RUN else 'separate')
+        if root.exists() or root.is_symlink():
+            raise ValueError('expected a fresh seed path')
+        with tempfile.TemporaryDirectory(dir=work) as temporary:
+            staged = Path(temporary)/'cache'
             for i, artifact in enumerate(parts):
                 assert artifact['digest'].startswith('sha256:') and artifact['workflow_run']['head_sha'] == run['head_sha']
                 policy = dict(repository=REPO, source_sha=run['head_sha'], checkout_sha=run['head_sha'],
@@ -123,13 +360,21 @@ def main(mode):
                               toolchain_namespace=env['TOOLCHAIN_NAMESPACE'], source_branch=BRANCH,
                               source_workflow=WORKFLOW, producer_job='controls', installer_sha256=PIN,
                               artifact_zip_sha256=artifact['digest'][7:], artifact_id=artifact['id'], artifact_name=artifact['name'])
-                part = work/('restore-'+str(i))
-                baseline.restore_github(part, policy, INSTALLER)
-                merge(part, root)
+                part = Path(temporary)/('restore-'+str(i))
+                if run['id'] == PRODUCTION_RUN:
+                    fetch_production_part(part, policy, i)
+                else:
+                    baseline.restore_github(part, policy, INSTALLER)
+                merge(part, staged)
                 receipt['artifacts'].append(policy)
-        else:
-            subprocess.run(['bash', str(HERE/'seed.sh')],check=True)
-        entries = inventory(root)
+            entries = inventory(staged)
+            if run['id'] == PRODUCTION_RUN:
+                receipt['archive_files'] = len(entries)
+                materialize_empty_blob(staged, entries)
+                receipt['materialized_empty_sha256'] = hashlib.sha256(b'').hexdigest()
+                receipt['inventory'] = verify_production_inventory(staged, entries)
+            staged.rename(root)
+        receipt['cache'] = 'verified'
         save(work/'initial.json', entries)
         receipt.update(files=len(entries), bytes=sum(entries.values()), seconds=time.monotonic()-start)
         save(evidence/'restore.json', receipt)

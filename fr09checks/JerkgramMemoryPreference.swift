@@ -29,6 +29,8 @@ public final class JerkgramMemoryPreference {
         self.enabled = ValuePromise(defaults.object(forKey: key) as? Bool ?? false, ignoreRepeated: true)
     }
 
+    var current: Bool { self.defaults?.object(forKey: self.key) as? Bool ?? false }
+
     public var changes: Signal<Bool, NoError> {
         return self.enabled.get()
     }
@@ -44,7 +46,7 @@ public final class JerkgramMemoryPreference {
 
     public func refresh() {
         precondition(Thread.isMainThread)
-        guard let defaults = self.defaults else { return }
-        self.enabled.set(defaults.object(forKey: self.key) as? Bool ?? false)
+        guard self.defaults != nil else { return }
+        self.enabled.set(self.current)
     }
 }

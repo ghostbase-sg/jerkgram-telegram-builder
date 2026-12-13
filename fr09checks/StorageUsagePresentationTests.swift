@@ -2,6 +2,34 @@ import XCTest
 @testable import StorageUsageScreen
 
 final class StorageUsagePresentationTests: XCTestCase {
+    func testPeerSelectionMirrorsIndividualExceptionsInsideOther() {
+        var selection = StorageSelectionBytes<String>()
+        selection.include("photos", bytes: 100)
+        selection.exclude("photos", bytes: 70)
+        selection.include("files", bytes: 10)
+        XCTAssertEqual(selection.total, 40)
+        var group = StorageCategoryGroup()
+        group.add(bytes: 80, selectedBytes: selection["files"])
+        group.add(bytes: 20, selectedBytes: selection["music"])
+        let display = group.display(overview: false, chartBytes: selection.total)
+        XCTAssertEqual(display.bytes, 10)
+        XCTAssertEqual(display.fraction, 0.25)
+        selection.exclude("photos", bytes: 80)
+        XCTAssertEqual(selection.total, 10)
+        XCTAssertEqual(selection["photos"], 0)
+    }
+
+    func testOnlyEngineCompletionCanReachOneHundred() {
+        let operation = StorageClearProgress()
+        XCTAssertTrue(operation.advance(to: StorageClearProgress.visiblePercent(0.55)))
+        XCTAssertFalse(operation.advance(to: StorageClearProgress.visiblePercent(0.551)))
+        XCTAssertFalse(operation.advance(to: 100))
+        XCTAssertTrue(operation.advance(to: StorageClearProgress.visiblePercent(1)))
+        XCTAssertEqual(operation.percent, 99)
+        XCTAssertTrue(operation.finishEngineWork())
+        XCTAssertFalse(operation.advance(to: 50))
+    }
+
     func testOtherUsesVisibleBytesInsteadOfSummingFractions() {
         var group = StorageCategoryGroup()
         group.add(bytes: 1, selected: true)
@@ -35,6 +63,7 @@ final class StorageUsagePresentationTests: XCTestCase {
 
     func testFractionBoundariesAndSeparators() {
         for separator in [".", ",", "٫"] {
+            XCTAssertEqual(StorageUsagePresentation.percentageNumber(0.125, decimalSeparator: separator), "12\(separator)5")
             XCTAssertEqual(StorageUsagePresentation.percentage(0, decimalSeparator: separator), "")
             XCTAssertEqual(StorageUsagePresentation.percentage(0.0009, decimalSeparator: separator), "<0\(separator)1%")
             XCTAssertEqual(StorageUsagePresentation.percentage(0.001, decimalSeparator: separator), "0\(separator)1%")
