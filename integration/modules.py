@@ -37,13 +37,13 @@ for name, digest in {
     'proof.py': '2252349729da9ba6ee9aa5c9ddab103ae8e6d37a83a999c75d4afb0363370e81',
     'driver.py': '70ab2961dd402959a97a9e371bfdf12eb6864606781472e8168799f060ea9fc4',
     'artifacts.py': 'b256405b0f2acc23a6114ed2bd54f9416be1433520713369398bffe25ee30bdf',
-    'bazel.py': '4feff565c246ba8d0e6b376574a2a86d7da71be3121e9a67f32cb1b023cd23cb',
+    'bazel.py': 'b236a595fb16fe6a3a3bfc3cc51de24f5ee15ead0bf23d7ac1d1ae6af7c84d8c',
     'receipts.py': 'd7c2edaa2c8a80ed80b1a14727d4e8a009db8e1e8958ca5ecc31efb76058e64a',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '53127c0efd541853c0d33ad71702d24f66aae209e255eeefd02939afba1e11fa',
+    'model-resources.json': '4ace627f2a01c3e1521cf2fdc65735182c9694002ffb39c7b176565d56cb6fa4',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
-    'acceptance.py': 'ce62e64a13ef50eddd73b56279b0bfb6a35abdb59783e05f0756aa43682fa904',
+    'acceptance.py': '65d5e82678bd308397346f36cb0498f8ca138f294166e0eacab6ff4181fa5d90',
 }.items():
     if sha(here/name) != digest:
         raise ValueError('unreviewed evidence validator ' + name)
@@ -60,6 +60,7 @@ if sys.argv[1:] == ['prepare-simulator']:
 assert len(sys.argv) == 1
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 flags=['-c','opt','--ios_minimum_os=15.0','--xcode_version=27.1','--cpu=ios_arm64','--ios_multi_cpus=arm64','--platforms=@build_bazel_apple_support//platforms:ios_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--disk_cache='+os.environ['SETTINGS2_RELEASE_CACHE'],'--remote_cache=','--remote_executor=','--jobs=6','--materialize_param_files','--keep_going']
+flags.append(proof.bazel.compiler_outputs(required))
 log=SCRATCH/'execution.zst'
 run=proof.bazel.invocation()
 try:

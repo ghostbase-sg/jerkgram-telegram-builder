@@ -1,7 +1,7 @@
 {
   "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
-  "head": "7608d1ab5e03f373eab08047dc3365b83f2b6062",
-  "patch": "b1995a47a9190a92b14d84b681be8984fa810948f9241812b6138aea6f01b34c",
+  "head": "93c2da540482b9ed9d5b22764dcca754ea231ff9",
+  "patch": "2da8df6196e3bcc784931260e3a546e7fe718cb8b5a7b210380062037c2ec26f",
   "files": {
     "Telegram/BUILD": "3fb8cd76247e41f39b1e0a9eff2c80af45a29fc7220e20e4a0de667d3ec214b9",
     "Telegram/BroadcastUpload/BroadcastUploadExtension.swift": "3e1b71bd1b35312608ec51897a266f5fb52513e777527e73f1c95a8fad568f84",
@@ -195,7 +195,7 @@
     "submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift": "b2fac71eb957c7f419b586db74e0f3e30e65c60674758dab68506b1f64e78182",
     "submodules/TelegramCore/Sources/SyncCore/SyncCore_AudioTranscriptionMessageAttribute.swift": "f1288841b30d8fc1c05c60a3f27c51a31698c8a515dcf8a682fab25a3db459de",
     "submodules/TelegramCore/Sources/SyncCore/SyncCore_StandaloneAccountTransaction.swift": "316da5cb00ebffc22cfb40ff6909f4eafc178419b560933d6a7594dd724e6a43",
-    "submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift": "f6d065457ffbec4685df0776468128f6d0c3dd80b7c43d8a0d2eb4f454d1578c",
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift": "6e0b498eff408cc1d7f444482cae25bfa36162ff4260e2265328f1f040ef156d",
     "submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessages.swift": "18ac5e336729bbd5c4cec67ba92fcec530527b0ded76e5bb47fb8c628ba3a38d",
     "submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift": "b9b1bf3039a9b22a820cee887cb972619ec9533364f7145d4e10c0b7aa9dd4e4",
     "submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift": "299d3617db3e08c349fa286323032684f8952fff62fc106fc565097c111fa2be",

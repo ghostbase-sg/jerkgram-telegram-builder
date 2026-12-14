@@ -39397,7 +39397,7 @@ index 9fc2a6caa45e564b2fb767e69d04726c00f6be96..04841b0868a8138ef903669a4d98954f
              }
              if let previousRichText, previousRichText.fullInstantPage != nil {
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
-index 3fc65904500582e2ff8d0ccd7e535aef3a4e9dbf..9415530f06bed120f53cbbbd9bb222a7864a69b7 100644
+index 3fc65904500582e2ff8d0ccd7e535aef3a4e9dbf..04fa2798b429153d8b5d38a8a8cd9af6a66ae6eb 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ChatList.swift
 @@ -145,6 +145,13 @@ public final class EngineChatList: Equatable {
@@ -39444,7 +39444,7 @@ index 3fc65904500582e2ff8d0ccd7e535aef3a4e9dbf..9415530f06bed120f53cbbbd9bb222a7
          }
  
 -        return EngineChatList.Item(
-+        var result = EngineChatList.Item(
++        let result = EngineChatList.Item(
              id: self.id,
              index: self.index,
              messages: messages,

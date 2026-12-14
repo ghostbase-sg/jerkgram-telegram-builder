@@ -115,6 +115,7 @@ flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cp
        '--define=apple.experimental.tree_artifact_outputs=1','--copt=-gline-tables-only',
        '--@build_bazel_rules_swift//swift:copt=-gline-tables-only',
        '--@build_bazel_rules_swift//swift:copt=-j2','--@build_bazel_rules_swift//swift:copt=-DJERKGRAM_PERF_AUDIT','--@build_bazel_rules_swift//swift:copt=-enable-testing','--test_output=all','--test_timeout=600','--materialize_param_files','--keep_going']
+flags.append(proof.bazel.compiler_outputs(required))
 # Do not share production output bases, disk-cache bytes or uploaded bundles.
 # Record available space on the actual volume used by Bazel before checkout tests.
 space={'before_graph':shutil.disk_usage(SCRATCH).free}
