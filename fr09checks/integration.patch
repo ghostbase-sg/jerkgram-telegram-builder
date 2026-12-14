@@ -1,5 +1,47 @@
+diff --git a/submodules/SSignalKit/SwiftSignalKit/Source/Disposable.swift b/submodules/SSignalKit/SwiftSignalKit/Source/Disposable.swift
+index d2d901bb..164ab1b8 100644
+--- a/submodules/SSignalKit/SwiftSignalKit/Source/Disposable.swift
++++ b/submodules/SSignalKit/SwiftSignalKit/Source/Disposable.swift
+@@ -88,6 +88,15 @@ public final class MetaDisposable : Disposable {
+     public init() {
+         pthread_mutex_init(&self.lock, nil)
+     }
++
++    // A snapshot for queued work. Disposal can still race with starting the
++    // work, so its return value must always go through set(_:).
++    var isDisposed: Bool {
++        pthread_mutex_lock(&self.lock)
++        let result = self.disposed
++        pthread_mutex_unlock(&self.lock)
++        return result
++    }
+     
+     deinit {
+         var freeDisposable: Disposable?
+diff --git a/submodules/SSignalKit/SwiftSignalKit/Source/Signal_Dispatch.swift b/submodules/SSignalKit/SwiftSignalKit/Source/Signal_Dispatch.swift
+index f4392f46..6ee32d72 100644
+--- a/submodules/SSignalKit/SwiftSignalKit/Source/Signal_Dispatch.swift
++++ b/submodules/SSignalKit/SwiftSignalKit/Source/Signal_Dispatch.swift
+@@ -63,15 +63,10 @@ public func runOn<T, E>(_ queue: Queue) -> (Signal<T, E>) -> Signal<T, E> {
+                     subscriber.putCompletion()
+                 })
+             } else {
+-                var cancelled = false
+                 let disposable = MetaDisposable()
+-                
+-                disposable.set(ActionDisposable {
+-                    cancelled = true
+-                })
+-                
++
+                 queue.async {
+-                    if cancelled {
++                    if disposable.isDisposed {
+                         return
+                     }
+                     
 diff --git a/submodules/SettingsUI/Sources/Themes/EditThemeController.swift b/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
-index 7528a6a0..0254593c 100644
+index 7528a6a0..df91e482 100644
 --- a/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
 +++ b/submodules/SettingsUI/Sources/Themes/EditThemeController.swift
 @@ -230,6 +230,7 @@ private struct EditThemeControllerState: Equatable {
@@ -56,15 +98,15 @@ index 7528a6a0..0254593c 100644
 +            let importedTheme = readImportedThemeFile(url, decode: { data in
 +                return makePresentationTheme(data: data)
 +            })
-+            |> mapToSignal { theme -> Signal<PresentationTheme?, NoError> in
-+                if let theme {
++            |> mapToSignal { result -> Signal<Result<PresentationTheme, ThemeImportError>, NoError> in
++                if case let .success(theme) = result {
                      if case let .file(file) = theme.chat.defaultWallpaper, file.id == 0 {
 -                        let _ = (cachedWallpaper(engine: context.engine, network: context.account.network, slug: file.slug, settings: file.settings)
 +                        return cachedWallpaper(engine: context.engine, network: context.account.network, slug: file.slug, settings: file.settings)
                          |> mapToSignal { wallpaper -> Signal<TelegramWallpaper?, NoError> in
                              if let wallpaper = wallpaper, case let .file(file) = wallpaper.wallpaper {
                                  var convertedRepresentations: [ImageRepresentationWithReference] = []
-@@ -421,32 +452,43 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+@@ -421,32 +452,49 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
                                  return .single(nil)
                              }
                          }
@@ -84,18 +126,18 @@ index 7528a6a0..0254593c 100644
 -                            state.updatedTheme = theme
 -                            return state
 +                        |> deliverOnMainQueue
-+                        |> map { wallpaper -> PresentationTheme? in
-+                            theme.withUpdated(name: nil, defaultWallpaper: wallpaper)
++                        |> map { wallpaper -> Result<PresentationTheme, ThemeImportError> in
++                            .success(theme.withUpdated(name: nil, defaultWallpaper: wallpaper))
                          }
                      }
-+                    return .single(theme)
 +                }
-+                return .single(nil)
++                return .single(result)
 +            }
-+            |> then(.single(nil))
++            |> then(.single(.failure(.unreadable)))
 +            |> take(1)
 +            |> deliverOnMainQueue
-+            importedFile.set(importedTheme.start(next: { theme in
++            importedFile.set(importedTheme.start(next: { result in
++                let theme = try? result.get()
 +                if let theme {
 +                    previewThemePromise.set(.single(theme))
                      settingsPromise.set(.single(nil))
@@ -109,15 +151,21 @@ index 7528a6a0..0254593c 100644
 +                    }
 +                    state.readingFile = false
 +                    return state
-+                }
+                 }
+-            }
 +                if theme == nil {
 +                    let strings = context.sharedContext.currentPresentationData.with { $0.strings }
 +                    let ru = JerkgramSettingsStrings(language: strings.baseLanguageCode).russian
-+                    let limit = maximumImportedThemeBytes / 1024
-+                    let hint = ru ? "Файл .tgios-theme должен быть не больше \(limit) КиБ." : "The .tgios-theme file must be at most \(limit) KiB."
-+                    presentControllerImpl?(textAlertController(context: context, title: nil, text: strings.EditTheme_FileReadError + "\n" + hint, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), nil)
-                 }
--            }
++                    var message = strings.EditTheme_FileReadError
++                    if case .failure(.tooLarge) = result {
++                        let raw = maximumImportedDocumentBytes / (1024 * 1024)
++                        let definitions = maximumImportedThemeBytes / 1024
++                        message = ru
++                            ? "Тема слишком большая. Допускается до \(raw) МиБ на файл и до \(definitions) КиБ на определения без комментариев."
++                            : "Theme too large. The file limit is \(raw) MiB and the limit for definitions without comments is \(definitions) KiB."
++                    }
++                    presentControllerImpl?(textAlertController(context: context, title: nil, text: message, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), nil)
++                }
 +            }))
          })
          presentControllerImpl?(controller, nil)
@@ -126,7 +174,7 @@ index 7528a6a0..0254593c 100644
          let _ = (combineLatest(queue: Queue.mainQueue(), previewThemePromise.get(), settingsPromise.get())
          |> take(1)).start(next: { theme, previousSettings in
              var updatedTheme = theme
-@@ -478,6 +520,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+@@ -478,6 +526,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
              }
          })
      }, convertToPresetTheme: {
@@ -134,7 +182,7 @@ index 7528a6a0..0254593c 100644
          let _ = (previewThemePromise.get()
          |> take(1)).start(next: { theme in
              var outgoingAccentColor: UIColor?
-@@ -506,7 +549,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+@@ -506,7 +555,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
          }
          
          let rightNavigationButton: ItemListNavigationButton
@@ -143,7 +191,7 @@ index 7528a6a0..0254593c 100644
              rightNavigationButton = ItemListNavigationButton(content: .none, style: .activity, enabled: true, action: {})
          } else {
              let isComplete: Bool
-@@ -517,6 +560,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+@@ -517,6 +566,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
              }
              
              rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: isComplete, action: {
@@ -151,7 +199,7 @@ index 7528a6a0..0254593c 100644
                  if state.title.count > 128 {
                      errorImpl?(.title)
                      return
-@@ -739,7 +783,9 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+@@ -739,7 +789,9 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
          return (controllerState, (listState, arguments))
      }
      
@@ -162,7 +210,7 @@ index 7528a6a0..0254593c 100644
      controller.navigationPresentation = .modal
      presentControllerImpl = { [weak controller] c, a in
          controller?.present(c, in: .window(.root), with: a)
-@@ -748,6 +794,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
+@@ -748,6 +800,7 @@ public func editThemeController(context: AccountContext, mode: EditThemeControll
          controller?.push(c)
      }
      dismissImpl = { [weak controller] in
@@ -489,7 +537,7 @@ index 22e73b77..ecdd5fbb 100644
              self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
          }
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
-index 6444271d..57dc2e4b 100644
+index 6444271d..4d84aa19 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
 +++ b/submodules/TelegramUI/Sources/AppDelegate.swift
 @@ -235,7 +235,31 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
@@ -540,7 +588,206 @@ index 6444271d..57dc2e4b 100644
      private let chatReadHold = ApplicationChatReadHold()
      let hasActiveAudioSession = Promise<Bool>(false)
      
-@@ -996,7 +1026,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -329,6 +359,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+     
+     private var clearNotificationsManager: ClearNotificationsManager?
++    private var retryStorageSetup: (() -> Void)?
++    private weak var storageRetryButton: UIButton?
+     
+     private let idleTimerExtensionSubscribers = Bag<Void>()
+     
+@@ -557,15 +589,110 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         })
+         self.clearNotificationsManager = clearNotificationsManager
+         
++        return self.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
++    }
++
++    // Retry only the storage-dependent part. Re-entering didFinishLaunching
++    // would install the window, token observers and launch hooks twice.
++    @objc private func retryStorage() {
++        guard let retry = self.retryStorageSetup else { return }
++        self.retryStorageSetup = nil
++        retry()
++        if self.retryStorageSetup == nil, UIApplication.shared.applicationState == .active {
++            self.handleDidBecomeActive()
++        }
++    }
++
++    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
++        self.retryStorage()
++    }
++
++    // Preserve the write probe before opening the database. Unlink the
++    // private probe while open so an interrupted launch leaves no file.
++    private static func canWriteStorage(_ rootPath: String) -> Bool {
++        let directory = open(rootPath, O_DIRECTORY | O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
++        guard directory >= 0 else { return false }
++        defer { close(directory) }
++        let name = ".launch-probe-" + UUID().uuidString
++        let fd = openat(directory, name, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0o600)
++        guard fd >= 0 else { return false }
++        defer { close(fd) }
++        let size = 128 * 1024
++        guard unlinkat(directory, name, 0) == 0, let buffer = malloc(size) else { return false }
++        defer { free(buffer) }
++        arc4random_buf(buffer, size)
++        for _ in 0 ..< 8 {
++            guard write(fd, buffer, size) == size else { return false }
++        }
++        return true
++    }
++
++    private func startWithStorage(_ application: UIApplication, options launchOptions: [UIApplication.LaunchOptionsKey: Any]?, launchStartTime: CFAbsoluteTime) -> Bool {
++        guard let window = self.window, let statusBarHost = self.statusBarHost, let clearNotificationsManager = self.clearNotificationsManager else { return false }
++        func unavailable(insufficientSpace: Bool = false) -> Bool {
++            self.retryStorageSetup = { [weak self] in
++                _ = self?.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
++            }
++            if self.storageRetryButton == nil {
++                // Scene and push callbacks may log before a real store exists.
++                let silent = Logger(rootPath: "", basePath: "")
++                silent.logToFile = false
++                silent.logToConsole = false
++                Logger.setSharedLogger(silent)
++                let button = UIButton(type: .system)
++                button.titleLabel?.numberOfLines = 0
++                button.titleLabel?.textAlignment = .center
++                button.addTarget(self, action: #selector(self.retryStorage), for: .touchUpInside)
++                button.translatesAutoresizingMaskIntoConstraints = false
++                let container = self.mainWindow.hostView.containerView
++                container.addSubview(button)
++                NSLayoutConstraint.activate([
++                    button.centerYAnchor.constraint(equalTo: container.centerYAnchor),
++                    button.leadingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.leadingAnchor, constant: 16),
++                    button.trailingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.trailingAnchor, constant: -16),
++                    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
++                ])
++                self.storageRetryButton = button
++            }
++            let russian = Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
++            let message = insufficientSpace
++                ? (russian ? "Не удалось записать данные. Проверьте свободное место." : "Cannot write to storage. Check available space.")
++                : (russian ? "Хранилище недоступно." : "Storage is unavailable.")
++            self.storageRetryButton?.setTitle(message + (russian ? "\nПовторить" : "\nTry Again"), for: .normal)
++            return true
++        }
++
+         let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+-        
+-        let baseAppBundleId = Bundle.main.bundleIdentifier!
++        guard let baseAppBundleId = Bundle.main.bundleIdentifier else { return unavailable() }
+         let appGroupName = "group.\(baseAppBundleId)"
+-        try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
+-            BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
+-        })
+-        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+-        
++        let isUITest = CommandLine.arguments.contains("--ui-test")
++        let appGroupUrl: URL
++        let rootPath: String
++        do {
++            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
++                BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
++            })
++            guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) else { return unavailable() }
++            appGroupUrl = url
++            var base = url.path
++            if isUITest {
++                base += "/telegram-ui-tests-data"
++                if FileManager.default.fileExists(atPath: base) {
++                    try FileManager.default.removeItem(atPath: base)
++                }
++                try FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: false)
++            }
++            rootPath = try preparedAppGroupRoot(base, createIfMissing: true).get()
++        } catch {
++            return unavailable()
++        }
++        guard Self.canWriteStorage(rootPath) else { return unavailable(insufficientSpace: true) }
++        guard let parameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId),
++              let key = ValueBoxEncryptionParameters.Key(data: parameters.key),
++              let salt = ValueBoxEncryptionParameters.Salt(data: parameters.salt) else { return unavailable() }
++        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: key, salt: salt)
++        self.storageRetryButton?.removeFromSuperview()
++
+         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
+         self.buildConfig = buildConfig
+         let signatureDict = BuildConfigExtra.signatureDict()
+@@ -687,11 +814,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             networkEngineFactory: RustNetworkEngineFactory()
+         )
+         
+-        guard let appGroupUrl = maybeAppGroupUrl else {
+-            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
+-            return true
+-        }
+-        
+         var isDebugConfiguration = false
+         #if DEBUG
+         isDebugConfiguration = true
+@@ -707,59 +829,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             LoggingSettings.defaultSettings = LoggingSettings(logToFile: false, logToConsole: false, redactSensitiveData: true)
+         }
+         
+-        let isUITest = CommandLine.arguments.contains("--ui-test")
+-
+-        let rootPath: String
+-        if isUITest {
+-            let testDataPath = appGroupUrl.path + "/telegram-ui-tests-data"
+-            let _ = try? FileManager.default.removeItem(atPath: testDataPath)
+-            rootPath = rootPathForBasePath(testDataPath)
+-        } else {
+-            rootPath = rootPathForBasePath(appGroupUrl.path)
+-        }
+-        if !isUITest {
+-            performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
+-        }
+-        
+-        let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
+-        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
+-        
+         TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
+         
+-        let writeAbilityTestFile = TempBox.shared.tempFile(fileName: "test.bin")
+-        var writeAbilityTestSuccess = true
+-        if let testFile = ManagedFile(queue: nil, path: writeAbilityTestFile.path, mode: .readwrite) {
+-            let bufferSize = 128 * 1024
+-            let randomBuffer = malloc(bufferSize)!
+-            defer {
+-                free(randomBuffer)
+-            }
+-            arc4random_buf(randomBuffer, bufferSize)
+-            var writtenBytes = 0
+-            while writtenBytes < 1024 * 1024 {
+-                let actualBytes = testFile.write(randomBuffer, count: bufferSize)
+-                writtenBytes += actualBytes
+-                if actualBytes != bufferSize {
+-                    writeAbilityTestSuccess = false
+-                    break
+-                }
+-            }
+-            testFile._unsafeClose()
+-            TempBox.shared.dispose(writeAbilityTestFile)
+-        } else {
+-            writeAbilityTestSuccess = false
+-        }
+-        
+-        if !writeAbilityTestSuccess {
+-            let alertController = UIAlertController(title: nil, message: "The device does not have sufficient free space.", preferredStyle: .alert)
+-            alertController.addAction(UIAlertAction(title: "OK", style: .default, handler: { _ in
+-                preconditionFailure()
+-            }))
+-            self.mainWindow?.presentNative(alertController)
+-            
+-            return true
+-        }
+-        
+         let legacyLogs: [String] = [
+             "broadcast-logs",
+             "siri-logs",
+@@ -996,7 +1067,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          }, getAvailableAlternateIcons: {
              if #available(iOS 10.3, *) {
                  var icons = [
@@ -559,7 +806,7 @@ index 6444271d..57dc2e4b 100644
                      PresentationAppIcon(name: "New2", imageName: "New2"),
                      PresentationAppIcon(name: "New1", imageName: "New1"),
                      PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
-@@ -1499,8 +1539,22 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1499,8 +1580,22 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                  contextValue.context.account.shouldKeepBackgroundDownloadConnections.set(.single(false))
              }
              self.crashReportPromptDisposable.set(nil)
@@ -571,7 +818,7 @@ index 6444271d..57dc2e4b 100644
 +            }
              self.contextValue = context
              if let context = context {
-+                JerkgramPreferenceMigration.activate(accountId: context.context.account.peerId.toInt64())
++                JerkgramPreferenceMigration.activate(accountId: context.context.account.jerkgramPreferenceId)
 +                let memory = context.context.jerkgramMemory
 +                memory.refresh()
 +                context.context.jerkgramOwnPhone.refresh()
@@ -582,7 +829,7 @@ index 6444271d..57dc2e4b 100644
                  setupLegacyComponents(context: context.context)
                  let isReady = context.isReady.get()
                  contextReadyDisposable.set((isReady
-@@ -1515,6 +1569,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1515,6 +1610,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
  
                      self.mainWindow.debugAction = nil
                      self.mainWindow.viewController = context.rootController
@@ -592,7 +839,7 @@ index 6444271d..57dc2e4b 100644
                      
                      #if DEBUG
                      if firstTime {
-@@ -1785,6 +1842,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1785,6 +1883,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          var previousReportedMemoryConsumption = 0
          let _ = Foundation.Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true, block: { _ in
              let value = getMemoryConsumption()
@@ -602,15 +849,44 @@ index 6444271d..57dc2e4b 100644
              if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
                  previousReportedMemoryConsumption = value
                  Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
-@@ -2161,6 +2221,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2161,6 +2262,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleDidEnterBackground() {
++        guard self.retryStorageSetup == nil else { return }
 +        self.currentCheckForUpdatesDisposable.set(nil)
          let _ = (self.sharedContextPromise.get()
          |> take(1)
          |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-@@ -3494,72 +3555,71 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2209,6 +2312,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+ 
+     func handleWillEnterForeground() {
++        guard self.retryStorageSetup == nil else { return }
+         self.chatReadHold.willEnterForeground()
+         
+         if self.isActiveValue {
+@@ -2243,6 +2347,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+ 
+     func handleDidBecomeActive() {
++        if let retry = self.retryStorageSetup {
++            self.retryStorageSetup = nil
++            retry()
++            guard self.retryStorageSetup == nil else { return }
++        }
+         self.isInForegroundValue = true
+         self.isInForegroundPromise.set(true)
+         self.isActiveValue = true
+@@ -2286,6 +2395,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+     
+     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
++        guard self.retryStorageSetup == nil else { completionHandler(.noData); return }
+         let _ = (self.sharedContextPromise.get()
+         |> take(1)
+         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+@@ -3494,72 +3604,72 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          completionHandler()
      }
      
@@ -664,6 +940,7 @@ index 6444271d..57dc2e4b 100644
 +            |> deliverOnMainQueue
 +            |> mapToSignal { [weak self] settings -> Signal<(SharedApplicationContext, URL), NoError> in
 +                guard let self, self.isInForegroundValue,
++                      buildConfig.isInternalBuild || shared.sharedContext.immediateExperimentalUISettings.enableUpdates,
 +                      let raw = settings.entries[ApplicationSpecificSharedDataKeys.updateSettings]?.get(UpdateSettings.self)?.url,
 +                      let url = URL(string: raw), JerkgramUpdateMetadata.allows(url) else {
 +                    return .complete()
@@ -742,7 +1019,7 @@ index 6444271d..57dc2e4b 100644
      override var next: UIResponder? {
          if let context = self.contextValue, let controller = context.context.keyShortcutsController {
              return controller
-@@ -3721,32 +3781,6 @@ private func storyIdFromNotification(peerId: PeerId, notification: UNNotificatio
+@@ -3721,32 +3831,6 @@ private func storyIdFromNotification(peerId: PeerId, notification: UNNotificatio
      return nil
  }
  

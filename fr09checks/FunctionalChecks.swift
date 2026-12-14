@@ -77,9 +77,9 @@ struct FunctionalChecks {
         var values: [Data?] = []
         let pending = MetaDisposable()
         func start(_ file: URL) {
-            pending.set(readImportedThemeFile(file).start(next: { value in
+            pending.set(readImportedThemeFile(file, decode: { $0 }).start(next: { value in
                 precondition(Thread.isMainThread)
-                values.append(value)
+                values.append(try? value.get())
             }))
         }
         start(url.appendingPathExtension("stale"))

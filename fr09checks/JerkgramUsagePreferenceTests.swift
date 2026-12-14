@@ -5,7 +5,7 @@ import SwiftSignalKit
 
 final class JerkgramUsagePreferenceTests: XCTestCase {
     @MainActor
-    func testMissingKeyStaysOffAndExplicitChoiceSurvivesReopening() throws {
+    func testMissingKeyStaysOffAndExplicitChoiceSurvivesReopening() async throws {
         let suite = "Usage." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -30,7 +30,7 @@ final class JerkgramUsagePreferenceTests: XCTestCase {
     }
 
     @MainActor
-    func testTwoVisiblePagesObserveRevocationAndReopeningReadsTheStore() throws {
+    func testTwoVisiblePagesObserveRevocationAndReopeningReadsTheStore() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }

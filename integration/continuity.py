@@ -1,5 +1,7 @@
 """Serialized development cache. Reuse the pinned bounded release codec, never a release writer."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import shutil
 import json
 import os
 from pathlib import Path
@@ -13,6 +15,10 @@ HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent / 'tools/jg-build'
 sys.path.insert(0, str(TOOLS))
 import baseline
+if __package__:
+    from . import proof
+else:
+    import proof
 
 REPO = 'ghostbase-sg/jerkgram-telegram-builder'
 BRANCH = 'infra/jg2-campaign02-apple'
@@ -188,7 +194,7 @@ def swift_generation(config, sha):
     jobs = baseline.gh_json(attempt+'/jobs?per_page=100')
     artifacts = baseline.gh_json(api+f'actions/runs/{SWIFT_RUN}/artifacts?per_page=100')
     relation = baseline.gh_json(api+'compare/'+SWIFT_SHA+'...'+sha+'?per_page=1')
-    if jobs['total_count'] != 2 or artifacts['total_count'] != len(artifacts['artifacts']):
+    if jobs['total_count'] != 2 or len(jobs['jobs']) != 2 or artifacts['total_count'] != len(artifacts['artifacts']):
         raise ValueError('unexpected producer inventory')
     job, = [j for j in jobs['jobs'] if j['name'] == 'controls']
     caches = [a for a in artifacts['artifacts'] if a['name'].startswith('jg2-dev-') or a['name'].startswith('jg2-partial-')]
@@ -246,15 +252,86 @@ def production_generation(config, sha):
     return run, production_parts(config, run, jobs['jobs'], artifacts['artifacts'], relation['status'])
 
 
+# A feature snapshot changes the Bazel action keys, never the trust root.
+# Pin a complete production job independently of the parallel XCTest job.
+PARENT = HERE/'cache-parent.json'
+if baseline.sha256(PARENT) != '4c8c85fcde1760df3a1f26e444cbb7bf07c20394bc0c7db9f3b31d75a3eb9400':
+    raise ValueError('unreviewed development cache parent')
+PARENT = proof.artifacts.load(PARENT)
+
+
+def parent_parts(config, run, jobs, artifacts, relation):
+    parent = PARENT
+    key = hashlib.sha256(json.dumps(dict(config, route=parent['route'], parts=OUTPUT_PARTS), sort_keys=True).encode()).hexdigest()
+    if key != parent['key'] or relation not in ('identical', 'ahead'):
+        raise ValueError('different development configuration or ancestry')
+    if not (run['id'] == parent['run'] and run['run_attempt'] == 1 and run['workflow_id'] == 451043135
+            and run['status'] == 'completed' and run['conclusion'] == parent['conclusion'] and run['event'] == 'push'
+            and run['repository']['full_name'] == run['head_repository']['full_name'] == REPO
+            and run['head_sha'] == parent['sha'] and run['head_branch'] == BRANCH
+            and run['path'] == WORKFLOW and '[jg2-modules]' in run['head_commit']['message']):
+        raise ValueError('wrong development invocation')
+    if (jobs['total_count'] != len(jobs['jobs']) or artifacts['total_count'] != len(artifacts['artifacts'])
+            or sorted(j['name'] for j in jobs['jobs']) != ['controls', 'simulator']):
+        raise ValueError('unexpected development inventory')
+    job, = [j for j in jobs['jobs'] if j['name'] == 'controls']
+    if not (job['id'] == parent['job'] and job['run_id'] == run['id'] and job['run_attempt'] == 1
+            and job['head_sha'] == run['head_sha'] and job['head_branch'] == BRANCH
+            and job['status'] == 'completed' and job['conclusion'] == 'success'):
+        raise ValueError('unsuccessful cache producer')
+    names = (*SWIFT_STEPS[:7], *(f'Save development part {n}' for n in range(OUTPUT_PARTS)),
+             'Verify cache publication against upload digests', 'Verify production module and native ZIP actions',
+             'Run accumulated functional controls', 'Retain evidence even on a failed check')
+    steps = job['steps']
+    if tuple(s['name'] for s in steps[:len(names)]) != names:
+        raise ValueError('unexpected producer steps')
+    for n, step in enumerate(steps[:len(names)]):
+        if not (step['number'] == n+1 and step['status'] == 'completed' and step['conclusion'] == 'success'
+                and step['started_at'] and step['completed_at'] and step['started_at'] <= step['completed_at']
+                and (not n or step['started_at'] >= steps[n-1]['completed_at'])):
+            raise ValueError('incomplete development production job')
+    parts = [a for a in artifacts['artifacts'] if a['name'].startswith(('jg2-dev-', 'jg2-partial-'))]
+    if len(parts) != OUTPUT_PARTS or len(parent['parts']) != OUTPUT_PARTS:
+        raise ValueError('incomplete development cache')
+    ordered = []
+    for index, (ident, size, digest) in enumerate(parent['parts']):
+        item, = [a for a in parts if a['id'] == ident]
+        source = item['workflow_run']
+        if not (item['expired'] is False and item['size_in_bytes'] == size and item['digest'] == 'sha256:'+digest
+                and item['name'] == f"jg2-dev-v1-{key}-{run['id']}-1-{index}"
+                and source['id'] == run['id'] and source['head_sha'] == run['head_sha']
+                and source['repository_id'] == source['head_repository_id'] == 1237883391
+                and source['head_branch'] == BRANCH):
+            raise ValueError('untrusted development cache part')
+        ordered.append(item)
+    return ordered
+
+
+def parent_generation(config, sha):
+    api = 'repos/'+REPO+'/'
+    attempt = api+f"actions/runs/{PARENT['run']}/attempts/1"
+    run = baseline.gh_json(attempt)
+    jobs = baseline.gh_json(attempt+'/jobs?per_page=100')
+    artifacts = baseline.gh_json(api+f"actions/runs/{PARENT['run']}/artifacts?per_page=100")
+    relation = baseline.gh_json(api+'compare/'+PARENT['sha']+'...'+sha+'?per_page=1')
+    return run, parent_parts(config, run, jobs, artifacts, relation['status'])
+
+
+def pinned_input(run):
+    return {str(PRODUCTION_RUN): (PRODUCTION_KEY, PRODUCTION_PARTS),
+            str(SWIFT_RUN): (SWIFT_KEY, SWIFT_PARTS),
+            str(PARENT['run']): (PARENT['key'], PARENT['parts'])}[run]
+
+
 def install_production_part(archive, part, policy, index):
-    swift = policy['source_run'] == str(SWIFT_RUN)
-    ident, size, digest = (SWIFT_PARTS if swift else PRODUCTION_PARTS)[index]
+    key, parts = pinned_input(policy['source_run'])
+    ident, size, digest = parts[index]
     if policy['artifact_id'] != ident or policy['artifact_zip_sha256'] != digest or archive.stat().st_size != size:
         raise ValueError('archive differs from pinned part')
     with tempfile.TemporaryDirectory(dir=part.parent) as temp:
         bundle = Path(temp)
         baseline.unpack_verified(archive, bundle, digest)
-        if baseline.read_json(bundle/'cache.json')['development'] != (SWIFT_KEY if swift else PRODUCTION_KEY):
+        if baseline.read_json(bundle/'cache.json')['development'] != key:
             raise ValueError('wrong generation in sealed manifest')
         baseline.restore(bundle, part, policy, INSTALLER)
     entries = inventory(part)
@@ -278,7 +355,7 @@ def download_ranges(artifact, total):
 
 
 def fetch_production_part(part, policy, index):
-    parts = SWIFT_PARTS if policy['source_run'] == str(SWIFT_RUN) else PRODUCTION_PARTS
+    _, parts = pinned_input(policy['source_run'])
     artifact, total, digest = parts[index]
     if (artifact, digest) != (policy['artifact_id'], policy['artifact_zip_sha256']):
         raise ValueError('unexpected artifact')
@@ -414,16 +491,17 @@ def verify_production_inventory(root, entries):
 
 
 def validated_actions(result):
-    native = '//third-party/ZipArchive:ZipArchive'
-    requested = set(result['targets']) | {native}
-    completed = {t for t, ok in result['completed'] if ok}
+    verified = baseline.read_json(HERE/'source.json')
+    required = proof.expected(verified)
+    assert result['targets'] == verified['targets']
+    requested = set(required)
+    completed = {t for t, ok in result['completed'] if ok is True}
     assert completed and completed <= requested
-    for target in completed:
-        kinds = ('ObjcCompile', 'CppCompile') if target == native else ('SwiftCompile',)
-        assert any(row['target'].lstrip('@') == target and row['mnemonic'] in kinds and row['digest']
-                   for row in result['selected']), ('missing compile action', target)
+    assert len({t for t, _ in result['completed']}) == len(result['completed'])
     if result['exit'] == 0:
-        assert requested == completed and all(ok for _, ok in result['completed'])
+        assert requested == completed and all(ok is True for _, ok in result['completed'])
+    assert all(row['target'] in requested for row in result['selected'])
+    proof.verify([row for row in result['selected'] if row['target'] in completed], {t: required[t] for t in completed})
     return completed
 
 def main(mode):
@@ -450,14 +528,16 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "9755b589a29d2d9fe470d7e9b70c6d693d1968010c2e2cbd616576245e480d16"
+        assert config['route'] == "64800c430d89b4f597157d9414a17098e9ad933bd456f1c3493622f819abee12"
         prior = dict(config, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
         # Only an explicit selection uses the older, fully green reserve.
         # Corruption, missing parts or failed checks never trigger silent fallback.
         selected = env.get('JG2_CACHE_RUN', str(PRODUCTION_RUN))
-        if selected == str(PRODUCTION_RUN):
+        if selected == str(PARENT['run']):
+            run, parts = parent_generation(config, sha)
+        elif selected == str(PRODUCTION_RUN):
             run, parts = production_generation(config, sha)
         elif selected == str(SWIFT_RUN):
             run, parts = swift_generation(config, sha)
@@ -476,7 +556,18 @@ def main(mode):
         with tempfile.TemporaryDirectory(dir=work) as temporary:
             staged = Path(temporary)/'cache'
             indices = (1, 0, 2) if run['id'] == SWIFT_RUN else range(len(parts))
-            for i in indices:
+            current = run['id'] == PARENT['run']
+            workers = 1
+            if current:
+                # Two private ZIP + compressed TAR pairs at most. No overlapping merges.
+                free = shutil.disk_usage(work).free
+                data = sum(PARENT['inventory'][k]['bytes'] for k in ('ac', 'cas'))
+                pair = 2 * max(item['size_in_bytes'] for item in parts)
+                if free < data + pair:
+                    raise ValueError('insufficient scratch for verified restore')
+                workers = 2 if free >= data + 2 * pair else 1
+                receipt.update(parent_key=PARENT['key'], workers=workers, before=free)
+            def restore_part(i):
                 artifact = parts[i]
                 assert artifact['digest'].startswith('sha256:') and artifact['workflow_run']['head_sha'] == run['head_sha']
                 policy = dict(repository=REPO, source_sha=run['head_sha'], checkout_sha=run['head_sha'],
@@ -485,13 +576,16 @@ def main(mode):
                               source_workflow=WORKFLOW, producer_job='controls', installer_sha256=PIN,
                               artifact_zip_sha256=artifact['digest'][7:], artifact_id=artifact['id'], artifact_name=artifact['name'])
                 part = Path(temporary)/('restore-'+str(i))
-                if run['id'] in (PRODUCTION_RUN, SWIFT_RUN):
+                if current or run['id'] in (PRODUCTION_RUN, SWIFT_RUN):
                     fetch_production_part(part, policy, i)
                 else:
                     baseline.restore_github(part, policy, INSTALLER)
-                merge(part, staged)
-                receipt['artifacts'].append(policy)
-            receipt['artifacts'].sort(key=lambda item: item['artifact_name'])
+                return part, policy
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for part, policy in pool.map(restore_part, indices):
+                    merge(part, staged)
+                    receipt['artifacts'].append(policy)
+            receipt['artifacts'].sort(key=lambda item: int(item['artifact_name'].rsplit('-',1)[1]))
             entries = inventory(staged)
             if run['id'] == PRODUCTION_RUN:
                 receipt['archive_files'] = len(entries)
@@ -502,6 +596,11 @@ def main(mode):
                 receipt['inventory'] = production_inventory(staged, entries)
                 if receipt['inventory'] != SWIFT_INVENTORY:
                     raise ValueError('Swift generation AC/CAS mismatch')
+            elif current:
+                receipt['inventory'] = production_inventory(staged, entries)
+                if receipt['inventory'] != PARENT['inventory']:
+                    raise ValueError('development AC/CAS mismatch')
+                receipt['after'] = shutil.disk_usage(work).free
             staged.rename(root)
         receipt['cache'] = 'verified'
         save(work/'initial.json', entries)
@@ -511,11 +610,12 @@ def main(mode):
             print('generation='+prefix+run_id+'-'+attempt, file=out)
     elif mode == 'seal':
         start = time.monotonic()
-        result = baseline.read_json(evidence/'modules.json')
+        result = proof.artifacts.load(evidence/'modules.json')
         verified = baseline.read_json(evidence/'verified.json')
         assert verified == baseline.read_json(HERE/'source.json')
         assert result['targets'] and result['targets'] == verified['targets']
         completed = validated_actions(result)
+        proof.replay_build(result, proof.expected(verified), evidence, work)
         partial = result['exit'] != 0
         # Failed builds are never promoted to the automatically restorable prefix.
         with open(env['GITHUB_OUTPUT'], 'a') as out:
@@ -531,11 +631,12 @@ def main(mode):
                         toolchain_namespace=env['TOOLCHAIN_NAMESPACE'], development=fingerprint)
         save(work/'producer.json', producer)
         sizes = split(root, work/'parts', entries, OUTPUT_PARTS)
-        archives = []
-        for i in range(OUTPUT_PARTS):
+        def pack(i):
             dest = work/('bundle-'+str(i))
             baseline.seal(work/'parts'/str(i),dest,work/'producer.json')
-            archives.append((dest/'cache.tar.zst').stat().st_size)
+            return (dest/'cache.tar.zst').stat().st_size
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            archives = list(pool.map(pack, range(OUTPUT_PARTS)))
         save(evidence/'seal.json',dict(partial=partial,successful_targets=sorted(completed),files=len(entries),new_files=len(entries)-len(initial),bytes=sizes,
                                       compressed=archives,seconds=time.monotonic()-start,producer=producer))
     elif mode == 'publication':

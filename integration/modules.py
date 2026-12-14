@@ -1,10 +1,12 @@
-import os, json, re, subprocess, sys, time
+import os, re, subprocess, sys, time
 from pathlib import Path
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'campaign02'))
 from prepare import SOURCE, EVIDENCE, SCRATCH, BAZEL, OFFICIAL, sha, write_json
-from compact import read_actions
-manifest = json.loads((here/'source.json').read_text())
+import proof
+manifest = proof.artifacts.load(here/'source.json')
+if not __debug__ or manifest['head'] != (here/'source-commit.txt').read_text().strip():
+    raise ValueError('unreviewed source revision or disabled assertions')
 assert manifest['base']==OFFICIAL and sha(here/'source.patch')==manifest['patch']
 def git(*args):
     return subprocess.check_output(['git',*args],cwd=SOURCE,text=True).splitlines()
@@ -20,43 +22,69 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
     text,n=re.subn(rf'(?m)^{k}\s*=\s*"[^"\n]*"$',f'{k} = "{v}"',text)
     assert n==1
 (conf/'variables.bzl').write_text(text+'\ntelegram_bazel_path = "."\ntelegram_use_xcode_managed_codesigning = False\n')
-allowed=['//Telegram:ShareExtensionLib', '//Telegram:WidgetExtensionLib', '//submodules/AccountContext:AccountContext', '//submodules/Camera/CameraNeo:CameraNeo', '//submodules/ChatListUI:ChatListUI', '//submodules/Display:Display', '//submodules/ItemListUI:ItemListUI', '//submodules/LegacyMediaPickerUI:LegacyMediaPickerUI', '//submodules/Media/ConvertOpusToAAC:ConvertOpusToAAC', '//submodules/Media/LocalAudioTranscription:LocalAudioTranscription', '//submodules/MediaPlayer:UniversalMediaPlayer', '//submodules/PeerInfoAvatarListNode:PeerInfoAvatarListNode', '//submodules/Postbox:Postbox', '//submodules/SettingsUI:SettingsUI', '//submodules/TelegramCallsUI:TelegramCallsUI', '//submodules/TelegramCore:TelegramCore', '//submodules/TelegramUI/Components/Calls/CallScreen:CallScreen', '//submodules/TelegramUI/Components/Chat/ChatHistoryEntry:ChatHistoryEntry', '//submodules/TelegramUI/Components/Chat/ChatInputDictationEngine:ChatInputDictationEngine', '//submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode:ChatMessageDateAndStatusNode', '//submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode:ChatMessageInteractiveFileNode', '//submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode:ChatMessageInteractiveInstantVideoNode', '//submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription:ChatMessageLocalTranscription', '//submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode:ChatTextInputPanelNode', '//submodules/TelegramUI/Components/LegacyMessageInputPanel:LegacyMessageInputPanel', '//submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon:PeerInfoCommon', '//submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen:PeerInfoScreen', '//submodules/TelegramUI/Components/PeerInfo/ProfileScreen:ProfileScreen', '//submodules/TelegramUI/Components/RichTextAttachmentScreen:RichTextAttachmentScreen', '//submodules/TelegramUI/Components/ShareExtensionContext:ShareExtensionContext', '//submodules/TelegramUI/Components/StorageUsageScreen:StorageUsageScreen', '//submodules/TelegramUI/Components/TextProcessingScreen:TextProcessingScreen', '//submodules/TelegramUI:TelegramUI', '//submodules/TelegramUIPreferences:TelegramUIPreferences', '//submodules/TelegramUniversalVideoContent:TelegramUniversalVideoContent']
-targets=manifest['targets']
-assert targets and set(targets) == set(allowed) and len(targets) == len(set(targets))
+# Pin the exact source bindings as well as the ordered owner list.
+if sha(here.parent/'campaign02/compact.py') != 'cf3b42433a98f1ffa7aaa97a5f153c3b55f2a8a28e9f8c814ec50bc7179fff8c':
+    raise ValueError('unreviewed compact decoder')
+if sha(here/'inputs.tsv') != 'fe8e3c9154a9847142be9af9612d66ff26357cb2bdb607d8677357e6d3e96ac7':
+    raise ValueError('unreviewed compiler paths')
+if sha(here/'support.tsv') != '76032c4026ecc15f5337c522447b67d984078e068ab889e0b865588482778e2f':
+    raise ValueError('unreviewed test support')
+if sha(here/'methods.tsv') != '66193fde4ec00b35f5a0739efc33b668f33df7635937e34e40d8b011a52e57bd':
+    raise ValueError('unreviewed methods')
+if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
+    raise ValueError('unreviewed model methods')
+for name, digest in {
+    'proof.py': 'd0c30b14508dd5816133ba792c9418649427d797a9df76d6ba1f562983004ab4',
+    'driver.py': '08dcf9e52ca2b2441078c0b07367305e53bc15776c750aa86a29277d54956c26',
+    'artifacts.py': '926a60f88b2d87488824b221ee103b7e7f3d9e4c4ae5b48677310138e4f2e5df',
+    'bazel.py': '4feff565c246ba8d0e6b376574a2a86d7da71be3121e9a67f32cb1b023cd23cb',
+    'receipts.py': '79bc3e6302847d30d79397abea67e384f13e45fa21cffc69b7f80ace102789ea',
+    'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
+    'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
+    'model-resources.json': '370354a887666b76e6782ea198dedc39e6d39417035ecf311fcd71014390f8f0',
+    'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
+    'acceptance.py': 'ce62e64a13ef50eddd73b56279b0bfb6a35abdb59783e05f0756aa43682fa904',
+}.items():
+    if sha(here/name) != digest:
+        raise ValueError('unreviewed evidence validator ' + name)
+required = proof.expected(manifest)
+targets = manifest['targets']
 # Importing the module from Swift need not compile the Objective-C archive.
 # Ask for its actual library output in this same production invocation.
-native_zip = '//third-party/ZipArchive:ZipArchive'
-requested = [*targets, native_zip]
+native_targets = ['//third-party/ZipArchive:ZipArchive', '//submodules/BuildConfig:BuildConfig']
+requested = [*targets, *native_targets]
 # The isolated simulator runner needs the same checked patch and dummy
 # configuration but no production outputs, AC/CAS restoration or deployment.
 if sys.argv[1:] == ['prepare-simulator']:
     sys.exit(0)
 assert len(sys.argv) == 1
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
-flags=['-c','opt','--ios_minimum_os=15.0','--xcode_version=27.1','--cpu=ios_arm64','--ios_multi_cpus=arm64','--platforms=@build_bazel_apple_support//platforms:ios_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--disk_cache='+os.environ['SETTINGS2_RELEASE_CACHE'],'--remote_cache=','--remote_executor=','--jobs=6','--keep_going']
+flags=['-c','opt','--ios_minimum_os=15.0','--xcode_version=27.1','--cpu=ios_arm64','--ios_multi_cpus=arm64','--platforms=@build_bazel_apple_support//platforms:ios_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--disk_cache='+os.environ['SETTINGS2_RELEASE_CACHE'],'--remote_cache=','--remote_executor=','--jobs=6','--materialize_param_files','--keep_going']
 log=SCRATCH/'execution.zst'
+run=proof.bazel.invocation()
 try:
     with (EVIDENCE/'configured.txt').open('w') as f:
-        subprocess.run(start+['cquery',*flags,'--output=label','set('+' '.join(requested)+')'],cwd=SOURCE,stdout=f,check=True)
-    cmd=start+['build',*flags,'--execution_log_compact_file='+str(log),'--build_event_json_file='+str(SCRATCH/'events.jsonl'),*requested]
+        configured=subprocess.run(start+['cquery',*flags,'--output=label','set('+' '.join(requested)+')'],cwd=SOURCE,stdout=f)
+    cmd=start+['build',*flags,'--invocation_id='+run,'--execution_log_compact_file='+str(log),'--build_event_json_file='+str(SCRATCH/'events.jsonl'),*requested]
     begin=time.monotonic()
     result=subprocess.run(cmd,cwd=SOURCE)
     elapsed=time.monotonic()-begin
+    write_json(EVIDENCE/'production-process.json',dict(invocation=run,exit=result.returncode,graph_exit=configured.returncode,
+               seconds=elapsed,targets=requested,flags=flags))
+    configured.check_returncode()
     verify()
     rows=[]
     if log.exists():
-        rows=read_actions(log)
+        rows=proof.read_actions(log, required, SOURCE, run)
     write_json(EVIDENCE/'actions.json', rows)
-    assert rows and (result.returncode != 0 or all(any(a['target'].lstrip('@')==t and a['mnemonic']=='SwiftCompile' and a['digest'] for a in rows) for t in targets))
-    summary=dict(seconds=elapsed,exit=result.returncode,targets=targets,flags=flags,spawns=len(rows),hits=sum(a['cache_hit'] for a in rows),
-                 selected=[a for a in rows if a['target'].lstrip('@') in requested],completed=[])
-    for line in (SCRATCH/'events.jsonl').open():
-        e=json.loads(line)
-        name=e.get('id',{}).get('targetCompleted',{}).get('label','').lstrip('@')
-        if name in requested and 'completed' in e:
-            summary['completed'].append([name,e['completed'].get('success',False)])
+    completed,_=proof.bazel.read(SCRATCH/'events.jsonl',run,requested,result.returncode)
+    summary=dict(seconds=elapsed,exit=result.returncode,targets=targets,flags=flags,
+                 selected=rows,completed=completed,invocation=run)
     write_json(EVIDENCE/'modules.json',summary)
     print(summary['completed'],flush=True)
-    assert result.returncode==0 and set(n for n,ok in summary['completed'] if ok)==set(requested)
+    if result.returncode == 0:
+        proof.verify(rows, required)
+    assert result.returncode == 0 and len(summary['completed']) == len(requested)
+    assert {n for n,ok in summary['completed'] if ok is True} == set(requested)
 finally:
     subprocess.run(start+['shutdown'],cwd=SOURCE,check=False)

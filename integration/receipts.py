@@ -1,0 +1,215 @@
+"""Evidence shared by the Apple runner, Linux XCTest and failure witnesses."""
+from collections import Counter
+import re
+import xml.etree.ElementTree as ET
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+APPLE = re.compile(r"""Test Case ['"]-\[(\w+(?:\.\w+)+) (test\w+)\]['"] (started|passed|failed|skipped)(.*)""")
+LINUX = re.compile(r"Test Case '(\w+)\.(test\w+)' (started|passed|failed|skipped)(.*)")
+START = re.compile(r"(?:\.| at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)")
+END = re.compile(r"(?:\.| \(\d+(?:\.\d+)? seconds?\)\.?)")
+
+
+SUITE = re.compile(r"""Test Suite (['"])([^'"]+)\1 (started|passed)(?:\.| at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?\.?)?""")
+SUMMARY = re.compile(
+    r"Executed (\d+) tests?, (?:with )?(?:0 tests? skipped and )?0 failures? \(0 unexpected\)"
+    r"(?: in \d+(?:\.\d+)?(?: \(\d+(?:\.\d+)?\))? seconds?)?\.?"
+)
+ANSI = re.compile(r"\x1b\[[\d;]*m")
+
+
+def events(text, expected, *, apple=False, module=None, reference=None):
+    """The main log needs all events. An auxiliary stream may contain just totals."""
+    require(expected and all(re.fullmatch(r'\w+\.test\w+', n) and v in ('passed', 'failed')
+                             for n, v in expected.items()), 'invalid expected cases')
+    pattern = APPLE if apple else LINUX
+    active, completed = set(), set()
+    order = []
+    positive = 'failed' not in expected.values()
+    stack = []
+    ended = set()
+    pending_count = None
+    closed = standalone_count = False
+    classes = Counter(case.split('.')[0] for case in expected)
+    lines = ANSI.sub('', text).splitlines()
+    has_events = any(re.search(r'\bTest\s+Case\b', line) for line in lines)
+    for raw in lines:
+        line = raw.strip()
+        if positive:
+            require(not re.search(r'(?:^|:)\s*(?:fatal )?error:|(?:\*\* )?TEST (?:FAILED|CANCELLED)\b|^Testing failed:', line),
+                    ('unsuccessful test run', line))
+            if re.search(r'\bTest\s+Suite\b', line):
+                match = SUITE.fullmatch(line)
+                require(match and not closed and not standalone_count, ('invalid or unsuccessful suite', line))
+                name, state = match[2], match[3]
+                outer = name in ('All tests', 'Selected tests')
+                require(name not in ended and pending_count is None, ('duplicate or incomplete suite', name))
+                if state == 'started':
+                    require(not outer or (not stack and not active and not completed), 'late suite start')
+                    stack.append((name, len(completed)))
+                else:
+                    require(not active, 'suite ended with active cases')
+                    if stack:
+                        opened, offset = stack.pop()
+                        require(name == opened, ('unmatched suite end', name))
+                    else:
+                        offset = 0
+                    ended.add(name)
+                    if outer:
+                        require(not stack and (not has_events or len(completed) == len(expected)), 'premature suite end')
+                        closed = True
+                    count = classes[name.split('.')[-1]]
+                    require(outer or name.endswith('.xctest') or count, ('unrecognized suite', name))
+                    if count and '.' in name and module:
+                        require(name.rsplit('.',1)[0] == module, 'wrong suite module')
+                    pending_count = count or len(expected)
+                    if has_events:
+                        require(len(completed) - offset == pending_count, ('suite event count', name))
+                continue
+            if re.search(r'\bExecuted\s+\S+\s+tests?\b', line):
+                summary = SUMMARY.fullmatch(line)
+                require(not standalone_count and summary and int(summary[1]) == (pending_count or len(expected)) and
+                        (not has_events or len(completed) >= int(summary[1])) and
+                        (not closed or pending_count is not None), ('inconsistent suite count', line))
+                standalone_count = pending_count is None
+                pending_count = None
+                continue
+        if not re.search(r'\bTest\s+Case\b', line):
+            continue
+        require(not closed and not standalone_count and pending_count is None, 'case after suite end')
+        match = pattern.fullmatch(line)
+        require(match, ('unrecognized XCTest event', line))
+        cls, method, event, tail = match.groups()
+        if apple:
+            require(line[len('Test Case ')] == line[line.index(']')+1], 'mismatched event quotes')
+        if stack and stack[-1][0].split('.')[-1] in classes:
+            require(cls.split('.')[-1] == stack[-1][0].split('.')[-1], 'case in another suite')
+        require((START if event == 'started' else END).fullmatch(tail), ('ambiguous outcome', line))
+        name = cls + '.' + method
+        order.append((name, event))
+        if event == 'started':
+            require(name not in active and name not in completed, ('repeated start', name))
+            active.add(name)
+        else:
+            require(name in active, ('outcome without start', name))
+            active.remove(name)
+            short = name.rsplit('.', 2)[-2] + '.' + method
+            require(expected.get(short) == event, ('unexpected outcome', name, event))
+            completed.add(name)
+    require(not stack and pending_count is None and not active, ('unfinished suite or cases', sorted(active)))
+    if reference is not None and not has_events:
+        return []
+    suffixes = Counter('.'.join(case.split('.')[-2:]) for case in completed)
+    require(suffixes == Counter(expected.keys()), ('missing or duplicate cases', set(expected) ^ suffixes.keys()))
+    if apple:
+        modules = {case.rsplit('.', 2)[0] for case in completed}
+        require(len(modules) == 1 and (module is None or modules == {module}), ('wrong test module', modules, module))
+    require(reference is None or order == reference, 'embedded events disagree with main log')
+    return order
+
+
+def check_state(node):
+    # Positive allowlists. A contradiction in any representation wins.
+    for attr, value in node.attrib.items():
+        key = attr.lower()
+        require(key == attr and not (node.tag == 'testcase' and key in ('tests', 'testcasecount')),
+                ('ambiguous XML attribute', attr))
+        if key in ('status', 'result', 'outcome', 'state'):
+            allowed = {'passed', 'success', 'completed'}
+            if key == 'status':
+                allowed.add('run')
+            require(value.lower() in allowed, ('nonpassing XML status', key, value))
+        elif key in ('failures', 'failure', 'failed', 'error', 'errors', 'skipped', 'skip', 'disabled',
+                     'ignored', 'notrun', 'pending', 'incomplete', 'cancelled', 'aborted', 'unexpected'):
+            require(value.lower() in ('0', 'false'), ('negative XML evidence', key, value))
+        elif key in ('success', 'passed', 'executed', 'run'):
+            require(value.lower() in ('true', '1'), ('negative XML evidence', key, value))
+        else:
+            require(key in ('name', 'classname', 'class', 'tests', 'id', 'file', 'line', 'package',
+                            'time', 'duration', 'timestamp', 'hostname', 'assertions', 'testcasecount'),
+                    ('unsupported XML attribute', key))
+
+
+def xml_cases(root, order, wrapper):
+    expected = {name for name, state in order if state == 'passed'}
+    registry = {'.'.join(case.split('.')[-2:]): 'passed' for case in expected}
+
+    def output(child):
+        require(not list(child) and not child.attrib, 'non-text system output')
+        events(child.text or '', registry, apple=True, module=order[0][0].rsplit('.',2)[0], reference=order)
+
+    require(root.tag in ('testsuite', 'testsuites'), 'not a test suite')
+    suites = []
+    cases = []
+
+    def walk(node, depth):
+        require(depth <= 32, 'deep XML')
+        check_state(node)
+        suites.append(node)
+        require(not (node.text or '').strip(), 'unexpected XML text')
+        prior = len(cases)
+        for child in node:
+            require(not (child.tail or '').strip(), 'unexpected XML tail')
+            if child.tag in ('testsuite', 'testsuites'):
+                walk(child, depth + 1)
+            elif child.tag == 'testcase':
+                require(node.tag == 'testsuite', 'orphan case')
+                check_state(child)
+                require(not (child.text or '').strip(), 'unsupported case content')
+                for stream in child:
+                    require(stream.tag in ('system-out', 'system-err') and not (stream.tail or '').strip(),
+                            'nonpassing or ambiguous case content')
+                    output(stream)
+                cases.append(child)
+            elif child.tag in ('system-out', 'system-err'):
+                output(child)
+            elif child.tag == 'properties':
+                require(not child.attrib and not (child.text or '').strip() and all(
+                    prop.tag == 'property' and set(prop.attrib) == {'name','value'} and not list(prop)
+                    and not (prop.text or '').strip() and not (prop.tail or '').strip() for prop in child),
+                    'invalid XML properties')
+            else:
+                raise ValueError(('unsupported XML evidence', child.tag))
+        count = len(cases) - prior
+        require(count > 0, 'empty suite')
+        for attr in ('tests', 'testcasecount'):
+            require(node.get(attr, str(count)) == str(count), ('wrong test count', node.attrib, count))
+
+    walk(root, 0)
+    if wrapper and len(cases) == 1 and cases[0].get('name') == wrapper:
+        # bazel 9.2 tools/test/generate-xml.sh, one unsharded test binary.
+        suite = suites[-1]
+        case = cases[0]
+        require(root.tag == 'testsuites' and len(suites) == 2 and suite.get('name') == wrapper
+                and suite.get('tests') == '1' and suite.get('failures') == suite.get('errors') == '0'
+                and case.get('status') == 'run' and not case.get('classname') and not case.get('class')
+                and case.get('time') == case.get('duration') and re.fullmatch(r'\d+(\.\d+)?', case.get('time', '')),
+                'unrecognized Bazel wrapper')
+        return
+    named = Counter()
+    for case in cases:
+        cls = case.get('classname', '')
+        method = case.get('name', '').removesuffix('()')
+        require(re.fullmatch(r'\w+(?:\.\w+)+', cls) and case.get('class', cls) == cls and
+                re.fullmatch(r'test\w+', method), ('incomplete XML identification', cls, method))
+        named[cls + '.' + method] += 1
+    require(named == Counter(expected), 'XML disagrees with XCTest log')
+
+
+def apple(group, log, xml, required, *, module=None, wrapper=None):
+    require(required and len(set(required)) == len(required) and log.is_file() and xml.is_file(),
+            ('missing test evidence or duplicate registry', group))
+    completed = events(log.read_text(), dict.fromkeys(required, 'passed'), apple=True, module=module)
+    data = xml.read_text()
+    require('<!DOCTYPE' not in data and '<!ENTITY' not in data, 'unexpected XML declarations')
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as error:
+        raise ValueError(('malformed XML', group)) from error
+    xml_cases(root, completed, wrapper)
+    return sorted(required)

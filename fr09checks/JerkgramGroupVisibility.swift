@@ -36,7 +36,8 @@ public final class JerkgramGroupVisibility {
 
     private func set(_ key: String, _ enabled: Bool) {
         precondition(Thread.isMainThread)
-        if (self.defaults.object(forKey: self.prefix + key) as? Bool ?? false) != enabled {
+        // A missing key is eligible for migration. An explicit OFF is not.
+        if self.defaults.object(forKey: self.prefix + key) as? Bool != enabled {
             self.defaults.set(enabled, forKey: self.prefix + key)
         }
         self.refresh()

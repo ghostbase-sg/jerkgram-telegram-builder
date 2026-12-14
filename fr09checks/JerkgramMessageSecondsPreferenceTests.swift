@@ -76,9 +76,40 @@ final class JerkgramMessageSecondsPreferenceTests: XCTestCase {
         preference.setEnabled(true)
         XCTAssertFalse(preference.current)
     }
+
+    func testExplicitOffSurvivesLegacyRetryWithoutRepublishing() {
+        let preference = Owner(11, defaults: self.defaults).jerkgramMessageSeconds
+        let key = "jerkgram.account.11.setting." + self.legacy
+        var observed: [Bool] = []
+        let token = preference.changes.startStrict(next: { observed.append($0) })
+        defer { token.dispose() }
+        XCTAssertNil(self.defaults.object(forKey: key))
+        preference.setEnabled(false)
+        preference.setEnabled(false)
+        XCTAssertEqual(self.defaults.object(forKey: key) as? Bool, false)
+        XCTAssertEqual(observed, [false])
+    }
 }
 
 final class GroupVisibilityTests: XCTestCase {
+    func testExplicitOffDoesNotLeaveKeysAvailableForMigration() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preference = JerkgramGroupVisibility(accountPeerId: 7, defaults: defaults)
+        let prefix = "jerkgram.account.7.setting.jerkgram.Messages."
+        var events = 0
+        let token = preference.changes.startStrict(next: { _ in events += 1 })
+        defer { token.dispose() }
+        XCTAssertNil(defaults.object(forKey: prefix + "HideBlockedMessages"))
+        preference.setMessages(false)
+        XCTAssertNil(defaults.object(forKey: prefix + "HideBlockedReactions"))
+        preference.setReactions(false)
+        XCTAssertEqual(defaults.object(forKey: prefix + "HideBlockedMessages") as? Bool, false)
+        XCTAssertEqual(defaults.object(forKey: prefix + "HideBlockedReactions") as? Bool, false)
+        XCTAssertEqual(events, 1)
+    }
+
     func testIndependentDefaultOffChoicesAndArchiveRefresh() throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

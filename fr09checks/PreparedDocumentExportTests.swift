@@ -99,12 +99,30 @@ final class PreparedDocumentExportTests: XCTestCase {
     func testUnsafeMetadataFallsBackToAContainedFile() throws {
         let source = try directory().appendingPathComponent("original")
         try bytes.write(to: source)
-        for name in ["", "../escape", "..", "/", "a\\b", ".hidden", "a\0b", "a\nb", String(repeating: "я", count: 128)] {
+        for name in ["", "../escape", "..", "/", "a\\b", ".hidden", "a\0b", "a\nb", "a\\\u{301}b", ".\u{301}hidden", String(repeating: "я", count: 128)] {
             let staging = try directory()
             let export = try XCTUnwrap(prepare(source, in: staging, name: name, ext: "../bad"))
             XCTAssertEqual(export.url.path, staging.appendingPathComponent("audio.mp3").path)
             XCTAssertEqual(try Data(contentsOf: export.url), bytes)
         }
+    }
+
+    func testRejectsSharedInodesAndCombiningMarkInExtension() throws {
+        let source = try directory().appendingPathComponent("source")
+        try bytes.write(to: source)
+        let directory = try self.directory()
+        XCTAssertNil(PreparedDocumentExport(directory: directory, fileExtension: "m4a", expectedSize: Int64(bytes.count), releaseDirectory: {
+            self.released += 1
+        }, write: { url in
+            return (try? self.manager.linkItem(at: source, to: url)) != nil
+        }, suggestedName: { _ in
+            XCTFail("A shared file cannot reach metadata extraction")
+            return nil
+        }))
+        XCTAssertEqual(self.released, 1)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        let export = try XCTUnwrap(prepare(source, in: try self.directory(), name: nil, ext: "a/\u{301}b"))
+        XCTAssertEqual(export.url.lastPathComponent, "audio.mp3")
     }
 
     func testCancellationSkipsNextStageAndReleasesOnlyOnce() throws {

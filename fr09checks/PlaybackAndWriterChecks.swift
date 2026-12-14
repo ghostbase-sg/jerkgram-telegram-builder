@@ -164,8 +164,12 @@ struct PlaybackAndWriterChecks {
         precondition(styles[1]?.avatar == true && styles[1]?.tint == true && styles[1]?.reduced == false)
         a.set(.tint, enabled: false)
         a.set(.tint, enabled: false)
+        // The Build203 playlist listens only to the master switch.
         a.set(.reduced, enabled: true)
         a.refresh()
+        let reopened = JerkgramGlassPreference(accountPeerId: 1, defaults: defaults)
+        precondition(reopened.current && reopened.currentSelection[.reduced])
+        precondition(switches == [false, true])
         precondition(styles.count == 4 && switches == [false, true])
         a.setEnabled(false)
         a.setEnabled(true)

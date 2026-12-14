@@ -1,0 +1,53 @@
+{
+  "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "blobs": {
+    "third-party/tinyasr/tinyasr/models/en-es-it-pt.tzf.gz": "fa7fd4dd5521159511303a93b307cef17dfbd7b7",
+    "third-party/tinyasr/tinyasr/models/en-fa.tzf.gz": "7e05ada18689b74815f301c02157c898bbd855a5",
+    "third-party/tinyasr/tinyasr/models/en-km.tzf.gz": "d27d2c9df9ecf6fdb60a7a4f5a08e22a402c2264",
+    "third-party/tinyasr/tinyasr/models/en-ru-uk.tzf.gz": "b3c9fc7d8f0270eaeae847dfb85d43e81450308f",
+    "third-party/tinyasr/tinyasr/models/silero_vad.onnx.gz": "983f67b23b4e7f65ba34ad96baa8df7daadfce09",
+    "third-party/tinyasr/tinyasr/models/uz.tzf.gz": "c401f86636f691edb358866ac1deafed68cc812f",
+    "third-party/tinylid/tinylid/tinylid.bin.gz": "bd9fb15e1a00b41bc23e5e8994e2f63b3ab2c83a"
+  },
+  "decoded": {
+    "third-party/tinyasr/tinyasr/models/en-es-it-pt.tzf.gz": "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3",
+    "third-party/tinyasr/tinyasr/models/en-fa.tzf.gz": "35464d05b0f542c898a1194fb7d5abcb99f2743760abcf4dc48934e08a0583c8",
+    "third-party/tinyasr/tinyasr/models/en-km.tzf.gz": "5ab914b9d8e694ebfbb97483e732b0988ba2921baf4d36ce65f75182ca8d92d1",
+    "third-party/tinyasr/tinyasr/models/en-ru-uk.tzf.gz": "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
+    "third-party/tinyasr/tinyasr/models/silero_vad.onnx.gz": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
+    "third-party/tinyasr/tinyasr/models/uz.tzf.gz": "1d792a998e99f902e9fb5222efcbf9c0672bcd933f7b547f796dc5e29586058a",
+    "third-party/tinylid/tinylid/tinylid.bin.gz": "866dcbc28e0c02df2ef06bed564d0b94ccb7c680baa835fcc3f06ab01e7c123b"
+  },
+  "files": {
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/Clips/ar.wav": "a634887812049c1cd83c3c6475eb3cbcd970ec610e799cda9dae75fb539187c3",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/Clips/de.wav": "2a44902e451c32eb50d0bc79009b6ca914a8d7eef9881b8b2a844ecfafb9b676",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/Clips/en.wav": "f5c8a4e5415303362e135dcf972b4a0c83c1206e010c226dddf8561623c194e6",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/Clips/ru-long.wav": "3f58f7e125aba4baf4de97aaaf2fe9b24fc113cb4131b16bcb13bea44b82fee4",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/Clips/ru.wav": "514ab4ee5736783f09cc41a31808e6377cd1d9562ee2c6c5e5a9a43534b0a367",
+    "third-party/tinyasr/tinyasr": "58acbfdfd73e31523f4d9ec80b9aae3c0e582f49",
+    "third-party/tinyasr/tinyasr/models/en-es-it-pt.tzf.gz": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+    "third-party/tinyasr/tinyasr/models/en-fa.tzf.gz": "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411",
+    "third-party/tinyasr/tinyasr/models/en-km.tzf.gz": "3c967ecf85208ef859f8610084df306b844f01a82f072aeda1413f960774d590",
+    "third-party/tinyasr/tinyasr/models/en-ru-uk.tzf.gz": "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+    "third-party/tinyasr/tinyasr/models/silero_vad.onnx.gz": "cf8770c9376f65ffb8c6667bbca0edb993d9768902b3a0200b1041bcb16adaa4",
+    "third-party/tinyasr/tinyasr/models/uz.tzf.gz": "525696fb30a35ca5adb5615faec55553f451b9c2aa5401b33fa15bec2ae833b6",
+    "third-party/tinylid/tinylid": "dc720ee2289ff0cbf5959a888294be1b928ac072",
+    "third-party/tinylid/tinylid/tinylid.bin.gz": "bdbe2aa4284e50a3e925e9d691288dfc1a5e30ae17a4239683029a191ba773c5"
+  },
+  "head": "ac617e6706e951dc4e0f700a65ba53b65eac2e5d",
+  "patch": "c1a94c22636d1dfdc46633bf27db0199d147c1c21d2b06d3d63be889f1fd74d5",
+  "sources": {
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageAudioDecoder.swift": "f601cd10e8dde7f3a087af4bc22ff28462093f884d041ee1dd8c81a9b1b4e3ff",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriber.swift": "24f77df145dc8ab5c227cb7442fb06f3fcdf462d83d5d640fd38ff77a00df528",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriptionScheduler.swift": "690f0feca5d8f27ad54d89b98f2d02ef6b02b1c1f3c870a1c9feaf59f170bb5b",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/SpeechTrim.swift": "170bf8dad5ee9471bdfc738e29b7df4590f3a11c07c3a71bead3c11a35829308",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/TinyASREvents.swift": "8cb684443e93602d71bf20b13376d6803e58a3918cfcf5d701b62c3a3b778d26",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/MessageTranscriberTests.swift": "d42a076bcef910435f8c74e0ac7c6fb1a21e493ea258cb804686e2e99f05ff0d"
+  },
+  "support": {
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/BUILD": "425f97b6f021ca5b5e8e30aa58a78377ad0f6551d505e2df77bd1abe981c458c",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Evidence/TestResources.swift": "4010983a1c5cf6933247fb3745fe95f4d29c2197ff176c85103500285df86edc",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/DictationModelStoreTests.swift": "b2f52cca175f99c529fd855b2cdc9d4d412fa94245b077a95f220710dfab9f0f",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/TestResources.swift": "cf379f6fe2a38c8ba7d490ddd7bea2666ae1b351c758a8b82041fc50d5802cb1"
+  }
+}

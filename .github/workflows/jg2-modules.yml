@@ -35,7 +35,7 @@ jobs:
         id: cache_restore
         env:
           GH_TOKEN: ${{ github.token }}
-          JG2_CACHE_RUN: "49036487325"
+          JG2_CACHE_RUN: "49152664117"
           SETTINGS2_RELEASE_CACHE: ${{ env.CAMPAIGN_SCRATCH }}/seed
         shell: bash
         run: |
@@ -198,19 +198,41 @@ jobs:
       - name: Run accumulated functional controls
         if: "!cancelled() && steps.prepare.outcome == 'success'"
         run: bash integration/host.sh
+      - name: Verify resource membership and Apple asset compilation
+        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
+        run: python3 -B integration/assets.py
+      - name: Collect original compiler and test evidence
+        if: always() && steps.prepare.outcome == 'success'
+        run: python3 -B integration/retain.py production
+      - name: Seal isolated recovery checkpoint
+        id: recovery
+        if: "!cancelled() && steps.seal.outcome == 'failure'"
+        run: |
+          set -euo pipefail
+          python3 -B integration/checkpoint.py production
+      - name: Preserve isolated recovery checkpoint
+        if: "!cancelled() && steps.recovery.outputs.ready == 'yes'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-recovery-production-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.CAMPAIGN_SCRATCH }}/checkpoint/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Retain evidence even on a failed check
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: jg2-modules-${{ github.run_id }}-${{ github.run_attempt }}
           path: campaign02-evidence/
-          if-no-files-found: warn
+          if-no-files-found: error
+          compression-level: 1
           retention-days: 14
 
   simulator:
     if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-modules]')
     runs-on: xcode-27
-    timeout-minutes: 240
+    timeout-minutes: 355
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       GIT_TERMINAL_PROMPT: '0'
@@ -230,14 +252,53 @@ jobs:
         run: python3 -B campaign02/prepare.py
         id: prepare
       - name: Verify the identical snapshot on a fresh runner without production cache
+        id: snapshot
         run: python3 -B integration/modules.py prepare-simulator
+      - name: Run the exclusive macOS MessageTranscriberTests with model fixtures
+        run: python3 -B integration/acceptance.py model
+      - name: Keep model results before the long simulator build
+        if: "!cancelled() && steps.snapshot.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-model-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            campaign02-evidence/
+            ${{ env.CAMPAIGN_SCRATCH }}/model.zst
+            ${{ env.CAMPAIGN_SCRATCH }}/model.jsonl
+          if-no-files-found: error
+          retention-days: 14
       - name: Run accumulated simulator XCTest including diagnostics
+        if: "!cancelled() && steps.snapshot.outcome == 'success'"
         run: python3 -B integration/acceptance.py tests
+      - name: Collect original compiler and test evidence
+        if: always() && steps.prepare.outcome == 'success'
+        run: python3 -B integration/retain.py simulator
+      - name: Seal isolated recovery checkpoint
+        id: recovery
+        if: "!cancelled() && steps.snapshot.outcome == 'success'"
+        run: |
+          set -euo pipefail
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          export TOOLCHAIN_NAMESPACE=settings2-public-release-v1-$fingerprint
+          cd "$CAMPAIGN_SCRATCH/official"
+          "$CAMPAIGN_SCRATCH/bazel-9.2.0-darwin-arm64" --nosystem_rc --nohome_rc --output_base="$CAMPAIGN_SCRATCH/output" shutdown
+          cd "$GITHUB_WORKSPACE"
+          python3 -B integration/checkpoint.py simulator
+      - name: Preserve isolated recovery checkpoint
+        if: "!cancelled() && steps.recovery.outputs.ready == 'yes'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-recovery-simulator-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.CAMPAIGN_SCRATCH }}/checkpoint/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Retain simulator evidence independently
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: jg2-simulator-${{ github.run_id }}-${{ github.run_attempt }}
           path: campaign02-evidence/
-          if-no-files-found: warn
+          if-no-files-found: error
+          compression-level: 1
           retention-days: 14

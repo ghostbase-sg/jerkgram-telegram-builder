@@ -57,6 +57,7 @@ struct JerkgramUpdateMetadataBuffer {
 final class JerkgramUpdateMetadataDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let url: URL
     private let lock = NSLock()
+    private var started = false
     private var completion: ((Data?) -> Void)?
     private var buffer = JerkgramUpdateMetadataBuffer()
     private var session: URLSession?
@@ -68,7 +69,15 @@ final class JerkgramUpdateMetadataDownload: NSObject, URLSessionDataDelegate, @u
     }
 
     func start() {
+        lock.lock()
+        guard !started, completion != nil else { lock.unlock(); return }
+        started = true
+        lock.unlock()
         DispatchQueue.global(qos: .utility).async { [self] in
+            lock.lock()
+            let active = completion != nil
+            lock.unlock()
+            guard active else { return }
             guard JerkgramUpdateMetadata.allows(url) else { finish(nil); return }
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpCookieStorage = nil

@@ -1,57 +1,62 @@
 """One production action audit and one simulator XCTest group. Never build the app."""
 import json, shutil, subprocess, sys
+import proof
 from pathlib import Path
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'campaign02'))
 from prepare import SOURCE, EVIDENCE, SCRATCH, BAZEL, sha, write_json
 
-m=json.loads((here/'source.json').read_text())
-assert m['head']=='de57b166f8fba7dab3f7144d9f908f334966557a'
+m=proof.artifacts.load(here/'source.json')
+if not __debug__ or m['head'] != (here/'source-commit.txt').read_text().strip():
+    raise ValueError('unreviewed source revision or disabled assertions')
 assert all(sha(SOURCE/p)==h for p,h in m['files'].items())
-if sys.argv[1]=='owners':
-    rows=json.loads((EVIDENCE/'actions.json').read_text())
-    owners=(here/'owners.txt').read_text().splitlines()
-    audit={t:[a for a in rows if a['target'].lstrip('@')==t and a['mnemonic']=='SwiftCompile' and a['digest']] for t in owners}
-    # Capture both proofs, including when either owner is missing.
-    zip_actions=[a for a in rows if a['target'].lstrip('@')=='//third-party/ZipArchive:ZipArchive' and a['mnemonic'] in ('ObjcCompile','CppCompile') and a['digest']]
-    write_json(EVIDENCE/'zip-actions.json',zip_actions)
+if sys.argv[1:] == ['owners']:
+    result=proof.artifacts.load(EVIDENCE/'modules.json')
+    proof.require(result['exit'] == 0 and result['targets'] == m['targets'], 'failed or incomplete build')
+    rows=proof.replay_build(result,proof.expected(m),EVIDENCE,SCRATCH)
+    audit=proof.verify(rows, proof.expected(m))
     write_json(EVIDENCE/'owners.json',audit)
     print({t:len(v) for t,v in audit.items()})
-    assert len(owners)==35 and all(audit.values())
-    assert zip_actions, 'no compiled ZipArchive action'
     sys.exit()
+if sys.argv[1:] == ['model']:
+    import model
+    model.run(m, SOURCE, EVIDENCE, SCRATCH, BAZEL, write_json)
+    sys.exit()
+assert sys.argv[1:] == ['tests']
 
 tests=SOURCE/'AccumulatedTests'
 tests.mkdir()
 inputs={}
 groups={'Postbox':[], 'TelegramCore':[], 'UI':[], 'Display':[]}
+listing=proof.catalog()
 for name,digest in m['files'].items():
-    if 'Tests/' not in name or not name.endswith('.swift'):
+    kind, group = listing[name]
+    if kind != 'test':
         continue
     base=Path(name).name
-    assert base not in inputs
+    assert base not in inputs and sha(SOURCE/name)==digest
     inputs[base]=digest
-    if name.startswith('Telegram/WidgetKitWidgetTests/'):
+    if group not in groups:
         continue
-    if name.startswith(('submodules/Postbox/', 'submodules/TelegramCore/')):
-        _,package,relative=name.split('/',2)
-        assert relative.startswith('Tests/') and sha(SOURCE/name)==digest
-        groups[package].append(relative)
-        continue
-    group = 'Display' if name.startswith(('submodules/Display/','submodules/LegacyMediaPickerUI/','submodules/TelegramUIPreferences/','submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/')) else 'UI'
-    groups[group].append(base)
-    shutil.copyfile(SOURCE/name,tests/base)
-    assert sha(tests/base)==digest
-# The unmodified native clock belongs to the same test module as the
-# navigation tests. It is support code, not an additional XCTest input.
-fixture=Path('submodules/Display/Tests/ManualAnimationTime.swift')
-fixture_sha='00d7afa63f355115c7a76ec7916cd4b25c49c16a4c84f5585b6ab84ca4f030f7'
-assert fixture.name not in inputs and sha(SOURCE/fixture)==fixture_sha
-shutil.copyfile(SOURCE/fixture,tests/fixture.name)
-assert sha(tests/fixture.name)==fixture_sha
-groups['Display'].append(fixture.name)
-write_json(EVIDENCE/'support-files.json',{str(fixture):fixture_sha})
-assert len(inputs)==37 and all(groups.values()) and 'JerkgramDiagnosticSessionTests.swift' in inputs
+    if group in ('Postbox', 'TelegramCore'):
+        groups[group].append('Tests/'+base)
+    else:
+        groups[group].append(base)
+        shutil.copyfile(SOURCE/name,tests/base)
+        assert sha(tests/base)==digest
+support = proof.support()
+for name,digest in support.items():
+    fixture=Path(name)
+    assert fixture.name not in inputs and sha(SOURCE/fixture)==digest
+    if name.startswith('submodules/Postbox/'):
+        groups['Postbox'].append('Tests/'+fixture.name)
+    elif name.startswith('submodules/Display/'):
+        shutil.copyfile(SOURCE/fixture,tests/fixture.name)
+        assert sha(tests/fixture.name)==digest
+        groups['Display'].append(fixture.name)
+write_json(EVIDENCE/'support-files.json', support)
+required = proof.expected(m, simulator=True)
+assert all(groups.values()) and 'JerkgramDiagnosticSessionTests.swift' in inputs
 write_json(EVIDENCE/'xctest-inputs.json',inputs)
 runtimes=json.loads(subprocess.check_output(['xcrun','simctl','list','runtimes','-j']))['runtimes']
 versions=[r['version'] for r in runtimes if r['isAvailable'] and '.iOS-' in r['identifier']]
@@ -66,9 +71,9 @@ ios_test_runner(name="Runner",device_type=%s,os_version="%s")
 '''%(json.dumps(phone),version)
 deps={
     'Postbox':['Postbox','SSignalKit/SwiftSignalKit'],
-    'TelegramCore':['TelegramCore','Postbox','SSignalKit/SwiftSignalKit'],
+    'TelegramCore':['TelegramCore','SettingsUI','Postbox','SSignalKit/SwiftSignalKit','MtProtoKit','TelegramApi'],
     'Display':['Display','AsyncDisplayKit','LegacyMediaPickerUI','TelegramUIPreferences','SSignalKit/SwiftSignalKit','TelegramUI/Components/Chat/ChatInputDictationEngine'],
-    'UI':['ItemListUI','Media/ConvertOpusToAAC','TelegramUI/Components/Chat/ChatTextInputPanelNode','TelegramUI/Components/ShareExtensionContext','SettingsUI','AccountContext','Display','TelegramCore','TelegramUIPreferences','TelegramPresentationData','SSignalKit/SwiftSignalKit','TelegramUI/Components/Chat/ChatMessageDateAndStatusNode','TelegramUI/Components/PeerInfo/PeerInfoCommon','TelegramUI/Components/StorageUsageScreen','TelegramUI/Components/TextProcessingScreen'],
+    'UI':['TextFormat','AsyncDisplayKit','TelegramCallsUI','TelegramUI/Components/PeerInfo/PeerInfoScreen','ItemListUI','Media/ConvertOpusToAAC','TelegramUI/Components/Chat/ChatTextInputPanelNode','TelegramUI/Components/ShareExtensionContext','SettingsUI','AccountContext','Display','TelegramCore','TelegramUIPreferences','TelegramPresentationData','SSignalKit/SwiftSignalKit','TelegramUI/Components/Chat/ChatMessageDateAndStatusNode','TelegramUI/Components/PeerInfo/PeerInfoCommon','TelegramUI/Components/StorageUsageScreen','TelegramUI/Components/TextProcessingScreen'],
 }
 targets=[]
 for group,files in groups.items():
@@ -90,27 +95,40 @@ for group,files in groups.items():
         header+=snippet
     targets.append('//'+package+':'+label)
 (tests/'BUILD').write_text(header)
-# Use the native widget test library in its own package, selecting the
-# installed runtime only in this temporary test overlay after production.
-widget=SOURCE/'Telegram/BUILD.bazel'
-assert not widget.exists()
-widget.write_text((SOURCE/'Telegram/BUILD').read_text()+'''
-ios_test_runner(name="WidgetChecksRunner",device_type=%s,os_version="%s")
-ios_unit_test(name="WidgetChecks",minimum_os_version=minimum_os_version,runner=":WidgetChecksRunner",deps=[":WidgetExtensionTestsLib"])
-'''%(json.dumps(phone),version))
-targets.append('//Telegram:WidgetChecks')
+# Use existing test libraries in their own packages. Hosted editor tests
+# require the real app resources. No shared or user simulator is selected.
+for group in ('Widget', 'Speech', 'Harness'):
+    package, library = proof.TEST_LIBS[group][2:].split(':')
+    overlay = SOURCE/package/'BUILD.bazel'
+    assert not overlay.exists()
+    extra = ', test_host=":ComposerHarness", linkopts=["-framework", "MediaPlayer"]' if group == 'Harness' else ''
+    label = group + 'Checks'
+    overlay.write_text((SOURCE/package/'BUILD').read_text() + (
+        '\nios_test_runner(name="%sRunner",device_type=%s,os_version="%s")\n'
+        'ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%sRunner",deps=[":%s"]%s)\n'
+    ) % (label, json.dumps(phone), version, label, label, library, extra))
+    targets.append('//' + package + ':' + label)
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
-flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--remote_cache=','--remote_executor=','--jobs=6','--@build_bazel_rules_swift//swift:copt=-DJERKGRAM_PERF_AUDIT','--@build_bazel_rules_swift//swift:copt=-enable-testing','--test_output=errors','--test_timeout=600','--keep_going']
+# Keep completed XCTest output in the job log even if another test
+# bundle is still compiling when the independent runner times out.
+flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--remote_cache=','--remote_executor=','--jobs=4',
+       '--define=apple.experimental.tree_artifact_outputs=1','--copt=-gline-tables-only',
+       '--@build_bazel_rules_swift//swift:copt=-gline-tables-only',
+       '--@build_bazel_rules_swift//swift:copt=-j2','--@build_bazel_rules_swift//swift:copt=-DJERKGRAM_PERF_AUDIT','--@build_bazel_rules_swift//swift:copt=-enable-testing','--test_output=all','--test_timeout=600','--materialize_param_files','--keep_going']
 # Do not share production output bases, disk-cache bytes or uploaded bundles.
 # Record available space on the actual volume used by Bazel before checkout tests.
 space={'before_graph':shutil.disk_usage(SCRATCH).free}
 write_json(EVIDENCE/'simulator-space.json',space)
-# Reject invalid graph/visibility before any simulator compilation.
-subprocess.run(start+['cquery',*flags[:flags.index('--test_output=errors')],'--output=label','set('+' '.join(targets)+')'],cwd=SOURCE,check=True)
+# Diagnose the whole graph, including independent suites on a visibility error.
+config=subprocess.run(start+['cquery',*flags[:flags.index('--test_output=all')],'--keep_going','--output=label','set('+' '.join(targets)+')'],cwd=SOURCE)
+space['graph_exit']=config.returncode
 space['before_tests']=shutil.disk_usage(SCRATCH).free
 write_json(EVIDENCE/'simulator-space.json',space)
 if space['before_tests'] < 32 * 1024**3:
     raise RuntimeError('Simulator requires a fresh runner with at least 32 GiB available after configuration')
+# This read/write cache starts empty and is confined to the simulator job.
+# Keep the same output base for all filters. Never reuse a test result.
+flags.append('--disk_cache='+str(SCRATCH/'simulator-cache'))
 # Select a dedicated simulator through the pinned rules_apple runner.
 # A failed boot must be visible separately from a failed XCTest assertion.
 def run_simulator():
@@ -125,7 +143,75 @@ def run_simulator():
         status['booted']=True
         write_json(EVIDENCE/'device.json',status)
         flags.extend(['--local_test_jobs=1','--nocache_test_results','--test_arg=--destination=platform=ios_simulator,id='+device])
-        return subprocess.run(start+['test',*flags,*targets],cwd=SOURCE)
+        # Class filters are separate invocations. Copy each receipt before
+        # Bazel can reuse the same testlogs path for the next filter.
+        rows, failures = [], []
+        receipts, runs = {}, {}
+        methods = proof.methods()
+        def execute(batch, name, test_filter=None):
+            log = SCRATCH/(name+'.zst')
+            run = proof.bazel.invocation()
+            args = ['--execution_log_compact_file='+str(log), *proof.bazel.flags(run,SCRATCH/(name+'.jsonl'))]
+            if test_filter:
+                args.append('--test_filter='+test_filter)
+            def snapshot(target, leaf):
+                path = SOURCE/'bazel-testlogs'/target[2:].replace(':','/')/leaf
+                if path.is_file():
+                    stat = path.stat()
+                    return (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+            previous = {(t,leaf):snapshot(t,leaf) for t in batch for leaf in ('test.log','test.xml')}
+            r = subprocess.run(start+['test',*flags,*args,*batch],cwd=SOURCE)
+            write_json(EVIDENCE/(name+'-process.json'),dict(invocation=run, targets=batch, filter=test_filter,
+                       exit=r.returncode, free=shutil.disk_usage(SCRATCH).free))
+            for target in batch:
+                folder = SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
+                group = name if test_filter else folder.name.removesuffix('Checks')
+                for leaf in ('test.log', 'test.xml'):
+                    if (folder/leaf).is_file() and snapshot(target,leaf) != previous[target,leaf]:
+                        shutil.copyfile(folder/leaf,EVIDENCE/(group+'-'+leaf))
+                    elif r.returncode == 0:
+                        raise ValueError(('successful process without a test receipt', group, leaf))
+            if r.returncode:
+                return r
+            selected = {t:name if test_filter else t.split(':')[-1].removesuffix('Checks') for t in batch}
+            actions, runs[name] = proof.test_run(SOURCE,SCRATCH,EVIDENCE,name,run,selected,required)
+            rows.extend(actions)
+            for target in batch:
+                group = name if test_filter else target.split(':')[-1].removesuffix('Checks')
+                library = proof.TEST_LIBS['Harness' if group.startswith('Harness') else group]
+                receipts[group] = proof.test_receipt(group, EVIDENCE/(group+'-test.log'),
+                    EVIDENCE/(group+'-test.xml'), methods[group], module=proof.test_module(rows, library),
+                    wrapper=target[2:].replace(':', '/'))
+            return r
+        def attempt(batch, name, cls=None):
+            # Keep the first failure and attempt independent filters. Never
+            # authorize a partial registry even if the last command passes.
+            try:
+                result = execute(batch, name, cls)
+                if result.returncode:
+                    failures.append(result)
+            except Exception as exc:
+                print('Unconfirmed XCTest evidence', name, repr(exc), flush=True)
+                failures.append(exc)
+            write_json(EVIDENCE/'suite-errors.json',[str(v) for v in failures])
+        attempt(targets[:-3], 'simulator')
+        # Existing glob libraries also compile unrelated suites. Require
+        # exact filters and exact method sets for each reviewed class.
+        for group, target in [('Widget', targets[-3]), ('Speech', targets[-2]),
+                              ('HarnessAccountContextTests', targets[-1]), ('HarnessExternalSetUndoTests', targets[-1])]:
+            (cls,) = {case.split('.')[0] for case in methods[group]}
+            attempt([target], group, cls)
+        if failures:
+            if isinstance(failures[0], Exception):
+                raise failures[0]
+            return failures[0]
+        else:
+            assert receipts.keys() == methods.keys()
+            write_json(EVIDENCE/'simulator-actions.json', rows)
+            write_json(EVIDENCE/'simulator-inputs.json', proof.verify(rows, required, simulator=True))
+            write_json(EVIDENCE/'simulator-runs.json', runs)
+            write_json(EVIDENCE/'methods.json', receipts)
+        return subprocess.CompletedProcess(targets, 0)
     finally:
         for action in ('shutdown','delete'):
             try:
@@ -136,10 +222,9 @@ def run_simulator():
 r=run_simulator()
 space['after_tests']=shutil.disk_usage(SCRATCH).free
 write_json(EVIDENCE/'simulator-space.json',space)
-for target in targets:
-    folder=SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
-    for f in folder.glob('test.*'):
-        if f.name in ['test.log','test.xml']: shutil.copyfile(f,EVIDENCE/(folder.name+'-'+f.name))
 assert all(sha(SOURCE/p)==h for p,h in m['files'].items())
 write_json(EVIDENCE/'simulator.json',dict(exit=r.returncode,flags=flags,runtime=version,targets=targets,groups=groups))
-sys.exit(r.returncode)
+r.check_returncode()
+config.check_returncode()
+# A missing or contradictory macOS receipt still fails the combined gate.
+proof.check_model_evidence(EVIDENCE, m, SOURCE, SCRATCH)

@@ -1,0 +1,126 @@
+"""Join Bazel 9.2 build events and the files of an unsharded local run."""
+from pathlib import Path
+import re
+from urllib.parse import unquote, urlsplit
+from uuid import uuid4
+
+if __package__:
+    from .artifacts import checksum, decode, require
+else:
+    from artifacts import checksum, decode, require
+
+
+def invocation():
+    return str(uuid4())
+
+
+def flags(run, path):
+    return ['--invocation_id=' + run, '--build_event_json_file=' + str(path)]
+
+
+def file_result(item, root, leaf):
+    uri = urlsplit(item['uri'])
+    path = root/leaf
+    require(uri.scheme == 'file' and not (uri.netloc or uri.query or uri.fragment)
+            and not {'contents','symlinkTargetPath'}.intersection(item)
+            and item.get('name',leaf) == leaf and path.is_file() and not path.is_symlink()
+            and Path(unquote(uri.path)).resolve() == path.resolve(), ('wrong test artifact', leaf))
+    digest = checksum(path)
+    require(item.get('digest', digest) == digest
+            and str(item.get('length', path.stat().st_size)) == str(path.stat().st_size), 'BEP file mismatch')
+    return digest
+
+
+def read(path, run, targets, exit_code, *, source=None):
+    """Only 'test' supplies a source directory. Return completions and log identities."""
+    testing = source is not None
+    require(type(exit_code) is int and targets and len(set(targets)) == len(targets)
+            and re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', run), 'invalid invocation')
+    require(not testing or exit_code == 0, 'test process failed')
+    started = finished = last = False
+    completed, configs, outputs = {}, {}, {}
+    summarized, target_summaries = set(), set()
+    payloads = {'started':'started', 'buildFinished':'finished', 'targetCompleted':'completed',
+                'testResult':'testResult', 'testSummary':'testSummary', 'targetSummary':'targetSummary'}
+    with path.open(encoding='utf-8') as stream:
+        for line in stream:
+            event = decode(line)
+            identity = event['id']
+            require(not last and len(identity) == 1, 'ambiguous event or data past last message')
+            last = event.get('lastMessage', False)
+            require(type(last) is bool, 'invalid end marker')
+            kind, key = next(iter(identity.items()))
+            payload = payloads.get(kind)
+            present = set(payloads.values()).intersection(event)
+            require(present == ({payload} if payload else set()), ('conflicting build event', kind))
+            if not exit_code:
+                require('aborted' not in event and 'failureDetail' not in event, 'aborted build event')
+            if kind == 'started':
+                info = event['started']
+                require(not started and info['uuid'] == run and info['buildToolVersion'] == '9.2.0'
+                        and info['command'] == ('test' if testing else 'build'), 'wrong Bazel invocation')
+                started = True
+                continue
+            require(started, 'missing invocation start')
+            if not payload:
+                continue
+            require(not finished, 'late or repeated result')
+            data = event[payload]
+            require(exit_code or 'failureDetail' not in data, 'failed build or test')
+            if kind == 'buildFinished':
+                code = data['exitCode']
+                require(type(code.get('code',0)) is int and code.get('code',0) == exit_code
+                        and (code['name'] == 'SUCCESS') == (exit_code == 0)
+                        and data.get('overallSuccess', exit_code == 0) is (exit_code == 0), 'contradictory process status')
+                finished = True
+                continue
+            label = re.sub(r'^@{1,2}(?=//)', '', key['label'])
+            if kind == 'targetCompleted' and key.get('aspect'):
+                require(exit_code or data.get('success') is True, 'failed aspect')
+                continue
+            require(label in targets and not key.get('aspect'), ('unexpected target', label))
+            config = key['configuration']['id']
+            require(isinstance(config,str) and config and configs.setdefault(label,config) == config, 'different target configuration')
+            if kind == 'targetCompleted':
+                ok = data.get('success',False)
+                require(label not in completed and type(ok) is bool and (ok or exit_code)
+                        and (not ok or 'failureDetail' not in data), ('bad target completion', label))
+                completed[label] = ok
+                continue
+            require(completed.get(label) is True, 'status without successful target')
+            if kind == 'targetSummary':
+                require(label not in target_summaries and data.get('overallBuildSuccess') is True
+                        and (data.get('overallTestStatus') == 'PASSED' if testing else
+                             data.get('overallTestStatus','NO_STATUS') == 'NO_STATUS'), 'contradictory target status')
+                target_summaries.add(label)
+                continue
+            require(testing, 'unexpected test')
+            folder = source/'bazel-testlogs'/label[2:].replace(':','/').lstrip('/')
+            if kind == 'testResult':
+                execution = data.get('executionInfo', {})
+                require(label not in outputs and data.get('status') == 'PASSED'
+                        and all(type(key[k]) is int and key[k] == 1 for k in ('run','shard','attempt'))
+                        and data.get('cachedLocally',False) is False and execution.get('cachedRemotely',False) is False
+                        and type(execution.get('exitCode',0)) is int and execution.get('exitCode',0) == 0,
+                        ('nonpassing, cached or repeated test', label))
+                files = {}
+                for item in data['testActionOutput']:
+                    leaf = item['name']
+                    require(leaf not in files, 'duplicate test output')
+                    if leaf in ('test.log', 'test.xml'):
+                        files[leaf] = file_result(item, folder, leaf)
+                require(files.keys() == {'test.log','test.xml'}, 'incomplete test output')
+                outputs[label] = files
+            else:
+                require(label in outputs and label not in summarized and data.get('overallStatus') == 'PASSED'
+                        and all(type(data.get(k)) is int and data[k] == 1
+                                for k in ('runCount','attemptCount','totalRunCount'))
+                        and type(data.get('shardCount',0)) is int and data.get('shardCount',0) in (0,1)
+                        and type(data.get('totalNumCached',0)) is int and data.get('totalNumCached',0) == 0
+                        and data.get('failed',[]) == [] and len(data['passed']) == 1
+                        and file_result(data['passed'][0],folder,'test.log') == outputs[label]['test.log'],
+                        ('inconsistent test summary', label))
+                summarized.add(label)
+    require(last and finished and completed and (exit_code or completed.keys() == set(targets))
+            and (not testing or summarized == set(targets)), 'incomplete build results')
+    return [[label,ok] for label,ok in completed.items()], outputs

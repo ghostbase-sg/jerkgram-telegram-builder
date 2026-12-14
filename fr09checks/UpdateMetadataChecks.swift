@@ -24,6 +24,23 @@ struct UpdateMetadataChecks {
         for invalid in ["{}", "[]", "invalid", #"{"version":"205","url":"http://example.test/notes"}"#] {
             precondition(JerkgramUpdateMetadata.releaseNotes(data: Data(invalid.utf8), current: 203) == nil)
         }
-        print("PASS update metadata byte bounds, links and version comparison")
+        // Use an invalid scheme so the worker can never make a network request.
+        let invalidURL = URL(string: "file:///unused")!
+        let done = DispatchSemaphore(value: 0)
+        let request = JerkgramUpdateMetadataDownload(url: invalidURL) { data in
+            precondition(data == nil)
+            done.signal()
+        }
+        DispatchQueue.concurrentPerform(iterations: 100) { _ in request.start() }
+        precondition(done.wait(timeout: .now() + 5) == .success)
+        request.cancel()
+        request.start()
+        let cancelled = JerkgramUpdateMetadataDownload(url: invalidURL) { _ in
+            preconditionFailure("cancelled request completed")
+        }
+        cancelled.cancel()
+        cancelled.start()
+        precondition(done.wait(timeout: .now() + 0.05) == .timedOut)
+        print("PASS update metadata byte bounds, links, version comparison and single completion")
     }
 }

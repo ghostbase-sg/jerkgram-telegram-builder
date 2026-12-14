@@ -24,18 +24,17 @@ public final class PreparedDocumentExport {
     }
 
     private struct DirectoryIdentity: Equatable {
-        let volume: UInt64
-        let number: UInt64
+        let volume: dev_t
+        let number: ino_t
 
         init?(_ url: URL) {
             let host = url.host ?? ""
+            var info = stat()
             guard url.isFileURL, host.isEmpty || host.lowercased() == "localhost",
-                  let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-                  attributes[.type] as? FileAttributeType == .typeDirectory,
-                  let volume = attributes[.systemNumber] as? NSNumber,
-                  let number = attributes[.systemFileNumber] as? NSNumber else { return nil }
-            self.volume = volume.uint64Value
-            self.number = number.uint64Value
+                  !url.path.utf8.contains(0), lstat(url.path, &info) == 0,
+                  (info.st_mode & S_IFMT) == S_IFDIR else { return nil }
+            self.volume = info.st_dev
+            self.number = info.st_ino
         }
     }
 
@@ -108,7 +107,7 @@ public final class PreparedDocumentExport {
         return url.withUnsafeFileSystemRepresentation { path in
             var info = stat()
             guard let path, lstat(path, &info) == 0,
-                  (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+                  (info.st_mode & S_IFMT) == S_IFREG, info.st_nlink == 1 else { return nil }
             return StagedFile(
                 volume: info.st_dev, number: info.st_ino, size: info.st_size,
                 modifiedSeconds: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
@@ -118,7 +117,11 @@ public final class PreparedDocumentExport {
     }
 
     private static func validComponent(_ value: String) -> Bool {
-        return !value.isEmpty && !value.hasPrefix(".") && !value.contains("/") && !value.contains("\\") && !value.contains("\0") && value.rangeOfCharacter(from: .newlines) == nil
+        // Filesystem delimiters are bytes. Character comparisons can miss
+        // a slash followed by a combining mark in an untrusted title.
+        return !value.isEmpty && value.utf8.first != 0x2e
+            && !value.utf8.contains(where: { $0 == 0 || $0 == 0x2f || $0 == 0x5c })
+            && value.rangeOfCharacter(from: .newlines) == nil
     }
 
     deinit {

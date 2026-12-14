@@ -45,7 +45,8 @@ public final class JerkgramMessageSecondsPreference {
     public func setEnabled(_ enabled: Bool) {
         precondition(Thread.isMainThread)
         guard let defaults = self.defaults else { return }
-        if (defaults.object(forKey: self.key) as? Bool ?? false) != enabled {
+        // Persist an explicit OFF even when the effective default is already off.
+        if defaults.object(forKey: self.key) as? Bool != enabled {
             defaults.set(enabled, forKey: self.key)
         }
         self.refresh()
