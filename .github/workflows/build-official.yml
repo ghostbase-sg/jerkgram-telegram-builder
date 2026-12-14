@@ -94,7 +94,7 @@ jobs:
             fi
           fi
           git merge-base --is-ancestor b7429bc2352d7363b49197ccee1738fd932ae685 HEAD
-          test "$(git rev-parse HEAD^)" = a8393f55c31e0bd8dc39447276080d1779eb6abd
+          test "$(git rev-parse HEAD^)" = a1839e7fe10862d4282c73826c33cb2d43179375
           echo "1cc3712be90daef439f4f3e32ac21ae7e14dd192b34348182ca9304a9df05185  patches/settings2-13.5/manifest.json" | shasum -a 256 -c -
           jq -e '(.owners | length) == 562 and .patch_sha256 == "9d581e4d6bf14e6d51475d5c700b8c2bf4b4e6f88674780c427c909509a8a01a"' \
             patches/settings2-13.5/manifest.json >/dev/null

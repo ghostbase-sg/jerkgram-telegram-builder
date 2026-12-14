@@ -22,7 +22,14 @@ activation=delegate.split('func handleDidBecomeActive()',1)[1].split('func appli
 assert 'root.viewIfLoaded?.window != nil' in activation and 'root.present(alert, animated: true)' in activation
 export=archive.split('private func jerkgramPresentConfirmedArchiveExport',1)[1].split('private final class JerkgramRuntimeRetentionStore',1)[0]
 assert 'Queue.concurrentDefaultQueue().async' in export
-assert export.index('SSZipArchive.createZipFile') < export.index('Queue.mainQueue().async') < export.index('presentNativeFileExport')
+# The first main-queue hop reads the Winter snapshot. Only the later
+# controller-bound hop may present the completed archive.
+worker = export.index('Queue.concurrentDefaultQueue().async')
+snapshot = export.index('WinterPreferences.shared.changes')
+sealed = export.index('SSZipArchive.createZipFile')
+handoff = export.index('Queue.mainQueue().async { [weak controller] in', sealed)
+assert worker < export.index('Queue.mainQueue().async') < snapshot < sealed
+assert sealed < handoff < export.index('presentNativeFileExport')
 assert 'guard let operation' in export and 'Could not start the export.' in export
 assert 'guard context.account.jerkgramArchiveAccessAllowed()' in export
 assert 'releaseSource: { operation.finish() }' in export
