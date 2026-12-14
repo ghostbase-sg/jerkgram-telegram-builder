@@ -50,6 +50,9 @@ def read(path, run, targets, exit_code, *, source=None):
             and re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', run), 'invalid invocation')
     require(not testing or exit_code == 0, 'test process failed')
     started = finished = last = False
+    pending_fetches = set()
+    progress = 0
+    announced = False
     completed, configs, outputs = {}, {}, {}
     summarized, target_summaries = set(), set()
     payloads = {'started':'started', 'buildFinished':'finished', 'targetCompleted':'completed',
@@ -67,9 +70,40 @@ def read(path, run, targets, exit_code, *, source=None):
             require(present == ({payload} if payload else set()), ('conflicting build event', kind))
             if not exit_code:
                 require('aborted' not in event and 'failureDetail' not in event, 'aborted build event')
+            # Bazel may fetch bzlmod dependencies while computing the main
+            # repository mapping, before posting the invocation. Follow only
+            # the announced progress / successful fetch chain up to Started.
+            if not started and kind == 'progress':
+                children = event.get('children', [])
+                require(not announced and set(event) == {'id','progress','children'}
+                        and key == (dict(opaqueCount=progress) if progress else {})
+                        and isinstance(event['progress'],dict) and set(event['progress']) <= {'stderr','stdout'}
+                        and all(isinstance(v,str) for v in event['progress'].values())
+                        and children and children[0] == dict(progress=dict(opaqueCount=progress+1)),
+                        'invalid mapping progress')
+                progress += 1
+                for child in children[1:]:
+                    if child == {'started':{}}:
+                        require(not announced, 'duplicate invocation announcement')
+                        announced = True
+                    else:
+                        require(set(child) == {'fetch'} and set(child['fetch']) == {'url','downloader'}
+                                and child['fetch']['downloader'] == 'HTTP'
+                                and child['fetch']['url'].startswith('https://')
+                                and child['fetch']['url'] not in pending_fetches, 'invalid early dependency')
+                        pending_fetches.add(child['fetch']['url'])
+                continue
+            if not started and kind == 'fetch':
+                require(set(event) == {'id','fetch'} and set(key) == {'url','downloader'}
+                        and key['downloader']=='HTTP' and key['url'] in pending_fetches
+                        and set(event['fetch']) == {'success'} and event['fetch']['success'] is True,
+                        'unexpected or failed early dependency')
+                pending_fetches.remove(key['url'])
+                continue
             if kind == 'started':
                 info = event['started']
-                require(not started and info['uuid'] == run and info['buildToolVersion'] == '9.2.0'
+                require(not started and (not progress or announced) and not pending_fetches
+                        and info['uuid'] == run and info['buildToolVersion'] == '9.2.0'
                         and info['command'] == ('test' if testing else 'build'), 'wrong Bazel invocation')
                 started = True
                 continue

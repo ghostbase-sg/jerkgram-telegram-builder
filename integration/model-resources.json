@@ -34,8 +34,8 @@
     "third-party/tinylid/tinylid": "dc720ee2289ff0cbf5959a888294be1b928ac072",
     "third-party/tinylid/tinylid/tinylid.bin.gz": "bdbe2aa4284e50a3e925e9d691288dfc1a5e30ae17a4239683029a191ba773c5"
   },
-  "head": "93c2da540482b9ed9d5b22764dcca754ea231ff9",
-  "patch": "2da8df6196e3bcc784931260e3a546e7fe718cb8b5a7b210380062037c2ec26f",
+  "head": "2fe85cc3e947d3b7b237bb6313b34da27293590c",
+  "patch": "18d29aa15c1a5f8867da288c194ebc6e63bcb387c49bc1da5018b367914c521a",
   "sources": {
     "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageAudioDecoder.swift": "f601cd10e8dde7f3a087af4bc22ff28462093f884d041ee1dd8c81a9b1b4e3ff",
     "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriber.swift": "24f77df145dc8ab5c227cb7442fb06f3fcdf462d83d5d640fd38ff77a00df528",

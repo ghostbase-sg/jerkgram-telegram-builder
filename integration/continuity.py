@@ -374,7 +374,7 @@ def download_pinned(archive, index, artifact, total):
     print('Checking full pinned ZIP', artifact, total, flush=True)
 
 
-def fetch_production_part(part, policy, index):
+def fetch_production_part(part, policy, index, *, timing=None):
     _, parts = pinned_input(policy['source_run'])
     artifact, total, digest = parts[index]
     if (artifact, digest) != (policy['artifact_id'], policy['artifact_zip_sha256']):
@@ -384,8 +384,13 @@ def fetch_production_part(part, policy, index):
         # The runner's connection repeatedly dropped mid-archive. Keep only
         # complete ranges in private scratch. No installation or extraction
         # until the entire ZIP matches the independently pinned digest.
+        t = time.monotonic()
         download_pinned(archive, index, artifact, total)
-        return install_production_part(archive, part, policy, index)
+        downloaded = time.monotonic()
+        result = install_production_part(archive, part, policy, index)
+        if timing is not None:
+            timing.update(size=total,download=downloaded-t,verify_install=time.monotonic()-downloaded)
+        return result
 
 
 # The original producer pinned the exact archive contents. Additionally audit
@@ -437,7 +442,7 @@ def materialize_empty_blob(root, entries):
     entries[name] = 0
 
 
-def production_inventory(root, entries):
+def production_inventory(root, entries, *, shared=None):
     result = {}
     refs = 0
     trees = set()
@@ -460,7 +465,17 @@ def production_inventory(root, entries):
             if len(key) != 64 or not set(key) <= set('0123456789abcdef') or path != f'{kind}/{key[:2]}/{key}':
                 raise ValueError('unexpected cache path')
             file = root/path
-            digest = baseline.sha256(file)
+            if kind=='cas' and shared is not None:
+                # Only within one private, offline pair of generations, after
+                # linking. Never share results across builds or accept a digest
+                # supplied by a manifest. Include ctime to detect changed bytes.
+                st = file.stat()
+                ident = (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+                if ident not in shared:
+                    shared[ident] = baseline.sha256(file)
+                digest = shared[ident]
+            else:
+                digest = baseline.sha256(file)
             if kind == 'cas':
                 if key != digest:
                     raise ValueError('corrupt CAS object')
@@ -508,6 +523,28 @@ def validated_actions(result):
     proof.verify([row for row in result['selected'] if row['target'] in completed], {t: required[t] for t in completed})
     return completed
 
+def make_room(work, evidence, root, entries):
+    # Only the disposable output base of this job can be released, once
+    # compiler evidence is retained. The source and disk cache are siblings.
+    env = os.environ
+    before = shutil.disk_usage(work).free
+    if (env.get('GITHUB_ACTIONS') != 'true' or before >= sum(entries.values())
+            or not all((evidence/p).is_file() for p in ('retained.json','compiler.tar.zst'))):
+        return
+    runner = Path(env['RUNNER_TEMP']).resolve()
+    expected = runner/('jg2-campaign02-'+env['GITHUB_RUN_ID']+'-'+env['GITHUB_RUN_ATTEMPT'])
+    output = work/'output'
+    bazel = work/'bazel-9.2.0-darwin-arm64'
+    b0 = baseline.read_json(evidence/'b0.json')['checks']
+    proof.require(work.resolve() == expected and output.resolve()==expected/'output'
+                  and root.resolve() in (expected/'seed',expected/'simulator-cache')
+                  and (work/'official').resolve()==expected/'official'
+                  and baseline.sha256(bazel)==b0['official']['verified_bazel_sha256'], 'wrong scratch or Bazel')
+    subprocess.run([bazel,'--nosystem_rc','--nohome_rc','--output_base='+str(output),
+                    'clean','--expunge'],cwd=work/'official',check=True)
+    save(evidence/'scratch-space.json',dict(before=before,after=shutil.disk_usage(work).free))
+
+
 def main(mode):
     env = os.environ
     if not __debug__ or env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/'+BRANCH:
@@ -532,7 +569,7 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "72bf4aa3e154f8a4b7e4d8fbd3faac86c8bc1edb6598fdd7b4f0a18ec917fe7b"
+        assert config['route'] == "32820ba89f99b9ad55d89ea33128312dfdad5a1ce6e6a076053a8fc2174dd2f7"
         prior = dict(config, parts=PARTS, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
@@ -580,15 +617,21 @@ def main(mode):
                               source_workflow=WORKFLOW, producer_job='controls', installer_sha256=PIN,
                               artifact_zip_sha256=artifact['digest'][7:], artifact_id=artifact['id'], artifact_name=artifact['name'])
                 part = Path(temporary)/('restore-'+str(i))
+                timing = {}
                 if current or run['id'] in (PRODUCTION_RUN, SWIFT_RUN):
-                    fetch_production_part(part, policy, i)
+                    fetch_production_part(part, policy, i, timing=timing)
                 else:
                     baseline.restore_github(part, policy, INSTALLER)
-                return part, policy
+                return part, policy, timing
+            receipt['part_timing'] = {}
+            transfer = time.monotonic()
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                for part, policy in pool.map(restore_part, indices):
+                for part, policy, timing in pool.map(restore_part, indices):
+                    t = time.monotonic()
                     merge(part, staged)
+                    receipt['part_timing'][policy['artifact_name']] = dict(timing,merge=time.monotonic()-t)
                     receipt['artifacts'].append(policy)
+            receipt['transfer_install_merge_seconds'] = time.monotonic()-transfer
             receipt['artifacts'].sort(key=lambda item: int(item['artifact_name'].rsplit('-',1)[1]))
             entries = inventory(staged)
             if run['id'] == PRODUCTION_RUN:
@@ -600,15 +643,19 @@ def main(mode):
                 receipt['inventory'] = production_inventory(staged, entries)
                 if receipt['inventory'] != SWIFT_INVENTORY:
                     raise ValueError('Swift generation AC/CAS mismatch')
-            elif current:
+            elif current and env.get('JG2_RECOVER') != 'production':
                 receipt['inventory'] = production_inventory(staged, entries)
                 if receipt['inventory'] != PARENT['inventory']:
                     raise ValueError('development AC/CAS mismatch')
-                receipt['after'] = shutil.disk_usage(work).free
             if env.get('JG2_RECOVER') == 'production':
                 from checkpoint import recover
-                recovered = recover('production', staged, receipt, evidence)
+                assert current
+                # The two inventories are checked together before the private
+                # staging directory can be exposed to Bazel.
+                recovered = recover('production', staged, dict(source=run['id'],inventory=PARENT['inventory']), evidence)
+                receipt['inventory'] = PARENT['inventory']
                 receipt['recovery'] = recovered
+            receipt['after'] = shutil.disk_usage(work).free
             staged.rename(root)
         receipt['cache'] = 'verified'
         # Keep the original parent for a standalone delta if this attempt fails.
@@ -641,22 +688,8 @@ def main(mode):
         producer = dict(source_run=run_id, source_attempt=attempt, source_sha=sha, checkout_sha=sha,
                         toolchain_namespace=env['TOOLCHAIN_NAMESPACE'], development=fingerprint)
         save(work/'producer.json', producer)
-        # Release only this job's disposable Bazel output base. At this
-        # point the original compiler files are retained and independently
-        # verified. Neither the restored disk cache nor the checkout lives
-        # under output/. Never run this path for local tests.
-        before = shutil.disk_usage(work).free
-        if (env.get('GITHUB_ACTIONS') == 'true' and (evidence/'retained.json').is_file()
-                and before < sum(entries.values()) and not partial):
-            runner = Path(env['RUNNER_TEMP']).resolve()
-            assert work.resolve() == runner/('jg2-campaign02-'+run_id+'-'+attempt)
-            output = work/'output'
-            assert output.resolve() == work.resolve()/'output' and root.resolve() == work.resolve()/'seed'
-            bazel = work/'bazel-9.2.0-darwin-arm64'
-            assert baseline.sha256(bazel) == b0['official']['verified_bazel_sha256']
-            subprocess.run([bazel,'--nosystem_rc','--nohome_rc','--output_base='+str(output),
-                            'clean','--expunge'],cwd=work/'official',check=True)
-            save(evidence/'scratch-space.json',dict(before=before,after=shutil.disk_usage(work).free))
+        if not partial:
+            make_room(work, evidence, root, entries)
         sizes = split(root, work/'parts', entries, OUTPUT_PARTS)
         def pack(i):
             dest = work/('bundle-'+str(i))

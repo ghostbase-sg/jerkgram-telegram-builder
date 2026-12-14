@@ -46579,7 +46579,7 @@ index 0000000000000000000000000000000000000000..c9f4c24affd557a606d8dc32c2c7d3c8
 +    }
 +}
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift b/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift
-index a44c6f5f6ec3ebc64d73f44b81041363a18b807d..97e7a7a7e045a1515aec64eb71f7976a30873194 100644
+index a44c6f5f6ec3ebc64d73f44b81041363a18b807d..31d9bfc2bc41e052208c60f4391cae1f2b370b1e 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift
 @@ -2,6 +2,7 @@ import Foundation
@@ -47202,7 +47202,7 @@ index a44c6f5f6ec3ebc64d73f44b81041363a18b807d..97e7a7a7e045a1515aec64eb71f7976a
 -        run.disposables.append((samples
 -        |> deliverOnMainQueue).startStrict(next: { samples in
 +        run.disposables.add((samples
-+        |> deliverOnMainQueue).startStrict(next: { outcome in
++        |> deliverOnMainQueue).startStrict(next: { [weak self] outcome in
              guard !run.isDone else {
                  return
              }
@@ -47236,13 +47236,11 @@ index a44c6f5f6ec3ebc64d73f44b81041363a18b807d..97e7a7a7e045a1515aec64eb71f7976a
              transcriber.transcribe(samples, callbackQueue: DispatchQueue.main, downloadProgress: { value in
                  if !run.isDone {
                      setProgress(value)
-@@ -399,17 +575,28 @@ public final class LocalMessageTranscription {
-                 if !run.isDone {
+@@ -400,16 +576,27 @@ public final class LocalMessageTranscription {
                      update(text)
                  }
--            }, completion: { outcome in
+             }, completion: { outcome in
 -                finish(outcome)
-+            }, completion: { [weak self] outcome in
 +                // Prepare the arrays and encode them off both main and the
 +                // shared Postbox queue. Only the current run may hand them
 +                // to the scheduler. Cancellation still wins during encoding.

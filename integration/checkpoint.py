@@ -1,5 +1,6 @@
 """Preserve local Bazel outputs after diagnostics. Never publish as an accepted generation."""
 from pathlib import Path
+import hashlib
 import os
 import shutil
 import sys
@@ -71,6 +72,7 @@ def install(route, pin, archive, dest, parent):
         require({k:v for k,v in manifest.items() if k not in ('archive_sha256','type')}==meta,
                 'wrong recovery environment')
         baseline.restore(bundle,layer,dict(meta,installer_sha256=PIN),INSTALLER)
+        shared = {} if route=='production' else None
         if route=='production':
             initial = inventory(dest)
             changed = inventory(layer)
@@ -83,7 +85,8 @@ def install(route, pin, archive, dest, parent):
                     path = layer/name
                     path.parent.mkdir(parents=True,exist_ok=True)
                     os.link(dest/name,path)
-        require(production_inventory(layer,inventory(layer))==meta['inventory'], 'wrong recovery inventory')
+            require(production_inventory(dest,initial,shared=shared)==parent['inventory'], 'wrong parent inventory')
+        require(production_inventory(layer,inventory(layer),shared=shared)==meta['inventory'], 'wrong recovery inventory')
         if route=='production':
             dest.rename(Path(tmp)/'parent')
         layer.rename(dest)
@@ -93,7 +96,7 @@ def recover(route, dest, parent, evidence):
     env = os.environ
     source = HERE/'recovery.json'
     require(__debug__ and env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']=='refs/heads/'+BRANCH
-            and baseline.sha256(source)=='543851571d6ddeaefba2eb93788dec7fc08941d3c1b28c2cc9820d2ed2b0aeca'
+            and baseline.sha256(source)=='05967f999137036ca5eda2dfdea52b0f10779eadb753f1677acfba7d41240b68'
             and baseline.sha256(INSTALLER)==PIN and
             baseline.sha256(cache.TOOLS/'baseline.py')=='5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637',
             'unreviewed checkpoint settings')
@@ -103,14 +106,32 @@ def recover(route, dest, parent, evidence):
             meta['toolchain_namespace']==env['TOOLCHAIN_NAMESPACE'], 'incompatible recovery toolchain')
     start = time.monotonic()
     authorized(route,pin,env['GITHUB_SHA'])
+    checked = time.monotonic()
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp)/'artifact.zip'
         cache.download_pinned(archive,route,pin['id'],pin['size'])
+        downloaded = time.monotonic()
         install(route,pin,archive,dest,parent)
     receipt = dict(source=meta['source_run'], artifact=pin['id'], sha256=pin['sha256'],
+                   download=downloaded-checked,verify_install=time.monotonic()-downloaded,
                    inventory=meta['inventory'], seconds=time.monotonic()-start, accepted=False)
     save(evidence/('restored-'+route+'.json'),receipt)
     return receipt
+
+
+def simulator_inventory(root, entries):
+    # Bazel's cold disk cache can refer to an empty file without storing it.
+    # The only computable content is the canonical zero-byte object. Never
+    # touch an existing entry and verify the full graph before serialization.
+    digest = hashlib.sha256(b'').hexdigest()
+    name = f'cas/{digest[:2]}/{digest}'
+    if name not in entries:
+        path = root/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        with path.open('xb'):
+            pass
+        entries[name] = 0
+    return production_inventory(root, entries)
 
 
 def main(route):
@@ -137,7 +158,8 @@ def main(route):
         subset = {p:n for p,n in entries.items() if p.startswith('ac/') or p not in initial}
         if not any(p.startswith('cas/') for p in subset):
             return
-    data = production_inventory(base, entries)
+    data = simulator_inventory(base, entries) if route == 'simulator' else production_inventory(base, entries)
+    cache.make_room(work,evidence,base,subset)
     output = work/'checkpoint'
     selected = work/'recovery-input'
     # A production recovery delta contains all AC entries (including replacements)

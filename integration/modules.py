@@ -34,14 +34,14 @@ if sha(here/'methods.tsv') != '66193fde4ec00b35f5a0739efc33b668f33df7635937e34e4
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
 for name, digest in {
-    'proof.py': '2252349729da9ba6ee9aa5c9ddab103ae8e6d37a83a999c75d4afb0363370e81',
-    'driver.py': '70ab2961dd402959a97a9e371bfdf12eb6864606781472e8168799f060ea9fc4',
-    'artifacts.py': 'b256405b0f2acc23a6114ed2bd54f9416be1433520713369398bffe25ee30bdf',
-    'bazel.py': 'b236a595fb16fe6a3a3bfc3cc51de24f5ee15ead0bf23d7ac1d1ae6af7c84d8c',
+    'proof.py': 'e6610bed179e4a7c7726c9759c0b2da9a8b90ed7770938b7ebc92c5b5fa886b0',
+    'driver.py': '426fbae04e3707ee5857f9abbf25bab67a68944aa94d29bc7132403f73980c46',
+    'artifacts.py': 'd19f4ccca28b723378db6b1a4978f6a6f4aee8ed5346f692c3360961f646f335',
+    'bazel.py': 'e23e9f8e9d35296eb78a65b316043d313895bbc852d2f5a38e206835c9248da4',
     'receipts.py': 'd7c2edaa2c8a80ed80b1a14727d4e8a009db8e1e8958ca5ecc31efb76058e64a',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '4ace627f2a01c3e1521cf2fdc65735182c9694002ffb39c7b176565d56cb6fa4',
+    'model-resources.json': '3164f6954ede0a1a84ebfa2c6b39c928bc725ec0564c0c822993e0b668cb4c81',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': '65d5e82678bd308397346f36cb0498f8ca138f294166e0eacab6ff4181fa5d90',
 }.items():
@@ -77,6 +77,14 @@ try:
     rows=[]
     if log.exists():
         rows=proof.read_actions(log, required, SOURCE, run)
+    for row in rows:
+        dep = row.get('dependency')
+        if dep and 'cas' in dep:
+            path = EVIDENCE/dep['cas']
+            path.parent.mkdir(parents=True,exist_ok=True)
+            with path.open('xb') as copy:
+                copy.write(proof.artifacts.regular(SCRATCH,dep['cas']).read_bytes())
+            proof.require(sha(path)==dep['sha256'], 'changed cached dependency')
     write_json(EVIDENCE/'actions.json', rows)
     completed,_=proof.bazel.read(SCRATCH/'events.jsonl',run,requested,result.returncode)
     summary=dict(seconds=elapsed,exit=result.returncode,targets=targets,flags=flags,

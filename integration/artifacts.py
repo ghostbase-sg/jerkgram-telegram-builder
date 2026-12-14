@@ -107,8 +107,8 @@ def check_overlay(text, protected):
 
 
 def deployment(triple):
-    match = re.fullmatch(r'arm64-apple-(ios|macosx)(\d+)\.(\d+)(?:\.(\d+))?(-simulator)?', triple)
-    require(match and not (match[1] == 'macosx' and match[5]) and int(match[2]) < 65536
+    match = re.fullmatch(r'arm64-apple-(ios|macosx?)(\d+)\.(\d+)(?:\.(\d+))?(-simulator)?', triple)
+    require(match and not (match[1] != 'ios' and match[5]) and int(match[2]) < 65536
             and int(match[3]) < 256 and int(match[4] or 0) < 256, ('invalid triple', triple))
     return (int(match[2]) << 16) | (int(match[3]) << 8) | int(match[4] or 0)
 
@@ -171,7 +171,7 @@ def object_info(root, name, declared, triple):
             offset += n
         require(offset == length and version and text and symbols, ('incomplete Mach-O', name))
         minimum = deployment(triple)
-        platform = 1 if '-macosx' in triple else 7 if triple.endswith('-simulator') else 2
+        platform = 1 if '-macos' in triple else 7 if triple.endswith('-simulator') else 2
         require(version['platform'] == platform and version['minimum'] == minimum, ('object target mismatch', name))
         stream.seek(0)
         require(hash_stream(stream) == declared.get('sha256'), ('object digest mismatch', name))
@@ -208,7 +208,7 @@ SDK_METADATA = ('/Applications/Xcode_27.1.app/Contents/Developer/Platforms/'
                 'iPhoneOS.platform/Developer/SDKs/iPhoneOS27.1.sdk/SDKSettings.json')
 
 
-def compiler_dependencies(root, request, output, source, obj, headers):
+def compiler_dependencies(root, request, output, source, obj, headers, *, disk_hit=False):
     """The .d must be an output of the same spawn as the object.
 
     Clang records actual preprocessing inputs. Do not infer them from search
@@ -217,7 +217,18 @@ def compiler_dependencies(root, request, output, source, obj, headers):
     require(request and output.keys() == {request['path']}, 'missing or extra dependency output')
     name = request['path']
     info = output[name]
-    path = regular(root, name)
+    location = {}
+    if disk_hit and not (root/name).exists() and not (root/name).is_symlink():
+        # Bazel's Apple C++ action may consume a .d for input discovery
+        # without staging it in bazel-out even with --remote_download_regex.
+        # The same action must identify the exact bytes in the verified CAS.
+        key = info['sha256']
+        require(re.fullmatch('[a-f0-9]{64}', key) and relative(name)
+                and name.startswith('bazel-out/') and name.endswith('.d'), 'invalid dependency key')
+        location['cas'] = f'seed/cas/{key[:2]}/{key}'
+        path = regular(root.parent, location['cas'])
+    else:
+        path = regular(root, name)
     require(0 < info['size'] == path.stat().st_size <= 16 * 1024**2, 'dependency length')
     data = path.read_bytes()
     require(len(data) == info['size'] and hashlib.sha256(data).hexdigest() == info['sha256'], 'dependency digest')
@@ -245,4 +256,4 @@ def compiler_dependencies(root, request, output, source, obj, headers):
     for expected in headers:
         matches = [file for file in files[1:] if Path(file).name.casefold() == Path(expected).name.casefold()]
         require(matches == [expected], ('header missing or shadowed in compiler dependencies', expected))
-    return dict(**request, **info, source=source, object=obj, headers=sorted(headers))
+    return dict(**request, **info, **location, source=source, object=obj, headers=sorted(headers))

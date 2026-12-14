@@ -1,7 +1,7 @@
 {
   "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
-  "head": "93c2da540482b9ed9d5b22764dcca754ea231ff9",
-  "patch": "2da8df6196e3bcc784931260e3a546e7fe718cb8b5a7b210380062037c2ec26f",
+  "head": "2fe85cc3e947d3b7b237bb6313b34da27293590c",
+  "patch": "18d29aa15c1a5f8867da288c194ebc6e63bcb387c49bc1da5018b367914c521a",
   "files": {
     "Telegram/BUILD": "3fb8cd76247e41f39b1e0a9eff2c80af45a29fc7220e20e4a0de667d3ec214b9",
     "Telegram/BroadcastUpload/BroadcastUploadExtension.swift": "3e1b71bd1b35312608ec51897a266f5fb52513e777527e73f1c95a8fad568f84",
@@ -233,7 +233,7 @@
     "submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/BUILD": "c08469fe593c84c13f4ab80c57f5071316869f4d02efbead72542de542c79468",
     "submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Sources/ChatMessageItemCommon.swift": "b1a5184ac267911b81b138dd4261bb02ae5593a801207bbcc83f8a0e99ffb85f",
     "submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Tests/LocalTranscriptionPostboxTests.swift": "d9402e5fc12989a49547b1383e4cc572c202a261e92a51c0980c3790da287833",
-    "submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift": "e77212c48cbc89ea7af6461661d9ec30e7ca82a8c8ccb7fe1ba3eb5a774bbe49",
+    "submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift": "f918d1901ea2b49e910967943e2a62faa26b01fa861cd358709002d975a76d24",
     "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/BUILD": "fd97acb4158e4ec6864b52ff58862fd0a71225432b324ff38ae8a1d858a835bf",
     "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift": "308cbc32236540ea2fba1e96986973d21e1debb639797a72470365b9255e11c2",
     "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ComposerTranslationSelection.swift": "d9cdc6c83a9cc5f0e74a950cc5ab59efd2f5ffc25f32e7129e6151e5b8691859",

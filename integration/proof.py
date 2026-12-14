@@ -258,7 +258,7 @@ def events(stream, required, source, invocation=None, tests=None):
                     helper = driver.parse(args,mnemonic,inputs,source,label,macro_outputs=directories)
                     require(helper['sources']==[DISCOVERY_MAIN] and helper['mode']=='model'
                             and helper['module']==MODEL_MODULE+'__GeneratedTestDiscoveryRunner'
-                            and len(helper['triples'])==1 and helper['triples'][0].startswith('arm64-apple-macosx')
+                            and len(helper['triples'])==1 and re.fullmatch(r'arm64-apple-macosx?\d+(?:\.\d+){1,2}',helper['triples'][0])
                             and set(helper['bindings'].values()) == {p for p in object_outputs(body,kinds,logged)
                                                                      if p.endswith('.o')},
                             'unexpected discovery compilation')
@@ -296,7 +296,9 @@ def events(stream, required, source, invocation=None, tests=None):
                 if headers or parsed['dependency']:
                     require(len(active) == 1 and mnemonic != 'SwiftCompile', 'ambiguous dependency owner')
                     parsed['dependency'] = artifacts.compiler_dependencies(
-                        source, parsed['dependency'], dependencies, active[0], parsed['bindings'][active[0]], headers)
+                        source, parsed['dependency'], dependencies, active[0], parsed['bindings'][active[0]], headers,
+                        disk_hit=tests is None and scalar(body,12,0)==1 and string(body,11)=='disk cache hit'
+                        and 16 in body)
                 for path in files.keys() & inputs.keys():
                     require(artifacts.checksum(artifacts.regular(source, path)) == inputs[path],
                             ('materialized input mismatch', path))
@@ -339,7 +341,7 @@ def verify(rows, required, simulator=False, model=False):
     and test_run(). Never promote a saved JSON projection through this reducer.
     """
     require(required and not (simulator and model), 'empty or ambiguous platform')
-    triple = (r'arm64-apple-macosx\d+(?:\.\d+){1,2}' if model else
+    triple = (r'arm64-apple-macosx?\d+(?:\.\d+){1,2}' if model else
               r'arm64-apple-ios15\.0(?:\.0)?' + ('-simulator' if simulator else ''))
     mode = 'model' if model else 'dbg' if simulator else 'opt'
     audit = {target: {} for target in required}
@@ -398,6 +400,11 @@ def verify(rows, required, simulator=False, model=False):
             require(artifacts.relative(name) and name.startswith('bazel-out/') and name.endswith('.d')
                     and name not in depfiles, ('missing or repeated dependency output', name))
             depfiles.add(name)
+            if 'cas' in dependency:
+                sha = dependency['sha256']
+                require(row.get('cache_hit') is True and row.get('runner')=='disk cache hit'
+                        and row['identity']=='bazel' and dependency['cas']==f'seed/cas/{sha[:2]}/{sha}',
+                        'unbound cached dependencies')
         supplied = row.get('inputs', {})
         require(supplied and all(re.fullmatch('[a-f0-9]{64}', value) and value == files.get(path)
                                  for path, value in supplied.items()), ('compiler digest mismatch', target))

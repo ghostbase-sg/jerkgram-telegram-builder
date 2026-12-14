@@ -56,11 +56,17 @@ jobs:
         id: owners
         if: always() && steps.compile.outcome == 'success'
         run: python3 -B integration/acceptance.py owners
+      - name: Validate unchanged independent controls against the original producer
+        id: independent
+        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B integration/controls.py
       - name: Run accumulated functional controls
-        if: "!cancelled() && steps.prepare.outcome == 'success'"
+        if: "!cancelled() && steps.prepare.outcome == 'success' && steps.independent.outputs.verified != 'yes'"
         run: bash integration/host.sh
       - name: Verify resource membership and Apple asset compilation
-        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
+        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') && steps.independent.outputs.verified != 'yes'"
         run: python3 -B integration/assets.py
       - name: Collect original compiler and test evidence
         id: raw
@@ -191,6 +197,7 @@ jobs:
           compression-level: 0
           retention-days: 30
       - name: Verify cache publication against upload digests
+        id: publication
         if: success() && steps.seal.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -209,7 +216,7 @@ jobs:
         run: python3 -B integration/continuity.py publication
       - name: Seal isolated recovery checkpoint
         id: recovery
-        if: "!cancelled() && steps.seal.outcome != 'success' && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
+        if: "!cancelled() && steps.publication.outcome != 'success' && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
         run: |
           set -euo pipefail
           python3 -B integration/checkpoint.py production

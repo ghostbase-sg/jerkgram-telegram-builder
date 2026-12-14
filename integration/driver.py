@@ -301,8 +301,8 @@ def parse(args, mnemonic, inputs, source, target=None, *, macro_outputs=()):
     require(not labels or target and labels == [target], 'conflicting Swift worker target')
     if importer:
         def family(value):
-            return re.sub(r'\d+(?:\.\d+){0,2}', '', value.removeprefix('arm64-apple-'))
-        require(len(importer) == 1 and re.fullmatch(r'arm64-apple-(ios|macosx)\d+(?:\.\d+){0,2}(-simulator)?', importer[0])
+            return re.sub(r'\d+(?:\.\d+){0,2}', '', value.removeprefix('arm64-apple-')).replace('macosx','macos')
+        require(len(importer) == 1 and re.fullmatch(r'arm64-apple-(ios|macosx?)\d+(?:\.\d+){0,2}(-simulator)?', importer[0])
                 and family(importer[0]) == family(triples[0]), 'importer platform mismatch')
     selected = primary or sources
     require(len(outputs) + len(maps) <= 1, 'ambiguous object destination')
