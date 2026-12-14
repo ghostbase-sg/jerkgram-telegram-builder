@@ -36,6 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JG2_CACHE_RUN: "49152664117"
+          JG2_RECOVER: production
           SETTINGS2_RELEASE_CACHE: ${{ env.CAMPAIGN_SCRATCH }}/seed
         shell: bash
         run: |
@@ -51,9 +52,23 @@ jobs:
           SETTINGS2_RELEASE_CACHE: ${{ env.CAMPAIGN_SCRATCH }}/seed
         id: compile
         run: python3 -B integration/modules.py
+      - name: Verify production module and native ZIP actions
+        id: owners
+        if: always() && steps.compile.outcome == 'success'
+        run: python3 -B integration/acceptance.py owners
+      - name: Run accumulated functional controls
+        if: "!cancelled() && steps.prepare.outcome == 'success'"
+        run: bash integration/host.sh
+      - name: Verify resource membership and Apple asset compilation
+        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
+        run: python3 -B integration/assets.py
+      - name: Collect original compiler and test evidence
+        id: raw
+        if: always() && steps.prepare.outcome == 'success'
+        run: python3 -B integration/retain.py production
       - name: Seal cumulative development AC and CAS
         id: seal
-        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
+        if: success() && steps.owners.outcome == 'success' && steps.raw.outcome == 'success'
         run: python3 -B integration/continuity.py seal
       - name: Save development part 0
         id: cache0
@@ -192,21 +207,9 @@ jobs:
           DIGEST_10: ${{ steps.cache10.outputs.artifact-digest }}
           DIGEST_11: ${{ steps.cache11.outputs.artifact-digest }}
         run: python3 -B integration/continuity.py publication
-      - name: Verify production module and native ZIP actions
-        if: always() && steps.compile.outcome == 'success'
-        run: python3 -B integration/acceptance.py owners
-      - name: Run accumulated functional controls
-        if: "!cancelled() && steps.prepare.outcome == 'success'"
-        run: bash integration/host.sh
-      - name: Verify resource membership and Apple asset compilation
-        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
-        run: python3 -B integration/assets.py
-      - name: Collect original compiler and test evidence
-        if: always() && steps.prepare.outcome == 'success'
-        run: python3 -B integration/retain.py production
       - name: Seal isolated recovery checkpoint
         id: recovery
-        if: "!cancelled() && steps.seal.outcome == 'failure'"
+        if: "!cancelled() && steps.seal.outcome != 'success' && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
         run: |
           set -euo pipefail
           python3 -B integration/checkpoint.py production

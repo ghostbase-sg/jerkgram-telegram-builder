@@ -4,7 +4,113 @@ import os
 import shutil
 import sys
 import time
-from continuity import (BRANCH, REPO, HERE, baseline, inventory, production_inventory, save, PIN, INSTALLER)
+import tempfile
+if __package__:
+    from . import continuity as cache
+else:
+    import continuity as cache
+BRANCH, REPO, HERE = cache.BRANCH, cache.REPO, cache.HERE
+baseline, inventory, production_inventory = cache.baseline, cache.inventory, cache.production_inventory
+save, PIN, INSTALLER = cache.save, cache.PIN, cache.INSTALLER
+require = cache.proof.require
+
+
+def authorized(route, pin, sha):
+    # A failed job may yield useful, successful Bazel actions. Allow only an
+    # explicitly reviewed archive. Never discover a checkpoint by name.
+    meta = pin['meta']
+    run_id = int(meta['source_run'])
+    producer = meta['source_sha']
+    api = 'repos/'+REPO+'/'
+    actions = api+'actions/'
+    run = baseline.gh_json(actions+f'runs/{run_id}/attempts/1')
+    job = baseline.gh_json(actions+f"jobs/{pin['job']}")
+    item = baseline.gh_json(actions+f"artifacts/{pin['id']}")
+    branch = item['workflow_run']
+    require(meta['route']==route and meta['accepted'] is False and meta['source_attempt']=='1'
+            and meta['checkout_sha']==producer and run['id']==run_id and run['event']=='push'
+            and run['workflow_id']==451043135 and run['path']==cache.WORKFLOW
+            and run['repository']['full_name']==run['head_repository']['full_name']==REPO
+            and '[jg2-modules]' in run['head_commit']['message']
+            and job['name']==('controls' if route=='production' else 'simulator')
+            and job['id']==pin['job'] and job['run_id']==branch['id']==run_id
+            and job['status']==run['status']=='completed' and job['run_attempt']==run['run_attempt']==1
+            and job['head_sha']==run['head_sha']==branch['head_sha']==producer
+            and job['head_branch']==run['head_branch']==branch['head_branch']==BRANCH
+            and branch['repository_id']==branch['head_repository_id']==1237883391
+            and item['name']==f'jg2-recovery-{route}-{run_id}-1' and item['expired'] is False
+            and item['size_in_bytes']==pin['size'] and item['id']==pin['id']
+            and item['digest']=='sha256:'+pin['sha256'], 'wrong recovery provenance')
+    steps = ['B0 — public Official pin, toolchain and dependencies']
+    if route=='production':
+        steps.append('Restore pinned production cache after verifying every part')
+    steps.extend(['Collect original compiler and test evidence','Seal isolated recovery checkpoint',
+                  'Preserve isolated recovery checkpoint','Retain evidence even on a failed check'
+                  if route=='production' else 'Retain simulator evidence independently'])
+    require([s['name'] for s in job['steps'] if s['name'] in steps]==steps
+            and all(s['status']=='completed' and s['conclusion']=='success'
+                    for s in job['steps'] if s['name'] in steps), 'unsealed checkpoint')
+    comparison = baseline.gh_json(api+'compare/'+producer+'...'+sha+'?per_page=1')
+    require(comparison['status'] in ('ahead','identical'),'unrelated recovery producer')
+
+
+def install(route, pin, archive, dest, parent):
+    meta = pin['meta']
+    require(meta['route']==route and meta['accepted'] is False and archive.stat().st_size==pin['size'],
+            'wrong recovery route or size')
+    if route=='production':
+        require(parent['source']==meta['parent']['run'] and parent['inventory']==meta['parent']['inventory'],
+                'wrong recovery parent')
+    else:
+        require(route=='simulator' and not dest.exists() and meta['parent'] is None, 'unexpected simulator parent')
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        bundle, layer = Path(tmp)/'bundle', Path(tmp)/'layer'
+        bundle.mkdir()
+        baseline.unpack_verified(archive,bundle,pin['sha256'])
+        manifest = cache.proof.artifacts.load(bundle/'cache.json')
+        require({k:v for k,v in manifest.items() if k not in ('archive_sha256','type')}==meta,
+                'wrong recovery environment')
+        baseline.restore(bundle,layer,dict(meta,installer_sha256=PIN),INSTALLER)
+        if route=='production':
+            initial = inventory(dest)
+            changed = inventory(layer)
+            require(all(name in changed for name in initial if name.startswith('ac/')) and
+                    not any(name in initial for name in changed if name.startswith('cas/')), 'incomplete delta')
+            # The parent is immutable. Only publish the combined directory after
+            # validating every digest and reference against the reviewed result.
+            for name in initial:
+                if name.startswith('cas/'):
+                    path = layer/name
+                    path.parent.mkdir(parents=True,exist_ok=True)
+                    os.link(dest/name,path)
+        require(production_inventory(layer,inventory(layer))==meta['inventory'], 'wrong recovery inventory')
+        if route=='production':
+            dest.rename(Path(tmp)/'parent')
+        layer.rename(dest)
+
+
+def recover(route, dest, parent, evidence):
+    env = os.environ
+    source = HERE/'recovery.json'
+    require(__debug__ and env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']=='refs/heads/'+BRANCH
+            and baseline.sha256(source)=='4ec138ce114facf9c0c77b8e19bb1c73d2ed6fce68879ff99f3185a11b0377a6'
+            and baseline.sha256(INSTALLER)==PIN and
+            baseline.sha256(cache.TOOLS/'baseline.py')=='5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637',
+            'unreviewed checkpoint settings')
+    pin = cache.proof.artifacts.load(source)[route]
+    meta = pin['meta']
+    require(meta['environment']==baseline.sha256(evidence/'b0.json') and
+            meta['toolchain_namespace']==env['TOOLCHAIN_NAMESPACE'], 'incompatible recovery toolchain')
+    start = time.monotonic()
+    authorized(route,pin,env['GITHUB_SHA'])
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp)/'artifact.zip'
+        cache.download_pinned(archive,route,pin['id'],pin['size'])
+        install(route,pin,archive,dest,parent)
+    receipt = dict(source=meta['source_run'], artifact=pin['id'], sha256=pin['sha256'],
+                   inventory=meta['inventory'], seconds=time.monotonic()-start, accepted=False)
+    save(evidence/('restored-'+route+'.json'),receipt)
+    return receipt
 
 
 def main(route):

@@ -354,6 +354,26 @@ def download_ranges(artifact, total):
             yield start, min(start + block, total)
 
 
+def download_pinned(archive, index, artifact, total):
+    with archive.open('xb') as stream:
+        for start, end in download_ranges(artifact, total):
+            for attempt in range(4):
+                stream.seek(start)
+                result = subprocess.run(['gh','api','-H',f'Range: bytes={start}-{end-1}',
+                                         f'repos/{REPO}/actions/artifacts/{artifact}/zip'],
+                                        stdout=stream, stderr=subprocess.PIPE)
+                if result.returncode == 0:
+                    if stream.tell() != end:
+                        raise ValueError('wrong range length')
+                    break
+                transient = (b'connection reset by peer', b'unexpected EOF', b'i/o timeout')
+                if attempt == 3 or not any(msg in result.stderr for msg in transient):
+                    result.check_returncode()
+                print('Interrupted transfer, restarting range', index, start, end, stream.tell(), flush=True)
+                time.sleep(3 * (attempt + 1))
+    print('Checking full pinned ZIP', artifact, total, flush=True)
+
+
 def fetch_production_part(part, policy, index):
     _, parts = pinned_input(policy['source_run'])
     artifact, total, digest = parts[index]
@@ -364,23 +384,7 @@ def fetch_production_part(part, policy, index):
         # The runner's connection repeatedly dropped mid-archive. Keep only
         # complete ranges in private scratch. No installation or extraction
         # until the entire ZIP matches the independently pinned digest.
-        with archive.open('xb') as stream:
-            for start, end in download_ranges(artifact, total):
-                for attempt in range(4):
-                    stream.seek(start)
-                    result = subprocess.run(['gh','api','-H',f'Range: bytes={start}-{end-1}',
-                                             f'repos/{REPO}/actions/artifacts/{artifact}/zip'],
-                                            stdout=stream, stderr=subprocess.PIPE)
-                    if result.returncode == 0:
-                        if stream.tell() != end:
-                            raise ValueError('wrong range length')
-                        break
-                    transient = (b'connection reset by peer', b'unexpected EOF', b'i/o timeout')
-                    if attempt == 3 or not any(msg in result.stderr for msg in transient):
-                        result.check_returncode()
-                    print('Interrupted transfer, restarting range', index, start, end, stream.tell(), flush=True)
-                    time.sleep(3 * (attempt + 1))
-        print('Checking full pinned ZIP', artifact, total, flush=True)
+        download_pinned(archive, index, artifact, total)
         return install_production_part(archive, part, policy, index)
 
 
@@ -528,7 +532,7 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "368acbe313c02fb430fa3eceacfc46eb5dc04ca7aea9dabc7d88025d9fc43199"
+        assert config['route'] == "13426014ebc43eff940a7633874be741fa52a265f8e5aedfb04d8e42990cc250"
         prior = dict(config, parts=PARTS, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
@@ -559,13 +563,13 @@ def main(mode):
             current = run['id'] == PARENT['run']
             workers = 1
             if current:
-                # Two private ZIP + compressed TAR pairs at most. No overlapping merges.
+                # Three private ZIP + compressed TAR pairs at most. No overlapping merges.
                 free = shutil.disk_usage(work).free
                 data = sum(PARENT['inventory'][k]['bytes'] for k in ('ac', 'cas'))
                 pair = 2 * max(item['size_in_bytes'] for item in parts)
                 if free < data + pair:
                     raise ValueError('insufficient scratch for verified restore')
-                workers = 2 if free >= data + 2 * pair else 1
+                workers = min(3, (free-data)//pair)
                 receipt.update(parent_key=PARENT['key'], workers=workers, before=free)
             def restore_part(i):
                 artifact = parts[i]
@@ -601,9 +605,16 @@ def main(mode):
                 if receipt['inventory'] != PARENT['inventory']:
                     raise ValueError('development AC/CAS mismatch')
                 receipt['after'] = shutil.disk_usage(work).free
+            if env.get('JG2_RECOVER') == 'production':
+                from checkpoint import recover
+                recovered = recover('production', staged, receipt, evidence)
+                receipt['recovery'] = recovered
             staged.rename(root)
         receipt['cache'] = 'verified'
+        # Keep the original parent for a standalone delta if this attempt fails.
         save(work/'initial.json', entries)
+        if 'recovery' in receipt:
+            entries = inventory(root)
         receipt.update(files=len(entries), bytes=sum(entries.values()), seconds=time.monotonic()-start)
         save(evidence/'restore.json', receipt)
         with open(env['GITHUB_OUTPUT'],'a') as out:
@@ -630,6 +641,22 @@ def main(mode):
         producer = dict(source_run=run_id, source_attempt=attempt, source_sha=sha, checkout_sha=sha,
                         toolchain_namespace=env['TOOLCHAIN_NAMESPACE'], development=fingerprint)
         save(work/'producer.json', producer)
+        # Release only this job's disposable Bazel output base. At this
+        # point the original compiler files are retained and independently
+        # verified. Neither the restored disk cache nor the checkout lives
+        # under output/. Never run this path for local tests.
+        before = shutil.disk_usage(work).free
+        if (env.get('GITHUB_ACTIONS') == 'true' and (evidence/'retained.json').is_file()
+                and before < sum(entries.values()) and not partial):
+            runner = Path(env['RUNNER_TEMP']).resolve()
+            assert work.resolve() == runner/('jg2-campaign02-'+run_id+'-'+attempt)
+            output = work/'output'
+            assert output.resolve() == work.resolve()/'output' and root.resolve() == work.resolve()/'seed'
+            bazel = work/'bazel-9.2.0-darwin-arm64'
+            assert baseline.sha256(bazel) == b0['official']['verified_bazel_sha256']
+            subprocess.run([bazel,'--nosystem_rc','--nohome_rc','--output_base='+str(output),
+                            'clean','--expunge'],cwd=work/'official',check=True)
+            save(evidence/'scratch-space.json',dict(before=before,after=shutil.disk_usage(work).free))
         sizes = split(root, work/'parts', entries, OUTPUT_PARTS)
         def pack(i):
             dest = work/('bundle-'+str(i))

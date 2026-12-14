@@ -202,6 +202,12 @@ def _words(value):
     return words
 
 
+# Xcode 27.1 records this implicit SDK input before the translation unit
+# for device builds. Do not ignore arbitrary prefixes or basename matches.
+SDK_METADATA = ('/Applications/Xcode_27.1.app/Contents/Developer/Platforms/'
+                'iPhoneOS.platform/Developer/SDKs/iPhoneOS27.1.sdk/SDKSettings.json')
+
+
 def compiler_dependencies(root, request, output, source, obj, headers):
     """The .d must be an output of the same spawn as the object.
 
@@ -223,7 +229,10 @@ def compiler_dependencies(root, request, output, source, obj, headers):
     target, separator, dependencies = primary.partition(':')
     require(separator and _words(target) == [obj], 'dependency target differs from object')
     files = _words(dependencies)
-    require(files and files[0] == source and len(files) == len(set(files)), 'wrong dependency source or duplicate')
+    require(len(files) == len(set(files)), 'duplicate dependency')
+    if files[:1] == [SDK_METADATA]:
+        files = files[1:]
+    require(files and files[0] == source, 'wrong dependency source')
     # Some drivers emit -MP phony rules, never an additional dependency list.
     phony = set()
     for line in lines[1:]:

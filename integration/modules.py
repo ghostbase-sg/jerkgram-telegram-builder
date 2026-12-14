@@ -35,13 +35,13 @@ if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151
     raise ValueError('unreviewed model methods')
 for name, digest in {
     'proof.py': '2252349729da9ba6ee9aa5c9ddab103ae8e6d37a83a999c75d4afb0363370e81',
-    'driver.py': '9c4fceeea524bd5907a4c6bc0421b09404717c3a17a86822b887cf181ebb367c',
-    'artifacts.py': '926a60f88b2d87488824b221ee103b7e7f3d9e4c4ae5b48677310138e4f2e5df',
+    'driver.py': '70ab2961dd402959a97a9e371bfdf12eb6864606781472e8168799f060ea9fc4',
+    'artifacts.py': 'b256405b0f2acc23a6114ed2bd54f9416be1433520713369398bffe25ee30bdf',
     'bazel.py': '4feff565c246ba8d0e6b376574a2a86d7da71be3121e9a67f32cb1b023cd23cb',
     'receipts.py': 'd7c2edaa2c8a80ed80b1a14727d4e8a009db8e1e8958ca5ecc31efb76058e64a',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '370354a887666b76e6782ea198dedc39e6d39417035ecf311fcd71014390f8f0',
+    'model-resources.json': '53127c0efd541853c0d33ad71702d24f66aae209e255eeefd02939afba1e11fa',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': 'ce62e64a13ef50eddd73b56279b0bfb6a35abdb59783e05f0756aa43682fa904',
 }.items():

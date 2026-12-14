@@ -263,6 +263,9 @@ def parse(args, mnemonic, inputs, source, target=None, *, macro_outputs=()):
         elif re.fullmatch(r'-(?:I|L|F|D|U).+', value):
             if value.startswith('-D'):
                 define(value[2:])
+        elif swift and value == '-disable-sandbox':
+            # Existing zero-operand rules_swift compile_config.bzl flag.
+            require(executable == SWIFT_WORKER, 'unexpected worker configuration')
         elif swift and value.startswith('-Xwrapped-swift=-macro-expansion-dir='):
             # The worker sets TMPDIR for macro expansion. Require this exact
             # directory among the same action's declared directory outputs.

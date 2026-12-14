@@ -1,7 +1,7 @@
 {
   "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
-  "head": "ac617e6706e951dc4e0f700a65ba53b65eac2e5d",
-  "patch": "c1a94c22636d1dfdc46633bf27db0199d147c1c21d2b06d3d63be889f1fd74d5",
+  "head": "7608d1ab5e03f373eab08047dc3365b83f2b6062",
+  "patch": "b1995a47a9190a92b14d84b681be8984fa810948f9241812b6138aea6f01b34c",
   "files": {
     "Telegram/BUILD": "3fb8cd76247e41f39b1e0a9eff2c80af45a29fc7220e20e4a0de667d3ec214b9",
     "Telegram/BroadcastUpload/BroadcastUploadExtension.swift": "3e1b71bd1b35312608ec51897a266f5fb52513e777527e73f1c95a8fad568f84",
@@ -130,7 +130,7 @@
     "submodules/Postbox/Sources/PersonalTagTransfer.swift": "f9b49e24f80b878896dee3b883b703e246dca83e1a03f90f6bb3494d441c1ca4",
     "submodules/Postbox/Sources/Postbox.swift": "67925bdf89b4969411beb96880f4913a5e712f314f6a5cdd8f7e9a9bca914c32",
     "submodules/Postbox/Sources/PreferencesTable.swift": "dc6ab124af972abfa81a496eaa5b2da3306d225a159d6e7dbceace1aeaac3dcc",
-    "submodules/Postbox/Sources/SqliteValueBox.swift": "8720bc4783cb7db5c7f0b16a16b960c1229e693fceaf98627130f8fbe5ed6c12",
+    "submodules/Postbox/Sources/SqliteValueBox.swift": "9ef24f07d22ea75a78d4f3a409e5744dfc32ab7fab1cc0d9335c7cfe9b7b7545",
     "submodules/Postbox/Sources/StorageBox/StorageBox.swift": "8431ab5eb0cfb163ea8b3c4ff24a5b9cd6787e24a3e77e65e86c6fbf1367dc29",
     "submodules/Postbox/Sources/TempBox.swift": "ea89ea9a5efadefe4d8c5635dd8ac7cb971a7e2c4bdf6c1a35242900524bb126",
     "submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift": "c9be2028563c915e3894d1fd6be46f771da7b118a4d43f605f48011598b3df57",

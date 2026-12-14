@@ -29641,7 +29641,7 @@ index 68fb95543d804539f760d1f3d6b459fa0aa338e8..3da3ee2c3f7f9583bec4ace565e7fa69
          assert(self.updatedEntryKeys.isEmpty)
      }
 diff --git a/submodules/Postbox/Sources/SqliteValueBox.swift b/submodules/Postbox/Sources/SqliteValueBox.swift
-index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..0b408046a33ca0254e29c83b45922b9288742ef4 100644
+index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b79bdbacf 100644
 --- a/submodules/Postbox/Sources/SqliteValueBox.swift
 +++ b/submodules/Postbox/Sources/SqliteValueBox.swift
 @@ -235,7 +235,342 @@ private struct TablePairKey: Hashable {
@@ -29877,13 +29877,13 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..0b408046a33ca0254e29c83b45922b92
 +        defer { if injected { sqlite3_progress_handler(self.handle, 0, nil, nil) } }
 +        #endif
 +        withoutActuallyEscaping(keys) { consume in
-+            self.execute("SELECT key FROM t\(table.id) ORDER BY key") { row in
++            self.execute("SELECT key FROM t\(table.id) ORDER BY key", row: { row in
 +                guard sqlite3_column_type(row.statement, 0) == SQLITE_INTEGER else {
 +                    self.fail(SQLITE_CORRUPT)
 +                    return false
 +                }
 +                return consume(sqlite3_column_int64(row.statement, 0))
-+            }
++            })
 +        }
 +    }
 +
