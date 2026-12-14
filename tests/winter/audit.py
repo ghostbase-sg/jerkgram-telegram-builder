@@ -49,9 +49,12 @@ assert 'WinterSnowDiagnostics.report' in (s / 'Sources/Jerkgram/WinterSettingsCo
 
 ghost = (s / 'Sources/GhostBase/GhostBaseSettingsController.swift').read_text()
 assert ghost.count('pushController?(winterSettingsController(') == 1
-assert ghost.count('strings.winter, "Chat/Context Menu/ApplyTheme", .winter)') == 1
+assert ghost.count('pushController?(winterDecorationsController(') == 1
+assert ghost.count('pushController?(winterDiagnosticsController(') == 1
 appearance = ghost.split('if page == .appearance {', 1)[1].split('if page == .about {', 1)[0]
-assert appearance.count('.disclosure(1, 8, strings.winter,') == 1
+assert appearance.count('summaries.0, nil, .winter)') == 1
+assert appearance.count('summaries.1, nil, .winterProfiles)') == 1
+assert appearance.count('nil, .winterDiagnostics)') == 1
 assert 'case "appearance":' in ghost and 'selectedPage == .winter' in ghost
 assert 'winter' not in (s / 'Sources/Themes/ThemeSettingsController.swift').read_text().lower()
 assert (s / 'Sources/Jerkgram/JerkgramSettingsRootEntries.swift').read_text().count('"appearance"') == 1
@@ -59,22 +62,33 @@ peer = u / 'Components/PeerInfo'
 for view in ['PeerInfoScreen/Sources/PeerInfoSettingsItems.swift', 'ProfileScreen/Sources/Settings/SettingsRowViews.swift']:
     assert 'jerkgramSettingsRootEntries(' in (peer / view).read_text()
 page = (s / 'Sources/Jerkgram/WinterSettingsController.swift').read_text()
-assert 'Flight' in page and 'Combined' in page and 'WinterSettings.Area.allCases' in page
+assert 'Flight' in page and '.combined' in page and 'WinterSettings.Area.allCases' in page
 ambient = (u / 'Sources/JerkgramAmbientCoordinator.swift').read_text()
 plane = (u / 'Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Plane.svg').read_bytes()
 assert plane == Path('Telegram/Telegram-iOS/JerkgramGlassSolid.icon/Assets/Plane.svg').read_bytes()
 assert hashlib.sha256(plane).hexdigest() == 'bf53330c359bb661f93b86f292d48206a31027b107e7b92d274c8663d2ceb61a'
 assert 'Jerkgram/Settings/AboutPlane' in ambient and 'keyboardLayoutGuide' in ambient
-assert 'isUserInteractionEnabled = false' in ambient and 'area == .chats ? Float(0)' in ambient
+assert 'isUserInteractionEnabled = false' in ambient and 'area == .chats && !external ? Float(0)' in ambient
 assert 'settings.snowRate(in: .chats)' in chat
 assert page.count('ItemListSwitchItem(') == 1 and 'WinterSettings.Intensity.allCases' in page
-assert page.count('store.update(') == 7 and 'data.strings.jerkgram' in page
+assert page.count('store.update(') == 8 and 'data.strings.jerkgram' in page
 print('PASS Winter source: exact PNG, Bazel inputs, SGNY emitter, wallpaper ownership, both Settings 2 routes, snow and decorations UI')
 
-assert 'stableId: 40, section: 4, kind: .note' in page
-assert 'stableId: 30, section: 3, kind: .decorations' in page
-assert 'stableId: 1 + Int32(index), section: 0, kind: .choice' in page
-assert 'kind: .assignment(account, peer, value' in page
+model = (s / 'Sources/Jerkgram/WinterSettings.swift').read_text()
+flow = (s / 'Sources/Jerkgram/JerkgramArchiveFlowController.swift').read_text()
+for token in ['case .effects:', 'case .areas:', 'case .profiles, .personal:', 'case .exceptions:', 'case .diagnostics:', '.sectionControl(', 'case .intensity, .flightIntensity:', 'WinterPreferences.shared.changes', 'updateEffects(settings.example)', '.flightIntensity(level)', 'actions.confirmReset']:
+    assert token in page, token
+for token in ['case .combined: return 2.8 * flightIntensity.multiplier', 'case .flight: return 10 * flightIntensity.multiplier', 'if recovery?.skipOverrides == true ||', 'decodePortable', 'if c.contains(.areas) || unknownName']:
+    assert token in model, token
+assert 'settings.winterV1 =' in flow and 'update(.importAccount(' in flow
+assert 'WinterPreferences.preview' not in page + ghost + chat + ambient
+assert 'host.addSubview(self)' not in ambient and 'field.attach(to: owner.view' not in ambient
+for token in ['belowSubview: content', 'field.attach(to: .below(messages)', 'field.attach(to: plane', 'settings.flightRate(in: area)', 'owner.displayNode as? JerkgramAmbientProviding']:
+    assert token in ambient, token
+assert 'below(historyNodeContainer.view)' in node
+for path,anchor in [['submodules/TelegramUI/Sources/ChatControllerNode.swift', 'below(historyNodeContainer.view)'], ['submodules/ChatListUI/Sources/ChatListControllerNode.swift', 'effectiveContainerNode.ambientList'], ['submodules/ItemListUI/Sources/ItemListControllerNode.swift', 'canvas(listNode.view)'], ['submodules/CallListUI/Sources/CallListControllerNode.swift', 'canvas(listNode.view)'], ['submodules/ContactListUI/Sources/ContactsControllerNode.swift', 'canvas(contactListNode.listNode.view)'], ['submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift', 'below(scrollNode.view)'], ['submodules/TelegramUI/Components/News/NewsScreen/Sources/NewsScreenNode.swift', 'canvas(activeList.coreList)'], ['submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift', 'pageView.map { .below($0.core.pageScroller) }'], ['submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2Screen.swift', 'componentView?.jerkgramListCanvas.map { .canvas($0) }'], ['submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsScreen.swift', '.below($0.core.pageScroller)']]:
+    assert anchor in Path(path).read_text(), path
+print('PASS Build 211 shared settings, portable v1, R5, native planes and previews')
 for source in ['PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift', 'ProfileScreen/Sources/Actions/ProfileMenuPresenter.swift']:
     assert 'winterDecorationsController(' in (peer/source).read_text()
 refs = Path(__file__).resolve().parents[2] / 'patches/settings2-13.5/trio'
@@ -95,7 +109,7 @@ ambient = (u / 'Sources/JerkgramAmbientCoordinator.swift').read_text()
 assert 'CAKeyframeAnimation' not in ambient
 for token in ['.emitterShape = .circle', '.emitterMode = .surface', '.renderMode = .oldestLast',
               'cell.scale = 0.15', 'cell.scaleRange = 0.25', 'cell.lifetime = 55.0',
-              'cell.velocityRange = -1.5', 'cell.birthRate = rate', 'mode == .flight ? 10',
+              'cell.velocityRange = -1.5', 'cell.birthRate = rate', 'settings.flightRate(in: .chats)',
               'cell.spin = -28.6', 'cell.spinRange = 57.2', 'withAlphaComponent(0.58)']:
     assert token in ambient, token
 owner = peer / 'PeerInfoScreen'

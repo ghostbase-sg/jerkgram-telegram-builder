@@ -1,12 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 swiftc --version
-# Use the actual Settings 2 language normalization and Winter extension in Linux.
+# Use the actual Settings 2 language normalization and level names in Linux.
 {
     echo 'import Foundation'
     sed -n '/^public struct JerkgramStrings {/ , /public func text(/ { /public func text(/!p; }' strings.swift
     echo '}'
-    sed -n '/^extension JerkgramStrings {/,/^}/p' settings/WinterSettingsController.swift
+    sed -n '/^private func levelTitle(/,/^}/p' settings/WinterSettingsController.swift | sed 's/^private func/func/'
 } >/tmp/Strings.swift
 swiftc -frontend -parse ui/{ChatControllerNode,ChatController}.swift wallpaper/{WallpaperBackgroundNode,WallpaperNYNode}.swift settings/{WinterSettings,WinterPreferences,WinterSettingsController}.swift settingsRoot.swift strings.swift
 sed -n "1,25p" ssk/Signal_Dispatch.swift >/tmp/Deliver.swift

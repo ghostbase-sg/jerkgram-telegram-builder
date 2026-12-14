@@ -153,13 +153,15 @@ if CommandLine.arguments.contains("--reopen") {
 check(defaults.object(forKey: WinterSettings.key) == nil, "fresh domain")
 check(WinterSettings.read(from: defaults).snowMultiplier == 0, "default off")
 defaults.set(Data([0xff]), forKey: WinterSettings.key)
-check(WinterSettings.read(from: defaults) == WinterSettings(), "corrupt")
+var closed = WinterSettings()
+closed.areas = []
+check(WinterSettings.read(from: defaults) == closed, "corrupt areas closed")
 defaults.set(Data("future".utf8), forKey: "jerkgram.seasonalEffects.v2")
 let store = WinterPreferences.shared
 var values: [WinterSettings] = []
 let disposable = store.changes.start(next: { values.append($0) })
 waitUntil { values.count == 1 }
-check(values[0] == WinterSettings(), "cold bootstrap")
+check(values[0] == closed, "cold bootstrap")
 store.update(.snow(true))
 store.update(.snow(true))
 check(values.count == 2 && values.last?.snowMultiplier == 1, "immediate, deduplicated")
@@ -184,8 +186,8 @@ disposable.dispose()
 let count = values.count
 store.update(.snow(false))
 check(values.count == count, "disposed")
-check(JerkgramStrings(baseLanguageCode: "ru-RU").winter == "Праздничные эффекты", "ru")
-check(JerkgramStrings(baseLanguageCode: "en").snowLevels.count == WinterSettings.Intensity.allCases.count, "en")
+check(levelTitle(.normal, JerkgramStrings(baseLanguageCode: "ru-RU").languageCode == "ru") == "Средняя", "ru")
+check(WinterSettings.Intensity.allCases.map { levelTitle($0, false) } == ["Low", "Medium", "High"], "en")
 print("settings, persistence, SwiftSignalKit:", checks)
 
 let host = ASDisplayNode()
@@ -300,10 +302,12 @@ for text in ["{}", "null", #"{"snow":true,"flight":false,"profileDecoration":tru
     defaults.set(Data(text.utf8), forKey: WinterSettings.key)
     store.refresh()
     drain(store)
-    check(trace.last == normal && defaults.data(forKey: WinterSettings.key) == Data(text.utf8), "invalid v1 read only")
+    var recovered = text == "null" ? closed : normal
+    if text.contains("future") { recovered.snow = true; recovered.profileDecoration = true }
+    check(trace.last == recovered && defaults.data(forKey: WinterSettings.key) == Data(text.utf8), "invalid v1 read only")
 }
 defaults.set("wrong type", forKey: WinterSettings.key)
-check(WinterSettings.read(from: defaults) == normal, "wrong defaults type")
+check(WinterSettings.read(from: defaults) == closed, "wrong defaults type")
 check(defaults.data(forKey: "jerkgram.seasonalEffects.v2") == Data("future".utf8), "foreign version preserved")
 recording.dispose()
 print("PASS W1-06 barriers, equal intent, stale reads, malformed data:", checks)
