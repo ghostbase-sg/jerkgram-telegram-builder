@@ -34,11 +34,11 @@ if sha(here/'methods.tsv') != '66193fde4ec00b35f5a0739efc33b668f33df7635937e34e4
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
 for name, digest in {
-    'proof.py': 'd0c30b14508dd5816133ba792c9418649427d797a9df76d6ba1f562983004ab4',
-    'driver.py': '08dcf9e52ca2b2441078c0b07367305e53bc15776c750aa86a29277d54956c26',
+    'proof.py': '2252349729da9ba6ee9aa5c9ddab103ae8e6d37a83a999c75d4afb0363370e81',
+    'driver.py': '9c4fceeea524bd5907a4c6bc0421b09404717c3a17a86822b887cf181ebb367c',
     'artifacts.py': '926a60f88b2d87488824b221ee103b7e7f3d9e4c4ae5b48677310138e4f2e5df',
     'bazel.py': '4feff565c246ba8d0e6b376574a2a86d7da71be3121e9a67f32cb1b023cd23cb',
-    'receipts.py': '79bc3e6302847d30d79397abea67e384f13e45fa21cffc69b7f80ace102789ea',
+    'receipts.py': 'd7c2edaa2c8a80ed80b1a14727d4e8a009db8e1e8958ca5ecc31efb76058e64a',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
     'model-resources.json': '370354a887666b76e6782ea198dedc39e6d39417035ecf311fcd71014390f8f0',

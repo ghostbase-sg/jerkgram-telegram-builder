@@ -517,7 +517,7 @@ def main(mode):
     config = dict(toolchain=b0['toolchain'], official=b0['official'], pins=b0['gitlinks'],
                   namespace=env['TOOLCHAIN_NAMESPACE'], parts=PARTS,
                   route=baseline.sha256(HERE/'modules.py'), prepare=baseline.sha256(HERE.parent/'campaign02/prepare.py'))
-    if mode == 'seal':
+    if mode == 'seal' or mode == 'restore' and env.get('JG2_CACHE_RUN') == str(PARENT['run']):
         config['parts'] = OUTPUT_PARTS
     fingerprint = hashlib.sha256(json.dumps(config,sort_keys=True).encode()).hexdigest()
     prefix = 'jg2-dev-v1-'+fingerprint+'-'
@@ -528,8 +528,8 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "64800c430d89b4f597157d9414a17098e9ad933bd456f1c3493622f819abee12"
-        prior = dict(config, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
+        assert config['route'] == "368acbe313c02fb430fa3eceacfc46eb5dc04ca7aea9dabc7d88025d9fc43199"
+        prior = dict(config, parts=PARTS, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
         # Only an explicit selection uses the older, fully green reserve.

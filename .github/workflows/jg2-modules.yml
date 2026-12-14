@@ -7,7 +7,7 @@ permissions:
   actions: read
 jobs:
   controls:
-    if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-modules]')
+    if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-modules]') && !contains(github.event.head_commit.message, '[jg2-tests-only]')
     concurrency:
       group: jg2-development-modules
       cancel-in-progress: false
@@ -230,7 +230,7 @@ jobs:
           retention-days: 14
 
   simulator:
-    if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-modules]')
+    if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-modules]') && !contains(github.event.head_commit.message, '[jg2-controls-only]')
     runs-on: xcode-27
     timeout-minutes: 355
     env:

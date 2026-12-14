@@ -166,6 +166,9 @@ def events(stream, required, source, invocation=None, tests=None):
     records, kinds, logged, producers = {}, {}, {}, set()
     started = False
     test_files, ran, reported = {}, set(), set()
+    discovery = None
+    generated = False
+    macro_directories = {}
     while (size := varint(stream)) is not None:
         require(0 < size <= 128 * 1024**2, 'oversize or empty event')
         data = stream.read(size)
@@ -191,13 +194,15 @@ def events(stream, required, source, invocation=None, tests=None):
             require(key, 'missing input id')
         if kind in (3, 4, 5):
             path = string(body, 1)
+            if kind == 4 and path.endswith('.macro-expansions'):
+                macro_directories[key] = path
             if path.endswith(('.o', '.d')):
                 logged[key] = (path, dict(sha256=digest(body, 2),
                                size=scalar(fields(scalar(body, 2)), 2, 0)) if kind == 3 else None)
         if kind == 3:
             if tests and path.endswith(('/test.log','/test.xml')) and '/testlogs/' in path:
                 test_files[key] = (path, digest(body, 2))
-            if key in test_files or path in wanted or path.startswith('bazel-out/') and (
+            if key in test_files or path in wanted or path in (driver.SWIFT_WORKER, DISCOVERER, DISCOVERY_MAIN) or path.startswith('bazel-out/') and (
                     path.endswith(('.params', '.rsp', '.filelist', '.swiftfilelist', '.json', '.yaml', '.yml', '.vfsoverlay')) or '.params-' in path):
                 records[key] = {path: digest(body, 2)}
         elif kind == 6:
@@ -223,6 +228,16 @@ def events(stream, required, source, invocation=None, tests=None):
             mnemonic = string(body, 8)
             if tests is not None and mnemonic == 'TestRunner':
                 runner(body, label, records.get(scalar(body, 4, 0),{}), test_files, tests, ran, reported)
+            if label == MODEL_TARGET and label in required and mnemonic == 'SwiftTestDiscovery':
+                tool = records.get(scalar(body, 4, 0),{}).get(DISCOVERER,'')
+                require(tests and set(tests) == {label} and discovery is None and len(body[6]) == 1
+                        and re.fullmatch('[a-f0-9]{64}',tool) and not scalar(body,9,0)
+                        and string(body,10) in ('','SUCCESS') and string(body,11)
+                        and [v.decode() for v in body[1]] == [DISCOVERER,'--objc-test-discovery','--main-output',DISCOVERY_MAIN],
+                        'unrecognized Swift test discovery')
+                output = fields(body[6][0])
+                discovery = records.get(scalar(output,5,0),{}).get(DISCOVERY_MAIN,'')
+                require(set(output)=={5} and re.fullmatch('[a-f0-9]{64}',discovery), 'missing discovery output')
             if label not in required or mnemonic not in ('SwiftCompile', 'CppCompile', 'ObjcCompile'):
                 continue
             root = scalar(body, 4, 0)
@@ -230,12 +245,30 @@ def events(stream, required, source, invocation=None, tests=None):
             inputs = records.get(root, {})
             files = required[label]
             args = [v.decode() for v in body[1]]
+            directories = [macro_directories[out] for entry in body[6]
+                           if (out := scalar(fields(entry),5,0)) in macro_directories]
             if not any(path in inputs and not path.endswith('.h') for path in files):
+                # swift_test creates a second module on the same label. It
+                # must consume only the discovery source and can never supply
+                # evidence for any of the registered methods.
+                if mnemonic == 'SwiftCompile' and label == MODEL_TARGET and discovery:
+                    require(not generated and inputs.get(DISCOVERY_MAIN)==discovery
+                            and not scalar(body,9,0) and string(body,10) in ('','SUCCESS') and string(body,11),
+                            'unbound test discovery driver')
+                    helper = driver.parse(args,mnemonic,inputs,source,label,macro_outputs=directories)
+                    require(helper['sources']==[DISCOVERY_MAIN] and helper['mode']=='model'
+                            and helper['module']==MODEL_MODULE+'__GeneratedTestDiscoveryRunner'
+                            and len(helper['triples'])==1 and helper['triples'][0].startswith('arm64-apple-macosx')
+                            and set(helper['bindings'].values()) == {p for p in object_outputs(body,kinds,logged)
+                                                                     if p.endswith('.o')},
+                            'unexpected discovery compilation')
+                    generated = True
+                    continue
                 # Native targets also compile unrelated siblings. A named
                 # source without its file record must still fail closed.
                 require(mnemonic != 'SwiftCompile' and not set(args).intersection(files), ('missing inputs', label))
                 continue
-            parsed = driver.parse(args, mnemonic, inputs, source, label)
+            parsed = driver.parse(args, mnemonic, inputs, source, label, macro_outputs=directories)
             active = sorted(wanted.intersection(parsed['sources']))
             if not active:
                 continue
@@ -284,6 +317,7 @@ def events(stream, required, source, invocation=None, tests=None):
                        exit=scalar(body, 9, 0), status=string(body, 10),
                        inputs={p: inputs[p] for p in files.keys() & inputs.keys()}, **parsed)
     require(started, 'empty execution log')
+    require(not discovery or generated, 'uncompiled discovery entry point')
     require(tests is None or ran == reported == set(tests), 'missing test action or XML')
 
 
@@ -398,13 +432,21 @@ def test_run(source, scratch, evidence, name, run, groups, required):
 
 
 def test_receipt(group, log, xml, required, **options):
-    return receipts.apple(group, log, xml, required, **options)
+    swift_suite = None
+    if group == MODEL_GROUP and options.get('module') == MODEL_MODULE and options.get('wrapper') == MODEL_WRAPPER:
+        require(set(required) == model_methods(), 'incomplete swift_test method registry')
+        swift_suite = MODEL_MODULE, MODEL_GROUP
+    return receipts.apple(group, log, xml, required, swift_suite=swift_suite, **options)
 
 
 MODEL_GROUP = 'MessageTranscriberTests'
 ENGINE = resources.ENGINE
 MODEL_TARGET = '//' + ENGINE + ':ChatInputDictationEngineTests'
 ENGINE_TARGET = '//' + ENGINE + ':ChatInputDictationEngine'
+MODEL_WRAPPER = MODEL_TARGET[2:].replace(':','/')
+MODEL_MODULE = MODEL_WRAPPER.replace('/','_')
+DISCOVERER = driver.SWIFT_TOOLS + 'test_discoverer/test_discoverer'
+DISCOVERY_MAIN = 'bazel-out/darwin_arm64-dbg/bin/' + MODEL_WRAPPER + '_test_discovery_srcs/main.swift'
 
 
 def model_methods(root=HERE):

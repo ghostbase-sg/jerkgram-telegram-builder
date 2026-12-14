@@ -135,7 +135,7 @@ def check_state(node):
                     ('unsupported XML attribute', key))
 
 
-def xml_cases(root, order, wrapper):
+def xml_cases(root, order, wrapper, *, swift_suite=None):
     expected = {name for name, state in order if state == 'passed'}
     registry = {'.'.join(case.split('.')[-2:]): 'passed' for case in expected}
 
@@ -191,6 +191,24 @@ def xml_cases(root, order, wrapper):
                 and case.get('time') == case.get('duration') and re.fullmatch(r'\d+(\.\d+)?', case.get('time', '')),
                 'unrecognized Bazel wrapper')
         return
+    # The pinned rules_swift XUnitTestRecorder serializes a dictionary tree.
+    # XCTest log order remains mandatory. Dictionary iteration is unordered.
+    if swift_suite and any('classname' not in case.attrib for case in cases):
+        module, name = swift_suite
+        require(root.tag == 'testsuites' and not root.attrib and len(root) == 1 and
+                len(suites) == 2 and root[0].tag == 'testsuite' and
+                root[0].attrib == dict(name=name, status='run', result='completed') and
+                list(root[0]) == cases, 'ambiguous swift_test class')
+        observed = Counter()
+        for case in cases:
+            method = case.get('name','')
+            require(set(case.attrib) == {'status','result','name','time'} and not len(case)
+                    and case.get('status') == 'run' and case.get('result') == 'completed'
+                    and re.fullmatch(r'\d+\.\d{3}',case.get('time',''))
+                    and re.fullmatch(r'test\w+',method), 'invalid swift_test method')
+            observed[module+'.'+name+'.'+method] += 1
+        require(observed == Counter(expected), 'swift_test disagrees with XCTest log')
+        return
     named = Counter()
     for case in cases:
         cls = case.get('classname', '')
@@ -201,7 +219,7 @@ def xml_cases(root, order, wrapper):
     require(named == Counter(expected), 'XML disagrees with XCTest log')
 
 
-def apple(group, log, xml, required, *, module=None, wrapper=None):
+def apple(group, log, xml, required, *, module=None, wrapper=None, swift_suite=None):
     require(required and len(set(required)) == len(required) and log.is_file() and xml.is_file(),
             ('missing test evidence or duplicate registry', group))
     completed = events(log.read_text(), dict.fromkeys(required, 'passed'), apple=True, module=module)
@@ -211,5 +229,5 @@ def apple(group, log, xml, required, *, module=None, wrapper=None):
         root = ET.fromstring(data)
     except ET.ParseError as error:
         raise ValueError(('malformed XML', group)) from error
-    xml_cases(root, completed, wrapper)
+    xml_cases(root, completed, wrapper, swift_suite=swift_suite)
     return sorted(required)

@@ -11,6 +11,8 @@ else:
     import artifacts
 
 require = artifacts.require
+SWIFT_TOOLS = 'bazel-out/darwin_arm64-opt-exec/bin/external/rules_swift+/tools/'
+SWIFT_WORKER = SWIFT_TOOLS + 'worker/worker'
 
 
 # An unknown option may consume subsequent tokens. Never infer its arity by
@@ -118,11 +120,18 @@ def forwarded(channel, item, following, overlays, importer):
     raise ValueError(('unsupported forwarded option', channel, item))
 
 
-def parse(args, mnemonic, inputs, source, target=None):
+def parse(args, mnemonic, inputs, source, target=None, *, macro_outputs=()):
     swift = mnemonic == 'SwiftCompile'
     require(args and all(v and '\0' not in v and '\n' not in v for v in args), 'missing driver or invalid arguments')
     args = list(args)
-    driver = Path(args.pop(0)).name
+    executable = args.pop(0)
+    driver = Path(executable).name
+    if swift and driver == 'worker':
+        # rules_swift at dd10a249 uses tools/worker:worker on Xcode 27.1.
+        # A basename on its own cannot identify this launcher.
+        require(executable == SWIFT_WORKER and re.fullmatch('[a-f0-9]{64}',inputs.get(executable,''))
+                and args[:1] == ['swiftc'], 'unexpected Swift worker')
+        driver = 'swift_worker'
     if driver in (('swift_worker', 'swift_wrapper', 'xcrun') if swift else ('xcrun',)):
         require(args, 'missing wrapped driver')
         driver = Path(args.pop(0)).name
@@ -166,6 +175,7 @@ def parse(args, mnemonic, inputs, source, target=None):
     sources, primary, triples, optimizations, modules = [], [], [], [], []
     overlays, importer, outputs, maps, labels = [], [], [], [], []
     testing = compile_action = wmo = False
+    macro_directory = None
     depfiles, depflags, deptargets = [], [], []
     conditions = set()
 
@@ -253,6 +263,16 @@ def parse(args, mnemonic, inputs, source, target=None):
         elif re.fullmatch(r'-(?:I|L|F|D|U).+', value):
             if value.startswith('-D'):
                 define(value[2:])
+        elif swift and value.startswith('-Xwrapped-swift=-macro-expansion-dir='):
+            # The worker sets TMPDIR for macro expansion. Require this exact
+            # directory among the same action's declared directory outputs.
+            path = value.split('=',2)[2]
+            require(executable == SWIFT_WORKER and macro_directory is None and artifacts.relative(path)
+                    and target and list(macro_outputs) == [path] and re.fullmatch(
+                        r'bazel-out/[\w.-]+/bin/' + re.escape(target[2:].replace(':','/'))
+                        + r'(?:__GeneratedTestDiscoveryRunner)?\.macro-expansions',path),
+                    'unbound Swift macro directory')
+            macro_directory = path
         elif swift and value.startswith('-Xwrapped-swift=-bazel-target-label='):
             labels.append(re.sub(r'^@{1,2}(?=//)', '', value.split('=',2)[2]))
         elif swift and re.fullmatch(r'-j\d+|-strict-concurrency=\w+|-Xwrapped-swift=-(?:debug-prefix-pwd-is-dot|'
