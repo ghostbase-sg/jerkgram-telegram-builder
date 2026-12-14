@@ -30184,10 +30184,10 @@ index 0000000000000000000000000000000000000000..4d11c79cb6acd08ef217f122be633fab
 +}
 diff --git a/submodules/JerkgramCore/Sources/JerkgramArchiveTransaction.swift b/submodules/JerkgramCore/Sources/JerkgramArchiveTransaction.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..28e26916b7bf39f65ae39705d1383a90651027e1
+index 0000000000000000000000000000000000000000..e132dd3a8f35de4766851295a1892b0bb312d1fc
 --- /dev/null
 +++ b/submodules/JerkgramCore/Sources/JerkgramArchiveTransaction.swift
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,236 @@
 +import Foundation
 +
 +public enum JerkgramImportEventDisposition: Equatable {
@@ -30344,6 +30344,9 @@ index 0000000000000000000000000000000000000000..28e26916b7bf39f65ae39705d1383a90
 +            settings?.localChatFolders = nil
 +            settings?.localAppearance = nil
 +            settings?.localSavedTags = nil
++            // The presentation phase owns Winter. The scoped store cannot
++            // return it when comparing an attempted write during rollback.
++            settings?.winterV1 = nil
 +            if let settings, settings.accountPeerId != accountPeerId {
 +                throw JerkgramArchiveValidationError.unavailableAccount(settings.accountPeerId)
 +            }
@@ -74331,7 +74334,7 @@ index 7dcf0dc078351fe5d565bbcfeb611a12b2f7aead..6c995ca6b184371e2310f76a99446254
      for section in InfoSection.allCases {
          if let sectionItems = items[section], !sectionItems.isEmpty {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef353038ab 100644
+index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..32a78243a25f0a2b580f8a16798481db56a46d25 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 @@ -156,6 +156,8 @@ enum PeerInfoMemberAction {
@@ -74351,7 +74354,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
      case avatar
      case edit
      case proxy
-@@ -238,6 +241,83 @@ final class PeerInfoScrollNode: ASScrollNode {
+@@ -238,6 +241,85 @@ final class PeerInfoScrollNode: ASScrollNode {
  }
  
  final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodeProtocol, ASScrollViewDelegate {
@@ -74409,8 +74412,10 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
 +        }
 +        let fill = glassEnabled ? UIColor.clear : self.presentationData.theme.list.blocksBackgroundColor
 +        self.backgroundColor = fill
-+        self.scrollNode.backgroundColor = fill
-+        self.scrollNode.view.backgroundColor = fill
++        // The root owns the opaque theme fill (or the Glass backdrop).
++        // Keep the fixed plane below the scrolling content visible in either case.
++        self.scrollNode.backgroundColor = .clear
++        self.scrollNode.view.backgroundColor = .clear
 +    }
 +
 +    func setGhostBaseProfileBackgroundActive(_ active: Bool) {
@@ -74435,7 +74440,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
      weak var controller: PeerInfoScreenImpl?
      
      let context: AccountContext
-@@ -277,6 +357,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -277,6 +359,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
      var regularSections: [AnyHashable: PeerInfoScreenItemSectionContainerNode] = [:]
      var editingSections: [AnyHashable: PeerInfoScreenItemSectionContainerNode] = [:]
      let paneContainerNode: PeerInfoPaneContainerNode
@@ -74445,7 +74450,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
      var ignoreScrolling: Bool = false
      lazy var hapticFeedback = { HapticFeedback() }()
  
-@@ -312,6 +395,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -312,6 +397,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
      /// the views come back (`applyLayoutHeldDuringExpansion`).
      var isLentToExpansion = false {
          didSet {
@@ -74453,7 +74458,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
              if self.isLentToExpansion && !oldValue {
                  self.contentOffsetWhenLent = self.scrollNode.view.contentOffset.y
              }
-@@ -370,6 +454,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -370,6 +456,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          }
      }
      private(set) var data: PeerInfoScreenData?
@@ -74461,7 +74466,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
      
      var state = PeerInfoState(
          isEditing: false,
-@@ -512,6 +597,15 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -512,6 +599,15 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          self.switchToGiftsTarget = switchToGiftsTarget
          self.sharedMediaFromForumTopic = sharedMediaFromForumTopic
          self.sharedMediaChatLocation = peerInfoSharedMediaChatLocation(peerId: peerId, chatLocation: chatLocation, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic)
@@ -74477,7 +74482,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          
          self.scrollNode = PeerInfoScrollNode()
          self.scrollNode.view.delaysContentTouches = false
-@@ -533,9 +627,42 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -533,9 +629,42 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              break
          }
          
@@ -74521,7 +74526,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          
          self.paneContainerNode.parentController = controller
          
-@@ -910,9 +1037,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -910,9 +1039,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      })))
                  }
                  
@@ -74532,7 +74537,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                      items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Conversation_ContextMenuForward, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { c, _ in
                          c?.dismiss(completion: {
                              if let strongSelf = self {
-@@ -920,6 +1045,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -920,6 +1047,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                              }
                          })
                      })))
@@ -74546,7 +74551,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                  }
                  if actions.options.contains(.deleteLocally) || actions.options.contains(.deleteGlobally) {
                      let context = strongSelf.context
-@@ -1035,9 +1167,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -1035,9 +1169,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                              })
                          })))
                          
@@ -74557,7 +74562,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                              items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuForward, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { c, f in
                                  c?.dismiss(completion: {
                                      if let strongSelf = self {
-@@ -1045,6 +1175,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -1045,6 +1177,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                                      }
                                  })
                              })))
@@ -74571,20 +74576,20 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                          }
                          
                          if actions.options.contains(.deleteLocally) || actions.options.contains(.deleteGlobally) {
-@@ -1384,6 +1521,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -1384,6 +1523,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          })
          
          self.backgroundColor = self.presentationData.theme.list.blocksBackgroundColor
 +        if self.ghostBaseProfileBackgroundView != nil {
 +            self.backgroundColor = .clear
-+            self.scrollNode.backgroundColor = .clear
-+            self.scrollNode.view.backgroundColor = .clear
 +            // PeerInfoPaneContainerNode owns its translucent glass material.
 +        }
++        self.scrollNode.backgroundColor = .clear
++        self.scrollNode.view.backgroundColor = .clear
          
          self.scrollNode.view.showsVerticalScrollIndicator = false
          if #available(iOS 11.0, *) {
-@@ -2331,9 +2474,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2331,9 +2476,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                          areCustomEmojiEnabled: true,
                          chatPeerId: strongSelf.context.account.peerId,
                          selectedItems: selectedItems,
@@ -74597,7 +74602,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                      destinationItemView: { [weak sourceView] in
                          return sourceView
                      }
-@@ -2370,10 +2515,43 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2370,10 +2517,43 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  previousTimestamp = currentTimestamp
                  
                  let premiumConfiguration = PremiumConfiguration.with(appConfiguration: strongSelf.context.currentAppConfiguration.with { $0 })
@@ -74642,7 +74647,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                  let source: Signal<PremiumSource, NoError>
                  if let peerStatus = peerStatus {
                      source = emojiStatusFileAndPack
-@@ -2580,7 +2758,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2580,7 +2760,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          }
          
          self.headerNode.avatarListNode.listContainerNode.currentIndexUpdated = { [weak self] in
@@ -74656,7 +74661,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          }
          
          let reactionSourceMessage: Signal<EngineMessage?, NoError>
-@@ -2590,9 +2773,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2590,9 +2775,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              reactionSourceMessage = .single(nil)
          }
  
@@ -74683,7 +74688,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
              self.forceIsContactPromise.get(),
              reactionSourceMessage
          ).startStrict(next: { [weak self] data, forceIsContact, reactionSourceMessage in
-@@ -2864,6 +3063,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2864,6 +3065,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
      private var didPreloadShareTheme = false
  
      private func updateData(_ data: PeerInfoScreenData) {
@@ -74692,7 +74697,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          let previousData = self.data
          if !self.didPreloadShareTheme, let peer = data.peer, peer.id != self.context.account.peerId, let addressName = peer.addressName, !addressName.isEmpty {
              self.didPreloadShareTheme = true
-@@ -2881,6 +3082,29 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2881,6 +3084,29 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              }
          }
          self.data = data
@@ -74722,7 +74727,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          if previousData?.members?.membersContext !== data.members?.membersContext {
              if let peer = data.peer, let _ = data.members {
                  self.groupMembersSearchContext = GroupMembersSearchContext(context: self.context, peerId: peer.id)
-@@ -3020,7 +3244,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -3020,7 +3246,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              }
          }
          
@@ -74731,7 +74736,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
      }
      
      func scrollToTop() {
-@@ -3237,6 +3461,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -3237,6 +3463,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      playlistLocation: playlistLocation,
                      parentNavigationController: self.controller?.navigationController as? NavigationController
                  )
@@ -74739,7 +74744,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                  musicController.navigationPresentation = .flatModal
                  self.controller?.push(musicController)
              }
-@@ -4133,7 +4358,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -4133,7 +4360,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              return
          }
          if self.peerId == self.context.account.peerId {
@@ -74748,7 +74753,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          } else if case .channel = self.data?.peer {
              controller.push(ChannelAppearanceScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, peerId: self.peerId, boostStatus: self.boostStatus))
          }
-@@ -5658,7 +5883,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5658,7 +5885,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
  
      func updatePresentationData(_ presentationData: PresentationData) {
          self.presentationData = presentationData
@@ -74759,7 +74764,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          self.updateBackgroundColor()
      
          
-@@ -5694,12 +5921,35 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5694,12 +5923,35 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          actions.forEach { $0() }
      }
  
@@ -74795,7 +74800,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          
          self.headerNode.customNavigationContentNode = self.paneContainerNode.currentPane?.node.navigationContentNode
          
-@@ -5732,7 +5982,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5732,7 +5984,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              let edgeEffectHeight: CGFloat = layout.intrinsicInsets.bottom
              let edgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: layout.size.height - edgeEffectHeight), size: CGSize(width: layout.size.width, height: edgeEffectHeight))
              transition.updateFrame(view: self.edgeEffectView, frame: edgeEffectFrame)
@@ -74818,7 +74823,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          }
          
          let sectionSpacing: CGFloat = 24.0
-@@ -5743,7 +6007,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5743,7 +6009,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          let headerInset = sideInsets.base
          
          let _ = self.updateNavigationButtonSets(layout: layout)
@@ -74829,7 +74834,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          
          let headerFrame = CGRect(origin: CGPoint(x: 0.0, y: contentHeight), size: CGSize(width: layout.size.width, height: layout.size.height))
          if additive {
-@@ -5757,11 +6024,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5757,11 +6026,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          
          var validRegularSections: [AnyHashable] = []
          if !self.isMediaOnly {
@@ -74844,7 +74849,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
              
              contentHeight += headerHeight
              if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {
-@@ -5779,11 +6048,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5779,11 +6050,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  if let current = self.regularSections[sectionId] {
                      sectionNode = current
                  } else {
@@ -74858,7 +74863,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                  
                  let fadesIn = wasAdded && transition.isAnimated && (self.isSettings || self.isMyProfile || sectionId == AnyHashable(InfoSection.agentProviders)) && !self.state.isEditing
                  if fadesIn {
-@@ -5797,7 +6067,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5797,7 +6069,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                          contentHeight -= 16.0
                      }
                  }
@@ -74868,7 +74873,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                  let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                  if fadesIn {
                      sectionNode.frame = sectionFrame
-@@ -5810,11 +6081,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5810,11 +6083,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  if !fadesIn {
                      transition.updateAlpha(node: sectionNode, alpha: self.state.isEditing ? 0.0 : self.underHeaderContentsAlpha)
                  }
@@ -74882,7 +74887,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
              var removeRegularSections: [AnyHashable] = []
              for (sectionId, _) in self.regularSections {
                  if !validRegularSections.contains(sectionId) {
-@@ -5837,8 +6110,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5837,8 +6112,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  }
              }
              
@@ -74893,7 +74898,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
  
              for (sectionId, sectionItems) in editItems {
                  var insets = UIEdgeInsets()
-@@ -5853,13 +6127,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5853,13 +6129,14 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      sectionNode = current
                  } else {
                      wasAdded = true
@@ -74910,7 +74915,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                  let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                  
                  if wasAdded {
-@@ -5873,11 +6148,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5873,11 +6150,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      }
                      transition.updateAlpha(node: sectionNode, alpha: self.state.isEditing ? 1.0 : 0.0)
                  }
@@ -74924,7 +74929,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
              var removeEditingSections: [AnyHashable] = []
              for (sectionId, _) in self.editingSections {
                  if !validEditingSections.contains(sectionId) {
-@@ -5889,8 +6166,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5889,8 +6168,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                      sectionNode.removeFromSupernode()
                  }
              }
@@ -74937,7 +74942,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          let paneContainerSize = CGSize(width: layout.size.width, height: layout.size.height - navigationHeight)
          var restoreContentOffset: CGPoint?
          if additive {
-@@ -5949,11 +6230,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5949,11 +6232,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                              }).map({ $0._asMessage() })), shareAsLink: false)
                          }
                      })
@@ -74951,7 +74956,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                  }, reportMessages: { [weak self] in
                      guard let strongSelf = self, let messageIds = strongSelf.state.selectedMessageIds, !messageIds.isEmpty else {
                          return
-@@ -6108,6 +6389,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6108,6 +6391,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
      }
      
      private func updateBackgroundColor() {
@@ -74962,7 +74967,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          let color: UIColor
          if self.paneContainerNode.currentPaneKey == .gifts {
              color = self.presentationData.theme.list.blocksBackgroundColor
-@@ -6121,12 +6406,22 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6121,12 +6408,22 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          self.backgroundColor = color
      }
          
@@ -74985,7 +74990,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          let offsetY = self.scrollNode.view.contentOffset.y
          
          if self.isSettings, !(self.controller?.movingInHierarchy == true) {
-@@ -6162,7 +6457,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6162,7 +6459,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  let sideInsets = peerInfoSideInsets(layout: layout)
                  let headerInset = sideInsets.base
  
@@ -74995,7 +75000,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
              }
              
              let paneAreaExpansionDistance: CGFloat = 32.0
-@@ -6198,10 +6495,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6198,10 +6497,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              // iPhone Duo: the panes and tabs stay out of the side strip; the container stays full width.
              let paneSideInsets = peerInfoSideInsets(layout: layout)
              self.paneContainerNode.stripInsets = (paneSideInsets.stripLeft, paneSideInsets.stripRight)
@@ -75008,7 +75013,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
            
              // iPhone Duo unfolded portrait: the search field ends left of the status island.
              let navigationButtonsWidth = layout.size.width - layout.safeInsets.left - layout.safeInsets.right - layout.navigationBarTrailingButtonsInset
-@@ -6617,6 +6916,8 @@ public enum PeerInfoSwitchToGiftsTarget {
+@@ -6617,6 +6918,8 @@ public enum PeerInfoSwitchToGiftsTarget {
  }
  
  public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortcutResponder {
@@ -75017,7 +75022,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
      let context: AccountContext
      let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?
      public let peerId: EnginePeer.Id
-@@ -6796,8 +7097,15 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -6796,8 +7099,15 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
          ))
          
          self._hasGlassStyle = true
@@ -75035,7 +75040,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          if isSettings || isMyProfile {
              let activeSessionsContextAndCountSignal = deferred { () -> Signal<(ActiveSessionsContext, Int, WebSessionsContext)?, NoError> in
                  let activeSessionsContext = context.engine.privacy.activeSessions()
-@@ -7069,6 +7377,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7069,6 +7379,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                  
                  if previousTheme !== presentationData.theme || previousStrings !== presentationData.strings {
                      strongSelf.controllerNode.updatePresentationData(strongSelf.presentationData)
@@ -75045,7 +75050,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
                      
                      if strongSelf.navigationItem.backBarButtonItem != nil {
                          strongSelf.navigationItem.backBarButtonItem = UIBarButtonItem(title: strongSelf.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
-@@ -7211,8 +7522,20 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7211,8 +7524,20 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
          super.present(controller, in: context, with: arguments, blockInteraction: blockInteraction, completion: completion)
      }
      
@@ -75066,7 +75071,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          
          if self.resetsHeaderExpansionOnDisappear {
              self.resetsHeaderExpansionOnDisappear = false
-@@ -7222,8 +7545,21 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7222,8 +7547,21 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
          }
      }
      
@@ -75088,7 +75093,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
  
          self.controllerNode.logoutConfirmationDisposable.set(nil)
          
-@@ -7304,6 +7640,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -7304,6 +7642,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
      
      override public func viewDidAppear(_ animated: Bool) {
          super.viewDidAppear(animated)
@@ -75098,7 +75103,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
          
          DispatchQueue.main.async { [weak self] in
              self?.didAppear = true
-@@ -7543,6 +7882,214 @@ func getUserPeer(engine: TelegramEngine, peerId: EnginePeer.Id) -> Signal<Engine
+@@ -7543,6 +7884,214 @@ func getUserPeer(engine: TelegramEngine, peerId: EnginePeer.Id) -> Signal<Engine
      }
  }
  
@@ -75313,7 +75318,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..0ce5af018c1ec4a98238cf5a55252fef
  final class ContextControllerContentSourceImpl: ContextControllerContentSource {
      let controller: ViewController
      weak var sourceNode: ASDisplayNode?
-@@ -7731,3 +8278,9 @@ struct ClearPeerHistory {
+@@ -7731,3 +8280,9 @@ struct ClearPeerHistory {
          }
      }
  }
@@ -100567,7 +100572,7 @@ index 0000000000000000000000000000000000000000..be764e4ec7aeea0ea0e0f1147a506024
 +}
 diff --git a/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift b/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..03c9f51d5bf6082cd6bd02471a94cd489a760929
+index 0000000000000000000000000000000000000000..90e406a0170b184938a52d3d0d0148b2af29a01d
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift
 @@ -0,0 +1,382 @@
@@ -100638,7 +100643,7 @@ index 0000000000000000000000000000000000000000..03c9f51d5bf6082cd6bd02471a94cd48
 +
 +    private func area(_ owner: ViewController, root: TelegramRootController) -> WinterSettings.Area? {
 +        if let preview = owner as? WinterPreviewController, preview.ownsAmbientPreview { return nil }
-+        if owner === root.accountSettingsController || owner.jerkgramSettingsScope == true { return .settings }
++        if owner === root.accountSettingsController { return .settings }
 +        if owner is ChatListController { return .lists }
 +        if owner is ChatController { return .chats }
 +        if let profile = owner as? PeerInfoScreen {
@@ -100647,7 +100652,7 @@ index 0000000000000000000000000000000000000000..03c9f51d5bf6082cd6bd02471a94cd48
 +            return id.namespace == Namespaces.Peer.CloudChannel || id.namespace == Namespaces.Peer.CloudGroup ? .communities : .others
 +        }
 +        if owner is ContactsController || owner is CallListController || owner is NewsScreen { return .main }
-+        return nil
++        return owner.jerkgramSettingsScope == true ? .settings : nil
 +    }
 +
 +    private func update() {

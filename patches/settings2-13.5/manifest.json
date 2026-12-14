@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "14bece625cea05b62f41931679f631911df45f5d3f08b3579b235922b2f49a52",
+  "patch_sha256": "9d581e4d6bf14e6d51475d5c700b8c2bf4b4e6f88674780c427c909509a8a01a",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -700,7 +700,7 @@
     },
     "submodules/JerkgramCore/Sources/JerkgramArchiveTransaction.swift": {
       "before_sha256": null,
-      "after_sha256": "706c4a9c096a80e38bf26f7b78f3b97f9eb1c21f136445a16fbf43410a58ace3",
+      "after_sha256": "d77803f9fbd54f909af7828a96f27ae500033fa6a1430f2c7da7d0606573041a",
       "upstream_blob": null
     },
     "submodules/JerkgramCore/Sources/JerkgramArchiveV2.swift": {
@@ -1915,7 +1915,7 @@
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift": {
       "before_sha256": "9f95e35daa5ec7fe2acb3effcd12fb919e85208de11e0121722f5814ad73bc09",
-      "after_sha256": "e308b122976e2763b28fd42f6ddb6376d4d84f3eb487b8cff63c4deee0bdb56e",
+      "after_sha256": "05850c4da61bb5ce3d7e4caac7641e0aabde25d81642339e33d590d9342ce185",
       "upstream_blob": "939eafa529e60afed9fabb4c4fde72e249d8fb0b"
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenItemSectionContainerNode.swift": {
@@ -2625,7 +2625,7 @@
     },
     "submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift": {
       "before_sha256": null,
-      "after_sha256": "56c0a4b21adb00184b428af40f9856d639665c3b776611d98b6fbf4cae5b127e",
+      "after_sha256": "ca397344fb4bdb2a0cb600532fa4e79cb7bd8a53d9a2ebe651fa3817136586d5",
       "upstream_blob": null
     },
     "submodules/TelegramUI/Sources/JerkgramAnalyticsV3.swift": {
