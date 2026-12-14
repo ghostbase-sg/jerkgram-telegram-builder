@@ -1,7 +1,7 @@
 {
   "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
-  "head": "2fe85cc3e947d3b7b237bb6313b34da27293590c",
-  "patch": "18d29aa15c1a5f8867da288c194ebc6e63bcb387c49bc1da5018b367914c521a",
+  "head": "20e6c5df492358b478eca671ef0c7e6d5c16a73b",
+  "patch": "04d21e715d5cb9332c873c2877e25ac05c26ea6b80b9d0597176e7bb7f0e9404",
   "files": {
     "Telegram/BUILD": "3fb8cd76247e41f39b1e0a9eff2c80af45a29fc7220e20e4a0de667d3ec214b9",
     "Telegram/BroadcastUpload/BroadcastUploadExtension.swift": "3e1b71bd1b35312608ec51897a266f5fb52513e777527e73f1c95a8fad568f84",
@@ -162,7 +162,7 @@
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsStrings.swift": "9287799c11a2d221e08ef7c1465933119e5251421d799e13f0b3e630188b4e87",
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramUsagePreference.swift": "1050d0c6ac67ee899d01d2321fd93f88da2f561809208cdd3eae56cafc47ec97",
     "submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsArchive.swift": "ad63c9e27c400f303822e98ee07f1f9c90ab4c6a443fb082f843db0a72bfcebd",
-    "submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift": "348d8676dc88c31256d8221b8b808758f50c9d888817d6af3176a25f9af7fcba",
+    "submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift": "da9678bb0e4b360bf8b5c00d807212d4f8fa05a8865cba2eba25aa37384c1829",
     "submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift": "ea0a1cefc0a1ea416204dd71910bf79683a1658af308b116ea307aa74d4d4980",
     "submodules/SettingsUI/Sources/Themes/EditThemeController.swift": "9bef11695f2da28a9ba07b6db5b5bbfc6427863333ee100624039a1cb98a50fb",
     "submodules/SettingsUI/Sources/Themes/JerkgramMemoryPreference.swift": "1772be037b732a3fdd98dd559929202a1918a6a065222966abb61c6177f6f1a7",

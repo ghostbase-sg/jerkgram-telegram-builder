@@ -59,9 +59,8 @@ def verify(job, artifact, archive, evidence, tools):
 def main():
     evidence = Path(os.environ['CAMPAIGN_EVIDENCE'])
     try:
-        # Without a verified restore from this exact producer, run the steps locally.
-        receipt = load(evidence/'restored-production.json')
-        require(receipt['source']==str(RUN) and receipt['artifact']==16807215741, 'new producer')
+        relation=cache.baseline.gh_json(f'repos/{cache.REPO}/compare/{SHA}...'+os.environ['GITHUB_SHA']+'?per_page=1')
+        require(relation['status'] in ('ahead','identical'),'different control ancestry')
         tools = {n:subprocess.check_output(['git','rev-parse','HEAD:'+n],text=True).strip() for n in TOOLS}
         api = f'repos/{cache.REPO}/actions/'
         job = cache.baseline.gh_json(api+f'jobs/{JOB}')

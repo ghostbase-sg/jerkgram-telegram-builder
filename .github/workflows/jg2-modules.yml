@@ -221,6 +221,7 @@ jobs:
           set -euo pipefail
           python3 -B integration/checkpoint.py production
       - name: Preserve isolated recovery checkpoint
+        id: recovery_upload
         if: "!cancelled() && steps.recovery.outputs.ready == 'yes'"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -228,6 +229,19 @@ jobs:
           path: ${{ env.CAMPAIGN_SCRATCH }}/checkpoint/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 14
+      - name: Check fallback cache inputs
+        id: fallback
+        if: "!cancelled() && (steps.recovery.outcome == 'failure' || steps.recovery_upload.outcome == 'failure')"
+        run: python3 -B integration/checkpoint.py fallback production
+      - name: Stream verified fallback cache
+        if: "!cancelled() && steps.fallback.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-raw-recovery-production-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.CAMPAIGN_SCRATCH }}/recovery-input/
+          if-no-files-found: error
+          compression-level: 1
           retention-days: 14
       - name: Retain evidence even on a failed check
         if: always()
@@ -295,6 +309,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           python3 -B integration/checkpoint.py simulator
       - name: Preserve isolated recovery checkpoint
+        id: recovery_upload
         if: "!cancelled() && steps.recovery.outputs.ready == 'yes'"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -302,6 +317,19 @@ jobs:
           path: ${{ env.CAMPAIGN_SCRATCH }}/checkpoint/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 14
+      - name: Check fallback cache inputs
+        id: fallback
+        if: "!cancelled() && (steps.recovery.outcome == 'failure' || steps.recovery_upload.outcome == 'failure')"
+        run: python3 -B integration/checkpoint.py fallback simulator
+      - name: Stream verified fallback cache
+        if: "!cancelled() && steps.fallback.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-raw-recovery-simulator-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.CAMPAIGN_SCRATCH }}/recovery-input/
+          if-no-files-found: error
+          compression-level: 1
           retention-days: 14
       - name: Retain simulator evidence independently
         if: always()

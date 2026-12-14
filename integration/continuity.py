@@ -44,7 +44,7 @@ def inventory(root):
                 entries[str(file.relative_to(root))] = file.stat().st_size
     return entries
 
-def split(root, work, entries, count=PARTS):
+def split(root, work, entries, count=PARTS, *, offset=0):
     # Self-contained generation. Hard links exist only in this run's private scratch.
     sizes = [0] * count
     for kind in ('ac', 'cas'):
@@ -53,7 +53,7 @@ def split(root, work, entries, count=PARTS):
             raise ValueError('incomplete cache')
         for n, file in enumerate(files):
             i = n if n < count else sizes.index(min(sizes))
-            path = work / str(i) / file
+            path = work / str(i+offset) / file
             path.parent.mkdir(parents=True, exist_ok=True)
             os.link(root / file, path)
             sizes[i] += entries[file]
@@ -442,7 +442,7 @@ def materialize_empty_blob(root, entries):
     entries[name] = 0
 
 
-def production_inventory(root, entries, *, shared=None):
+def production_inventory(root, entries, *, shared=None, subset=None):
     result = {}
     refs = 0
     trees = set()
@@ -455,12 +455,16 @@ def production_inventory(root, entries, *, shared=None):
         if entries.get(path) != info.get(2, 0):
             raise ValueError('missing CAS object or wrong size: '+name)
         refs += 1
+        if subset is not None:
+            subset.add(path)
         return path
 
-    for kind in ('cas', 'ac'):
+    # For a working set, enumerate AC records first to discover every CAS
+    # dependency, including empty files, stderr and nested output trees.
+    for kind in ('cas','ac') if subset is None else ('ac','cas'):
         checksum = hashlib.sha256()
         count = size = 0
-        for path in sorted(p for p in entries if p.startswith(kind+'/')):
+        for path in sorted(p for p in (entries if subset is None else subset) if p.startswith(kind+'/')):
             key = path.split('/')[-1]
             if len(key) != 64 or not set(key) <= set('0123456789abcdef') or path != f'{kind}/{key[:2]}/{key}':
                 raise ValueError('unexpected cache path')
@@ -500,6 +504,25 @@ def production_inventory(root, entries, *, shared=None):
         result[kind] = dict(files=count, bytes=size, sha256=checksum.hexdigest())
     result.update(references=refs, trees=len(trees))
     return result
+
+
+def split_generation(root, dest, entries, keys, evidence, shared):
+    # Three independently downloadable parts hold the entire closure of
+    # successful actions from this build. The remaining parts retain older
+    # variants and Alpha dependencies. Every byte is published exactly once.
+    live = {f'ac/{k[:2]}/{k}' for k in keys}
+    if not keys or not live <= entries.keys():
+        return split(root,dest,entries,OUTPUT_PARTS)
+    inventory = production_inventory(root,entries,shared=shared,subset=live)
+    active = {p:entries[p] for p in live}
+    older = {p:n for p,n in entries.items() if p not in live}
+    count = 3
+    if any(sum(p.startswith(kind+'/') for p in group)<n
+           for group,n in [(active,count),(older,OUTPUT_PARTS-count)] for kind in ('ac','cas')):
+        return split(root,dest,entries,OUTPUT_PARTS)
+    save(evidence/'working-set.json',dict(inventory=inventory,parts=list(range(count)),actions=len(keys)))
+    return (split(root,dest,active,count)
+            + split(root,dest,older,OUTPUT_PARTS-count,offset=count))
 
 
 def verify_production_inventory(root, entries):
@@ -569,7 +592,7 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "32820ba89f99b9ad55d89ea33128312dfdad5a1ce6e6a076053a8fc2174dd2f7"
+        assert config['route'] == "142785c84f74163657df7e236ee9eb60a412c416a72de9e77b7495923a58aaa7"
         prior = dict(config, parts=PARTS, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
@@ -673,7 +696,8 @@ def main(mode):
         assert verified == baseline.read_json(HERE/'source.json')
         assert result['targets'] and result['targets'] == verified['targets']
         completed = validated_actions(result)
-        proof.replay_build(result, proof.expected(verified), evidence, work)
+        action_keys = set()
+        proof.replay_build(result, proof.expected(verified), evidence, work, action_keys=action_keys)
         partial = result['exit'] != 0
         # Failed builds are never promoted to the automatically restorable prefix.
         with open(env['GITHUB_OUTPUT'], 'a') as out:
@@ -683,14 +707,15 @@ def main(mode):
         entries = inventory(root)
         if not initial.keys() <= entries.keys():
             raise ValueError('cache lost entries during build')
+        shared = {}
         if not partial:
-            save(evidence/'sealed-inventory.json', production_inventory(root, entries))
+            save(evidence/'sealed-inventory.json', production_inventory(root, entries, shared=shared))
         producer = dict(source_run=run_id, source_attempt=attempt, source_sha=sha, checkout_sha=sha,
                         toolchain_namespace=env['TOOLCHAIN_NAMESPACE'], development=fingerprint)
         save(work/'producer.json', producer)
         if not partial:
             make_room(work, evidence, root, entries)
-        sizes = split(root, work/'parts', entries, OUTPUT_PARTS)
+        sizes = split_generation(root, work/'parts', entries, set() if partial else action_keys, evidence, shared)
         def pack(i):
             dest = work/('bundle-'+str(i))
             baseline.seal(work/'parts'/str(i),dest,work/'producer.json')

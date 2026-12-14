@@ -159,7 +159,7 @@ def runner(body, label, inputs, files, tests, ran, reported):
                 reported.add(label)
 
 
-def events(stream, required, source, invocation=None, tests=None):
+def events(stream, required, source, invocation=None, tests=None, *, action_keys=None):
     # Bazel 9.2 ExecLogEntry. Track ID kinds even for unrelated files so an
     # unknown, overwritten or wrong-kind reference can never authorize a path.
     wanted = {p for files in required.values() for p in files}
@@ -215,6 +215,10 @@ def events(stream, required, source, invocation=None, tests=None):
             if values:
                 records[key] = values
         elif kind == 7:
+            if action_keys is not None and 16 in body and not scalar(body,9,0) and string(body,10) in ('','SUCCESS'):
+                # Packing hint only. The full log and all proof checks below
+                # remain mandatory even on a previously verified cache hit.
+                action_keys.add(digest(body,16))
             # A second producer is ambiguous even if it is outside the owner list.
             for output in body[6]:
                 key = scalar(fields(output), 5, 0)
@@ -323,11 +327,11 @@ def events(stream, required, source, invocation=None, tests=None):
     require(tests is None or ran == reported == set(tests), 'missing test action or XML')
 
 
-def read_actions(path, required, source, invocation=None, tests=None):
+def read_actions(path, required, source, invocation=None, tests=None, *, action_keys=None):
     require(path.is_file(), 'missing compact log')
     with subprocess.Popen(['zstd', '-dc', str(path)], stdout=subprocess.PIPE) as proc:
         try:
-            rows = list(events(proc.stdout, required, source, invocation, tests))
+            rows = list(events(proc.stdout, required, source, invocation, tests, action_keys=action_keys))
         finally:
             proc.stdout.close()
         require(proc.wait() == 0, 'bad compact log')
@@ -416,12 +420,12 @@ def verify(rows, required, simulator=False, model=False):
     return audit
 
 
-def replay_build(result, required, evidence, scratch):
+def replay_build(result, required, evidence, scratch, *, action_keys=None):
     """JSON summaries alone cannot authorize cache publication or owner checks."""
     run = result['invocation']
     completed, _ = bazel.read(scratch/'events.jsonl',run,list(required),result['exit'])
     require(artifacts.equal(completed, result['completed']), 'changed target completion')
-    rows = read_actions(scratch/'execution.zst',required,scratch/'official',run)
+    rows = read_actions(scratch/'execution.zst',required,scratch/'official',run,action_keys=action_keys)
     require(artifacts.equal(rows,result['selected']) and artifacts.equal(rows,artifacts.load(evidence/'actions.json')),
             'changed action evidence')
     return rows

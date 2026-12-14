@@ -164,7 +164,16 @@ def parse(args, mnemonic, inputs, source, target=None, *, macro_outputs=()):
                 # Materialized Bazel params use simple one-token lines or
                 # shell quoting. Refuse ambiguous escape and continuation forms.
                 require('\\' not in text, ('unsupported escaping', name))
-                yield from expand(shlex.split(text), (*stack, name))
+                if executable == SWIFT_WORKER:
+                    # The pinned rules_swift worker reads one argument per
+                    # line. A space in a Swift path is part of the argument.
+                    require(not any(c in text for c in ('"', "'", '\r', '\t')),
+                            ('unsupported worker response quoting', name))
+                    tokens = text.removesuffix('\n').split('\n')
+                    require(all(t and t.strip()==t for t in tokens), 'malformed worker line')
+                else:
+                    tokens = shlex.split(text)
+                yield from expand(tokens, (*stack, name))
             else:
                 require(value and '\0' not in value and '\n' not in value, 'empty argument')
                 yield value

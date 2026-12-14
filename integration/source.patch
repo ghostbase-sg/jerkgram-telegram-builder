@@ -34174,7 +34174,7 @@ index 0000000000000000000000000000000000000000..c8541917d8ec8d48044b87ce7313bc42
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..3836f9c4cd019ba2e7e9f5c54ac8268860bc54c4
+index 0000000000000000000000000000000000000000..f9e65ca6826519174ca4816d1c3a381e1cdba1aa
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
 @@ -0,0 +1,776 @@
@@ -34702,9 +34702,9 @@ index 0000000000000000000000000000000000000000..3836f9c4cd019ba2e7e9f5c54ac82688
 +            return
 +        }
 +        self.busy = true
++        let allowed = { [weak lease] in lease?.access.allowed == true }
 +        self.observeAccess(ticket, lease: lease) { [weak self] in
 +            guard let self else { return }
-+            let allowed = { [weak lease] in lease?.access.allowed == true }
 +            let result = self.context.account.confirmPersonalExport(preview, includeFolders: folders != nil, includeTags: includeTags, allowed: allowed)
 +            let _ = (result |> deliverOnMainQueue).startStandalone(next: { [weak self] valid, tags in
 +                guard let self, self.generation == ticket else { return }
