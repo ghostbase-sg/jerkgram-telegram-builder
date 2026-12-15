@@ -1,0 +1,26 @@
+{
+  "build_tool": "ceb6b0c10db2b056aa45ff8d4097609abb3f6efc5639723fc4d1fd103ccd601a",
+  "builder": "db02371ca6430ec99cc2286adc87a5ff68cf3209",
+  "bytes": 127493626,
+  "candidate": "69ede804806653debe7ea2047dccf851ad783b4d",
+  "id": 16865329461,
+  "images": {
+    "com.jerkgram.ios.alpha": "13551a144b522b20a3fe99646a87398e4e5822b3224ae76946aa2c7c010cf080",
+    "com.jerkgram.ios.alpha.BroadcastUpload": "51cc2986624739bf36b13eb3d163ce0de67bfa12722187ca520d84471a9d6e22",
+    "com.jerkgram.ios.alpha.MtProtoKit": "a5dd2ddb90644c542163fa956b6792735a6bd78d6d138eec34ac096e5d58c09c",
+    "com.jerkgram.ios.alpha.NotificationContent": "5fcefd55cfdbb6d4da9de1b54da31bd2ae85aae8e1b51d8dbab115fedd57aec8",
+    "com.jerkgram.ios.alpha.NotificationService": "71960bf760782d92a00b4d55bbb7ca21d3b336abb7c44c4935a55bbc82e999a3",
+    "com.jerkgram.ios.alpha.Postbox": "e20d8de4582a0562c0e2e3dcbb56c110d645255fd9f3739a0a50a74a7b5125d5",
+    "com.jerkgram.ios.alpha.Share": "65393774ed304092078243e5bb050286bbc99c2b5549ce027031fccd22e53b99",
+    "com.jerkgram.ios.alpha.SiriIntents": "e1d709b06b71113de538310cea664112ff76384bf555a0338135daa149675c68",
+    "com.jerkgram.ios.alpha.SwiftSignalKit": "7dd8135572a8a966219f1bfa6c9f1edb76367d11849edc39d4b5b9f7f888daed",
+    "com.jerkgram.ios.alpha.TelegramCore": "00e4480d139776bec1a185b1cdada05f1694d21a276c9aae097282bdef67700c",
+    "com.jerkgram.ios.alpha.TelegramUI": "aaa518b3bfa85929ce7f9e7bc92e07eaed0f82922a8c3d10f6961ddf4c0da5f7",
+    "com.jerkgram.ios.alpha.Widget": "85ba8430ec6daac9a399b16848bce6d1c4976f78353a5d8b08bdf9b65dd1b00a",
+    "com.jerkgram.ios.alpha.WidgetRuntimeFramework": "addd5aac2793ca6ec042125e1c8fc6e90bbf483fbc5d2d41412f230f53af1ef9"
+  },
+  "job": 152390445014,
+  "run": 49500796673,
+  "sha256": "c5b84eec194a8b78b2f71dde17adc8c8a4b30a2bd81381cf663a353585aa1d8d",
+  "tree": "5b9f3e7e1d046d102bd1d930879cd0a680fad6772efa0fe64afc42d470597a38"
+}
