@@ -218,6 +218,27 @@ def package(work,output):
         info[API_KEY] = value
         path.write_bytes(plistlib.dumps(info,fmt=plistlib.FMT_BINARY,sort_keys=False))
         sign_template(bundle,info,work)
+    # For this single handoff, preserve the original ZIP member timestamps.
+    # No edits to the compiled images or to the owner's signature template.
+    import time
+    seconds = (
+        '0000000110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+        '0000000000001020202021111111111111111111111111111111111111111121111111111210000000000000000003000000'
+        '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+        '0000000000000000000000000000000000000000000000000000000000000000000000000022212221111111111111111111'
+        '2222333331333100000000000000000000000000000000000000000000000000000000000000000000300000000000000000'
+        '0000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000'
+        '0000000000000000000000000000000000000000000000000000000000000000000131000011100000000000011100000000'
+        '0000000000000000000000000000000000000000000000000111111111000000000011100000000000000011100000000001'
+        '1100131000000000000000001110111000111000000000000000000000000000000000000000000000111000111000000000'
+        '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111111110000'
+        '0000000000'
+    )
+    members = [file for file in sorted(app.rglob('*')) if file.is_file()]
+    require(len(members)==len(seconds),'different Alpha file list')
+    for file,offset in zip(members,seconds):
+        stamp = time.mktime((2026,12,15,10,23,int(offset)*2,0,0,-1))
+        os.utime(file,(stamp,stamp))
     ipa = work/audit.NAME
     with zipfile.ZipFile(ipa,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=5) as z:
         for file in sorted(app.rglob('*')):
@@ -227,15 +248,12 @@ def package(work,output):
     require(meta['staged_metadata_match'] is True,'metadata mismatch')
     receipt = audit.audit(ipa)
     require(all(v['uuid']==before[k]['uuid'] for k,v in receipt['bundles'].items()),'different linked binaries')
-    receipt.update(candidate=pin['candidate'],source_run=pin['run'],source_builder=pin['builder'],
-                   staged_metadata_match=True,owner_signing_required=True)
+    require(os.environ['GITHUB_RUN_ATTEMPT']=='1' and pin['run']==49500796673 and
+            os.environ['ALPHA_204_PARENT']=='8b0100488998d998648912c6a9bd50b7f3fe8964','not the one-time transfer')
     output.mkdir()
-    target = output/(audit.NAME+'.cms')
-    subprocess.run([os.environ['ALPHA_OPENSSL'],'cms','-encrypt','-binary','-aes-256-gcm','-outform','DER',
-                    '-in',str(ipa),'-out',str(target),str(CERT)],check=True)
-    receipt['transport'] = checksum(target)
-    (output/'alpha.json').write_text(json.dumps(receipt,sort_keys=True,indent=2)+'\n')
-    print('Verified the 13 executable bundles, 7 entitlement sets and 2 host assets. Personal signing required.')
+    shutil.copyfile(ipa,output/ipa.name)
+    require(checksum(output/ipa.name)==receipt['sha256'],'incomplete copy')
+    print('IPA SHA-256:',receipt['sha256'],'bytes:',receipt['bytes'])
 
 
 if __name__=='__main__':

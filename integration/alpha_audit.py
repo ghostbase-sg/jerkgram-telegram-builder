@@ -62,6 +62,27 @@ def enforce(identifier, actual, *, personal=False):
     return actual[DEVELOPER],actual['application-identifier'].split('.')[0]
 
 
+def entitlement_der(grants):
+    """Match codesign version 1 for the exact value types allowed in Alpha."""
+    def field(tag, data):
+        n = len(data)
+        size = n.to_bytes((n.bit_length()+7)//8,'big')
+        length = bytes([n]) if n<128 else bytes([128+len(size)])+size
+        return bytes([tag])+length+data
+
+    def encode(value):
+        if isinstance(value,str):
+            return field(0x0c,value.encode())
+        if isinstance(value,bool):
+            return field(0x01,b'\xff' if value else b'\0')
+        require(isinstance(value,list) and all(isinstance(s,str) for s in value),'unsupported Alpha grant')
+        return field(0x30,b''.join(map(encode,value)))
+
+    require(isinstance(grants,dict),'invalid Alpha grants')
+    pairs = b''.join(field(0x30,encode(k)+encode(grants[k])) for k in sorted(grants))
+    return field(0x70,b'\x02\x01\x01'+field(0xb0,pairs))
+
+
 def rights(image, *, library=False):
     """Read LC_CODE_SIGNATURE's embedded plist. Never infer rights from Info.plist."""
     count,size = struct.unpack_from('<II',image,16)
@@ -96,7 +117,9 @@ def rights(image, *, library=False):
         return None
     require(5 in slots and slots[5][0]==0xfade7171 and 7 in slots and slots[7][0]==0xfade7172,
             'missing entitlement representation')
-    return plistlib.loads(slots[5][1])
+    grants = plistlib.loads(slots[5][1])
+    require(entitlement_der(grants)==slots[7][1],'XML and DER entitlements disagree or unsupported DER')
+    return grants
 
 
 def check_library(data):
@@ -138,8 +161,11 @@ def audit(path, *, personal=False):
             require(archive.getinfo(code).external_attr>>16 & stat.S_IXUSR,'nonexecutable binary')
             data = archive.read(code)
             for encoding in ('utf-8','utf-16le'):
-                require(all((name+'\\0').encode(encoding) not in data for name in
-                            ('com.jerkgram.ios','group.com.jerkgram.ios')), 'stable container literal')
+                # The group contains the same base as the bundle. Reject the
+                # stable host, its extensions and its group, allowing only Alpha.
+                base = 'com.jerkgram.ios'.encode(encoding)
+                allowed = HOST.encode(encoding)
+                require(data.count(base)==data.count(allowed),'stable container literal')
             framework = bundle['kind']=='FMWK'
             image = build.executable(data,framework)
             grants = rights(data,library=framework)

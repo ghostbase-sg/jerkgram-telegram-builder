@@ -117,7 +117,7 @@ jobs:
           retention-days: 14
 
   package:
-    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && contains(github.event.head_commit.message, '[jg2-alpha-package]')
+    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == '8b0100488998d998648912c6a9bd50b7f3fe8964' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-alpha-download-204]')
     runs-on: xcode-27
     timeout-minutes: 30
     env:
@@ -132,26 +132,21 @@ jobs:
           if ! command -v zstd >/dev/null; then
             HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install zstd
           fi
-          openssl="$(brew --prefix openssl@3)/bin/openssl"
-          "$openssl" version
-          printf 'delivery probe' | "$openssl" cms -encrypt -binary -aes-256-gcm -outform DER -out /dev/null integration/alpha-recipient.txt
-          echo "ALPHA_OPENSSL=$openssl" >> "$GITHUB_ENV"
       - name: Confirm the producer and every linked application image
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B integration/alpha_package.py prepare
       - name: Package for owner signing and check isolated entitlements
         env:
+          ALPHA_204_PARENT: ${{ github.event.before }}
           JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
           JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
         run: python3 -B integration/alpha_package.py package
-      - name: Transfer the encrypted internal build and verification record
+      - name: Transfer the verified personal IPA for one day
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: jg2-personal-alpha-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            alpha-output/Jerkgram-2.0.0-Alpha1-Build204.ipa.cms
-            alpha-output/alpha.json
+          name: Jerkgram-2.0.0-Alpha1-Build204
+          path: alpha-output/Jerkgram-2.0.0-Alpha1-Build204.ipa
           if-no-files-found: error
           compression-level: 0
-          retention-days: 3
+          retention-days: 1
