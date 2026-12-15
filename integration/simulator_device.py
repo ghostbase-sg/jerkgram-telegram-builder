@@ -28,7 +28,7 @@ def create_device(runtime):
 def trace(report):
     """Keep only exception type and image-relative stacks from the test process."""
     from pathlib import Path
-    if report.get('procName') not in ('xctest','ComposerHarness'):
+    if report.get('procName') not in ('xctest','ComposerHarness','UIHost'):
         return
     images = report['usedImages']
     if not any(img.get('name') in ('UIChecks','HarnessChecks') for img in images):
@@ -56,7 +56,7 @@ def crash_evidence(device, began, source):
     for _ in range(5):
         for root in roots:
             for path in root.glob('*.ips'):
-                if not path.name.startswith(('xctest-', 'ComposerHarness-')):
+                if not path.name.startswith(('xctest-', 'ComposerHarness-', 'UIHost-')):
                     continue
                 try:
                     if path.is_symlink() or path.stat().st_mtime < began or path.stat().st_size>16*1024**2:
@@ -74,7 +74,7 @@ def crash_evidence(device, began, source):
             frames = [f for f in report['frames']+report['thrown'] if f['image']==image and f['uuid']]
             if not frames:
                 continue
-            package = 'AccumulatedTests' if image=='UIChecks' else 'Tests/ComposerHarness'
+            package = 'Tests/ComposerHarness'
             for exe in (source/'bazel-bin'/package).glob('**/'+image):
                 if not exe.is_file() or exe.parent.suffix!='.xctest':
                     continue

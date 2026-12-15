@@ -219,16 +219,72 @@ def xml_cases(root, order, wrapper, *, swift_suite=None):
     require(named == Counter(expected), 'XML disagrees with XCTest log')
 
 
-def apple(group, log, xml, required, *, module=None, wrapper=None, swift_suite=None):
+def harness_stream(raw, root):
+    """Demultiplex the two observed stdout layouts of the hosted Postbox fixture.
+
+    Only the literal, complete message can be separated. Never join fragments
+    of a test case, change an outcome, drop an unknown line or edit a receipt.
+    The caller has already checked the native xcresult tree.
+    """
+    diagnostic = 'SQL error 1: no such table: t19 on SQL'
+    lines = raw.split('\n')
+    separated = []
+    for i, line in enumerate(lines):
+        if not line or line == diagnostic:
+            continue
+        if diagnostic in line:
+            before, _, after = line.partition(diagnostic)
+            # The entire message may arrive inside an outer suite title.
+            if before.startswith("Test Suite '") and "'" not in before[12:] and after:
+                suite = SUITE.fullmatch(before+after)
+                require(suite and suite[2] in ('Selected tests','All tests'), 'ambiguous outer suite')
+                lines[i] = before+after
+                separated.append(i)
+            continue
+        if not line.startswith('S'):
+            continue
+        # A complete event was emitted between the prefix and suffix of
+        # one SQL message. Require both pieces, including their whitespace.
+        for token in ('Test Case ', 'Test Suite '):
+            prefix, sep, body = line.partition(token)
+            if not sep or not diagnostic.startswith(prefix):
+                continue
+            event = sep+body
+            require(i+1 < len(lines) and lines[i+1] and prefix+lines[i+1]==diagnostic
+                    and (APPLE.fullmatch(event) or SUITE.fullmatch(event)), 'ambiguous hosted streams')
+            lines[i],lines[i+1] = event,''
+            separated.append(i)
+            break
+    if not separated:
+        return raw
+    prefix = '\nGenerated test.log (if the file is not UTF-8, then this may be unreadable):\n'
+    streams = list(root.iter('system-out'))
+    require(len(streams)==1 and streams[0].text==prefix+raw+'      '
+            and not list(root.iter('system-err')) and raw.count('** TEST EXECUTE SUCCEEDED **')==1,
+            'different or incomplete hosted logs')
+    print('Hosted SQL interleaving at raw log lines', [n+1 for n in separated], flush=True)
+    parsed = '\n'.join(lines)
+    streams[0].text = prefix+parsed+'      '
+    return parsed
+
+
+def apple(group, log, xml, required, *, module=None, wrapper=None, swift_suite=None, report=None):
     require(required and len(set(required)) == len(required) and log.is_file() and xml.is_file(),
             ('missing test evidence or duplicate registry', group))
-    completed = events(log.read_text(), dict.fromkeys(required, 'passed'), apple=True, module=module)
+    raw = log.read_text()
     data = xml.read_text()
     require('<!DOCTYPE' not in data and '<!ENTITY' not in data, 'unexpected XML declarations')
     try:
         root = ET.fromstring(data)
     except ET.ParseError as error:
         raise ValueError(('malformed XML', group)) from error
+    if report is not None:
+        hosted(report,required)
+        if (group in ('HarnessAccountContextTests','HarnessExternalSetUndoTests')
+                and wrapper=='Tests/ComposerHarness/HarnessChecks'
+                and module=='Tests_ComposerHarness_ComposerHarnessTestsLib'):
+            raw = harness_stream(raw,root)
+    completed = events(raw, dict.fromkeys(required, 'passed'), apple=True, module=module)
     xml_cases(root, completed, wrapper, swift_suite=swift_suite)
     return sorted(required)
 
@@ -295,4 +351,6 @@ def read_hosted(folder, evidence, group, expected):
         with summary.open('wb') as output:
             subprocess.run(['xcrun','xcresulttool','get','test-results','tests','--path',str(dest)],
                            stdout=output,check=True,timeout=90)
-        hosted(artifacts.load(summary),expected)
+        report = artifacts.load(summary)
+        hosted(report,expected)
+        return report

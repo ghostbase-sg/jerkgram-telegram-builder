@@ -87,7 +87,7 @@ for group,files in groups.items():
     snippet = ('ios_test_runner(name="%s",device_type=%s,os_version="%s")\n'%(runner,json.dumps(phone),version)) if native else ''
     if group=='UI':
         # The target/action path in UIKit needs UIApplication. Keep the
-        # reviewed input owner, and use the existing hosted runner below.
+        # reviewed input owner, and use the UIKit-only host below.
         package = 'Tests/ComposerHarness'
         snippet+='swift_library(name="UIChecksLib",testonly=True,srcs=%r,deps=%r,visibility=["//Tests/ComposerHarness:__pkg__"])\n'%(files,libs)
     else:
@@ -108,17 +108,68 @@ for group in ('Widget', 'Speech', 'Harness'):
     overlay = SOURCE/package/'BUILD.bazel'
     assert not overlay.exists()
     extra = ', test_host=":ComposerHarness", linkopts=["-framework", "MediaPlayer"]' if group == 'Harness' else ''
-    # Flush hosted diagnostics before the XCTest stream can split a line.
-    if group=='Harness':
-        extra += ', env={"NSUnbufferedIO":"YES"}'
     label = group + 'Checks'
     content = (SOURCE/package/'BUILD').read_text() + (
         '\nios_test_runner(name="%sRunner",device_type=%s,os_version="%s")\n'
         'ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%sRunner",deps=[":%s"]%s)\n'
     ) % (label, json.dumps(phone), version, label, label, library, extra)
     if group=='Harness':
+        # Hosted tests do not relink libraries already in the host's graph.
+        # Keep the application free of Telegram libraries so the test bundle
+        # owns the complete link, including the C objects in ZipArchive and
+        # FastBlur which the editor itself does not reference.
+        delegate = SOURCE/package/'UIHostDelegate.swift'
+        with delegate.open('x') as out:
+            out.write('''import UIKit
+
+@objc(Application) public final class Application: UIApplication {}
+@objc(AppDelegate) public final class AppDelegate: NSObject, UIApplicationDelegate {}
+@objc(SceneDelegate) public final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    public var window: UIWindow?
+    public func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+                      options connectionOptions: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        self.window = window
+        window.makeKeyAndVisible()
+    }
+}
+''')
+        content += '''
+swift_library(name="UIHostDelegate", testonly=True, srcs=["UIHostDelegate.swift"])
+plist_fragment(
+    name="UIHostInfo", extension="plist", template="""
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>UILaunchScreen</key><dict/>
+    <key>UIApplicationSceneManifest</key><dict>
+      <key>UISceneConfigurations</key><dict>
+        <key>UIWindowSceneSessionRoleApplication</key><array><dict>
+          <key>UISceneConfigurationName</key><string>Default</string>
+          <key>UISceneDelegateClassName</key><string>SceneDelegate</string>
+        </dict></array>
+      </dict>
+    </dict>
+    """,
+)
+ios_application(
+    name="UIHost", testonly=True, bundle_id="org.telegram.JGDiagnosticUIHost",
+    families=["iphone"], minimum_os_version="15.0", infoplists=[":UIHostInfo"],
+    resources=[
+        "//Telegram:AppStringResources",
+        "//Telegram:GeneratedPresentationStrings/Resources/PresentationStrings.data",
+        "//submodules/TelegramUI:TelegramUIAssets",
+        "//submodules/TelegramUI:TelegramUIResources",
+        "//submodules/LegacyComponents:LegacyComponentsResources",
+        "//submodules/LegacyComponents:LegacyComponentsAssets",
+    ],
+    deps=["//Tests/Common:Main", ":UIHostDelegate"],
+)
+'''
         content += ('ios_unit_test(name="UIChecks",minimum_os_version="15.0",runner=":HarnessChecksRunner",'
-                    'deps=["//AccumulatedTests:UIChecksLib"]%s)\n') % extra
+                    'deps=["//AccumulatedTests:UIChecksLib"],test_host=":UIHost",'
+                    'linkopts=["-framework","MediaPlayer"])\n')
     overlay.write_text(content)
     targets.append('//' + package + ':' + label)
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
@@ -217,12 +268,13 @@ def run_simulator(prior=None):
             for target in batch:
                 group = name if test_filter else target.split(':')[-1].removesuffix('Checks')
                 library = proof.TEST_LIBS['Harness' if group.startswith('Harness') else group]
-                receipts[group] = proof.test_receipt(group, EVIDENCE/(group+'-test.log'),
-                    EVIDENCE/(group+'-test.xml'), methods[group], module=proof.test_module(rows, library),
-                    wrapper=target[2:].replace(':', '/'))
+                report = None
                 if group in ('UI','HarnessAccountContextTests','HarnessExternalSetUndoTests'):
                     folder = SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
-                    proof.receipts.read_hosted(folder, EVIDENCE, group, methods[group])
+                    report = proof.receipts.read_hosted(folder, EVIDENCE, group, methods[group])
+                receipts[group] = proof.test_receipt(group, EVIDENCE/(group+'-test.log'),
+                    EVIDENCE/(group+'-test.xml'), methods[group], module=proof.test_module(rows, library),
+                    wrapper=target[2:].replace(':', '/'), report=report)
             return r
         def attempt(batch, name, cls=None):
             # Keep the first failure and attempt independent filters. Never

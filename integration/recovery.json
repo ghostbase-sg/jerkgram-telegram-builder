@@ -78,5 +78,53 @@
     },
     "sha256": "130982f5e2f5d44746200068c578203fd0f7a22ac0a40f452182ef4d207fa93a",
     "size": 2593694157
+  },
+  "simulator_delta": {
+    "id": 16849032262,
+    "job": 152292409664,
+    "meta": {
+      "accepted": false,
+      "checkout_sha": "e8e49dae2190cd4c8400a5d9ebb03a613df4d26a",
+      "environment": "5ae731bcbf339d1526e54769ecb882b08a0534e1ff300bb33f5d8688d6105cf9",
+      "inputs": "855c3f245dfa747b5c85adafae44d2f976299063494789f7fac4448bdf9bcd14",
+      "inventory": {
+        "ac": {
+          "bytes": 10415197,
+          "files": 10301,
+          "sha256": "5588c71a1dc1349bdb75871db177be421a3016b024ccc567ed5cda25e47ceaef"
+        },
+        "cas": {
+          "bytes": 9548484921,
+          "files": 40490,
+          "sha256": "c89aed2fe674c87da1f012ef05436c0de318c1a0be056c3280d81f3a9ae18e0d"
+        },
+        "references": 56102,
+        "trees": 27
+      },
+      "parent": {
+        "inventory": {
+          "ac": {
+            "bytes": 10400398,
+            "files": 10293,
+            "sha256": "b166f5fd8f910caf5cb46b022400a83ebd9c19871e39f6110dc1669b21ae0956"
+          },
+          "cas": {
+            "bytes": 9540706738,
+            "files": 40445,
+            "sha256": "4afd1130e2b015556f9805576ce6530b283289ea7a02f0a6b96bd9a54c3f4398"
+          },
+          "references": 56027,
+          "trees": 27
+        },
+        "run": "49452008917"
+      },
+      "route": "simulator",
+      "source_attempt": "1",
+      "source_run": "49471394754",
+      "source_sha": "e8e49dae2190cd4c8400a5d9ebb03a613df4d26a",
+      "toolchain_namespace": "settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882"
+    },
+    "sha256": "6a0630bd17f3695d2cfed4f056e8ca8146692334795cdb557d3d5ced07e069c5",
+    "size": 4572418
   }
 }

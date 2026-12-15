@@ -97,10 +97,25 @@ def unpack_fallback(archive, pin, dest):
     # install() checks all bytes, parent links and action references before publication.
 
 
-def install(route, pin, archive, dest, parent):
+def _unpack(route, pin, archive, layer):
+    """Private staging only. install() must check the complete AC/CAS graph."""
     meta = pin['meta']
     require(meta['route']==route and meta['accepted'] is False and archive.stat().st_size==pin['size'],
             'wrong recovery route or size')
+    if pin.get('raw',False):
+        unpack_fallback(archive,pin,layer)
+    else:
+        with tempfile.TemporaryDirectory(dir=layer.parent) as work:
+            bundle = Path(work)
+            baseline.unpack_verified(archive,bundle,pin['sha256'])
+            manifest = cache.proof.artifacts.load(bundle/'cache.json')
+            require({k:v for k,v in manifest.items() if k not in ('archive_sha256','type')}==meta,
+                    'wrong recovery environment')
+            baseline.restore(bundle,layer,dict(meta,installer_sha256=PIN),INSTALLER)
+
+
+def install(route, pin, archive, dest, parent):
+    meta = pin['meta']
     layered = meta['parent'] is not None
     if layered:
         require(route in ('production','simulator') and parent and parent['source']==meta['parent']['run'] and parent['inventory']==meta['parent']['inventory'],
@@ -108,16 +123,8 @@ def install(route, pin, archive, dest, parent):
     else:
         require(route=='simulator' and not dest.exists() and parent is None, 'unexpected simulator parent')
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-        bundle, layer = Path(tmp)/'bundle', Path(tmp)/'layer'
-        if pin.get('raw',False):
-            unpack_fallback(archive,pin,layer)
-        else:
-            bundle.mkdir()
-            baseline.unpack_verified(archive,bundle,pin['sha256'])
-            manifest = cache.proof.artifacts.load(bundle/'cache.json')
-            require({k:v for k,v in manifest.items() if k not in ('archive_sha256','type')}==meta,
-                    'wrong recovery environment')
-            baseline.restore(bundle,layer,dict(meta,installer_sha256=PIN),INSTALLER)
+        layer = Path(tmp)/'layer'
+        _unpack(route,pin,archive,layer)
         shared = {} if layered else None
         if layered:
             initial = inventory(dest)
@@ -144,7 +151,7 @@ def recover(route, dest, parent, evidence):
     env = os.environ
     source = HERE/'recovery.json'
     require(__debug__ and env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']=='refs/heads/'+BRANCH
-            and baseline.sha256(source)=='6882fb31ef4e5432454716057950ce354dfd61572a367eabdb3f90594c6a03a9'
+            and baseline.sha256(source)=='fcf350c02ed4eef10db0541e173f4a3a9db440a5a026e5315347f935c78fd0c1'
             and baseline.sha256(INSTALLER)==PIN and
             baseline.sha256(cache.TOOLS/'baseline.py')=='5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637',
             'unreviewed checkpoint settings')
@@ -152,22 +159,17 @@ def recover(route, dest, parent, evidence):
     pin = pins[route]
     if route=='simulator':
         require(parent is None and pin['meta']['parent'] is None, 'expected standalone simulator base')
-    start = time.monotonic()
-    receipt, entries = restore_layer(route,pin,dest,parent,evidence)
+    delta = pins.get('simulator_delta') if route=='simulator' else None
+    receipt, entries = restore_layer(route,pin,dest,parent,evidence,delta=delta)
     if route=='simulator':
         # Keep a single immutable parent. Subsequent deltas include every
         # new blob since that parent, never a chain of expiring layers.
         save(dest.parent/'simulator-initial.json',entries)
-        if 'simulator_delta' in pins:
-            base = receipt
-            receipt,_ = restore_layer(route,pins['simulator_delta'],dest,base,evidence)
-            receipt['base'] = base
-            receipt['seconds'] = time.monotonic()-start
     save(evidence/('restored-'+route+'.json'),receipt)
     return receipt
 
 
-def restore_layer(route,pin,dest,parent,evidence):
+def restore_layer(route,pin,dest,parent,evidence,*,delta=None):
     env = os.environ
     meta = pin['meta']
     require((parent is None)==(meta['parent'] is None), 'wrong layer order')
@@ -180,10 +182,27 @@ def restore_layer(route,pin,dest,parent,evidence):
         archive = Path(tmp)/'artifact.zip'
         cache.download_pinned(archive,route,pin['id'],pin['size'])
         downloaded = time.monotonic()
-        entries = install(route,pin,archive,dest,parent)
-    receipt = dict(source=meta['source_run'], artifact=pin['id'], sha256=pin['sha256'],
-                   download=downloaded-checked,verify_install=time.monotonic()-downloaded,
-                   inventory=meta['inventory'], seconds=time.monotonic()-start, accepted=False)
+        receipt = dict(source=meta['source_run'], artifact=pin['id'], sha256=pin['sha256'],
+                       download=downloaded-checked,inventory=meta['inventory'],accepted=False)
+        if delta is None:
+            entries = install(route,pin,archive,dest,parent)
+            receipt['verify_install'] = time.monotonic()-downloaded
+        else:
+            # Never expose an intermediate cache. Validate the parent and
+            # union together after linking so each shared CAS inode is read
+            # once. A failed parent, child or merge publishes neither.
+            require(route=='simulator' and not dest.exists() and not dest.is_symlink() and parent is None
+                    and delta['meta']['parent']==dict(run=receipt['source'],inventory=receipt['inventory']),
+                    'unexpected simulator pair')
+            stage = Path(tmp)/'base'
+            _unpack(route,pin,archive,stage)
+            archive.unlink()
+            entries = inventory(stage)
+            receipt['unpack'] = time.monotonic()-downloaded
+            child,_ = restore_layer(route,delta,stage,receipt,evidence)
+            stage.rename(dest)
+            receipt = dict(child,base=receipt)
+    receipt['seconds'] = time.monotonic()-start
     return receipt, entries
 
 

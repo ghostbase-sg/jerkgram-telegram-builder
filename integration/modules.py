@@ -35,17 +35,17 @@ if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151
     raise ValueError('unreviewed model methods')
 for name, digest in {
     'prior_tests.py': '03d7acf381ad1b6048936b8b4a2a28f7740174939ca5a40e12e1c9c3d02b68fe',
-    'simulator_device.py': 'f865c9dad0edd06e93a75625e5b7b8772936785bb7acddfc02720311e1900127',
+    'simulator_device.py': '90d521ae6f1dda97a44e87aeaddee86e710a7b7652855822c50e8aa269053456',
     'proof.py': '114db275875c69094e5f2b939b8f27a7bbf66b81ebbcc124843499b109a3e255',
     'driver.py': '335e05bb5aa442700c03c858461924ac96a482634428851fb6d21336e25b69e1',
     'artifacts.py': 'd19f4ccca28b723378db6b1a4978f6a6f4aee8ed5346f692c3360961f646f335',
     'bazel.py': '4c51a7e1fed4aad09df2536b1a8c501352855f587c52af39c1c0bffc1c89190c',
-    'receipts.py': '8256f3df7c096805e12a26a20900957db4bc814bdfbd80991e554815f40a66ce',
+    'receipts.py': 'b4ca53de06b61f8ea371f0851c55bd9988fd9d7abad26b5c2767f92b996dfb9d',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
     'model-resources.json': 'd605828f4a73e9d1f92876e34b60f8dafed6d911c7a38d437941c349de30c4a7',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
-    'acceptance.py': 'b6e62405f6befa2ad9c6e8130d0899ae6afcdfcbc05287f04f87852d6e13ffef',
+    'acceptance.py': '4819de8e619732f10466b815f027bd05173b343ae7159c6d868b095b0fb94715',
 }.items():
     if sha(here/name) != digest:
         raise ValueError('unreviewed evidence validator ' + name)
