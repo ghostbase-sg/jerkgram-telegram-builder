@@ -47,6 +47,33 @@ def credentials():
     return config
 
 
+def prepare_rules(root):
+    # Same reviewed device build preparation as Build203, scoped to this
+    # throwaway checkout only. The helper also verifies the gitlink and blob.
+    scripts = HERE.parent/'scripts'
+    helper = scripts/'prepare_jg13_build_rules.py'
+    require(__debug__ and checksum(helper)=='658ba02aa9c04c824132335305d6e7a2cd24bc43561e225eb394621d2c105b95',
+            'changed Build203 rule preparation')
+    sys.path.insert(0,str(scripts))
+    import prepare_jg13_build_rules as rules
+    rules.SOURCE = root/'build-system/bazel-rules/rules_apple'
+    rules.main()
+    path = rules.SOURCE/rules.RELATIVE
+    digest = checksum(path)
+    require(digest=='22a8904bb0fe067126071d285a20d9dd7dfe1c048d0b18a194807348d30a1284',
+            'unexpected prepared rules')
+    return path,digest
+
+
+def cache_options(build, root):
+    flags = build.cache_flags('public',root,'')
+    for key in ('remote_cache','remote_executor','experimental_remote_downloader','bes_backend'):
+        prefix = '--'+key+'='
+        require([v for v in flags if v.startswith(prefix)]==[prefix],'expected a disk-only build')
+    require([v for v in flags if v.startswith('--disk_cache=')]==['--disk_cache='+str(root)],'wrong device cache')
+    return flags
+
+
 def public_config(root, signed, config):
     directory = root/'build-input/configuration-repository'
     require({p.name for p in directory.iterdir()}=={'MODULE.bazel','BUILD.bazel','variables.bzl'},
@@ -142,9 +169,10 @@ def main():
             and actual['variables']=='ef02ad93fba6e1a1a6f60e6b0d938bd944d648d1aac2367fd42a612f7802a5b9',
             'changed Alpha configuration')
     build.check_public(SOURCE,os.environ)
+    rules_path,actual['rules'] = prepare_rules(SOURCE)
     write_json(EVIDENCE/'alpha-inputs.json',actual)
     def verify():
-        require(all(checksum(SOURCE/k)==v for k,v in actual['files'].items()) and
+        require(checksum(rules_path)==actual['rules'] and all(checksum(SOURCE/k)==v for k,v in actual['files'].items()) and
                 checksum(SOURCE/'build-input/configuration-repository/variables.bzl')==actual['variables'],'input drift')
     verify()
     start = [str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
@@ -152,8 +180,11 @@ def main():
     flags = ['-c','opt','--ios_multi_cpus=arm64','--check_direct_dependencies=off',
              '--//Telegram:disableExtensions=false','--//Telegram:disableProvisioningProfiles=true',
              '--//Telegram:embedWatchApp=false','--features=disable_legacy_signing','--define=buildNumber='+NUMBER,
-             '--define=apple.experimental.tree_artifact_outputs=1','--jobs=6','--keep_going','--materialize_param_files',
-             '--experimental_ui_max_stdouterr_bytes=10485760',*build.cache_flags('public',SCRATCH/'seed',None)]
+             # The archive postprocessor expects an archive root and is a
+             # shell fragment. Apply the same strip -ST to each linked framework
+             # only during staging, outside the shared tree artifact.
+             '--//Telegram:disableStripping=true','--define=apple.experimental.tree_artifact_outputs=1','--jobs=6','--keep_going','--materialize_param_files',
+             '--experimental_ui_max_stdouterr_bytes=10485760',*cache_options(build,SCRATCH/'seed')]
     require(build.RELEASE_PUBLIC_FLAGS<=set(flags),'signing configuration')
     log = EVIDENCE/'app.zst'
     events = EVIDENCE/'app.jsonl'
