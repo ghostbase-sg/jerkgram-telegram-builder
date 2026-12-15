@@ -623,6 +623,32 @@ def make_room(work, evidence, root, entries):
     save(evidence/'scratch-space.json',dict(before=before,after=shutil.disk_usage(work).free))
 
 
+def update_full_seed(work, root, entries, paths, evidence, parent):
+    """Apply the Postbox delta to its exact working set, then import the
+    validated changes into the private full seed before Bazel can open it."""
+    from checkpoint import recover
+    active = parent['working']['inventory']
+    if not paths or not paths<=entries.keys():
+        raise ValueError('missing active parent')
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        base = Path(tmp)/'working'
+        for name in paths:
+            output = base/name
+            output.parent.mkdir(exist_ok=True,parents=True)
+            os.link(root/name,output)
+        receipt = recover('production',base,dict(source=parent['run'],inventory=active),evidence)
+        for name in inventory(base):
+            source, dest = base/name, root/name
+            if name.startswith('cas/') and name in entries:
+                # The full set was already hashed. Never replace a CAS blob.
+                if source.stat().st_size != entries[name]:
+                    raise ValueError('different shared blob')
+                continue
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            os.replace(source,dest)
+        return receipt
+
+
 def main(mode):
     env = os.environ
     if not __debug__ or env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/'+BRANCH:
@@ -708,11 +734,17 @@ def main(mode):
                 else:
                     baseline.restore_github(part, policy, INSTALLER)
                 return part, policy, timing
+            full_delta = env.get('JG2_RECOVER') == 'production-full'
+            if full_delta and not (parent is CURRENT and mode_set=='full'):
+                raise ValueError('invalid full cache mode')
+            working_paths = set()
             receipt['part_timing'] = {}
             transfer = time.monotonic()
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 for part, policy, timing in pool.map(restore_part, indices):
                     t = time.monotonic()
+                    if full_delta and len(receipt['artifacts']) in parent['working']['parts']:
+                        working_paths.update(inventory(part))
                     merge(part, staged)
                     receipt['part_timing'][policy['artifact_name']] = dict(timing,merge=time.monotonic()-t)
                     receipt['artifacts'].append(policy)
@@ -740,6 +772,8 @@ def main(mode):
                 recovered = recover('production', staged, dict(source=run['id'],inventory=expected), evidence)
                 receipt['inventory'] = expected
                 receipt['recovery'] = recovered
+            if full_delta:
+                receipt['recovery'] = update_full_seed(work,staged,entries,working_paths,evidence,parent)
             receipt['after'] = shutil.disk_usage(work).free
             staged.rename(root)
         receipt['cache'] = 'verified'

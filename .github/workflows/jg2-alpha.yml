@@ -1,0 +1,117 @@
+name: Jerkgram 2 · Internal Alpha application
+on:
+  push:
+    branches: [infra/jg2-campaign02-apple]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  alpha:
+    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && contains(github.event.head_commit.message, '[jg2-alpha-build]')
+    concurrency:
+      group: jg2-alpha-application
+      cancel-in-progress: false
+    runs-on: xcode-27
+    timeout-minutes: 350
+    env:
+      JG2_CACHE_SET: full
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Create isolated paths
+        run: |
+          set -euo pipefail
+          echo "CAMPAIGN_SCRATCH=$RUNNER_TEMP/jg2-alpha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_EVIDENCE=$GITHUB_WORKSPACE/alpha-evidence" >> "$GITHUB_ENV"
+          if ! command -v zstd >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install zstd
+          fi
+      - name: Verify the public base, tools and dependencies
+        run: python3 -B campaign02/prepare.py
+      - name: Verify the Foundation patch and all production prerequisites
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B integration/modules.py prepare-simulator
+          python3 -B integration/prerequisite.py
+      - name: Restore complete device history and verified Postbox increment
+        id: restore
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JG2_CACHE_RUN: "49396373939"
+          JG2_RECOVER: production-full
+        run: |
+          set -euo pipefail
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          TOOLCHAIN_NAMESPACE=settings2-public-release-v1-$fingerprint
+          test "$TOOLCHAIN_NAMESPACE" = settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
+          export TOOLCHAIN_NAMESPACE
+          echo "TOOLCHAIN_NAMESPACE=$TOOLCHAIN_NAMESPACE" >> "$GITHUB_ENV"
+          python3 -B integration/continuity.py restore
+      - name: Compile link and inspect the complete iPhone application
+        id: compile
+        run: python3 -B integration/alpha_build.py
+      - name: Retain the intermediate tree with synthetic configuration
+        id: tree
+        if: "!cancelled() && (steps.compile.outcome == 'failure' || steps.compile.outcome == 'success')"
+        run: |
+          set -euo pipefail
+          path="$CAMPAIGN_SCRATCH/official/bazel-bin/Telegram/Telegram.app"
+          if [[ -d "$path" ]]; then
+            mkdir "$CAMPAIGN_SCRATCH/intermediate"
+            cd "$CAMPAIGN_SCRATCH/intermediate"
+            COPYFILE_DISABLE=1 tar -C "$(dirname "$path")" -cf - Telegram.app | zstd -q -1 -o application.tar.zst
+            zstd -t application.tar.zst
+            shasum -a 256 application.tar.zst > "$CAMPAIGN_EVIDENCE/application.sha256"
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Preserve the compiled tree for independent verification and packaging
+        id: raw
+        if: "!cancelled() && steps.tree.outputs.ready == 'yes'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.CAMPAIGN_SCRATCH }}/intermediate/application.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Seal isolated recovery checkpoint
+        id: recovery
+        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')"
+        run: python3 -B integration/checkpoint.py production
+      - name: Preserve isolated recovery checkpoint
+        id: recovery_upload
+        if: "!cancelled() && steps.recovery.outputs.ready == 'yes'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-alpha-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.CAMPAIGN_SCRATCH }}/checkpoint/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Check fallback cache inputs
+        id: fallback
+        if: "!cancelled() && (steps.recovery.outcome == 'failure' || steps.recovery_upload.outcome == 'failure')"
+        run: python3 -B integration/checkpoint.py fallback production
+      - name: Stream verified fallback cache
+        if: "!cancelled() && steps.fallback.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-alpha-fallback-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.CAMPAIGN_SCRATCH }}/recovery-input/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 14
+      - name: Retain the original application build evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-alpha-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: alpha-evidence/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 14
