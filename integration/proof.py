@@ -509,20 +509,25 @@ MODEL_DATA = resources.DATA
 
 def check_model_receipt(evidence, manifest):
     """Offline consistency check. It cannot certify the build without its execroot."""
-    lock = resources.pinned(manifest)
+    return model_receipt_fields(evidence, manifest['head'], resources.pinned(manifest),
+                                artifacts.checksum(resources.LOCK), model_expected(manifest))
+
+
+def model_receipt_fields(evidence, head, lock, digest, expected):
+    """Compare one historical or live receipt against its own producer and checked inputs."""
     result = artifacts.load(evidence/'model.json')
     rows = artifacts.load(evidence/'model-actions.json')
-    require(result['head'] == manifest['head'] and result['target'] == MODEL_TARGET
+    require(result['head'] == head and result['target'] == MODEL_TARGET
             and type(result['exit']) is int and result['exit'] == 0, 'wrong model run')
     require(result['files'] == lock['files'] and result['decoded'] == lock['decoded']
-            and result['lock'] == artifacts.checksum(resources.LOCK), 'model pin mismatch')
+            and result['lock'] == digest, 'model pin mismatch')
     run = result['run']
     require(artifacts.equal(run['completed'],[[MODEL_TARGET,True]])
             and run['outputs'] == {MODEL_TARGET:{leaf:artifacts.checksum(evidence/('model-'+leaf))
                                                   for leaf in ('test.log','test.xml')}}
             and re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}',run['invocation'])
             and all(row['invocation'] == run['invocation'] for row in rows), 'mixed model runs')
-    require(verify(rows, model_expected(manifest), model=True) == result['audit'], 'wrong model inputs')
+    require(verify(rows, expected, model=True) == result['audit'], 'wrong model inputs')
     log, xml = evidence/'model-test.log', evidence/'model-test.xml'
     tested = test_receipt(MODEL_GROUP, log, xml, model_methods(),
                           module=test_module(rows, MODEL_TARGET), wrapper=MODEL_TARGET[2:].replace(':', '/'))

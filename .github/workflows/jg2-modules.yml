@@ -14,6 +14,8 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 240
     env:
+      # Explicitly opt into the full history for a new cumulative publication.
+      JG2_CACHE_SET: ${{ contains(github.event.head_commit.message, '[jg2-full-cache]') && 'full' || 'working' }}
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       GIT_TERMINAL_PROMPT: '0'
     steps:
@@ -35,8 +37,7 @@ jobs:
         id: cache_restore
         env:
           GH_TOKEN: ${{ github.token }}
-          JG2_CACHE_RUN: "49152664117"
-          JG2_RECOVER: production
+          JG2_CACHE_RUN: "49396373939"
           SETTINGS2_RELEASE_CACHE: ${{ env.CAMPAIGN_SCRATCH }}/seed
         shell: bash
         run: |
@@ -74,7 +75,7 @@ jobs:
         run: python3 -B integration/retain.py production
       - name: Seal cumulative development AC and CAS
         id: seal
-        if: success() && steps.owners.outcome == 'success' && steps.raw.outcome == 'success'
+        if: success() && env.JG2_CACHE_SET == 'full' && steps.owners.outcome == 'success' && steps.raw.outcome == 'success'
         run: python3 -B integration/continuity.py seal
       - name: Save development part 0
         id: cache0
@@ -254,7 +255,13 @@ jobs:
           retention-days: 14
 
   simulator:
-    if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-modules]') && !contains(github.event.head_commit.message, '[jg2-controls-only]')
+    needs: controls
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/infra/jg2-campaign02-apple' &&
+      contains(github.event.head_commit.message, '[jg2-modules]') &&
+      !contains(github.event.head_commit.message, '[jg2-controls-only]') &&
+      (needs.controls.result == 'success' ||
+       (needs.controls.result == 'skipped' && contains(github.event.head_commit.message, '[jg2-tests-only]')))
     runs-on: xcode-27
     timeout-minutes: 355
     env:
@@ -276,12 +283,39 @@ jobs:
         run: python3 -B campaign02/prepare.py
         id: prepare
       - name: Verify the identical snapshot on a fresh runner without production cache
-        id: snapshot
         run: python3 -B integration/modules.py prepare-simulator
+      - name: Confirm production inputs before simulator work
+        id: snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTROLS: ${{ needs.controls.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$CONTROLS" == skipped ]]; then
+            fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+            TOOLCHAIN_NAMESPACE=settings2-public-release-v1-$fingerprint python3 -B integration/prerequisite.py
+          else
+            test "$CONTROLS" = success
+          fi
+      - name: Restore isolated simulator cache with verified inputs
+        id: warm
+        if: contains(github.event.head_commit.message, '[jg2-warm]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fingerprint=$({ xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
+          TOOLCHAIN_NAMESPACE=settings2-public-release-v1-$fingerprint python3 -B integration/checkpoint.py restore-simulator
+      - name: Validate the independent macOS suite and resources for this simulator retry
+        if: contains(github.event.head_commit.message, '[jg2-prior-model]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B integration/prior_model.py
       - name: Run the exclusive macOS MessageTranscriberTests with model fixtures
+        if: "!contains(github.event.head_commit.message, '[jg2-prior-model]')"
         run: python3 -B integration/acceptance.py model
       - name: Keep model results before the long simulator build
-        if: "!cancelled() && steps.snapshot.outcome == 'success'"
+        if: "!cancelled() && steps.snapshot.outcome == 'success' && !contains(github.event.head_commit.message, '[jg2-prior-model]')"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: jg2-model-${{ github.run_id }}-${{ github.run_attempt }}
@@ -292,14 +326,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Run accumulated simulator XCTest including diagnostics
-        if: "!cancelled() && steps.snapshot.outcome == 'success'"
+        id: simulator_tests
+        if: >-
+          !cancelled() && steps.snapshot.outcome == 'success' &&
+          (steps.warm.outcome == 'success' || !contains(github.event.head_commit.message, '[jg2-warm]')) &&
+          (success() || !contains(github.event.head_commit.message, '[jg2-prior-model]'))
         run: python3 -B integration/acceptance.py tests
       - name: Collect original compiler and test evidence
         if: always() && steps.prepare.outcome == 'success'
         run: python3 -B integration/retain.py simulator
       - name: Seal isolated recovery checkpoint
         id: recovery
-        if: "!cancelled() && steps.snapshot.outcome == 'success'"
+        if: "!cancelled() && (steps.simulator_tests.outcome == 'success' || steps.simulator_tests.outcome == 'failure')"
         run: |
           set -euo pipefail
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)

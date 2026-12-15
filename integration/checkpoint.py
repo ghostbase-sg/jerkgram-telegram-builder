@@ -141,7 +141,7 @@ def recover(route, dest, parent, evidence):
     env = os.environ
     source = HERE/'recovery.json'
     require(__debug__ and env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']=='refs/heads/'+BRANCH
-            and baseline.sha256(source)=='a8492cf7f225c6865480641357065d3ba63d0781748f791db2c198b5864d4b32'
+            and baseline.sha256(source)=='115ec453a5cac7e02d0bf1ee977c9ca09398450bb553a6592332e3fa4397a592'
             and baseline.sha256(INSTALLER)==PIN and
             baseline.sha256(cache.TOOLS/'baseline.py')=='5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637',
             'unreviewed checkpoint settings')
@@ -162,6 +162,16 @@ def recover(route, dest, parent, evidence):
                    inventory=meta['inventory'], seconds=time.monotonic()-start, accepted=False)
     save(evidence/('restored-'+route+'.json'),receipt)
     return receipt
+
+
+def simulator_credit(receipt):
+    pin = cache.proof.artifacts.load(HERE/'recovery.json')['simulator']
+    meta = pin['meta']
+    require(receipt['accepted'] is False and receipt['source']==meta['source_run']
+            and receipt['sha256']==pin['sha256'] and receipt['artifact']==pin['id']
+            and receipt['inventory']==meta['inventory'] and meta['parent'] is None
+            and meta['route']=='simulator', 'wrong simulator cache')
+    return sum(meta['inventory'][k]['bytes'] for k in ('ac','cas'))
 
 
 def simulator_inventory(root, entries):
@@ -251,7 +261,10 @@ def fallback(route):
 
 
 if __name__ == '__main__':
-    if sys.argv[1]=='fallback':
+    if sys.argv[1]=='restore-simulator':
+        work=Path(os.environ['CAMPAIGN_SCRATCH'])
+        recover('simulator',work/'simulator-cache',None,Path(os.environ['CAMPAIGN_EVIDENCE']))
+    elif sys.argv[1]=='fallback':
         fallback(sys.argv[2])
     else:
         main(sys.argv[1])

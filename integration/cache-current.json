@@ -1,0 +1,111 @@
+{
+  "run": 49396373939,
+  "job": 152033974070,
+  "sha": "f96044c5dcfae4e7f8a0e1e6a79ffe951aa30ea2",
+  "conclusion": "success",
+  "route": "142785c84f74163657df7e236ee9eb60a412c416a72de9e77b7495923a58aaa7",
+  "key": "d08bc18ae495d1a821d2d060dffdad6563cc0d0174a45c338a34a061f9c24fea",
+  "inventory": {
+    "cas": {
+      "files": 72444,
+      "bytes": 23778939008,
+      "sha256": "bba4f69428ca1cf3759cda541345f417bac7524fe22c6e51657e218be1a97790"
+    },
+    "ac": {
+      "files": 33745,
+      "bytes": 38285349,
+      "sha256": "a80f1987b643800641c41a9855ddf86773632aaaca467bc363e3ece38f4eb5d5"
+    },
+    "references": 188134,
+    "trees": 18
+  },
+  "parts": [
+    [
+      16814239596,
+      195679411,
+      "078bac014b028caa41f7a5cd32de95be7e4fe14d40191e0e6dcbff92d1119351"
+    ],
+    [
+      16815727189,
+      197062630,
+      "1683fee5fe1c89870c01badc5a45d7b04a7d5822ec6cf12bc9211e4e6effb8bb"
+    ],
+    [
+      16814119585,
+      195283480,
+      "4259f414512c19f1367744361f22180ff7711a4afce77055c4afbb65ce7e092a"
+    ],
+    [
+      16815857147,
+      1002238066,
+      "09d83985133241edeb317216f97eec9ebb93f71c80237162c3344fa5952dd169"
+    ],
+    [
+      16815757241,
+      902974141,
+      "cd3000eebaa53b4d2e08741bf471d3ba7448adc72e8801d5fb9ae67a8db7ba58"
+    ],
+    [
+      16813839889,
+      1002107924,
+      "5a4e69d6d75bf077c980475d615ca34d0dab8dae6a2e99685de45aeaf6a8565c"
+    ],
+    [
+      16815322682,
+      909279823,
+      "affb38d22cf2ba9411c8dcecd24b3abc728cd784b6433f4b8158ce33b12ed2ac"
+    ],
+    [
+      16814579295,
+      1101393103,
+      "d7e034bfda42336b7e9a9bfbd3a3013fbde92ec9c49c9c1b23cd1c2bb2f59cd9"
+    ],
+    [
+      16816145286,
+      995780076,
+      "6bc06597983d2046d30a5e118752e6c2a07418538a61a6afa438bafa654ba9ef"
+    ],
+    [
+      16815417586,
+      1096528812,
+      "efeb178a67c10a36008bf53da828c0bc30937ba963e5a75ccd9055d131870792"
+    ],
+    [
+      16814294520,
+      1089486896,
+      "ee49590b68246d3addcd502ba7c18dc4b879a8671d65daf7461d41d678b43dc6"
+    ],
+    [
+      16816110463,
+      855576021,
+      "62ec7a423df67d7e4033f568c36030e8c8856a3f14b494c0a3b47a735680e491"
+    ]
+  ],
+  "working": {
+    "inventory": {
+      "ac": {
+        "files": 4889,
+        "bytes": 3640467,
+        "sha256": "f4cdea1ebd3cb571ba7b3cf16e13769e80b7449ebbda5b7085dad48145cf5d38"
+      },
+      "cas": {
+        "files": 12094,
+        "bytes": 1951115535,
+        "sha256": "a461cf899a7ae6c77af98a75a6f0504be5e9de1a44084418e6c742bfd2c89ee0"
+      },
+      "references": 22916,
+      "trees": 11
+    },
+    "parts": [
+      0,
+      1,
+      2
+    ],
+    "actions": 4889
+  },
+  "evidence": [
+    16814034875,
+    20462010,
+    "3434809a9d3a1365162291696ccaa1a548ee7f82cffe11c3eeba5a89c5c34d26"
+  ]
+}

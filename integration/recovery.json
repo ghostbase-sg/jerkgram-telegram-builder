@@ -46,5 +46,37 @@
     },
     "sha256": "2255e98fb7e5d12535bdcad156ec1ae236bc3aafcb1cf8901c10f8b7ccf8133e",
     "size": 124580850
+  },
+  "simulator": {
+    "id": 16836859164,
+    "job": 152066376906,
+    "meta": {
+      "accepted": false,
+      "checkout_sha": "e23f2aa1d762a0a328ffe9dd53acc6b27529b72d",
+      "environment": "5ae731bcbf339d1526e54769ecb882b08a0534e1ff300bb33f5d8688d6105cf9",
+      "inputs": "f6f965d6b175cf556bd3d0cdf60c4c719c4186864a8481d0d9634a090be180f4",
+      "inventory": {
+        "ac": {
+          "bytes": 8055331,
+          "files": 9771,
+          "sha256": "cdc7c4d3646f57dc72ce85d10f8201885371dfc0494019c08000051f1bf3df28"
+        },
+        "cas": {
+          "bytes": 5009818741,
+          "files": 39467,
+          "sha256": "00c120bfc65defc7bf6720f36b2bb444b78c04c3c3ab325198ddbffed771d1ab"
+        },
+        "references": 46073,
+        "trees": 19
+      },
+      "parent": null,
+      "route": "simulator",
+      "source_attempt": "1",
+      "source_run": "49405480056",
+      "source_sha": "e23f2aa1d762a0a328ffe9dd53acc6b27529b72d",
+      "toolchain_namespace": "settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882"
+    },
+    "sha256": "62820a6152cd601d534e993bb355c628773324cec5a094604e04a8c418abb628",
+    "size": 1297922635
   }
 }

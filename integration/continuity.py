@@ -260,8 +260,17 @@ if baseline.sha256(PARENT) != '4c8c85fcde1760df3a1f26e444cbb7bf07c20394bc0c7db9f
 PARENT = proof.artifacts.load(PARENT)
 
 
+CURRENT = HERE/'cache-current.json'
+if baseline.sha256(CURRENT) != 'a5d8d49e7e9a41f4ea0be4d2e5e0ac1711375499c16b528159eb616aee263a9d':
+    raise ValueError('unreviewed development generation')
+CURRENT = proof.artifacts.load(CURRENT)
+PARENTS = {str(item['run']):item for item in (PARENT, CURRENT)}
+
+
 def parent_parts(config, run, jobs, artifacts, relation):
-    parent = PARENT
+    parent = PARENTS.get(str(run['id']))
+    if parent is None:
+        raise ValueError('unreviewed development run')
     key = hashlib.sha256(json.dumps(dict(config, route=parent['route'], parts=OUTPUT_PARTS), sort_keys=True).encode()).hexdigest()
     if key != parent['key'] or relation not in ('identical', 'ahead'):
         raise ValueError('different development configuration or ancestry')
@@ -279,14 +288,31 @@ def parent_parts(config, run, jobs, artifacts, relation):
             and job['head_sha'] == run['head_sha'] and job['head_branch'] == BRANCH
             and job['status'] == 'completed' and job['conclusion'] == 'success'):
         raise ValueError('unsuccessful cache producer')
-    names = (*SWIFT_STEPS[:7], *(f'Save development part {n}' for n in range(OUTPUT_PARTS)),
-             'Verify cache publication against upload digests', 'Verify production module and native ZIP actions',
-             'Run accumulated functional controls', 'Retain evidence even on a failed check')
+    uploads = (*(f'Save development part {n}' for n in range(OUTPUT_PARTS)),
+               'Verify cache publication against upload digests')
+    skipped = set()
+    if parent is CURRENT:
+        names = (*SWIFT_STEPS[:6], 'Verify production module and native ZIP actions',
+                 'Validate unchanged independent controls against the original producer',
+                 'Run accumulated functional controls', 'Verify resource membership and Apple asset compilation',
+                 'Collect original compiler and test evidence', 'Seal cumulative development AC and CAS',
+                 *uploads, 'Seal isolated recovery checkpoint', 'Preserve isolated recovery checkpoint',
+                 'Check fallback cache inputs', 'Stream verified fallback cache', 'Retain evidence even on a failed check')
+        # The independent controls were attested from their own producer.
+        # Neither the recovery path nor the simulator ran in this attempt.
+        skipped = {9, 10, 26, 27, 28, 29}
+        other, = [j for j in jobs['jobs'] if j['name']=='simulator']
+        if other['status']!='completed' or other['conclusion']!='skipped' or other['run_id']!=run['id']:
+            raise ValueError('wrong production-only job set')
+    else:
+        names = (*SWIFT_STEPS[:7], *uploads, 'Verify production module and native ZIP actions',
+                 'Run accumulated functional controls', 'Retain evidence even on a failed check')
     steps = job['steps']
     if tuple(s['name'] for s in steps[:len(names)]) != names:
         raise ValueError('unexpected producer steps')
     for n, step in enumerate(steps[:len(names)]):
-        if not (step['number'] == n+1 and step['status'] == 'completed' and step['conclusion'] == 'success'
+        expected = 'skipped' if n+1 in skipped else 'success'
+        if not (step['number'] == n+1 and step['status'] == 'completed' and step['conclusion'] == expected
                 and step['started_at'] and step['completed_at'] and step['started_at'] <= step['completed_at']
                 and (not n or step['started_at'] >= steps[n-1]['completed_at'])):
             raise ValueError('incomplete development production job')
@@ -307,20 +333,34 @@ def parent_parts(config, run, jobs, artifacts, relation):
     return ordered
 
 
-def parent_generation(config, sha):
+def selection(parent, mode):
+    if mode == 'full':
+        return list(range(OUTPUT_PARTS)), parent['inventory']
+    if mode != 'working' or 'working' not in parent:
+        raise ValueError('unavailable cache selection')
+    active = parent['working']
+    if (active['parts'] != [0,1,2] or active['actions'] != active['inventory']['ac']['files']
+            or not 0 < active['actions'] < parent['inventory']['ac']['files']):
+        raise ValueError('incomplete working set')
+    return active['parts'], active['inventory']
+
+
+def parent_generation(config, sha, parent):
     api = 'repos/'+REPO+'/'
-    attempt = api+f"actions/runs/{PARENT['run']}/attempts/1"
+    attempt = api+f"actions/runs/{parent['run']}/attempts/1"
     run = baseline.gh_json(attempt)
     jobs = baseline.gh_json(attempt+'/jobs?per_page=100')
-    artifacts = baseline.gh_json(api+f"actions/runs/{PARENT['run']}/artifacts?per_page=100")
-    relation = baseline.gh_json(api+'compare/'+PARENT['sha']+'...'+sha+'?per_page=1')
+    artifacts = baseline.gh_json(api+f"actions/runs/{parent['run']}/artifacts?per_page=100")
+    relation = baseline.gh_json(api+'compare/'+parent['sha']+'...'+sha+'?per_page=1')
+    if run['id'] != parent['run']:
+        raise ValueError('different cache parent')
     return run, parent_parts(config, run, jobs, artifacts, relation['status'])
 
 
 def pinned_input(run):
     return {str(PRODUCTION_RUN): (PRODUCTION_KEY, PRODUCTION_PARTS),
             str(SWIFT_RUN): (SWIFT_KEY, SWIFT_PARTS),
-            str(PARENT['run']): (PARENT['key'], PARENT['parts'])}[run]
+            **{k:(p['key'],p['parts']) for k,p in PARENTS.items()}}[run]
 
 
 def install_production_part(archive, part, policy, index):
@@ -581,7 +621,7 @@ def main(mode):
     config = dict(toolchain=b0['toolchain'], official=b0['official'], pins=b0['gitlinks'],
                   namespace=env['TOOLCHAIN_NAMESPACE'], parts=PARTS,
                   route=baseline.sha256(HERE/'modules.py'), prepare=baseline.sha256(HERE.parent/'campaign02/prepare.py'))
-    if mode == 'seal' or mode == 'restore' and env.get('JG2_CACHE_RUN') == str(PARENT['run']):
+    if mode == 'seal' or mode == 'restore' and env.get('JG2_CACHE_RUN') in PARENTS:
         config['parts'] = OUTPUT_PARTS
     fingerprint = hashlib.sha256(json.dumps(config,sort_keys=True).encode()).hexdigest()
     prefix = 'jg2-dev-v1-'+fingerprint+'-'
@@ -592,15 +632,22 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "142785c84f74163657df7e236ee9eb60a412c416a72de9e77b7495923a58aaa7"
+        assert config['route'] == "f2f50b277e83ddaed8e31a6030b9d11f78d074ed1cf8c00cba6eae6cc043c6a1"
         prior = dict(config, parts=PARTS, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"
         # Only an explicit selection uses the older, fully green reserve.
         # Corruption, missing parts or failed checks never trigger silent fallback.
         selected = env.get('JG2_CACHE_RUN', str(PRODUCTION_RUN))
-        if selected == str(PARENT['run']):
-            run, parts = parent_generation(config, sha)
+        mode_set = env.get('JG2_CACHE_SET', 'full')
+        parent = PARENTS.get(selected)
+        if mode_set != 'full' and not parent:
+            raise ValueError('reserve has no working set')
+        if parent:
+            # First attest the complete publication, even for sparse reads.
+            # Only then select the independently sealed AC/CAS closure.
+            run, parts = parent_generation(config, sha, parent)
+            selected_indices, expected = selection(parent, mode_set)
         elif selected == str(PRODUCTION_RUN):
             run, parts = production_generation(config, sha)
         elif selected == str(SWIFT_RUN):
@@ -612,7 +659,7 @@ def main(mode):
             run, parts = previous
         else:
             raise ValueError('unapproved cache generation')
-        receipt = dict(config=config, fingerprint=fingerprint, source=run['id'], artifacts=[],
+        receipt = dict(config=config, fingerprint=fingerprint, source=run['id'], artifacts=[], selection=mode_set,
                        production='swift_only_zip_unverified' if run['id'] == SWIFT_RUN else 'success', workflow=run['conclusion'], cache='verifying',
                        simulator='no_confirmed_result' if run['id'] == PRODUCTION_RUN else 'separate')
         if root.exists() or root.is_symlink():
@@ -620,17 +667,17 @@ def main(mode):
         with tempfile.TemporaryDirectory(dir=work) as temporary:
             staged = Path(temporary)/'cache'
             indices = (1, 0, 2) if run['id'] == SWIFT_RUN else range(len(parts))
-            current = run['id'] == PARENT['run']
             workers = 1
-            if current:
+            if parent:
+                indices = selected_indices
                 # Three private ZIP + compressed TAR pairs at most. No overlapping merges.
                 free = shutil.disk_usage(work).free
-                data = sum(PARENT['inventory'][k]['bytes'] for k in ('ac', 'cas'))
-                pair = 2 * max(item['size_in_bytes'] for item in parts)
+                data = sum(expected[k]['bytes'] for k in ('ac', 'cas'))
+                pair = 2 * max(parts[n]['size_in_bytes'] for n in indices)
                 if free < data + pair:
                     raise ValueError('insufficient scratch for verified restore')
-                workers = min(3, (free-data)//pair)
-                receipt.update(parent_key=PARENT['key'], workers=workers, before=free)
+                workers = min(len(indices), 3, (free-data)//pair)
+                receipt.update(parent_key=parent['key'], workers=workers, before=free)
             def restore_part(i):
                 artifact = parts[i]
                 assert artifact['digest'].startswith('sha256:') and artifact['workflow_run']['head_sha'] == run['head_sha']
@@ -641,7 +688,7 @@ def main(mode):
                               artifact_zip_sha256=artifact['digest'][7:], artifact_id=artifact['id'], artifact_name=artifact['name'])
                 part = Path(temporary)/('restore-'+str(i))
                 timing = {}
-                if current or run['id'] in (PRODUCTION_RUN, SWIFT_RUN):
+                if parent or run['id'] in (PRODUCTION_RUN, SWIFT_RUN):
                     fetch_production_part(part, policy, i, timing=timing)
                 else:
                     baseline.restore_github(part, policy, INSTALLER)
@@ -666,17 +713,17 @@ def main(mode):
                 receipt['inventory'] = production_inventory(staged, entries)
                 if receipt['inventory'] != SWIFT_INVENTORY:
                     raise ValueError('Swift generation AC/CAS mismatch')
-            elif current and env.get('JG2_RECOVER') != 'production':
+            elif parent and env.get('JG2_RECOVER') != 'production':
                 receipt['inventory'] = production_inventory(staged, entries)
-                if receipt['inventory'] != PARENT['inventory']:
+                if receipt['inventory'] != expected:
                     raise ValueError('development AC/CAS mismatch')
             if env.get('JG2_RECOVER') == 'production':
                 from checkpoint import recover
-                assert current
+                assert parent
                 # The two inventories are checked together before the private
                 # staging directory can be exposed to Bazel.
-                recovered = recover('production', staged, dict(source=run['id'],inventory=PARENT['inventory']), evidence)
-                receipt['inventory'] = PARENT['inventory']
+                recovered = recover('production', staged, dict(source=run['id'],inventory=expected), evidence)
+                receipt['inventory'] = expected
                 receipt['recovery'] = recovered
             receipt['after'] = shutil.disk_usage(work).free
             staged.rename(root)
@@ -690,6 +737,10 @@ def main(mode):
         with open(env['GITHUB_OUTPUT'],'a') as out:
             print('generation='+prefix+run_id+'-'+attempt, file=out)
     elif mode == 'seal':
+        # Working-set runs keep their changes as an isolated delta instead.
+        # They must never claim to supersede the full historical generation.
+        if baseline.read_json(evidence/'restore.json')['selection'] != 'full':
+            raise ValueError('cannot seal a sparse restore as a full generation')
         start = time.monotonic()
         result = proof.artifacts.load(evidence/'modules.json')
         verified = baseline.read_json(evidence/'verified.json')

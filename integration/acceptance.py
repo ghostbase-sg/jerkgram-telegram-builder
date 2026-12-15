@@ -125,9 +125,16 @@ config=subprocess.run(start+['cquery',*flags[:flags.index('--test_output=all')],
 space['graph_exit']=config.returncode
 space['before_tests']=shutil.disk_usage(SCRATCH).free
 write_json(EVIDENCE/'simulator-space.json',space)
-if space['before_tests'] < 32 * 1024**3:
-    raise RuntimeError('Simulator requires a fresh runner with at least 32 GiB available after configuration')
-# This read/write cache starts empty and is confined to the simulator job.
+restored = EVIDENCE/'restored-simulator.json'
+if restored.exists():
+    # The validated cache already occupies part of the 32 GiB cold-build budget.
+    # Do not credit compressed bytes, temporary bundles or production outputs.
+    from checkpoint import simulator_credit
+    space['verified_cache_bytes'] = simulator_credit(proof.artifacts.load(restored))
+    write_json(EVIDENCE/'simulator-space.json',space)
+if space['before_tests'] + space.get('verified_cache_bytes',0) < 32 * 1024**3:
+    raise RuntimeError('Insufficient simulator scratch after configuration')
+# Confined to this job. Test results are never reused.
 # Keep the same output base for all filters. Never reuse a test result.
 flags.append('--disk_cache='+str(SCRATCH/'simulator-cache'))
 # Select a dedicated simulator through the pinned rules_apple runner.
@@ -228,4 +235,8 @@ write_json(EVIDENCE/'simulator.json',dict(exit=r.returncode,flags=flags,runtime=
 r.check_returncode()
 config.check_returncode()
 # A missing or contradictory macOS receipt still fails the combined gate.
-proof.check_model_evidence(EVIDENCE, m, SOURCE, SCRATCH)
+if (EVIDENCE/'prior-model.json').is_file():
+    import prior_model
+    prior_model.recheck(EVIDENCE, m, SOURCE)
+else:
+    proof.check_model_evidence(EVIDENCE, m, SOURCE, SCRATCH)

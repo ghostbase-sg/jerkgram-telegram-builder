@@ -29641,10 +29641,10 @@ index 68fb95543d804539f760d1f3d6b459fa0aa338e8..3da3ee2c3f7f9583bec4ace565e7fa69
          assert(self.updatedEntryKeys.isEmpty)
      }
 diff --git a/submodules/Postbox/Sources/SqliteValueBox.swift b/submodules/Postbox/Sources/SqliteValueBox.swift
-index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b79bdbacf 100644
+index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..45853e5e8a1c3c4089045ef3e561be65fd06e5e7 100644
 --- a/submodules/Postbox/Sources/SqliteValueBox.swift
 +++ b/submodules/Postbox/Sources/SqliteValueBox.swift
-@@ -235,7 +235,342 @@ private struct TablePairKey: Hashable {
+@@ -235,7 +235,355 @@ private struct TablePairKey: Hashable {
      let table2: Int32
  }
  
@@ -29673,12 +29673,24 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
 +    var interruptRead: ((HistoryReadFault) -> Bool)?
 +    var verifying = false
 +
-+    // Diagnostic tests only. Interrupt the actual SQLite VM, including
-+    // the case where the first step never returns any rows.
-+    private func inject(_ kind: HistoryReadFault) -> Bool {
-+        guard self.interruptRead?(kind) == true else { return false }
-+        sqlite3_progress_handler(self.handle, 1, { _ in 1 }, nil)
-+        return true
++    private var interruptNextStep = false
++
++    // SQLCipher omits progress callbacks. An interrupt issued on an idle
++    // connection has no effect, so hold a read VM open across the first
++    // step of the real, already bound query, including empty result sets.
++    private func diagnosticStep(_ statement: OpaquePointer) -> Int32 {
++        guard self.interruptNextStep else { return sqlite3_step(statement) }
++        self.interruptNextStep = false
++        var cursor: OpaquePointer?
++        let prepared = sqlite3_prepare_v2(self.handle, "SELECT 1", -1, &cursor, nil)
++        guard prepared == SQLITE_OK, let cursor else { preconditionFailure("Cannot prepare interruption probe") }
++        defer { sqlite3_finalize(cursor) }
++        let started = sqlite3_step(cursor)
++        precondition(started == SQLITE_ROW)
++        sqlite3_interrupt(self.handle)
++        let result = sqlite3_step(statement)
++        precondition(result == SQLITE_INTERRUPT)
++        return result
 +    }
 +    #endif
 +
@@ -29771,7 +29783,11 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
 +        let code = bind(statement)
 +        guard code == SQLITE_OK else { self.fail(code); return }
 +        while self.active {
++            #if JERKGRAM_PERF_AUDIT
++            let step = self.diagnosticStep(statement)
++            #else
 +            let step = sqlite3_step(statement)
++            #endif
 +            if step == SQLITE_DONE { return }
 +            guard step == SQLITE_ROW, let row else { self.fail(step); return }
 +            if !row(SqlitePreparedStatement(statement: statement)) { return }
@@ -29815,8 +29831,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
 +    func get(_ table: ValueBoxTable, key: ValueBoxKey) -> ReadBuffer? {
 +        guard self.known(table) else { return nil }
 +        #if JERKGRAM_PERF_AUDIT
-+        let injected = self.inject(self.verifying ? .verification : .body)
-+        defer { if injected { sqlite3_progress_handler(self.handle, 0, nil, nil) } }
++        self.interruptNextStep = self.interruptRead?(self.verifying ? .verification : .body) == true
 +        #endif
 +        var result: ReadBuffer?
 +        self.execute("SELECT value FROM t\(table.id) WHERE key=?", bind: { self.bind($0, table, key: key) }) { row in
@@ -29849,8 +29864,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
 +            return
 +        }
 +        #if JERKGRAM_PERF_AUDIT
-+        let injected = self.inject(.page)
-+        defer { if injected { sqlite3_progress_handler(self.handle, 0, nil, nil) } }
++        self.interruptNextStep = self.interruptRead?(.page) == true
 +        #endif
 +        withoutActuallyEscaping(keys) { consume in
 +            self.execute("SELECT key FROM t\(table.id) WHERE key<? AND key>? ORDER BY key DESC LIMIT ?", bind: { statement in
@@ -29873,8 +29887,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
 +        guard self.known(table) else { return }
 +        guard table.keyType == .int64 else { self.fail(SQLITE_MISUSE); return }
 +        #if JERKGRAM_PERF_AUDIT
-+        let injected = self.inject(.peers)
-+        defer { if injected { sqlite3_progress_handler(self.handle, 0, nil, nil) } }
++        self.interruptNextStep = self.interruptRead?(.peers) == true
 +        #endif
 +        withoutActuallyEscaping(keys) { consume in
 +            self.execute("SELECT key FROM t\(table.id) ORDER BY key", row: { row in
@@ -29987,7 +30000,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
      public func releaseMemory() {
          precondition(self.queue.isCurrent())
          if let database = self.database, let handle = database.handle {
-@@ -1836,6 +2171,7 @@ public final class SqliteValueBox: ValueBox {
+@@ -1836,6 +2184,7 @@ public final class SqliteValueBox: ValueBox {
      
      public func get(_ table: ValueBoxTable, key: ValueBoxKey) -> ReadBuffer? {
          precondition(self.queue.isCurrent())
@@ -29995,7 +30008,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
          if let _ = self.tables[table.id] {
              let statement = self.getStatement(table, key: key)
              
-@@ -1901,6 +2237,7 @@ public final class SqliteValueBox: ValueBox {
+@@ -1901,6 +2250,7 @@ public final class SqliteValueBox: ValueBox {
      
      public func exists(_ table: ValueBoxTable, key: ValueBoxKey) -> Bool {
          precondition(self.queue.isCurrent())
@@ -30003,7 +30016,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
          if let _ = self.tables[table.id] {
              let statement = self.existsStatement(table, key: key)
              let result = statement.step(handle: self.database.handle, pathToRemoveOnError: self.pathToRemoveOnError)
-@@ -1913,6 +2250,7 @@ public final class SqliteValueBox: ValueBox {
+@@ -1913,6 +2263,7 @@ public final class SqliteValueBox: ValueBox {
      
      public func range(_ table: ValueBoxTable, start: ValueBoxKey, end: ValueBoxKey, values: (ValueBoxKey, ReadBuffer) -> Bool, limit: Int) {
          precondition(self.queue.isCurrent())
@@ -30011,7 +30024,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
          if start == end {
              return
          }
-@@ -2055,6 +2393,7 @@ public final class SqliteValueBox: ValueBox {
+@@ -2055,6 +2406,7 @@ public final class SqliteValueBox: ValueBox {
      
      public func range(_ table: ValueBoxTable, start: ValueBoxKey, end: ValueBoxKey, keys: (ValueBoxKey) -> Bool, limit: Int) {
          precondition(self.queue.isCurrent())
@@ -30019,7 +30032,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
          if let _ = self.tables[table.id] {
              let statement: SqlitePreparedStatement
              
-@@ -2137,6 +2476,7 @@ public final class SqliteValueBox: ValueBox {
+@@ -2137,6 +2489,7 @@ public final class SqliteValueBox: ValueBox {
      
      public func scan(_ table: ValueBoxTable, keys: (ValueBoxKey) -> Bool) {
          precondition(self.queue.isCurrent())
@@ -30027,7 +30040,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
          
          if let _ = self.tables[table.id] {
              let statement: SqlitePreparedStatement = self.scanKeysStatement(table)
-@@ -2174,6 +2514,7 @@ public final class SqliteValueBox: ValueBox {
+@@ -2174,6 +2527,7 @@ public final class SqliteValueBox: ValueBox {
      
      public func scanInt64(_ table: ValueBoxTable, keys: (Int64) -> Bool) {
          precondition(self.queue.isCurrent())
@@ -30035,7 +30048,7 @@ index 7dd9fef28c68f5308438ce176c0c7b93a2ccea51..fe14bd20209a68fe88b756a30e40751b
          
          if let _ = self.tables[table.id] {
              let statement: SqlitePreparedStatement = self.scanKeysStatement(table)
-@@ -2192,6 +2533,7 @@ public final class SqliteValueBox: ValueBox {
+@@ -2192,6 +2546,7 @@ public final class SqliteValueBox: ValueBox {
      
      public func set(_ table: ValueBoxTable, key: ValueBoxKey, value: MemoryBuffer) {
          precondition(self.queue.isCurrent())

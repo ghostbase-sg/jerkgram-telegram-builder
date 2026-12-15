@@ -34,16 +34,16 @@ if sha(here/'methods.tsv') != '66193fde4ec00b35f5a0739efc33b668f33df7635937e34e4
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
 for name, digest in {
-    'proof.py': '92403ede6e61566a3d8a59319769f4f82da6f59817bdf3c624802c4b7df3c517',
+    'proof.py': 'af9de81c25957742e15fc2b6fdd9f05e83c4c0b7ce178ae58366188c1957d231',
     'driver.py': '335e05bb5aa442700c03c858461924ac96a482634428851fb6d21336e25b69e1',
     'artifacts.py': 'd19f4ccca28b723378db6b1a4978f6a6f4aee8ed5346f692c3360961f646f335',
     'bazel.py': 'e23e9f8e9d35296eb78a65b316043d313895bbc852d2f5a38e206835c9248da4',
     'receipts.py': 'd7c2edaa2c8a80ed80b1a14727d4e8a009db8e1e8958ca5ecc31efb76058e64a',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '7462de1a0734338621de32f25182c8df40d1c9b8b64271f45cf5da6fe1a5311e',
+    'model-resources.json': 'e423043148b336e3a8c779a59ed529a428c258576e6fc20d63e2fd86df689b3e',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
-    'acceptance.py': '65d5e82678bd308397346f36cb0498f8ca138f294166e0eacab6ff4181fa5d90',
+    'acceptance.py': 'decfd282f5b3fd41418152825e58526579f6a98c8ab62de574f038d4a8e2031c',
 }.items():
     if sha(here/name) != digest:
         raise ValueError('unreviewed evidence validator ' + name)
