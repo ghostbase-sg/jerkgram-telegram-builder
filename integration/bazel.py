@@ -64,8 +64,8 @@ def _read(path, run, targets, exit_code, source, resolve, failures):
             and re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', run), 'invalid invocation')
     started = finished = last = False
     pending_fetches = set()
-    progress = 0
-    announced = False
+    progress, fetches = set(), set()
+    announced = None
     completed, configs, outputs = {}, {}, {}
     summarized, target_summaries = set(), set()
     payloads = {'started':'started', 'buildFinished':'finished', 'targetCompleted':'completed',
@@ -88,22 +88,30 @@ def _read(path, run, targets, exit_code, source, resolve, failures):
             # the announced progress / successful fetch chain up to Started.
             if not started and kind == 'progress':
                 children = event.get('children', [])
-                require(not announced and set(event) == {'id','progress','children'}
-                        and key == (dict(opaqueCount=progress) if progress else {})
+                # Concurrent bzlmod producers can emit 1, 2, 0. Validate the
+                # unique contiguous chain by opaqueCount at Started. Keep
+                # the original order of all fetch, result and test events.
+                index = key.get('opaqueCount',0)
+                require(type(index) is int and index>=0 and index not in progress
+                        and set(event) == {'id','progress','children'}
+                        and key == (dict(opaqueCount=index) if index else {})
                         and isinstance(event['progress'],dict) and set(event['progress']) <= {'stderr','stdout'}
                         and all(isinstance(v,str) for v in event['progress'].values())
-                        and children and children[0] == dict(progress=dict(opaqueCount=progress+1)),
+                        and isinstance(children,list) and children
+                        and children[0] == dict(progress=dict(opaqueCount=index+1))
+                        and type(children[0]['progress']['opaqueCount']) is int,
                         'invalid mapping progress')
-                progress += 1
+                progress.add(index)
                 for child in children[1:]:
                     if child == {'started':{}}:
-                        require(not announced, 'duplicate invocation announcement')
-                        announced = True
+                        require(announced is None, 'duplicate invocation announcement')
+                        announced = index
                     else:
                         require(set(child) == {'fetch'} and set(child['fetch']) == {'url','downloader'}
                                 and child['fetch']['downloader'] == 'HTTP'
                                 and child['fetch']['url'].startswith('https://')
-                                and child['fetch']['url'] not in pending_fetches, 'invalid early dependency')
+                                and child['fetch']['url'] not in fetches, 'invalid early dependency')
+                        fetches.add(child['fetch']['url'])
                         pending_fetches.add(child['fetch']['url'])
                 continue
             if not started and kind == 'fetch':
@@ -115,7 +123,8 @@ def _read(path, run, targets, exit_code, source, resolve, failures):
                 continue
             if kind == 'started':
                 info = event['started']
-                require(not started and (not progress or announced) and not pending_fetches
+                require(not started and key == {} and not pending_fetches
+                        and (not progress or max(progress)==announced==len(progress)-1)
                         and info['uuid'] == run and info['buildToolVersion'] == '9.2.0'
                         and info['command'] == ('test' if testing else 'build'), 'wrong Bazel invocation')
                 started = True

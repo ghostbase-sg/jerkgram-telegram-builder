@@ -10,10 +10,11 @@ import tarfile
 import zipfile
 
 if __package__:
-    from . import alpha_audit as audit, alpha_build as build, proof
+    from . import alpha_audit as audit, alpha_build as build, alpha_replay, proof
 else:
     import alpha_audit as audit
     import alpha_build as build
+    import alpha_replay
     import proof
 
 require, checksum, HOST, HERE, API_KEY = build.require, build.checksum, build.HOST, build.HERE, build.API_KEY
@@ -21,9 +22,6 @@ require, checksum, HOST, HERE, API_KEY = build.require, build.checksum, build.HO
 REPO = 'ghostbase-sg/jerkgram-telegram-builder'
 BRANCH = 'infra/jg2-campaign02-apple'
 WORKFLOW = '.github/workflows/jg2-alpha.yml'
-# Public certificate for the one-time transfer. The decryption key never enters CI.
-CERT = HERE/'alpha-recipient.txt'
-CERT_SHA = '135c88738f76db1318a694534fb40dca1fa18eb8bac75856cb08f80e42cdd32d'
 SCRIPTS = {
     'jerkgram_finalize_build126_keychain_package1.py':'16a46d04689e33e5184ddfb424bc9999ce8c366a4f5c0daa88a8171c09b7deca',
     'jerkgram_finalize_build128_file_picker_package1.py':'e4689e297537b1b956fb6926c5ddcaea4fcb4dd9f0ddf0195d75be1c4d5fac89'
@@ -33,21 +31,40 @@ PIN = HERE/'alpha-application.json'
 
 def task():
     require(__debug__ and os.environ['GITHUB_REPOSITORY']==REPO and os.environ['GITHUB_REF']=='refs/heads/'+BRANCH
-            and checksum(CERT)==CERT_SHA,'unexpected Alpha packaging route')
+            and os.environ['GITHUB_RUN_ATTEMPT']=='1' and build.NUMBER=='205','unexpected Alpha packaging route')
     pin = proof.artifacts.load(PIN)
     require(pin['candidate']==proof.artifacts.load(HERE/'source.json')['head']
-            and pin['build_tool']==checksum(HERE/'alpha_build.py'),'different sources or build step')
+            and pin['build_tool']==checksum(HERE/'alpha_build.py')
+            and pin['storage']==checksum(HERE/'alpha-storage.json')
+            and pin['builder']=='e59cc0da8d66aa257ed701ccbc9e6261fb6ee2c3' and pin['run']==49526709923,'different sources or build step')
     return pin
 
 
 def authorize(pin,run,job,item):
+    _producer(pin,run,job,item,'success')
+
+
+def interrupted_inspection(pin,run,job,item,evidence):
+    # This only authorizes retrieval. Approval still requires replay() and
+    # inspection of every file in the pinned app tree, before configuration.
+    require((pin['run'],pin['job'],pin['builder'])==(alpha_replay.RUN,alpha_replay.JOB,alpha_replay.BUILDER)
+            and run['workflow_id']==454798548 and evidence['workflow_run']==item['workflow_run']
+            and not evidence['expired'] and evidence['name']==f"jg2-alpha-evidence-{pin['run']}-1"
+            and (evidence['id'],evidence['size_in_bytes'],evidence['digest'])==(
+                alpha_replay.EVIDENCE[0],alpha_replay.EVIDENCE[1],'sha256:'+alpha_replay.EVIDENCE[2])
+            and [s['name'] for s in job['steps'] if s['conclusion'] not in ('success','skipped')]==[
+                'Compile link and inspect the complete iPhone application'],'wrong inspection failure')
+    _producer(pin,run,job,item,'failure')
+
+
+def _producer(pin,run,job,item,inspection):
     origin = item['workflow_run']
     require(run['id']==job['run_id']==origin['id']==pin['run'] and run['run_attempt']==job['run_attempt']==1
             and run['event']=='push' and run['path']==WORKFLOW and job['name']=='alpha' and job['id']==pin['job']
             and run['repository']['full_name']==run['head_repository']['full_name']==REPO
             and run['head_branch']==job['head_branch']==origin['head_branch']==BRANCH
             and run['head_sha']==job['head_sha']==origin['head_sha']==pin['builder']
-            and job['status']==run['status']=='completed' and job['conclusion']==run['conclusion']=='success'
+            and job['status']==run['status']=='completed' and job['conclusion']==run['conclusion']==inspection
             and origin['repository_id']==origin['head_repository_id']==1237883391
             and not item['expired'] and item['name']==f"jg2-input-{pin['run']}-1"
             and (item['id'],item['size_in_bytes'],item['digest'])==(pin['id'],pin['bytes'],'sha256:'+pin['sha256']),
@@ -60,8 +77,9 @@ def authorize(pin,run,job,item):
                 'Preserve the compiled tree for independent verification and packaging',
                 'Retain the original application build evidence']
     steps = [s for s in job['steps'] if s['name'] in required]
-    require([s['name'] for s in steps]==required and all(s['status']=='completed' and s['conclusion']=='success' for s in steps),
-            'application did not complete successfully')
+    require([s['name'] for s in steps]==required and all(s['status']=='completed' and
+            s['conclusion']==(inspection if s['name']==required[3] else 'success') for s in steps),
+            'unexpected application build status')
 
 
 def extract(tree,destination):
@@ -95,8 +113,13 @@ def fetch(work):
     from continuity import baseline,download_pinned
     pin = task()
     api = 'repos/'+REPO+'/actions/'
-    authorize(pin,baseline.gh_json(api+f"runs/{pin['run']}/attempts/1"),
-              baseline.gh_json(api+f"jobs/{pin['job']}"),baseline.gh_json(api+f"artifacts/{pin['id']}"))
+    artifact, size, _ = alpha_replay.EVIDENCE
+    interrupted_inspection(pin,baseline.gh_json(api+f"runs/{pin['run']}/attempts/1"),
+                           baseline.gh_json(api+f"jobs/{pin['job']}"),baseline.gh_json(api+f"artifacts/{pin['id']}"),
+                           baseline.gh_json(api+f"artifacts/{artifact}"))
+    evidence = work/'evidence.zip'
+    download_pinned(evidence,'evidence',artifact,size)
+    alpha_replay.replay(pin,evidence,work/'replay')
     payload = work/'application.zip'
     download_pinned(payload,'alpha',pin['id'],pin['bytes'])
     require(checksum(payload)==pin['sha256'] and payload.stat().st_size==pin['bytes'],'invalid producer artifact')
@@ -218,27 +241,6 @@ def package(work,output):
         info[API_KEY] = value
         path.write_bytes(plistlib.dumps(info,fmt=plistlib.FMT_BINARY,sort_keys=False))
         sign_template(bundle,info,work)
-    # For this single handoff, preserve the original ZIP member timestamps.
-    # No edits to the compiled images or to the owner's signature template.
-    import time
-    seconds = (
-        '0000000110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
-        '0000000000001020202021111111111111111111111111111111111111111121111111111210000000000000000003000000'
-        '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
-        '0000000000000000000000000000000000000000000000000000000000000000000000000022212221111111111111111111'
-        '2222333331333100000000000000000000000000000000000000000000000000000000000000000000300000000000000000'
-        '0000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000'
-        '0000000000000000000000000000000000000000000000000000000000000000000131000011100000000000011100000000'
-        '0000000000000000000000000000000000000000000000000111111111000000000011100000000000000011100000000001'
-        '1100131000000000000000001110111000111000000000000000000000000000000000000000000000111000111000000000'
-        '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111111110000'
-        '0000000000'
-    )
-    members = [file for file in sorted(app.rglob('*')) if file.is_file()]
-    require(len(members)==len(seconds),'different Alpha file list')
-    for file,offset in zip(members,seconds):
-        stamp = time.mktime((2026,12,15,10,23,int(offset)*2,0,0,-1))
-        os.utime(file,(stamp,stamp))
     ipa = work/audit.NAME
     with zipfile.ZipFile(ipa,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=5) as z:
         for file in sorted(app.rglob('*')):
@@ -248,8 +250,7 @@ def package(work,output):
     require(meta['staged_metadata_match'] is True,'metadata mismatch')
     receipt = audit.audit(ipa)
     require(all(v['uuid']==before[k]['uuid'] for k,v in receipt['bundles'].items()),'different linked binaries')
-    require(os.environ['GITHUB_RUN_ATTEMPT']=='1' and pin['run']==49500796673 and
-            os.environ['ALPHA_204_PARENT']=='9f7805554831ffb88b6aadf668b7593c453a72e0','not the one-time transfer')
+    require(os.environ['ALPHA_205_PARENT']==pin['builder'],'not the one-time transfer')
     output.mkdir()
     shutil.copyfile(ipa,output/ipa.name)
     require(checksum(output/ipa.name)==receipt['sha256'],'incomplete copy')

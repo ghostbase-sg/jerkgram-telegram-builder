@@ -45,7 +45,39 @@ def template(identifier, prefix=TEAM, team=TEAM):
     return result
 
 
-def enforce(identifier, actual, *, personal=False):
+def validate_group(name):
+    stable = GROUP.removesuffix('.alpha')
+    require(re.fullmatch(r'group\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*',name) and name!=stable
+            and (not name.startswith(stable+'.') or name.startswith(GROUP)), 'unsafe personal App Group')
+
+
+def profile_group(archive, folder, parent):
+    # Profiles are routing hints only. Compare the choice with actual XML
+    # and DER entitlements on every executable, never grant from the profile.
+    def select(path):
+        name = path+'/embedded.mobileprovision'
+        if name not in archive.namelist():
+            return None
+        data = archive.read(name)
+        start = data.find(b'<plist')
+        end = data.find(b'</plist>',start)
+        require(0<=start<end,'unreadable personal profile')
+        groups = plistlib.loads(data[start:end+8])['Entitlements'][APP_GROUPS]
+        require(isinstance(groups,list) and all(isinstance(s,str) for s in groups),'profile group types')
+        names = set(groups)-{''}
+        if GROUP in names:
+            return GROUP
+        roles = [n for n in names if n.endswith('.1')]
+        if len(roles)==1:
+            return roles[0]
+        return next(iter(names)) if len(names)==1 else None
+    host = select(parent) or GROUP
+    require(folder==parent or select(folder) in (None,host),'conflicting personal profiles')
+    validate_group(host)
+    return host
+
+
+def enforce(identifier, actual, *, personal=False, group=GROUP):
     require(isinstance(actual,dict),'missing entitlements')
     if not personal:
         require(json.dumps(actual,sort_keys=True)==json.dumps(template(identifier),sort_keys=True),
@@ -54,7 +86,9 @@ def enforce(identifier, actual, *, personal=False):
         prefix = actual['application-identifier'].split('.')[0]
         team = actual[DEVELOPER]
         require(all(p!=TEAM and re.fullmatch('[A-Z0-9]{10}',p) for p in (prefix,team)), 'unreplaced team or prefix')
+        validate_group(group)
         expected = template(identifier,prefix,team)
+        expected[APP_GROUPS] = [group]
         require(all(actual.get(k)==expected[k] for k in ('application-identifier',APP_GROUPS,KEY_GROUPS,DEVELOPER)),
                 'wrong Alpha identifier, container or private group')
         require(not actual.keys()-expected.keys() and type(actual.get('get-task-allow',False)) is bool and
@@ -136,7 +170,7 @@ def check_library(data):
 def audit(path, *, personal=False):
     info = identity.check_package(path,**OPTIONS)
     require(len(info['bundles'])==13,'incomplete executable topology')
-    result, teams, bindings = {},set(),set()
+    result, teams, bindings, containers = {},set(),set(),set()
     host_imports = {'@executable_path/Frameworks/'+n for n in ASSETS}
     private_value = None
     with zipfile.ZipFile(path) as archive:
@@ -191,7 +225,9 @@ def audit(path, *, personal=False):
                 require(grants in (None,{}) and build.API_KEY not in plist,'capabilities or package configuration on framework')
             else:
                 require(key==HOST or key.rpartition('.')[0]==HOST,'wrong extension host')
-                teams.add(enforce(key,grants,personal=personal))
+                group = profile_group(archive,folder,parent) if personal else GROUP
+                teams.add(enforce(key,grants,personal=personal,group=group))
+                containers.add(group)
                 row.update(entitlements=grants)
                 bindings.add(grants['application-identifier'])
                 value = plist.get(build.API_KEY)
@@ -200,7 +236,8 @@ def audit(path, *, personal=False):
                 private_value = value
             result[key] = row
         require(len(teams)==1 and len(bindings)==7,'mixed teams or colliding Alpha applications')
-    return dict(bundles=result,app_group=GROUP,sha256=build.checksum(path),bytes=path.stat().st_size,
+    require(len(containers)==1,'mixed app groups')
+    return dict(bundles=result,app_group=containers.pop(),sha256=build.checksum(path),bytes=path.stat().st_size,
                 template=not personal,distribution=False)
 
 
