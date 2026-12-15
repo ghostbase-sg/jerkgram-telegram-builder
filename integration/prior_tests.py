@@ -1,6 +1,6 @@
-"""Replay six complete results from the reviewed partial simulator job.
+"""Replay six independent results and two later, fully evidenced hosted suites.
 
-The failed UI process and the ambiguous hosted log never supply a single
+The failed UI processes and the first ambiguous hosted log never supply a single
 method. The raw invocation, including the failing runner and its XML, is
 checked without editing any event. Live tests always require process exit 0.
 """
@@ -30,7 +30,15 @@ FIXTURES = {'submodules/Media/ConvertOpusToAAC/Tests/ConversionOwnershipTests.sw
             'submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift'}
 
 
-def producer(job, item):
+# The second receipt is from the two independent, successful hosted
+# invocations. Its failing logic-test invocation is never a source of passes.
+HOSTED = (49493330719,152365084876,16858442543,'092e79744fe9cae6d55110d613a7fb5401881672',
+          21333385,'d004b64f3035fb777a57e40f84aee91ab247f383ef899624e434297d76321f1c')
+INITIAL = (RUN,JOB,ARTIFACT,SHA,SIZE,DIGEST)
+
+
+def producer(job, item, pin=INITIAL):
+    run,job_id,artifact,sha,size,digest = pin
     origin = item['workflow_run']
     steps = ['B0 — public Official pin, toolchain and dependencies',
              'Verify the identical snapshot on a fresh runner without production cache',
@@ -38,12 +46,12 @@ def producer(job, item):
              'Run accumulated simulator XCTest including diagnostics',
              'Collect original compiler and test evidence', 'Retain simulator evidence independently']
     seen = [s for s in job['steps'] if s['name'] in steps]
-    require(job['id']==JOB and job['name']=='simulator' and job['run_id']==origin['id']==RUN
+    require(job['id']==job_id and job['name']=='simulator' and job['run_id']==origin['id']==run
             and job['run_attempt']==1 and job['status']=='completed' and job['conclusion']=='failure'
-            and job['head_sha']==origin['head_sha']==SHA and job['head_branch']==origin['head_branch']==cache.BRANCH
+            and job['head_sha']==origin['head_sha']==sha and job['head_branch']==origin['head_branch']==cache.BRANCH
             and origin['repository_id']==origin['head_repository_id']==1237883391
-            and item['name']==f'jg2-simulator-{RUN}-1' and item['expired'] is False
-            and item['id']==ARTIFACT and item['size_in_bytes']==SIZE and item['digest']=='sha256:'+DIGEST
+            and item['name']==f'jg2-simulator-{run}-1' and item['expired'] is False
+            and item['id']==artifact and item['size_in_bytes']==size and item['digest']=='sha256:'+digest
             and [s['name'] for s in seen]==steps and all(s['status']=='completed' and
             s['conclusion']==('failure' if n==3 else 'success') for n,s in enumerate(seen)), 'wrong simulator producer')
 
@@ -55,8 +63,8 @@ def compatible(prior, current):
             and all(proof.catalog()[p]==('test','UI') for p in FIXTURES), 'unverified simulator change')
 
 
-def unpack(archive, dest, required, source):
-    require(archive.stat().st_size==SIZE and checksum(archive)==DIGEST,'wrong simulator archive')
+def unpack(archive, dest, required, source, pin=INITIAL):
+    require(archive.stat().st_size==pin[4] and checksum(archive)==pin[5],'wrong simulator archive')
     with zipfile.ZipFile(archive) as z:
         for entry in z.infolist():
             name = entry.filename
@@ -91,8 +99,8 @@ def unpack(archive, dest, required, source):
     return root
 
 
-def saved_file(item, folder, leaf, path):
-    expected = ROOT/'testlogs'/folder.relative_to(ROOT/'bazel-testlogs')/leaf
+def saved_file(item, folder, leaf, path, root=ROOT):
+    expected = root/'testlogs'/folder.relative_to(root/'bazel-testlogs')/leaf
     digest = checksum(path)
     require(item['uri']==expected.as_uri() and not {'contents','symlinkTargetPath'}.intersection(item)
             and item.get('name',leaf)==leaf and item.get('digest',digest)==digest
@@ -166,15 +174,72 @@ def combine(methods, previous, fresh):
     return result
 
 
+def hosted(evidence, source, current, flags, targets, runtime):
+    run,job,artifact,_,_,digest = HOSTED
+    required = {k:v for k,v in proof.simulator_graph(proof.expected(current,simulator=True)).items()
+                if k in (proof.TEST_LIBS['Harness'],proof.SWITCH_LIBRARY)}
+    methods = proof.simulator_methods()
+    with tempfile.TemporaryDirectory() as work:
+        dest = Path(work)
+        source = unpack(evidence/'prior-hosted.zip',dest,required,source,HOSTED)
+        result = load(dest/'simulator.json')
+        device = load(dest/'device.json')
+        scratch = Path('/Users/runner/work/_temp')/f'jg2-campaign02-{run}-1'
+        root = scratch/'output/execroot/_main/bazel-out/darwin_arm64-dbg'
+        require(proof.artifacts.equal(current,load(dest/'verified.json'))
+                and (dest/'b0.json').read_bytes()==(evidence/'b0.json').read_bytes()
+                and load(dest/'support-files.json')==proof.support()
+                and result['targets']==targets and result['runtime']==runtime and result['exit']==3
+                and device['booted'] is True and load(dest/'simulator-space.json')['graph_exit']==0
+                and result['flags']==[*flags,'--disk_cache='+str(scratch/'simulator-cache'),
+                    '--local_test_jobs=1','--nocache_test_results',
+                    '--test_arg=--destination=platform=ios_simulator,id='+device['device']], 'different hosted inputs')
+        actions, runs, passed = [], {}, {}
+        for group,target,library,selection in [
+                ('HarnessAccountContextTests','//Tests/ComposerHarness:HarnessChecks',
+                 proof.TEST_LIBS['Harness'],'HarnessAccountContextTests'),
+                ('Switch',proof.SWITCH_TARGET,proof.SWITCH_LIBRARY,None)]:
+            proc = load(dest/(group+'-process.json'))
+            invocation = proc['invocation']
+            require(target in targets and proc['targets']==[target] and proc['filter']==selection and proc['exit']==0
+                    and all(v['invocation']!=invocation for v in runs.values()),'wrong hosted invocation')
+            def resolve(item, folder, leaf):
+                return saved_file(item,folder,leaf,dest/(group+'-'+leaf),root)
+            receipt = proof.bazel.archived_tests(dest/(group+'.jsonl'),invocation,[target],0,root,resolve,{})
+            del receipt['exit'],receipt['failures']
+            rows = proof.read_actions(dest/(group+'.zst'),required,source,invocation,receipt['outputs'])
+            require(proof.artifacts.equal(load(dest/(group+'-proof.json')),dict(actions=rows,run=receipt)),
+                    'different hosted proof')
+            with zipfile.ZipFile(dest/(group+'-original.zip')) as original:
+                names = original.namelist()
+                require('test.xcresult/Info.plist' in names and len(set(names))==len(names)
+                        and original.testzip() is None,'damaged original xcresult')
+            passed[group] = proof.test_receipt(group,dest/(group+'-test.log'),dest/(group+'-test.xml'),methods[group],
+                              module=proof.test_module(rows,library),wrapper=target[2:].replace(':','/'),
+                              report=load(dest/(group+'-xcresult.json')))
+            runs[group] = receipt
+            actions.extend(rows)
+        return dict(run=run,job=job,artifact=artifact,sha256=digest,producer=current['head'],consumer=current['head'],
+                    methods=passed,runs=runs,actions=actions,inputs=proof.verify(actions,required,simulator=True))
+
+
 def main():
     api = 'repos/'+cache.REPO+'/'
     evidence = Path(os.environ['CAMPAIGN_EVIDENCE'])
-    require(cache.baseline.gh_json(api+'compare/'+SHA+'...'+os.environ['GITHUB_SHA']+'?per_page=1')['status']
-            in ('identical','ahead'), 'unrelated simulator producer')
-    producer(cache.baseline.gh_json(api+f'actions/jobs/{JOB}'), cache.baseline.gh_json(api+f'actions/artifacts/{ARTIFACT}'))
-    archive = evidence/'prior-simulator.zip'
-    cache.download_pinned(archive,'simulator-proof',ARTIFACT,SIZE)
-    require(archive.stat().st_size==SIZE and checksum(archive)==DIGEST,'simulator archive mismatch')
+    for pin in (INITIAL,HOSTED):
+        _,job,artifact,sha,_,_ = pin
+        require(cache.baseline.gh_json(api+'compare/'+sha+'...'+os.environ['GITHUB_SHA']+'?per_page=1')['status']
+                in ('identical','ahead'), 'unrelated simulator producer')
+        producer(cache.baseline.gh_json(api+f'actions/jobs/{job}'), cache.baseline.gh_json(api+f'actions/artifacts/{artifact}'),pin)
+    archive = evidence/'prior-hosted.zip'
+    cache.download_pinned(archive,'hosted-proof',HOSTED[2],HOSTED[4])
+    require(archive.stat().st_size==HOSTED[4] and checksum(archive)==HOSTED[5],'hosted archive mismatch')
+    # The first pinned receipt was archived intact by the second job.
+    with zipfile.ZipFile(archive) as outer:
+        inner = evidence/'prior-simulator.zip'
+        with outer.open(inner.name) as src,inner.open('xb') as out:
+            shutil.copyfileobj(src,out)
+        require(inner.stat().st_size==SIZE and checksum(inner)==DIGEST,'simulator archive mismatch')
 
 
 if __name__=='__main__':

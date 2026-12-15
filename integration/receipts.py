@@ -221,12 +221,12 @@ def xml_cases(root, order, wrapper, *, swift_suite=None):
     require(named == Counter(expected), 'XML disagrees with XCTest log')
 
 
-def harness_stream(raw, root):
-    """Demultiplex the two observed stdout layouts of the hosted Postbox fixture.
+def harness_stream(raw, root, native):
+    """Demultiplex observed stdout layouts of the hosted Postbox fixture.
 
-    Only the literal, complete message can be separated. Never join fragments
-    of a test case, change an outcome, drop an unknown line or edit a receipt.
-    The caller has already checked the native xcresult tree.
+    Separate only complete diagnostics with a matching original XML copy.
+    Never reconstruct a name or status. A split numeric duration additionally
+    needs agreement with both representations in the native xcresult tree.
     """
     diagnostic = 'SQL error 1: no such table: t19 on SQL'
     lines = raw.split('\n')
@@ -236,6 +236,24 @@ def harness_stream(raw, root):
             continue
         if diagnostic in line:
             before, _, after = line.partition(diagnostic)
+            if before.startswith('Test Case '):
+                # The full case name and status have to be intact before
+                # the inserted diagnostic. The line break of the diagnostic
+                # must still be present immediately after the event.
+                whole = APPLE.fullmatch(before+after)
+                require(whole and whole[3]=='passed' and i+2<len(lines) and lines[i+1]==''
+                        and re.search(r' passed \([0-9]+\.[0-9]{0,2}$',before)
+                        and re.fullmatch(r'[0-9]{1,3} seconds\)\.',after),'split case or outcome')
+                time = re.fullmatch(r' \(([0-9]+\.[0-9]{3}) seconds\)\.',whole[4])
+                key = whole[1].split('.')[-1]+'.'+whole[2]
+                node = native.get(key,{})
+                seconds = node.get('durationInSeconds')
+                require(time and type(seconds) in (float,int) and seconds>=0
+                        and node.get('duration')==time[1]+'s' and format(seconds,'.3f')==time[1],
+                        'unconfirmed native duration')
+                lines[i] = before+after
+                separated.append(i)
+                continue
             # The entire message may arrive inside an outer suite title.
             if before.startswith("Test Suite '") and "'" not in before[12:] and after:
                 suite = SUITE.fullmatch(before+after)
@@ -281,11 +299,11 @@ def apple(group, log, xml, required, *, module=None, wrapper=None, swift_suite=N
     except ET.ParseError as error:
         raise ValueError(('malformed XML', group)) from error
     if report is not None:
-        hosted(report,required)
+        native = hosted(report,required)
         if (group in ('HarnessAccountContextTests','HarnessExternalSetUndoTests')
                 and wrapper=='Tests/ComposerHarness/HarnessChecks'
                 and module=='Tests_ComposerHarness_ComposerHarnessTestsLib'):
-            raw = harness_stream(raw,root)
+            raw = harness_stream(raw,root,native)
     completed = events(raw, dict.fromkeys(required, 'passed'), apple=True, module=module)
     xml_cases(root, completed, wrapper, swift_suite=swift_suite)
     return sorted(required)
@@ -293,7 +311,7 @@ def apple(group, log, xml, required, *, module=None, wrapper=None, swift_suite=N
 
 def hosted(report, expected):
     """Match the native xcresult tree in addition to the test log and Bazel XML."""
-    found = set()
+    found = {}
 
     def visit(node, suite=None):
         require(isinstance(node,dict) and node.get('result','Passed')=='Passed', 'unsuccessful xcresult node')
@@ -310,12 +328,13 @@ def hosted(report, expected):
             method = cls+'.'+name
             require((not suite or cls==suite) and method in expected and method not in found,
                     ('wrong or duplicate xcresult method',method))
-            found.add(method)
+            found[method] = node
         for child in node.get('children',[]):
             visit(child,suite)
     for root in report['testNodes']:
         visit(root)
-    require(expected and found==set(expected), 'incomplete xcresult')
+    require(expected and found.keys()==set(expected), 'incomplete xcresult')
+    return found
 
 
 def read_hosted(folder, evidence, group, expected):

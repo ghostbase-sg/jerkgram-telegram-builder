@@ -151,7 +151,7 @@ def recover(route, dest, parent, evidence):
     env = os.environ
     source = HERE/'recovery.json'
     require(__debug__ and env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']=='refs/heads/'+BRANCH
-            and baseline.sha256(source)=='3d3839ea859f858895106876432710484104729e1b4e669a5cf6edc40dca3707'
+            and baseline.sha256(source)=='03a547b071994a28f63ea3c6b686162e8f123e67d305d5c99caf5508d8b107e5'
             and baseline.sha256(INSTALLER)==PIN and
             baseline.sha256(cache.TOOLS/'baseline.py')=='5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637',
             'unreviewed checkpoint settings')

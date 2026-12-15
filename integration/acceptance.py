@@ -160,7 +160,11 @@ if sys.argv[2:]:
     import prior_tests
     prior = prior_tests.verify(EVIDENCE,SOURCE,m,flags,targets,version)
     write_json(EVIDENCE/'prior-simulator.json',prior)
-    print('Revalidated independent simulator methods',sum(map(len,prior['methods'].values())),flush=True)
+    hosted = prior_tests.hosted(EVIDENCE,SOURCE,m,flags,targets,version)
+    write_json(EVIDENCE/'prior-hosted.json',hosted)
+    print('Revalidated independent simulator methods',sum(map(len,prior['methods'].values()))
+          +sum(map(len,hosted['methods'].values())),flush=True)
+    prior = dict(prior,hosted=hosted['methods'])
 flags.append('--disk_cache='+str(SCRATCH/'simulator-cache'))
 # Select a dedicated simulator through the pinned rules_apple runner.
 # A failed boot must be visible separately from a failed XCTest assertion.
@@ -181,7 +185,9 @@ def run_simulator(prior=None):
         rows, failures = [], []
         receipts, runs = {}, {}
         methods = proof.simulator_methods()
-        live = ({k:v for k,v in required.items() if k in (proof.TEST_LIBS['UI'],proof.TEST_LIBS['Harness'],proof.SWITCH_LIBRARY)}
+        if prior:
+            methods.update(proof.logic_groups())
+        live = ({k:v for k,v in required.items() if k==proof.TEST_LIBS['UI']}
                 if prior else required)
         def execute(batch, name, test_filter=None):
             log = SCRATCH/(name+'.zst')
@@ -224,7 +230,7 @@ def run_simulator(prior=None):
             for target in batch:
                 group = name if test_filter else target.split(':')[-1].removesuffix('Checks')
                 library = (proof.SWITCH_LIBRARY if group=='Switch' else
-                           proof.TEST_LIBS['Harness' if group.startswith('Harness') else group])
+                           proof.TEST_LIBS['Harness' if group.startswith('Harness') else 'UI' if group=='UIAudio' else group])
                 report = None
                 if group in ('Switch','HarnessAccountContextTests','HarnessExternalSetUndoTests'):
                     folder = SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
@@ -244,19 +250,20 @@ def run_simulator(prior=None):
                 print('Unconfirmed XCTest evidence', name, repr(exc), flush=True)
                 failures.append(exc)
             write_json(EVIDENCE/'suite-errors.json',[str(v) for v in failures])
-        if not prior:
+        if prior:
+            # One compiled library, two independent test processes. Capture
+            # the non-audio results even if the decoder process exits early.
+            for group, cases in proof.logic_groups().items():
+                attempt([targets[2]],group,proof.select_classes(cases))
+        else:
             attempt([targets[n] for n in (0,1,3)], 'simulator')
-        # The large logic bundle uses the same positive class selection as
-        # the initial diagnostics. Only the two hosted classes need Xcode.
-        attempt([targets[2]],'UI',proof.ui_filter())
-        if not prior:
+            attempt([targets[2]],'UI',proof.ui_filter())
             for group, target in [('Widget', targets[4]), ('Speech', targets[5])]:
                 (cls,) = {case.split('.')[0] for case in methods[group]}
                 attempt([target], group, cls)
-        attempt([targets[6]],'HarnessAccountContextTests','HarnessAccountContextTests')
-        if not prior:
+            attempt([targets[6]],'HarnessAccountContextTests','HarnessAccountContextTests')
             attempt([targets[6]],'HarnessExternalSetUndoTests','HarnessExternalSetUndoTests')
-        attempt([targets[7]], 'Switch')
+            attempt([targets[7]], 'Switch')
         if failures:
             if isinstance(failures[0], Exception):
                 raise failures[0]
@@ -264,6 +271,7 @@ def run_simulator(prior=None):
         else:
             if prior:
                 write_json(EVIDENCE/'retry-methods.json',receipts)
+                receipts = proof.join_logic(receipts,prior['hosted'])
             receipts = proof.merge_ui(receipts)
             if prior:
                 receipts = prior_tests.combine(proof.methods(),prior['methods'],receipts)

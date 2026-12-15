@@ -496,6 +496,24 @@ def ui_filter():
     return ','.join(sorted({name.split('.')[0] for name in simulator_methods()['UI']}))
 
 
+def logic_groups():
+    names = simulator_methods()['UI']
+    audio = {method for method in names if method.startswith('ConversionOwnershipTests.')}
+    require(len(audio)==5 and len(names-audio)==132,'unexpected logic test sets')
+    return {'UI':names-audio,'UIAudio':audio}
+
+
+def select_classes(methods):
+    return ','.join(sorted({name.split('.')[0] for name in methods}))
+
+
+def join_logic(receipts, hosted):
+    groups = logic_groups()
+    require(receipts=={k:sorted(v) for k,v in groups.items()} and hosted.keys()=={'Switch','HarnessAccountContextTests'},
+            'incomplete logic or hosted tests')
+    return dict(hosted,UI=sorted(receipts['UI']+receipts['UIAudio']))
+
+
 def merge_ui(receipts):
     groups = simulator_methods()
     require(all(receipts.get(k)==sorted(groups[k]) for k in ('UI','Switch')), 'incomplete or overlapping UI tests')
