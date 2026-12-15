@@ -40,12 +40,12 @@ for name, digest in {
     'driver.py': '335e05bb5aa442700c03c858461924ac96a482634428851fb6d21336e25b69e1',
     'artifacts.py': 'd19f4ccca28b723378db6b1a4978f6a6f4aee8ed5346f692c3360961f646f335',
     'bazel.py': '4c51a7e1fed4aad09df2536b1a8c501352855f587c52af39c1c0bffc1c89190c',
-    'receipts.py': 'b4ca53de06b61f8ea371f0851c55bd9988fd9d7abad26b5c2767f92b996dfb9d',
+    'receipts.py': 'ca29c008dba6a81b414470860caeea160bd803e7434d863c67617eda5f415628',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
     'model-resources.json': 'd605828f4a73e9d1f92876e34b60f8dafed6d911c7a38d437941c349de30c4a7',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
-    'acceptance.py': '4819de8e619732f10466b815f027bd05173b343ae7159c6d868b095b0fb94715',
+    'acceptance.py': '549b2a6f4bba0476bfa7c0424aa1bb971ce4dcc8d83925aeceed7f8a80c4533a',
 }.items():
     if sha(here/name) != digest:
         raise ValueError('unreviewed evidence validator ' + name)

@@ -107,7 +107,13 @@ for group in ('Widget', 'Speech', 'Harness'):
     package, library = proof.TEST_LIBS[group][2:].split(':')
     overlay = SOURCE/package/'BUILD.bazel'
     assert not overlay.exists()
-    extra = ', test_host=":ComposerHarness", linkopts=["-framework", "MediaPlayer"]' if group == 'Harness' else ''
+    # The pinned rules_apple runner uses STARTUP_TIMEOUT_SEC when writing
+    # xctestrunner's launch_options.json. Its 150 s default rebooted a booted
+    # simulator before the first case in both apps. Keep Bazel's 600 s cap
+    # and reserve the last two minutes for the actual suite and teardown.
+    startup = ', env={"STARTUP_TIMEOUT_SEC":"480"}'
+    extra = (', test_host=":ComposerHarness", linkopts=["-framework", "MediaPlayer"]'+startup
+             if group == 'Harness' else '')
     label = group + 'Checks'
     content = (SOURCE/package/'BUILD').read_text() + (
         '\nios_test_runner(name="%sRunner",device_type=%s,os_version="%s")\n'
@@ -169,7 +175,7 @@ ios_application(
 '''
         content += ('ios_unit_test(name="UIChecks",minimum_os_version="15.0",runner=":HarnessChecksRunner",'
                     'deps=["//AccumulatedTests:UIChecksLib"],test_host=":UIHost",'
-                    'linkopts=["-framework","MediaPlayer"])\n')
+                    'linkopts=["-framework","MediaPlayer"]%s)\n') % startup
     overlay.write_text(content)
     targets.append('//' + package + ':' + label)
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]

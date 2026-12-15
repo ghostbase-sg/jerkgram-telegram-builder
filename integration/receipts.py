@@ -41,7 +41,9 @@ def events(text, expected, *, apple=False, module=None, reference=None):
     for raw in lines:
         line = raw.strip()
         if positive:
-            require(not re.search(r'(?:^|:)\s*(?:fatal )?error:|(?:\*\* )?TEST (?:FAILED|CANCELLED)\b|^Testing failed:', line),
+            require(not re.search(r'(?:^|:)\s*(?:fatal )?error:|(?:\*\* )?(?:TEST(?: EXECUTE)?|BUILD) '
+                                  r'(?:FAILED|CANCELLED|INTERRUPTED)\b|^Testing failed:|-- Test timed out at '
+                                  r'|xcodebuild (?:stuck on simulator|command got stuck|command can not launch test)', line),
                     ('unsuccessful test run', line))
             if re.search(r'\bTest\s+Suite\b', line):
                 match = SUITE.fullmatch(line)
