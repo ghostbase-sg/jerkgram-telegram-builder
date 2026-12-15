@@ -469,6 +469,41 @@ DISCOVERER = driver.SWIFT_TOOLS + 'test_discoverer/test_discoverer'
 DISCOVERY_MAIN = 'bazel-out/darwin_arm64-dbg/bin/' + MODEL_WRAPPER + '_test_discovery_srcs/main.swift'
 
 
+# Keep the existing UI compilation cacheable. Only the two target/action
+# tests need UIApplication. They also compile into an independent, very
+# small plug-in for the editor host. A hit on one module cannot prove the other.
+SWITCH_CLASS = 'ItemListSwitchConfirmationTests'
+SWITCH_TARGET = '//Tests/ComposerHarness:SwitchChecks'
+SWITCH_LIBRARY = '//AccumulatedTests:SwitchChecksLib'
+
+
+def simulator_graph(required):
+    source = 'AccumulatedTests/' + SWITCH_CLASS + '.swift'
+    require(SWITCH_LIBRARY not in required, 'duplicate hosted library')
+    return {**required, SWITCH_LIBRARY:{source:required[TEST_LIBS['UI']][source]}}
+
+
+def simulator_methods():
+    groups = methods()
+    hosted = {m for m in groups['UI'] if m.startswith(SWITCH_CLASS+'.')}
+    require(len(hosted)==2 and len(groups['UI'])==139 and 'Switch' not in groups, 'unexpected UIKit coverage')
+    groups['UI'] -= hosted
+    groups['Switch'] = hosted
+    return groups
+
+
+def ui_filter():
+    return ','.join(sorted({name.split('.')[0] for name in simulator_methods()['UI']}))
+
+
+def merge_ui(receipts):
+    groups = simulator_methods()
+    require(all(receipts.get(k)==sorted(groups[k]) for k in ('UI','Switch')), 'incomplete or overlapping UI tests')
+    result = dict(receipts)
+    result['UI'] = sorted(result['UI']+result.pop('Switch'))
+    return result
+
+
 def model_methods(root=HERE):
     cases = (root / 'model-methods.txt').read_text().splitlines()
     require(len(cases) == len(set(cases)) == 24 and all(

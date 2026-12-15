@@ -1,5 +1,9 @@
 """Select a compatible disposable simulator before building any test graph."""
+from contextlib import contextmanager
 import json
+import sys
+import threading
+import time
 import subprocess
 import uuid
 
@@ -31,7 +35,7 @@ def trace(report):
     if report.get('procName') not in ('xctest','ComposerHarness','UIHost'):
         return
     images = report['usedImages']
-    if not any(img.get('name') in ('UIChecks','HarnessChecks') for img in images):
+    if not any(img.get('name') in ('UIChecks','HarnessChecks','SwitchChecks') for img in images):
         return
     def stack(frames):
         result = []
@@ -70,11 +74,11 @@ def crash_evidence(device, began, source):
             break
         time.sleep(2)
     for report in reports:
-        for image in ('UIChecks','HarnessChecks'):
+        for image in ('UIChecks','HarnessChecks','SwitchChecks'):
             frames = [f for f in report['frames']+report['thrown'] if f['image']==image and f['uuid']]
             if not frames:
                 continue
-            package = 'Tests/ComposerHarness'
+            package = 'AccumulatedTests' if image=='UIChecks' else 'Tests/ComposerHarness'
             for exe in (source/'bazel-bin'/package).glob('**/'+image):
                 if not exe.is_file() or exe.parent.suffix!='.xctest':
                     continue
@@ -92,3 +96,36 @@ def crash_evidence(device, began, source):
                 except (OSError,ValueError,TypeError,subprocess.SubprocessError):
                     continue
     return dict(reports=reports)
+
+
+@contextmanager
+def observe(path):
+    """Best-effort machine counters, never a test result. Avoid process arguments."""
+    if sys.platform != 'darwin':
+        yield
+        return
+    stop = threading.Event()
+
+    def sample():
+        while not stop.is_set():
+            row = {'time':time.time()}
+            for name,args in [('memory',['sysctl','hw.memsize','vm.swapusage']), ('vm',['vm_stat']),
+                              ('pressure',['memory_pressure','-Q'])]:
+                try:
+                    data = subprocess.run(args,capture_output=True,text=True,timeout=5)
+                    row[name] = data.stdout.strip() if not data.returncode else data.returncode
+                except (OSError,subprocess.SubprocessError) as exc:
+                    row[name] = type(exc).__name__
+            try:
+                with path.open('a') as f:
+                    print(json.dumps(row),file=f)
+            except OSError:
+                return
+            stop.wait(30)
+    thread = threading.Thread(target=sample,daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=16)

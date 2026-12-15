@@ -101,11 +101,10 @@ def saved_file(item, folder, leaf, path):
 
 
 def replay(dest, root, required, flags, targets, runtime):
-    require(targets[2]=='//Tests/ComposerHarness:UIChecks','unexpected UI host')
-    # Only the rejected UI bundle changed runner. Check every retained
-    # target against the original graph and keep the original failing label.
-    targets = list(targets)
-    targets[2] = '//AccumulatedTests:UIChecks'
+    require(targets[2]=='//AccumulatedTests:UIChecks' and targets[-1]==proof.SWITCH_TARGET,
+            'unexpected simulator layout')
+    # The additional plug-in and the rejected logic tests supply no prior results.
+    targets = targets[:-1]
     result = load(dest/'simulator.json')
     prior_device = load(dest/'device.json')
     require(result['exit']==3 and result['targets']==targets and result['runtime']==runtime

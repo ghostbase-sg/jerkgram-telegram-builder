@@ -85,14 +85,8 @@ for group,files in groups.items():
     package = 'submodules/'+group if native else 'AccumulatedTests'
     runner = label+'Runner' if native else 'Runner'
     snippet = ('ios_test_runner(name="%s",device_type=%s,os_version="%s")\n'%(runner,json.dumps(phone),version)) if native else ''
-    if group=='UI':
-        # The target/action path in UIKit needs UIApplication. Keep the
-        # reviewed input owner, and use the UIKit-only host below.
-        package = 'Tests/ComposerHarness'
-        snippet+='swift_library(name="UIChecksLib",testonly=True,srcs=%r,deps=%r,visibility=["//Tests/ComposerHarness:__pkg__"])\n'%(files,libs)
-    else:
-        snippet+='swift_library(name="%sLib",testonly=True,srcs=%r,deps=%r)\n'%(label,files,libs)
-        snippet+='ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%s",deps=[":%sLib"],linkopts=["-framework","MediaPlayer"])\n'%(label,runner,label)
+    snippet+='swift_library(name="%sLib",testonly=True,srcs=%r,deps=%r)\n'%(label,files,libs)
+    snippet+='ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%s",deps=[":%sLib"],linkopts=["-framework","MediaPlayer"])\n'%(label,runner,label)
     if native:
         overlay=SOURCE/package/'BUILD.bazel'
         assert not overlay.exists()
@@ -100,6 +94,11 @@ for group,files in groups.items():
     else:
         header+=snippet
     targets.append('//'+package+':'+label)
+# Do not link the whole settings/media graph into the hosted plug-in.
+# ComposerHarness already links ItemListUI. Keep the two consumers of the
+# one reviewed file explicit in both the build and the object verifier.
+header += ('swift_library(name="SwitchChecksLib",testonly=True,srcs=["%s.swift"],'
+           'deps=["//submodules/ItemListUI"],visibility=["//Tests/ComposerHarness:__pkg__"])\n') % proof.SWITCH_CLASS
 (tests/'BUILD').write_text(header)
 # Use existing test libraries in their own packages. Hosted editor tests
 # require the real app resources. No shared or user simulator is selected.
@@ -120,64 +119,11 @@ for group in ('Widget', 'Speech', 'Harness'):
         'ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%sRunner",deps=[":%s"]%s)\n'
     ) % (label, json.dumps(phone), version, label, label, library, extra)
     if group=='Harness':
-        # Hosted tests do not relink libraries already in the host's graph.
-        # Keep the application free of Telegram libraries so the test bundle
-        # owns the complete link, including the C objects in ZipArchive and
-        # FastBlur which the editor itself does not reference.
-        delegate = SOURCE/package/'UIHostDelegate.swift'
-        with delegate.open('x') as out:
-            out.write('''import UIKit
-
-@objc(Application) public final class Application: UIApplication {}
-@objc(AppDelegate) public final class AppDelegate: NSObject, UIApplicationDelegate {}
-@objc(SceneDelegate) public final class SceneDelegate: NSObject, UIWindowSceneDelegate {
-    public var window: UIWindow?
-    public func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
-                      options connectionOptions: UIScene.ConnectionOptions) {
-        guard let scene = scene as? UIWindowScene else { return }
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIViewController()
-        self.window = window
-        window.makeKeyAndVisible()
-    }
-}
-''')
-        content += '''
-swift_library(name="UIHostDelegate", testonly=True, srcs=["UIHostDelegate.swift"])
-plist_fragment(
-    name="UIHostInfo", extension="plist", template="""
-    <key>CFBundleVersion</key><string>1</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>UILaunchScreen</key><dict/>
-    <key>UIApplicationSceneManifest</key><dict>
-      <key>UISceneConfigurations</key><dict>
-        <key>UIWindowSceneSessionRoleApplication</key><array><dict>
-          <key>UISceneConfigurationName</key><string>Default</string>
-          <key>UISceneDelegateClassName</key><string>SceneDelegate</string>
-        </dict></array>
-      </dict>
-    </dict>
-    """,
-)
-ios_application(
-    name="UIHost", testonly=True, bundle_id="org.telegram.JGDiagnosticUIHost",
-    families=["iphone"], minimum_os_version="15.0", infoplists=[":UIHostInfo"],
-    resources=[
-        "//Telegram:AppStringResources",
-        "//Telegram:GeneratedPresentationStrings/Resources/PresentationStrings.data",
-        "//submodules/TelegramUI:TelegramUIAssets",
-        "//submodules/TelegramUI:TelegramUIResources",
-        "//submodules/LegacyComponents:LegacyComponentsResources",
-        "//submodules/LegacyComponents:LegacyComponentsAssets",
-    ],
-    deps=["//Tests/Common:Main", ":UIHostDelegate"],
-)
-'''
-        content += ('ios_unit_test(name="UIChecks",minimum_os_version="15.0",runner=":HarnessChecksRunner",'
-                    'deps=["//AccumulatedTests:UIChecksLib"],test_host=":UIHost",'
-                    'linkopts=["-framework","MediaPlayer"]%s)\n') % startup
+        content += ('ios_unit_test(name="SwitchChecks",minimum_os_version="15.0",runner=":HarnessChecksRunner",'
+                    'deps=["%s"]%s)\n') % (proof.SWITCH_LIBRARY,extra)
     overlay.write_text(content)
     targets.append('//' + package + ':' + label)
+targets.append(proof.SWITCH_TARGET)
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 # Keep completed XCTest output in the job log even if another test
 # bundle is still compiling when the independent runner times out.
@@ -185,7 +131,10 @@ flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cp
        '--define=apple.experimental.tree_artifact_outputs=1','--copt=-gline-tables-only',
        '--@build_bazel_rules_swift//swift:copt=-gline-tables-only',
        '--@build_bazel_rules_swift//swift:copt=-j2','--@build_bazel_rules_swift//swift:copt=-DJERKGRAM_PERF_AUDIT','--@build_bazel_rules_swift//swift:copt=-enable-testing','--test_output=all','--test_timeout=600','--materialize_param_files','--keep_going']
+# Both debug objects have the same source stem under distinct output
+# directories. Preserve the exact materialization selector used in the seed.
 flags.append(proof.bazel.compiler_outputs(required))
+required=proof.simulator_graph(required)
 # Do not share production output bases, disk-cache bytes or uploaded bundles.
 # Record available space on the actual volume used by Bazel before checkout tests.
 space={'before_graph':shutil.disk_usage(SCRATCH).free}
@@ -216,7 +165,7 @@ flags.append('--disk_cache='+str(SCRATCH/'simulator-cache'))
 # Select a dedicated simulator through the pinned rules_apple runner.
 # A failed boot must be visible separately from a failed XCTest assertion.
 def run_simulator(prior=None):
-    from simulator_device import create_device
+    from simulator_device import create_device, observe
     runtime=next(r['identifier'] for r in runtimes if r['isAvailable'] and '.iOS-' in r['identifier'] and r['version']==version)
     ctl=['xcrun','simctl']
     model,device=create_device(runtime)
@@ -231,8 +180,8 @@ def run_simulator(prior=None):
         # Bazel can reuse the same testlogs path for the next filter.
         rows, failures = [], []
         receipts, runs = {}, {}
-        methods = proof.methods()
-        live = ({k:v for k,v in required.items() if k in (proof.TEST_LIBS['UI'],proof.TEST_LIBS['Harness'])}
+        methods = proof.simulator_methods()
+        live = ({k:v for k,v in required.items() if k in (proof.TEST_LIBS['UI'],proof.TEST_LIBS['Harness'],proof.SWITCH_LIBRARY)}
                 if prior else required)
         def execute(batch, name, test_filter=None):
             log = SCRATCH/(name+'.zst')
@@ -249,7 +198,8 @@ def run_simulator(prior=None):
             if prior:
                 import time
                 began = time.time()
-            r = subprocess.run(start+['test',*flags,*args,*batch],cwd=SOURCE)
+            with observe(EVIDENCE/(name+'-host.ndjson')):
+                r = subprocess.run(start+['test',*flags,*args,*batch],cwd=SOURCE)
             write_json(EVIDENCE/(name+'-process.json'),dict(invocation=run, targets=batch, filter=test_filter,
                        exit=r.returncode, free=shutil.disk_usage(SCRATCH).free))
             for target in batch:
@@ -273,9 +223,10 @@ def run_simulator(prior=None):
             write_json(EVIDENCE/(name+'-proof.json'),dict(actions=actions,run=runs[name]))
             for target in batch:
                 group = name if test_filter else target.split(':')[-1].removesuffix('Checks')
-                library = proof.TEST_LIBS['Harness' if group.startswith('Harness') else group]
+                library = (proof.SWITCH_LIBRARY if group=='Switch' else
+                           proof.TEST_LIBS['Harness' if group.startswith('Harness') else group])
                 report = None
-                if group in ('UI','HarnessAccountContextTests','HarnessExternalSetUndoTests'):
+                if group in ('Switch','HarnessAccountContextTests','HarnessExternalSetUndoTests'):
                     folder = SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
                     report = proof.receipts.read_hosted(folder, EVIDENCE, group, methods[group])
                 receipts[group] = proof.test_receipt(group, EVIDENCE/(group+'-test.log'),
@@ -293,17 +244,19 @@ def run_simulator(prior=None):
                 print('Unconfirmed XCTest evidence', name, repr(exc), flush=True)
                 failures.append(exc)
             write_json(EVIDENCE/'suite-errors.json',[str(v) for v in failures])
-        if prior:
-            attempt([targets[2]],'UI')
-            attempt([targets[-1]],'HarnessAccountContextTests','HarnessAccountContextTests')
-        else:
-            attempt(targets[:-3], 'simulator')
-            # Existing glob libraries also compile unrelated suites. Require
-            # exact filters and exact method sets for each reviewed class.
-            for group, target in [('Widget', targets[-3]), ('Speech', targets[-2]),
-                                  ('HarnessAccountContextTests', targets[-1]), ('HarnessExternalSetUndoTests', targets[-1])]:
+        if not prior:
+            attempt([targets[n] for n in (0,1,3)], 'simulator')
+        # The large logic bundle uses the same positive class selection as
+        # the initial diagnostics. Only the two hosted classes need Xcode.
+        attempt([targets[2]],'UI',proof.ui_filter())
+        if not prior:
+            for group, target in [('Widget', targets[4]), ('Speech', targets[5])]:
                 (cls,) = {case.split('.')[0] for case in methods[group]}
                 attempt([target], group, cls)
+        attempt([targets[6]],'HarnessAccountContextTests','HarnessAccountContextTests')
+        if not prior:
+            attempt([targets[6]],'HarnessExternalSetUndoTests','HarnessExternalSetUndoTests')
+        attempt([targets[7]], 'Switch')
         if failures:
             if isinstance(failures[0], Exception):
                 raise failures[0]
@@ -311,8 +264,10 @@ def run_simulator(prior=None):
         else:
             if prior:
                 write_json(EVIDENCE/'retry-methods.json',receipts)
-                receipts = prior_tests.combine(methods,prior['methods'],receipts)
-            assert receipts.keys() == methods.keys()
+            receipts = proof.merge_ui(receipts)
+            if prior:
+                receipts = prior_tests.combine(proof.methods(),prior['methods'],receipts)
+            assert receipts == {g:sorted(names) for g,names in proof.methods().items()}
             prefix = 'retry-' if prior else 'simulator-'
             write_json(EVIDENCE/(prefix+'actions.json'), rows)
             write_json(EVIDENCE/(prefix+'inputs.json'), proof.verify(rows, live, simulator=True))
