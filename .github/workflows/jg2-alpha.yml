@@ -43,7 +43,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JG2_CACHE_RUN: "49396373939"
-          JG2_RECOVER: production-full
         run: |
           set -euo pipefail
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
@@ -51,7 +50,7 @@ jobs:
           test "$TOOLCHAIN_NAMESPACE" = settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
           export TOOLCHAIN_NAMESPACE
           echo "TOOLCHAIN_NAMESPACE=$TOOLCHAIN_NAMESPACE" >> "$GITHUB_ENV"
-          python3 -B integration/continuity.py restore
+          python3 -B integration/alpha_restore.py
       - name: Compile link and inspect the complete iPhone application
         id: compile
         run: python3 -B integration/alpha_build.py
@@ -115,38 +114,3 @@ jobs:
           if-no-files-found: error
           compression-level: 1
           retention-days: 14
-
-  package:
-    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == '9f7805554831ffb88b6aadf668b7593c453a72e0' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-alpha-download-204]')
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Check delivery tools without package configuration
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          xcrun --find strip
-          if ! command -v zstd >/dev/null; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install zstd
-          fi
-      - name: Confirm the producer and every linked application image
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B integration/alpha_package.py prepare
-      - name: Package for owner signing and check isolated entitlements
-        env:
-          ALPHA_204_PARENT: ${{ github.event.before }}
-          JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
-          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
-        run: python3 -B integration/alpha_package.py package
-      - name: Transfer the verified personal IPA for one day
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: Jerkgram-2.0.0-Alpha1-Build204
-          path: alpha-output/Jerkgram-2.0.0-Alpha1-Build204.ipa
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1

@@ -1,0 +1,48 @@
+{
+  "id": 16867277344,
+  "job": 152390445014,
+  "meta": {
+    "accepted": false,
+    "checkout_sha": "db02371ca6430ec99cc2286adc87a5ff68cf3209",
+    "environment": "5ae731bcbf339d1526e54769ecb882b08a0534e1ff300bb33f5d8688d6105cf9",
+    "inputs": "855c3f245dfa747b5c85adafae44d2f976299063494789f7fac4448bdf9bcd14",
+    "inventory": {
+      "ac": {
+        "bytes": 41002655,
+        "files": 36359,
+        "sha256": "0e62e9173f1bf753a6e28ab12f9c975cf57eab4aeac40b4b8bc2742d29f35094"
+      },
+      "cas": {
+        "bytes": 25045725318,
+        "files": 78766,
+        "sha256": "be50c79d7970f865d09f602f7627b8468f111a4f2fe574e505ecd4109ff9daaf"
+      },
+      "references": 202353,
+      "trees": 31
+    },
+    "parent": {
+      "inventory": {
+        "ac": {
+          "bytes": 38285349,
+          "files": 33745,
+          "sha256": "a80f1987b643800641c41a9855ddf86773632aaaca467bc363e3ece38f4eb5d5"
+        },
+        "cas": {
+          "bytes": 23778939008,
+          "files": 72444,
+          "sha256": "bba4f69428ca1cf3759cda541345f417bac7524fe22c6e51657e218be1a97790"
+        },
+        "references": 188134,
+        "trees": 18
+      },
+      "run": 49396373939
+    },
+    "route": "production",
+    "source_attempt": "1",
+    "source_run": "49500796673",
+    "source_sha": "db02371ca6430ec99cc2286adc87a5ff68cf3209",
+    "toolchain_namespace": "settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882"
+  },
+  "sha256": "25d9cd49fd421c9abfb9af1d827f2682671fbae6e92d847707c81ad407d8ca0d",
+  "size": 366620028
+}

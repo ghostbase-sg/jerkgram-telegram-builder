@@ -11,7 +11,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 HOST = 'com.jerkgram.ios.alpha'
-DISPLAY, PRODUCT, NUMBER = '2.0.0 Alpha 1','2.0.0','204'
+DISPLAY, PRODUCT, NUMBER = '2.0.0 Alpha 1','2.0.0','205'
 OWNER = 'submodules/BuildConfig/Sources/BuildConfig.m'
 APP = '//Telegram:Telegram'
 API_KEY = 'JerkgramTelegramAPIHash'
@@ -100,6 +100,37 @@ def public_config(root, signed, config):
     return dict(files={**signed['files'],OWNER:checksum(file)},variables=checksum(directory/'variables.bzl'))
 
 
+def storage_config(root, actual):
+    """Apply the exact reviewed overlay only to a disposable Alpha checkout."""
+    import json
+    patch = HERE/'alpha-storage.patch'
+    resolver = HERE/'AlphaAppGroup.swift'
+    manifest = json.loads((HERE/'alpha-storage.json').read_text())
+    inputs = manifest['files']
+    require(checksum(patch)==manifest['patch'] and checksum(resolver)==manifest['resolver']
+            and all(checksum(root/k)==v['before'] for k,v in inputs.items()),'unreviewed storage inputs')
+    names = subprocess.check_output(['git','apply','--numstat',str(patch)],cwd=root,text=True).splitlines()
+    require([n.split('\t')[-1] for n in names]==sorted(inputs),'unexpected patch scope')
+    subprocess.run(['git','apply','--whitespace=error',str(patch)],cwd=root,check=True)
+    require(all(checksum(root/k)==v['after'] for k,v in inputs.items()),'unexpected storage configuration')
+    module = root/'JerkgramAlphaStorage'
+    module.mkdir()
+    shutil.copyfile(resolver,module/resolver.name)
+    (module/'BUILD').write_text("""load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
+
+swift_library(
+    name = "JerkgramAlphaStorage",
+    module_name = "JerkgramAlphaStorage",
+    srcs = ["AlphaAppGroup.swift"],
+    copts = ["-warnings-as-errors"],
+    visibility = ["//visibility:public"],
+)
+""")
+    actual['storage'] = manifest
+    actual['files'].update({k:v['after'] for k,v in inputs.items()})
+    actual['files'].update({str(p.relative_to(root)):checksum(p) for p in module.iterdir()})
+
+
 def executable(data, framework):
     # The app target has exactly one device slice. Reject simulator/Catalyst,
     # object files, truncated load commands and unresolved platform identity.
@@ -169,6 +200,7 @@ def main():
             and actual['variables']=='ef02ad93fba6e1a1a6f60e6b0d938bd944d648d1aac2367fd42a612f7802a5b9',
             'changed Alpha configuration')
     build.check_public(SOURCE,os.environ)
+    storage_config(SOURCE,actual)
     rules_path,actual['rules'] = prepare_rules(SOURCE)
     write_json(EVIDENCE/'alpha-inputs.json',actual)
     def verify():

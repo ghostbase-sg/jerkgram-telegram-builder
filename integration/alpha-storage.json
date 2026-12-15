@@ -1,0 +1,66 @@
+{
+  "files": {
+    "Telegram/BUILD": {
+      "after": "8c41cf8c3af058bfb7bd5c557dd2c93af9a05bbfb09672945d62da1ede3414f9",
+      "before": "3fb8cd76247e41f39b1e0a9eff2c80af45a29fc7220e20e4a0de667d3ec214b9"
+    },
+    "Telegram/BroadcastUpload/BroadcastUploadExtension.swift": {
+      "after": "b550cd5fca2e141a411ca948882e153a4c7a09d1c2386fb294310c0b8a602894",
+      "before": "3e1b71bd1b35312608ec51897a266f5fb52513e777527e73f1c95a8fad568f84"
+    },
+    "Telegram/NotificationContent/NotificationViewController.swift": {
+      "after": "223666a442dbfb2f2c4f06cab22f710433bc241e1dd492e3886aa29340246338",
+      "before": "e5a09280df64d26600ecfc369cbfac12cfb8d8aeebf255d5a4c6a72bf35a88cb"
+    },
+    "Telegram/NotificationService/BUILD": {
+      "after": "2142a1396cd303ccade260c4f079af61f3e079d2146e543d676316dc0dedbac1",
+      "before": "494ca11c1cd13e80f2d9133c1438275b1ea9732c12c6ef3d379487b54f182002"
+    },
+    "Telegram/NotificationService/Sources/NotificationService.swift": {
+      "after": "82dc05b50340a3de8ec79e9b251de3378ac78d4aac13afef4f0b375525c977ba",
+      "before": "d353dac21f96eba2b879ea46551969b8f21c97418337ba9e92561c56ef8bf746"
+    },
+    "Telegram/Share/ShareRootController.swift": {
+      "after": "bf82423f6e8b4027a19e12dac948fd368bb82cebe8dd8d2e7c73fe6d2f6fee88",
+      "before": "6ecc61873e30595f82ecf77aa32279ffc740cc9fb820d528a8ad598e8c78508d"
+    },
+    "Telegram/SiriIntents/IntentHandler.swift": {
+      "after": "ae95c7fd1e491d49837db5ad86dff7fae69f5527e38e9123d866c95ab8142e5b",
+      "before": "aa3717cdd2ea3cee68174c0c9f8dd64ad4b064219ac309582122c789682ca79d"
+    },
+    "Telegram/WidgetKitWidget/TodayViewController.swift": {
+      "after": "6c8a76f41155319bda70671a4c5c463122987b6ca055526d4cd4dd77fa6dda0c",
+      "before": "759b6344b5d63905abfd12f0205bda39d43ccb633cbc8f6b0ff84d49ac1a3d1c"
+    },
+    "submodules/DebugSettingsUI/BUILD": {
+      "after": "3d276c1431ed0fb1e8eb3c607d3a4bd8331f261bdfaebe14c47904304130758d",
+      "before": "cb5ec87915af103cebf64e5b8f2f7d1feae061d42e84caf3da2a83b7bb3bef2d"
+    },
+    "submodules/DebugSettingsUI/Sources/DebugController.swift": {
+      "after": "dbb75348b647d2c713d8404e0e75f578837b56bcd054f3d8c6e007da09dd1a6d",
+      "before": "cd390ef21c9d53dafe839234408efd52825936113f7597d81eb09d480df49ffc"
+    },
+    "submodules/PasscodeCore/Sources/Passcode.swift": {
+      "after": "5554934e87c3401f0a465c0c9a7677a5e4c0bf9af41cdf5a1c3673bdd3ed7247",
+      "before": "0515af061f6dbc5acca015c5d843881c7fd3201cece2eaeed16511e760c7a2bf"
+    },
+    "submodules/TelegramUI/BUILD": {
+      "after": "4330a6b9f2e0ebf1f81307f564f6f8c22af131b7d08f0773071e95c37ec56cf8",
+      "before": "2f38e222ac40b2b69630021c96528a3bb7441477ac8d7e42ed13749908fde631"
+    },
+    "submodules/TelegramUI/Sources/AppDelegate.swift": {
+      "after": "ee8728b197fd4c548c08dd99aeaf59aae768f7cd7bb568a43062c5a59679740e",
+      "before": "953bcc64ec9a3e75745a3c584965a7d9cf10fdad314f11e65d216c7a2c7152ab"
+    },
+    "submodules/WidgetItems/BUILD": {
+      "after": "96c2c114c365d5fd73731a695af781c190af72f1a9d0d8b8624c60c54f9a6d3d",
+      "before": "0398eb4cd4615a9ca81e54d5920b70e35c67db481df2582f42367469d889d82e"
+    },
+    "submodules/WidgetItems/Sources/WidgetItems.swift": {
+      "after": "14c20dfcc41ed5d5a6ebd3b954290d4d7b4c421d0203f11dba54940dcb3a0024",
+      "before": "8aa5bfd8ca553f273fc5592af7dad1b0515c3f777199133f40d0f39b77e33465"
+    }
+  },
+  "patch": "7ca2d8d6e53cbd8ca7548d002b7dc668db192591fcad888f8567337e1940b1a1",
+  "resolver": "70455ff6215b5d0f1775b32b7986d48da8f30b955d3c7d82aaecee3c7bbcaf33"
+}
