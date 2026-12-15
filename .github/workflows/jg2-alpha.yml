@@ -117,11 +117,9 @@ jobs:
           retention-days: 14
 
   package:
-    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == '8b0100488998d998648912c6a9bd50b7f3fe8964' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-alpha-download-204]')
-    runs-on: xcode-27
+    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == '9f7805554831ffb88b6aadf668b7593c453a72e0' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-alpha-download-204]')
+    runs-on: macos-15
     timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -129,6 +127,8 @@ jobs:
       - name: Check delivery tools without package configuration
         run: |
           set -euo pipefail
+          xcodebuild -version
+          xcrun --find strip
           if ! command -v zstd >/dev/null; then
             HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install zstd
           fi

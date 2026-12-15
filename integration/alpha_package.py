@@ -249,7 +249,7 @@ def package(work,output):
     receipt = audit.audit(ipa)
     require(all(v['uuid']==before[k]['uuid'] for k,v in receipt['bundles'].items()),'different linked binaries')
     require(os.environ['GITHUB_RUN_ATTEMPT']=='1' and pin['run']==49500796673 and
-            os.environ['ALPHA_204_PARENT']=='8b0100488998d998648912c6a9bd50b7f3fe8964','not the one-time transfer')
+            os.environ['ALPHA_204_PARENT']=='9f7805554831ffb88b6aadf668b7593c453a72e0','not the one-time transfer')
     output.mkdir()
     shutil.copyfile(ipa,output/ipa.name)
     require(checksum(output/ipa.name)==receipt['sha256'],'incomplete copy')
