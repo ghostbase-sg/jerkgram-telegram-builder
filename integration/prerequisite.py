@@ -9,7 +9,9 @@ if __package__:
 else:
     import continuity as cache
 
-proof, pin = cache.proof, cache.CURRENT
+proof = cache.proof
+pin = dict(run=49452008917,job=152227519817,sha='54d34777d9a8dd6e84b283c1922e7f846bade23c',
+           evidence=(16839686250,20424264,'ffe5168a6925bb66fca3d07d632c80229828f80b2b38a8e4dc65c3f6fd64ae4d'))
 require = proof.require
 
 
@@ -52,16 +54,30 @@ def verify(artifact, archive, evidence):
                 producer=previous['head'],consumer=current['head'],targets=len(inputs))
 
 
+def producer(job):
+    steps = ['B0 — public Official pin, toolchain and dependencies',
+             'Restore pinned production cache after verifying every part',
+             'Verify development sources and compile selected libraries',
+             'Verify production module and native ZIP actions',
+             'Validate unchanged independent controls against the original producer',
+             'Collect original compiler and test evidence','Retain evidence even on a failed check']
+    selected = [s for s in job['steps'] if s['name'] in steps]
+    require(job['id']==pin['job'] and job['name']=='controls' and job['run_id']==pin['run']
+            and job['run_attempt']==1 and job['head_sha']==pin['sha'] and job['head_branch']==cache.BRANCH
+            and job['status']=='completed' and job['conclusion']=='success'
+            and [s['name'] for s in selected]==steps
+            and all(s['status']=='completed' and s['conclusion']=='success' for s in selected),
+            'production not confirmed')
+
+
 def main():
-    # The pin identifies an actual successful owners step that replayed
-    # compact logs against compiler artifacts. A JSON summary alone cannot
-    # authorize a different producer or a new production revision.
+    # The producer's owners step replayed compact logs against compiler
+    # artifacts. Its attestation remains independent of cache retention.
     evidence = Path(os.environ['CAMPAIGN_EVIDENCE'])
-    config = proof.artifacts.load(evidence/'b0.json')['checks']
-    config = dict(toolchain=config['toolchain'],official=config['official'],pins=config['gitlinks'],
-                  prepare=cache.baseline.sha256(cache.HERE.parent/'campaign02/prepare.py'),
-                  namespace=os.environ['TOOLCHAIN_NAMESPACE'])
-    cache.parent_generation(config,os.environ['GITHUB_SHA'],pin)
+    api = 'repos/'+cache.REPO+'/'
+    require(cache.baseline.gh_json(api+'compare/'+pin['sha']+'...'+os.environ['GITHUB_SHA']+'?per_page=1')
+            ['status'] in ('ahead','identical'),'different producer ancestry')
+    producer(cache.baseline.gh_json(api+f"actions/jobs/{pin['job']}"))
     ident,size,_ = pin['evidence']
     item = cache.baseline.gh_json(f"repos/{cache.REPO}/actions/artifacts/{ident}")
     with tempfile.TemporaryDirectory() as work:

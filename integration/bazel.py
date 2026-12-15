@@ -45,10 +45,23 @@ def file_result(item, root, leaf):
 
 def read(path, run, targets, exit_code, *, source=None):
     """Only 'test' supplies a source directory. Return completions and log identities."""
+    require(source is None or exit_code == 0, 'test process failed')
+    return _read(path, run, targets, exit_code, source, file_result, {})
+
+
+def archived_tests(path, run, targets, exit_code, root, resolve, failures):
+    """Diagnose a pinned archive, never promote a failing invocation to success."""
+    require(root.is_absolute() and (exit_code == 3 if failures else exit_code == 0)
+            and failures.keys() < set(targets)
+            and all(type(code) is int and code > 0 for code in failures.values()), 'invalid archived status')
+    completed, files = _read(path, run, targets, exit_code, root, resolve, failures)
+    return dict(exit=exit_code, invocation=run, completed=completed, outputs=files, failures=failures)
+
+
+def _read(path, run, targets, exit_code, source, resolve, failures):
     testing = source is not None
     require(type(exit_code) is int and targets and len(set(targets)) == len(targets)
             and re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', run), 'invalid invocation')
-    require(not testing or exit_code == 0, 'test process failed')
     started = finished = last = False
     pending_fetches = set()
     progress = 0
@@ -68,7 +81,7 @@ def read(path, run, targets, exit_code, *, source=None):
             payload = payloads.get(kind)
             present = set(payloads.values()).intersection(event)
             require(present == ({payload} if payload else set()), ('conflicting build event', kind))
-            if not exit_code:
+            if testing or not exit_code:
                 require('aborted' not in event and 'failureDetail' not in event, 'aborted build event')
             # Bazel may fetch bzlmod dependencies while computing the main
             # repository mapping, before posting the invocation. Follow only
@@ -112,17 +125,18 @@ def read(path, run, targets, exit_code, *, source=None):
                 continue
             require(not finished, 'late or repeated result')
             data = event[payload]
-            require(exit_code or 'failureDetail' not in data, 'failed build or test')
+            require((not testing and exit_code) or 'failureDetail' not in data, 'failed build or test')
             if kind == 'buildFinished':
                 code = data['exitCode']
                 require(type(code.get('code',0)) is int and code.get('code',0) == exit_code
                         and (code['name'] == 'SUCCESS') == (exit_code == 0)
+                        and (not failures or code['name'] == 'TESTS_FAILED')
                         and data.get('overallSuccess', exit_code == 0) is (exit_code == 0), 'contradictory process status')
                 finished = True
                 continue
             label = re.sub(r'^@{1,2}(?=//)', '', key['label'])
             if kind == 'targetCompleted' and key.get('aspect'):
-                require(exit_code or data.get('success') is True, 'failed aspect')
+                require((not testing and exit_code) or data.get('success') is True, 'failed aspect')
                 continue
             require(label in targets and not key.get('aspect'), ('unexpected target', label))
             config = key['configuration']['id']
@@ -134,9 +148,10 @@ def read(path, run, targets, exit_code, *, source=None):
                 completed[label] = ok
                 continue
             require(completed.get(label) is True, 'status without successful target')
+            expected_status = 'FAILED' if label in failures else 'PASSED'
             if kind == 'targetSummary':
                 require(label not in target_summaries and data.get('overallBuildSuccess') is True
-                        and (data.get('overallTestStatus') == 'PASSED' if testing else
+                        and (data.get('overallTestStatus') == expected_status if testing else
                              data.get('overallTestStatus','NO_STATUS') == 'NO_STATUS'), 'contradictory target status')
                 target_summaries.add(label)
                 continue
@@ -144,27 +159,28 @@ def read(path, run, targets, exit_code, *, source=None):
             folder = source/'bazel-testlogs'/label[2:].replace(':','/').lstrip('/')
             if kind == 'testResult':
                 execution = data.get('executionInfo', {})
-                require(label not in outputs and data.get('status') == 'PASSED'
+                require(label not in outputs and data.get('status') == expected_status
                         and all(type(key[k]) is int and key[k] == 1 for k in ('run','shard','attempt'))
                         and data.get('cachedLocally',False) is False and execution.get('cachedRemotely',False) is False
-                        and type(execution.get('exitCode',0)) is int and execution.get('exitCode',0) == 0,
+                        and type(execution.get('exitCode',0)) is int and execution.get('exitCode',0) == failures.get(label,0),
                         ('nonpassing, cached or repeated test', label))
                 files = {}
                 for item in data['testActionOutput']:
                     leaf = item['name']
                     require(leaf not in files, 'duplicate test output')
                     if leaf in ('test.log', 'test.xml'):
-                        files[leaf] = file_result(item, folder, leaf)
+                        files[leaf] = resolve(item, folder, leaf)
                 require(files.keys() == {'test.log','test.xml'}, 'incomplete test output')
                 outputs[label] = files
             else:
-                require(label in outputs and label not in summarized and data.get('overallStatus') == 'PASSED'
+                match, other = (('failed','passed') if label in failures else ('passed','failed'))
+                require(label in outputs and label not in summarized and data.get('overallStatus') == expected_status
                         and all(type(data.get(k)) is int and data[k] == 1
                                 for k in ('runCount','attemptCount','totalRunCount'))
                         and type(data.get('shardCount',0)) is int and data.get('shardCount',0) in (0,1)
                         and type(data.get('totalNumCached',0)) is int and data.get('totalNumCached',0) == 0
-                        and data.get('failed',[]) == [] and len(data['passed']) == 1
-                        and file_result(data['passed'][0],folder,'test.log') == outputs[label]['test.log'],
+                        and data.get(other,[]) == [] and len(data[match]) == 1
+                        and resolve(data[match][0],folder,'test.log') == outputs[label]['test.log'],
                         ('inconsistent test summary', label))
                 summarized.add(label)
     require(last and finished and completed and (exit_code or completed.keys() == set(targets))

@@ -22,7 +22,7 @@ if sys.argv[1:] == ['model']:
     import model
     model.run(m, SOURCE, EVIDENCE, SCRATCH, BAZEL, write_json)
     sys.exit()
-assert sys.argv[1:] == ['tests']
+assert sys.argv[1:] in (['tests'], ['tests','resume-ui'])
 
 tests=SOURCE/'AccumulatedTests'
 tests.mkdir()
@@ -102,6 +102,9 @@ for group in ('Widget', 'Speech', 'Harness'):
     overlay = SOURCE/package/'BUILD.bazel'
     assert not overlay.exists()
     extra = ', test_host=":ComposerHarness", linkopts=["-framework", "MediaPlayer"]' if group == 'Harness' else ''
+    # Flush hosted diagnostics before the XCTest stream can split a line.
+    if group=='Harness':
+        extra += ', env={"NSUnbufferedIO":"YES"}'
     label = group + 'Checks'
     overlay.write_text((SOURCE/package/'BUILD').read_text() + (
         '\nios_test_runner(name="%sRunner",device_type=%s,os_version="%s")\n'
@@ -136,10 +139,16 @@ if space['before_tests'] + space.get('verified_cache_bytes',0) < 32 * 1024**3:
     raise RuntimeError('Insufficient simulator scratch after configuration')
 # Confined to this job. Test results are never reused.
 # Keep the same output base for all filters. Never reuse a test result.
+prior = None
+if sys.argv[2:]:
+    import prior_tests
+    prior = prior_tests.verify(EVIDENCE,SOURCE,m,flags,targets,version)
+    write_json(EVIDENCE/'prior-simulator.json',prior)
+    print('Revalidated independent simulator methods',sum(map(len,prior['methods'].values())),flush=True)
 flags.append('--disk_cache='+str(SCRATCH/'simulator-cache'))
 # Select a dedicated simulator through the pinned rules_apple runner.
 # A failed boot must be visible separately from a failed XCTest assertion.
-def run_simulator():
+def run_simulator(prior=None):
     from simulator_device import create_device
     runtime=next(r['identifier'] for r in runtimes if r['isAvailable'] and '.iOS-' in r['identifier'] and r['version']==version)
     ctl=['xcrun','simctl']
@@ -156,6 +165,9 @@ def run_simulator():
         rows, failures = [], []
         receipts, runs = {}, {}
         methods = proof.methods()
+        parts = prior_tests.partitions(methods) if prior else {}
+        live = ({k:v for k,v in required.items() if k in (proof.TEST_LIBS['UI'],proof.TEST_LIBS['Harness'])}
+                if prior else required)
         def execute(batch, name, test_filter=None):
             log = SCRATCH/(name+'.zst')
             run = proof.bazel.invocation()
@@ -168,6 +180,9 @@ def run_simulator():
                     stat = path.stat()
                     return (stat.st_ino, stat.st_mtime_ns, stat.st_size)
             previous = {(t,leaf):snapshot(t,leaf) for t in batch for leaf in ('test.log','test.xml')}
+            if prior:
+                import time
+                began = time.time()
             r = subprocess.run(start+['test',*flags,*args,*batch],cwd=SOURCE)
             write_json(EVIDENCE/(name+'-process.json'),dict(invocation=run, targets=batch, filter=test_filter,
                        exit=r.returncode, free=shutil.disk_usage(SCRATCH).free))
@@ -179,16 +194,26 @@ def run_simulator():
                         shutil.copyfile(folder/leaf,EVIDENCE/(group+'-'+leaf))
                     elif r.returncode == 0:
                         raise ValueError(('successful process without a test receipt', group, leaf))
+                if prior and name=='HarnessAccountContextTests' and r.returncode==0:
+                    bundle = folder/'test.outputs/test.xcresult'
+                    summary = EVIDENCE/(name+'-xcresult.json')
+                    with summary.open('xb') as output:
+                        subprocess.run(['xcrun','xcresulttool','get','test-results','tests','--path',str(bundle)],
+                                       stdout=output,check=True,timeout=60)
+                    proof.receipts.hosted(proof.artifacts.load(summary), methods[name])
             if r.returncode:
+                if prior:
+                    from simulator_device import crash_evidence
+                    write_json(EVIDENCE/(name+'-diagnosis.json'),crash_evidence(device,began,SOURCE))
                 return r
             selected = {t:name if test_filter else t.split(':')[-1].removesuffix('Checks') for t in batch}
-            actions, runs[name] = proof.test_run(SOURCE,SCRATCH,EVIDENCE,name,run,selected,required)
+            actions, runs[name] = proof.test_run(SOURCE,SCRATCH,EVIDENCE,name,run,selected,live)
             rows.extend(actions)
             for target in batch:
                 group = name if test_filter else target.split(':')[-1].removesuffix('Checks')
-                library = proof.TEST_LIBS['Harness' if group.startswith('Harness') else group]
+                library = proof.TEST_LIBS['UI' if group in parts else 'Harness' if group.startswith('Harness') else group]
                 receipts[group] = proof.test_receipt(group, EVIDENCE/(group+'-test.log'),
-                    EVIDENCE/(group+'-test.xml'), methods[group], module=proof.test_module(rows, library),
+                    EVIDENCE/(group+'-test.xml'), parts[group] if group in parts else methods[group], module=proof.test_module(rows, library),
                     wrapper=target[2:].replace(':', '/'))
             return r
         def attempt(batch, name, cls=None):
@@ -202,22 +227,32 @@ def run_simulator():
                 print('Unconfirmed XCTest evidence', name, repr(exc), flush=True)
                 failures.append(exc)
             write_json(EVIDENCE/'suite-errors.json',[str(v) for v in failures])
-        attempt(targets[:-3], 'simulator')
-        # Existing glob libraries also compile unrelated suites. Require
-        # exact filters and exact method sets for each reviewed class.
-        for group, target in [('Widget', targets[-3]), ('Speech', targets[-2]),
-                              ('HarnessAccountContextTests', targets[-1]), ('HarnessExternalSetUndoTests', targets[-1])]:
-            (cls,) = {case.split('.')[0] for case in methods[group]}
-            attempt([target], group, cls)
+        if prior:
+            for group, cases in parts.items():
+                classes = sorted({case.split('.')[0] for case in cases})
+                attempt([targets[2]],group,','.join(classes))
+            attempt([targets[-1]],'HarnessAccountContextTests','HarnessAccountContextTests')
+        else:
+            attempt(targets[:-3], 'simulator')
+            # Existing glob libraries also compile unrelated suites. Require
+            # exact filters and exact method sets for each reviewed class.
+            for group, target in [('Widget', targets[-3]), ('Speech', targets[-2]),
+                                  ('HarnessAccountContextTests', targets[-1]), ('HarnessExternalSetUndoTests', targets[-1])]:
+                (cls,) = {case.split('.')[0] for case in methods[group]}
+                attempt([target], group, cls)
         if failures:
             if isinstance(failures[0], Exception):
                 raise failures[0]
             return failures[0]
         else:
+            if prior:
+                write_json(EVIDENCE/'retry-methods.json',receipts)
+                receipts = prior_tests.combine(methods,prior['methods'],receipts)
             assert receipts.keys() == methods.keys()
-            write_json(EVIDENCE/'simulator-actions.json', rows)
-            write_json(EVIDENCE/'simulator-inputs.json', proof.verify(rows, required, simulator=True))
-            write_json(EVIDENCE/'simulator-runs.json', runs)
+            prefix = 'retry-' if prior else 'simulator-'
+            write_json(EVIDENCE/(prefix+'actions.json'), rows)
+            write_json(EVIDENCE/(prefix+'inputs.json'), proof.verify(rows, live, simulator=True))
+            write_json(EVIDENCE/(prefix+'runs.json'), runs)
             write_json(EVIDENCE/'methods.json', receipts)
         return subprocess.CompletedProcess(targets, 0)
     finally:
@@ -227,7 +262,7 @@ def run_simulator():
             except subprocess.TimeoutExpired:
                 print('Simulator cleanup timed out:',action,device,flush=True)
 
-r=run_simulator()
+r=run_simulator() if prior is None else run_simulator(prior)
 space['after_tests']=shutil.disk_usage(SCRATCH).free
 write_json(EVIDENCE/'simulator-space.json',space)
 assert all(sha(SOURCE/p)==h for p,h in m['files'].items())

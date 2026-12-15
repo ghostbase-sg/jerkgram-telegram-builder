@@ -38,6 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JG2_CACHE_RUN: "49396373939"
+          JG2_RECOVER: ${{ env.JG2_CACHE_SET == 'working' && 'production' || '' }}
           SETTINGS2_RELEASE_CACHE: ${{ env.CAMPAIGN_SCRATCH }}/seed
         shell: bash
         run: |
@@ -292,11 +293,16 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$CONTROLS" == skipped ]]; then
-            fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
-            TOOLCHAIN_NAMESPACE=settings2-public-release-v1-$fingerprint python3 -B integration/prerequisite.py
+            python3 -B integration/prerequisite.py
           else
             test "$CONTROLS" = success
           fi
+      - name: Pin prior simulator evidence for the UI and hosted retry
+        id: carry
+        if: contains(github.event.head_commit.message, '[jg2-resume-ui]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B integration/prior_tests.py
       - name: Restore isolated simulator cache with verified inputs
         id: warm
         if: contains(github.event.head_commit.message, '[jg2-warm]')
@@ -329,9 +335,18 @@ jobs:
         id: simulator_tests
         if: >-
           !cancelled() && steps.snapshot.outcome == 'success' &&
+          (steps.carry.outcome == 'success' || !contains(github.event.head_commit.message, '[jg2-resume-ui]')) &&
           (steps.warm.outcome == 'success' || !contains(github.event.head_commit.message, '[jg2-warm]')) &&
           (success() || !contains(github.event.head_commit.message, '[jg2-prior-model]'))
-        run: python3 -B integration/acceptance.py tests
+        env:
+          CARRY: ${{ steps.carry.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "$CARRY" == success ]]; then
+            python3 -B integration/acceptance.py tests resume-ui
+          else
+            python3 -B integration/acceptance.py tests
+          fi
       - name: Collect original compiler and test evidence
         if: always() && steps.prepare.outcome == 'success'
         run: python3 -B integration/retain.py simulator

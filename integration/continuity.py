@@ -395,8 +395,12 @@ def download_ranges(artifact, total):
 
 
 def download_pinned(archive, index, artifact, total):
-    with archive.open('xb') as stream:
-        for start, end in download_ranges(artifact, total):
+    # Different descriptors, disjoint offsets, no chunk files or concatenation.
+    # Limit fan-out to the single large simulator ZIP. Production parts
+    # already have outer parallelism. Callers verify the whole file digest.
+    def fetch(bounds):
+        start, end = bounds
+        with archive.open('r+b',buffering=0) as stream:
             for attempt in range(4):
                 stream.seek(start)
                 result = subprocess.run(['gh','api','-H',f'Range: bytes={start}-{end-1}',
@@ -411,6 +415,17 @@ def download_pinned(archive, index, artifact, total):
                     result.check_returncode()
                 print('Interrupted transfer, restarting range', index, start, end, stream.tell(), flush=True)
                 time.sleep(3 * (attempt + 1))
+    with archive.open('xb'):
+        pass
+    spans = list(download_ranges(artifact, total))
+    if index=='simulator' and len(spans)>1:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(fetch,spans))
+    else:
+        for span in spans:
+            fetch(span)
+    if archive.stat().st_size != total:
+        raise ValueError('wrong artifact size')
     print('Checking full pinned ZIP', artifact, total, flush=True)
 
 
@@ -632,7 +647,7 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "f2f50b277e83ddaed8e31a6030b9d11f78d074ed1cf8c00cba6eae6cc043c6a1"
+        assert config['route'] == "903ebafc28df19f9eafee824ec568da4ffea255da3e9ec6c0442e621d19a2d45"
         prior = dict(config, parts=PARTS, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"

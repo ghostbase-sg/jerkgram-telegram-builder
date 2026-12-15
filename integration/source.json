@@ -1,7 +1,7 @@
 {
   "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
-  "head": "2dda1bcddb3e70a31861cb4bc418682a732ed134",
-  "patch": "f148cb4a3db84a5628868ef5ee8e5e18a356cf08a0c2615de256ec51e55a2599",
+  "head": "8075314371d9272b19bec07375ceda084e802b4b",
+  "patch": "74bea24637d15ba7eb1de7285dbcd05344ae39b1307ec496e8479038e9190cc5",
   "files": {
     "Telegram/BUILD": "3fb8cd76247e41f39b1e0a9eff2c80af45a29fc7220e20e4a0de667d3ec214b9",
     "Telegram/BroadcastUpload/BroadcastUploadExtension.swift": "3e1b71bd1b35312608ec51897a266f5fb52513e777527e73f1c95a8fad568f84",
@@ -118,7 +118,7 @@
     "submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift": "047cd41754bfb52b9cab8a23b32bb87b212c4f4c398fede9a77aa5879bc6b7d6",
     "submodules/LegacyMediaPickerUI/Tests/PreparedDocumentExportTests.swift": "6b1d24d685e9814b8defbd6e2a2ed48ac3306636737a335858c0a13a7ec901dd",
     "submodules/Media/ConvertOpusToAAC/Sources/ConvertOpusToAAC.swift": "f0c6a51c083eb880172f1cdceec180ab0bfb8819e0e4fb94cd0ac4599b26e223",
-    "submodules/Media/ConvertOpusToAAC/Tests/ConversionOwnershipTests.swift": "ceeea1d87e437ea8795a0e7978d38cd4f2f655f5891a17338a4e64bdd6359a75",
+    "submodules/Media/ConvertOpusToAAC/Tests/ConversionOwnershipTests.swift": "76a9a2a9623561f550218efa095639f2e49495a11e9868c7005ebc2da393cbcb",
     "submodules/Media/LocalAudioTranscription/Sources/LocalAudioTranscription.swift": "b8bcbd0ae73becd248d8182823444204f2d72647086e8c55a02a59901164d7a4",
     "submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift": "a1749725feb9f5ec00e8c8d2c3bea845222d3402dbc9691c9d9d0660a3d52f26",
     "submodules/MediaPlayer/Sources/MediaPlayer.swift": "7c8177fa6b94b607a7c0b838954179f4eb7444beca65a3cb5dc1931a2b6812b5",

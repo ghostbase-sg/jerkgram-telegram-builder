@@ -131,14 +131,19 @@ def object_outputs(body, kinds, logged):
     return objects
 
 
-def runner(body, label, inputs, files, tests, ran, reported):
+def runner(body, label, inputs, files, tests, ran, reported, archived_failures=None):
     # Bazel may run a second spawn under this mnemonic solely to generate XML.
     # In that case the first action has an invalid_output_path for test.xml.
-    require(label in tests and not scalar(body, 9, 0) and string(body, 10) in ('','SUCCESS')
+    failure = (archived_failures or {}).get(label)
+    wrapper = Path(body[1][0].decode()).name
+    expected = failure if failure and wrapper == 'test-setup.sh' else 0
+    require(label in tests and scalar(body, 9, 0) == expected
+            and string(body, 10) in (('NON_ZERO_EXIT',) if expected else ('','SUCCESS'))
             and not scalar(body, 12, 0) and string(body, 11), ('failed or cached TestRunner', label))
     suffix = '/testlogs/' + label[2:].replace(':','/').lstrip('/') + '/'
-    wrapper = Path(body[1][0].decode()).name
     if wrapper == 'generate-xml.sh':
+        if failure or len(body[1]) >= 5:
+            require(len(body[1]) >= 5 and body[1][4].decode() == str(failure or 0), 'wrong XML generator status')
         require(label in ran and label not in reported and len(body[1]) >= 3, 'unexpected XML action')
         log, xml = (arg.decode() for arg in body[1][1:3])
         require(log.endswith(suffix+'test.log') and inputs.get(log) == tests[label]['test.log']
@@ -159,7 +164,7 @@ def runner(body, label, inputs, files, tests, ran, reported):
                 reported.add(label)
 
 
-def events(stream, required, source, invocation=None, tests=None, *, action_keys=None):
+def events(stream, required, source, invocation=None, tests=None, *, action_keys=None, archived_failures=None):
     # Bazel 9.2 ExecLogEntry. Track ID kinds even for unrelated files so an
     # unknown, overwritten or wrong-kind reference can never authorize a path.
     wanted = {p for files in required.values() for p in files}
@@ -231,7 +236,7 @@ def events(stream, required, source, invocation=None, tests=None, *, action_keys
                 label = label.lstrip('@')
             mnemonic = string(body, 8)
             if tests is not None and mnemonic == 'TestRunner':
-                runner(body, label, records.get(scalar(body, 4, 0),{}), test_files, tests, ran, reported)
+                runner(body, label, records.get(scalar(body, 4, 0),{}), test_files, tests, ran, reported, archived_failures)
             if label == MODEL_TARGET and label in required and mnemonic == 'SwiftTestDiscovery':
                 tool = records.get(scalar(body, 4, 0),{}).get(DISCOVERER,'')
                 require(tests and set(tests) == {label} and discovery is None and len(body[6]) == 1
@@ -327,11 +332,15 @@ def events(stream, required, source, invocation=None, tests=None, *, action_keys
     require(tests is None or ran == reported == set(tests), 'missing test action or XML')
 
 
-def read_actions(path, required, source, invocation=None, tests=None, *, action_keys=None):
+def read_actions(path, required, source, invocation=None, tests=None, *, action_keys=None, archived_failures=None):
+    if archived_failures:
+        require(tests and archived_failures.keys() < tests.keys()
+                and all(type(n) is int and n>0 for n in archived_failures.values()), 'invalid failed archive')
     require(path.is_file(), 'missing compact log')
     with subprocess.Popen(['zstd', '-dc', str(path)], stdout=subprocess.PIPE) as proc:
         try:
-            rows = list(events(proc.stdout, required, source, invocation, tests, action_keys=action_keys))
+            rows = list(events(proc.stdout, required, source, invocation, tests, action_keys=action_keys,
+                               archived_failures=archived_failures))
         finally:
             proc.stdout.close()
         require(proc.wait() == 0, 'bad compact log')

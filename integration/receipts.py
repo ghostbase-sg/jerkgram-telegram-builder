@@ -231,3 +231,30 @@ def apple(group, log, xml, required, *, module=None, wrapper=None, swift_suite=N
         raise ValueError(('malformed XML', group)) from error
     xml_cases(root, completed, wrapper, swift_suite=swift_suite)
     return sorted(required)
+
+
+def hosted(report, expected):
+    """Match the native xcresult tree in addition to the test log and Bazel XML."""
+    found = set()
+
+    def visit(node, suite=None):
+        require(isinstance(node,dict) and node.get('result','Passed')=='Passed', 'unsuccessful xcresult node')
+        kind = node['nodeType']
+        if kind=='Test Suite':
+            suite = node['name'].split('.')[-1]
+        if kind=='Test Case':
+            name = node['name'].removesuffix('()')
+            ident = node.get('nodeIdentifier','').removesuffix('()')
+            parts = ident.split('/')
+            require(len(parts)>=2 and parts[-1]==name and node.get('result')=='Passed',
+                    'missing XCTest identity or outcome')
+            cls = parts[-2].split('.')[-1]
+            method = cls+'.'+name
+            require((not suite or cls==suite) and method in expected and method not in found,
+                    ('wrong or duplicate xcresult method',method))
+            found.add(method)
+        for child in node.get('children',[]):
+            visit(child,suite)
+    for root in report['testNodes']:
+        visit(root)
+    require(expected and found==set(expected), 'incomplete xcresult')

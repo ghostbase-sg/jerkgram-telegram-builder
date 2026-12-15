@@ -24,3 +24,71 @@ def create_device(runtime):
         if 'Incompatible device' not in result.stderr:
             result.check_returncode()
     raise RuntimeError('No compatible iPhone for ' + runtime)
+
+def trace(report):
+    """Keep only exception type and image-relative stacks from the test process."""
+    from pathlib import Path
+    if report.get('procName') not in ('xctest','ComposerHarness'):
+        return
+    images = report['usedImages']
+    if not any(img.get('name') in ('UIChecks','HarnessChecks') for img in images):
+        return
+    def stack(frames):
+        result = []
+        for f in frames[:64]:
+            img = images[f['imageIndex']]
+            result.append(dict(image=Path(img.get('name','')).name,uuid=img.get('uuid'),
+                symbol=f.get('symbol'),offset=f.get('imageOffset'),location=f.get('symbolLocation')))
+        return result
+    fault = report['threads'][report['faultingThread']]
+    return dict(process=report['procName'],exception=report.get('exception',{}).get('type'),
+                signal=report.get('exception',{}).get('signal'),frames=stack(fault['frames']),
+                thrown=stack(report.get('lastExceptionBacktrace',[])))
+
+
+def crash_evidence(device, began, source):
+    """Best effort. A missing report never turns a failed process into a pass."""
+    from pathlib import Path
+    import time
+    home = Path.home()/'Library'
+    roots = [home/'Logs/DiagnosticReports',home/'Developer/CoreSimulator/Devices'/device/'data/Library/Logs/DiagnosticReports']
+    reports = []
+    for _ in range(5):
+        for root in roots:
+            for path in root.glob('*.ips'):
+                if not path.name.startswith(('xctest-', 'ComposerHarness-')):
+                    continue
+                try:
+                    if path.is_symlink() or path.stat().st_mtime < began or path.stat().st_size>16*1024**2:
+                        continue
+                    data = trace(json.loads(path.read_text().split('\n',1)[1]))
+                    if data:
+                        reports.append(data)
+                except (KeyError,ValueError,TypeError,IndexError,OSError):
+                    continue
+        if reports:
+            break
+        time.sleep(2)
+    for report in reports:
+        for image in ('UIChecks','HarnessChecks'):
+            frames = [f for f in report['frames']+report['thrown'] if f['image']==image and f['uuid']]
+            if not frames:
+                continue
+            package = 'AccumulatedTests' if image=='UIChecks' else 'Tests/ComposerHarness'
+            for exe in (source/'bazel-bin'/package).glob('**/'+image):
+                if not exe.is_file() or exe.parent.suffix!='.xctest':
+                    continue
+                try:
+                    ident = subprocess.check_output(['xcrun','dwarfdump','--uuid',str(exe)],text=True,timeout=10)
+                    if not all(f['uuid'].lower() in ident.lower() for f in frames):
+                        continue
+                    addresses = [hex(f['offset']) for f in frames]
+                    info = subprocess.check_output(['xcrun','atos','-arch','arm64','-o',str(exe),'-l','0x0',
+                                                    *addresses],text=True,timeout=20).splitlines()
+                    if len(info)==len(frames):
+                        for frame, detail in zip(frames,info):
+                            frame['locationHint'] = detail
+                        break
+                except (OSError,ValueError,TypeError,subprocess.SubprocessError):
+                    continue
+    return dict(reports=reports)

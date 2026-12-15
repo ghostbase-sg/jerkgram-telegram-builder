@@ -27508,10 +27508,10 @@ index ad0f9b803318c17dcf937125b6d6dd78ba648e8b..b1ac0c3a4e98fd683a8dc26a5ba9ce09
  }
 diff --git a/submodules/Media/ConvertOpusToAAC/Tests/ConversionOwnershipTests.swift b/submodules/Media/ConvertOpusToAAC/Tests/ConversionOwnershipTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..6e73207d97d9224c98f33aff171272fa59db125c
+index 0000000000000000000000000000000000000000..543ca7b7b26d866d60918fb2ff4bb5d308e3f5df
 --- /dev/null
 +++ b/submodules/Media/ConvertOpusToAAC/Tests/ConversionOwnershipTests.swift
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,157 @@
 +import AVFoundation
 +import Foundation
 +import SwiftSignalKit
@@ -27534,25 +27534,29 @@ index 0000000000000000000000000000000000000000..6e73207d97d9224c98f33aff171272fa
 +        }
 +    }
 +
-+    private func writeAudio(to url: URL) throws {
-+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
-+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
-+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
-+        buffer.frameLength = 4800
-+        let channel = try XCTUnwrap(buffer.floatChannelData).pointee
-+        for index in 0 ..< 4800 {
-+            channel[index] = Float(sin(Double(index) / 20) * 0.1)
-+        }
-+        try file.write(from: buffer)
++    private func writeVoice(to url: URL) throws {
++        // Real Ogg Opus, 4,800 decoded mono frames. No encoder or audio device
++        // is needed to prepare the input. FFmpeg arguments
++        // -f lavfi -i sine=frequency=400:sample_rate=48000:duration=0.1 -c:a libopus
++        // -b:a 16k -vbr off -application voip -ac 1 -map_metadata -1 -fflags +bitexact -flags:a +bitexact -f ogg
++        let input = try XCTUnwrap(Data(base64Encoded:
++            "T2dnUwACAAAAAAAAAAAuZ5AcAAAAAOOvOAABE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAC5nkBwB" +
++            "AAAAhbF2dQEuT3B1c1RhZ3MGAAAAZmZtcGVnAQAAABQAAABlbmNvZGVyPUxhdmMgbGlib3B1c09nZ1MABPgTAAAA" +
++            "AAAALmeQHAIAAAAGuRh/BigoKCgoKHiCAoM17RGuCpBjWFtXnCHCRgG3VGR5ti5TX9JfCM59Qjg84Qtlxsx4qMvv" +
++            "tdo15PcG23AFZG0RiUVghXsuq20trpUC6SPmP82RjRPsV0CieJxO+tr3CAKMPXm9TGqCHjgm8UxslmDz277nfd6s" +
++            "yJ4PA78RdyiBsXij4cxET4DuU9sCmj60KrCCeKX2OXNw9T5vF39bGwBz/Zgci498mYN4o+HMRC20SOy3vh0DYxlX" +
++            "g+Yjz7n63gZyJjlLwPbGwXf2zA9NinuDeAXcsdknyEbI3jBHsvoZeozHca9N4qumjrSkmhHmt1QNN3Pgj32fAg=="
++        ))
++        try input.write(to: url, options: .withoutOverwriting)
 +    }
 +
 +    func testWriterHandsOffAReadableFileAndReleasesAfterTheReader() throws {
 +        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 +        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
 +        defer { try? FileManager.default.removeItem(at: root) }
-+        let source = root.appendingPathComponent("source.wav")
++        let source = root.appendingPathComponent("source.ogg")
 +        let destination = root.appendingPathComponent("output.m4a")
-+        try self.writeAudio(to: source)
++        try self.writeVoice(to: source)
 +        let completed = self.expectation(description: "writer completed")
 +        let released = self.expectation(description: "last reader released")
 +        let result: Signal<Output?, NoError> = convertOpusToAAC(sourcePath: source.path, allocateOutput: {
@@ -27577,9 +27581,9 @@ index 0000000000000000000000000000000000000000..6e73207d97d9224c98f33aff171272fa
 +        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 +        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
 +        defer { try? FileManager.default.removeItem(at: root) }
-+        let source = root.appendingPathComponent("source.wav")
++        let source = root.appendingPathComponent("source.ogg")
 +        let destination = root.appendingPathComponent("output.m4a")
-+        try self.writeAudio(to: source)
++        try self.writeVoice(to: source)
 +        let released = self.expectation(description: "partial output released")
 +        let stopped = self.expectation(description: "reported excess decoded frames")
 +        let result = convertOpusToAAC(sourcePath: source.path, maximumDuration: 0.01, allocateOutput: {
@@ -27602,9 +27606,9 @@ index 0000000000000000000000000000000000000000..6e73207d97d9224c98f33aff171272fa
 +        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 +        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
 +        defer { try? FileManager.default.removeItem(at: root) }
-+        let source = root.appendingPathComponent("source.wav")
++        let source = root.appendingPathComponent("source.ogg")
 +        let destination = source.appendingPathComponent("output.m4a")
-+        try self.writeAudio(to: source)
++        try self.writeVoice(to: source)
 +        let released = self.expectation(description: "unfinished output released")
 +        let completed = self.expectation(description: "conversion stopped")
 +        let result: Signal<Output?, NoError> = convertOpusToAAC(sourcePath: source.path, allocateOutput: {
@@ -27645,9 +27649,9 @@ index 0000000000000000000000000000000000000000..6e73207d97d9224c98f33aff171272fa
 +        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 +        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
 +        defer { try? FileManager.default.removeItem(at: root) }
-+        let source = root.appendingPathComponent("source.wav")
++        let source = root.appendingPathComponent("source.ogg")
 +        let destination = root.appendingPathComponent("output.m4a")
-+        try self.writeAudio(to: source)
++        try self.writeVoice(to: source)
 +        let entered = self.expectation(description: "source ready")
 +        let released = self.expectation(description: "cancelled owner released")
 +        let resume = DispatchSemaphore(value: 0)
