@@ -1,7 +1,7 @@
 {
   "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
-  "head": "8075314371d9272b19bec07375ceda084e802b4b",
-  "patch": "74bea24637d15ba7eb1de7285dbcd05344ae39b1307ec496e8479038e9190cc5",
+  "head": "69ede804806653debe7ea2047dccf851ad783b4d",
+  "patch": "77b0532b7aea7fa9ecef5946be9545a09bfb53044fffa6f8ff3aaed4a71e1f42",
   "files": {
     "Telegram/BUILD": "3fb8cd76247e41f39b1e0a9eff2c80af45a29fc7220e20e4a0de667d3ec214b9",
     "Telegram/BroadcastUpload/BroadcastUploadExtension.swift": "3e1b71bd1b35312608ec51897a266f5fb52513e777527e73f1c95a8fad568f84",
@@ -181,7 +181,7 @@
     "submodules/SettingsUI/Tests/JerkgramSettingsStringsTests.swift": "5bcd6e08c1ad1f497942451b87d6bf2a251af099af3698894c3ed70d50bb635b",
     "submodules/SettingsUI/Tests/JerkgramSwitchTests.swift": "ea76ba4d77d2f39a68ced2e11950f4796003999685c9451cd6f4f012537253a0",
     "submodules/SettingsUI/Tests/JerkgramUsagePreferenceTests.swift": "6b1d45e4d056dedd21deb0750265a4728a3a56a01115403055afb57c3502b595",
-    "submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift": "a947e8f97ab64380d4e1d803d978d4aeea10c23e9f714464e117403d1187ea63",
+    "submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift": "b177760791ac85a8aaee8f84d73f6199b38ea7d0a8118bef6e8109825d2c3b85",
     "submodules/SettingsUI/Tests/ThemeFileReadTests.swift": "6a2fc2015556380ceb31e0e498eab558a621d6e3edd414af8235e17785d023e1",
     "submodules/TelegramCallsUI/Sources/CallControllerNodeV2.swift": "0596ca30ff27464ace98e702aaf4786d908007c44a1363d935bc50c00f2e17c2",
     "submodules/TelegramCallsUI/Sources/ProfileCallBackdrop.swift": "5f1da006da51d6ed40b58731ffc0db4410f1c44a77a7b603165246354ad96a59",

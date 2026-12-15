@@ -258,3 +258,41 @@ def hosted(report, expected):
     for root in report['testNodes']:
         visit(root)
     require(expected and found==set(expected), 'incomplete xcresult')
+
+
+def read_hosted(folder, evidence, group, expected):
+    """xcresulttool builds an index. Keep the Bazel output immutable."""
+    import os
+    from pathlib import Path
+    import shutil
+    import subprocess
+    import tempfile
+    import zipfile
+    if __package__:
+        from . import artifacts
+    else:
+        import artifacts
+    src = folder/'test.outputs/test.xcresult'
+    require(src.is_dir() and not src.is_symlink() and (src/'Info.plist').is_file(), 'missing result bundle')
+    with tempfile.TemporaryDirectory() as work:
+        dest = Path(work)/'test.xcresult'
+        # copytree preserves read-only directory permissions even with
+        # copy_function=copyfile. Create private writable directories.
+        with zipfile.ZipFile(evidence/(group+'-original.zip'),'w',compression=zipfile.ZIP_DEFLATED,compresslevel=1) as archive:
+            for path,dirs,files in os.walk(src):
+                relative = Path(path).relative_to(src)
+                directory = dest/relative
+                directory.mkdir()
+                require(not any((Path(path)/n).is_symlink() for n in dirs), 'aliased result directory')
+                for leaf in files:
+                    file = Path(path)/leaf
+                    require(file.is_file() and not file.is_symlink(), 'aliased result file')
+                    copy = directory/leaf
+                    shutil.copyfile(file,copy)
+                    require(artifacts.checksum(file)==artifacts.checksum(copy), 'changed result bytes')
+                    archive.write(copy,str(Path('test.xcresult')/relative/leaf))
+        summary = evidence/(group+'-xcresult.json')
+        with summary.open('wb') as output:
+            subprocess.run(['xcrun','xcresulttool','get','test-results','tests','--path',str(dest)],
+                           stdout=output,check=True,timeout=90)
+        hosted(artifacts.load(summary),expected)

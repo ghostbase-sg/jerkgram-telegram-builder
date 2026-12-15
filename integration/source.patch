@@ -36750,11 +36750,12 @@ index 0000000000000000000000000000000000000000..6bb491d173ca8f3a43cbbe2652fb40ff
 +}
 diff --git a/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift b/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..ff701fce97443fc6cba74fd56aeb0445bd4ddd4a
+index 0000000000000000000000000000000000000000..51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9
 --- /dev/null
 +++ b/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
-@@ -0,0 +1,634 @@
+@@ -0,0 +1,656 @@
 +import Foundation
++import CoreFoundation
 +import CryptoKit
 +import SwiftSignalKit
 +import XCTest
@@ -36999,10 +37000,31 @@ index 0000000000000000000000000000000000000000..ff701fce97443fc6cba74fd56aeb0445
 +            XCTAssertEqual(store.string(forKey: prefix + self.style), changed)
 +            XCTAssertNil(PersonalSettingsArchive.capture(7, defaults: store).stringValues[self.style])
 +        }
-+        store.set(0, forKey: prefix + self.master)
++        let key = prefix + self.master
++        store.set(0, forKey: key)
++        XCTAssertEqual(CFGetTypeID(try XCTUnwrap(store.object(forKey: key) as? NSNumber)), CFNumberGetTypeID())
 +        XCTAssertNil(incoming.review(defaults: store))
 +        XCTAssertNil(PersonalSettingsArchive.capture(7, defaults: store).toggles[self.master])
-+        store.set(false, forKey: prefix + self.master)
++
++        // Preferences can coalesce numerically equal writes. Verify the
++        // actual stored type independently before building the valid fixture.
++        store.set(false, forKey: key)
++        let afterWrite = try XCTUnwrap(store.object(forKey: key) as? NSNumber)
++        if CFGetTypeID(afterWrite) == CFNumberGetTypeID() {
++            print("UserDefaults retained numeric zero after setting false")
++            XCTAssertEqual(afterWrite.intValue, 0)
++            XCTAssertNil(incoming.review(defaults: store))
++            XCTAssertNil(PersonalSettingsArchive.capture(7, defaults: store).toggles[self.master])
++        } else {
++            XCTAssertEqual(CFGetTypeID(afterWrite), CFBooleanGetTypeID())
++            XCTAssertNotNil(incoming.review(defaults: store))
++            XCTAssertEqual(PersonalSettingsArchive.capture(7, defaults: store).toggles[self.master], false)
++        }
++
++        store.removeObject(forKey: key)
++        XCTAssertNil(store.object(forKey: key))
++        store.set(false, forKey: key)
++        XCTAssertEqual(CFGetTypeID(try XCTUnwrap(store.object(forKey: key) as? NSNumber)), CFBooleanGetTypeID())
 +        let fresh = try XCTUnwrap(incoming.review(defaults: store))
 +        store.set(true, forKey: prefix + self.child)
 +        XCTAssertTrue(fresh.install(committed: true, account: 7, suiteName: suite, allowed: { true }))

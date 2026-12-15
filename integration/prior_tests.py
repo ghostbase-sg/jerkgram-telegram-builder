@@ -26,7 +26,8 @@ SIZE = 11946633
 ROOT = Path('/Users/runner/work/_temp/jg2-campaign02-49452008917-1/output/execroot/_main/bazel-out/darwin_arm64-dbg')
 RETRY = {'UI', 'HarnessAccountContextTests'}
 LAYOUT = ('Postbox', 'TelegramCore', 'UI', 'Display', 'Widget', 'Speech', 'Harness')
-FIXTURE = 'submodules/Media/ConvertOpusToAAC/Tests/ConversionOwnershipTests.swift'
+FIXTURES = {'submodules/Media/ConvertOpusToAAC/Tests/ConversionOwnershipTests.swift',
+            'submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift'}
 
 
 def producer(job, item):
@@ -50,8 +51,8 @@ def producer(job, item):
 def compatible(prior, current):
     require(prior['base']==current['base'] and prior['targets']==current['targets']
             and prior['files'].keys()==current['files'].keys()==proof.catalog().keys()
-            and all(name==FIXTURE or value==prior['files'][name] for name,value in current['files'].items())
-            and proof.catalog()[FIXTURE]==('test','UI'), 'unverified simulator change')
+            and all(name in FIXTURES or value==prior['files'][name] for name,value in current['files'].items())
+            and all(proof.catalog()[p]==('test','UI') for p in FIXTURES), 'unverified simulator change')
 
 
 def unpack(archive, dest, required, source):
@@ -100,6 +101,11 @@ def saved_file(item, folder, leaf, path):
 
 
 def replay(dest, root, required, flags, targets, runtime):
+    require(targets[2]=='//Tests/ComposerHarness:UIChecks','unexpected UI host')
+    # Only the rejected UI bundle changed runner. Check every retained
+    # target against the original graph and keep the original failing label.
+    targets = list(targets)
+    targets[2] = '//AccumulatedTests:UIChecks'
     result = load(dest/'simulator.json')
     prior_device = load(dest/'device.json')
     require(result['exit']==3 and result['targets']==targets and result['runtime']==runtime
@@ -154,26 +160,9 @@ def verify(evidence, source, current, flags, targets, runtime):
         return dict(run=RUN,job=JOB,artifact=ARTIFACT,sha256=DIGEST,producer=prior['head'],consumer=current['head'],**result)
 
 
-def partitions(methods):
-    # Keep one test binary and split only at XCTest class boundaries. Use
-    # positive filters, with exact, independent XML and log checks per slice.
-    parts = {}
-    for case in sorted(methods['UI']):
-        cls = case.split('.')[0]
-        name = ('UIAudio' if cls=='ConversionOwnershipTests' else
-                'UISettings' if cls.startswith('Jerkgram') else
-                'UIFiles' if cls.startswith(('DocumentArchive','PersonalSettingsArchive','ThemeFileRead')) else 'UIViews')
-        parts.setdefault(name,set()).add(case)
-    require(set(parts)=={'UIAudio','UISettings','UIViews','UIFiles'}, 'wrong UI partition')
-    return parts
-
-
 def combine(methods, previous, fresh):
-    parts = partitions(methods)
-    hosted = 'HarnessAccountContextTests'
-    require(previous.keys()==methods.keys()-RETRY and fresh.keys()==parts.keys()|{hosted}
-            and all(fresh[g]==sorted(cases) for g,cases in parts.items()), 'wrong retry coverage')
-    result = dict(previous, UI=sorted(n for g in parts for n in fresh[g]), HarnessAccountContextTests=fresh[hosted])
+    require(previous.keys()==methods.keys()-RETRY and fresh.keys()==RETRY, 'wrong retry coverage')
+    result = dict(previous,**fresh)
     require(result=={g:sorted(names) for g,names in methods.items()}, 'incomplete simulator registry')
     return result
 

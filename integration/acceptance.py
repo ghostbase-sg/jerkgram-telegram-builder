@@ -85,8 +85,14 @@ for group,files in groups.items():
     package = 'submodules/'+group if native else 'AccumulatedTests'
     runner = label+'Runner' if native else 'Runner'
     snippet = ('ios_test_runner(name="%s",device_type=%s,os_version="%s")\n'%(runner,json.dumps(phone),version)) if native else ''
-    snippet+='swift_library(name="%sLib",testonly=True,srcs=%r,deps=%r)\n'%(label,files,libs)
-    snippet+='ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%s",deps=[":%sLib"],linkopts=["-framework","MediaPlayer"])\n'%(label,runner,label)
+    if group=='UI':
+        # The target/action path in UIKit needs UIApplication. Keep the
+        # reviewed input owner, and use the existing hosted runner below.
+        package = 'Tests/ComposerHarness'
+        snippet+='swift_library(name="UIChecksLib",testonly=True,srcs=%r,deps=%r,visibility=["//Tests/ComposerHarness:__pkg__"])\n'%(files,libs)
+    else:
+        snippet+='swift_library(name="%sLib",testonly=True,srcs=%r,deps=%r)\n'%(label,files,libs)
+        snippet+='ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%s",deps=[":%sLib"],linkopts=["-framework","MediaPlayer"])\n'%(label,runner,label)
     if native:
         overlay=SOURCE/package/'BUILD.bazel'
         assert not overlay.exists()
@@ -106,10 +112,14 @@ for group in ('Widget', 'Speech', 'Harness'):
     if group=='Harness':
         extra += ', env={"NSUnbufferedIO":"YES"}'
     label = group + 'Checks'
-    overlay.write_text((SOURCE/package/'BUILD').read_text() + (
+    content = (SOURCE/package/'BUILD').read_text() + (
         '\nios_test_runner(name="%sRunner",device_type=%s,os_version="%s")\n'
         'ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%sRunner",deps=[":%s"]%s)\n'
-    ) % (label, json.dumps(phone), version, label, label, library, extra))
+    ) % (label, json.dumps(phone), version, label, label, library, extra)
+    if group=='Harness':
+        content += ('ios_unit_test(name="UIChecks",minimum_os_version="15.0",runner=":HarnessChecksRunner",'
+                    'deps=["//AccumulatedTests:UIChecksLib"]%s)\n') % extra
+    overlay.write_text(content)
     targets.append('//' + package + ':' + label)
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 # Keep completed XCTest output in the job log even if another test
@@ -165,7 +175,6 @@ def run_simulator(prior=None):
         rows, failures = [], []
         receipts, runs = {}, {}
         methods = proof.methods()
-        parts = prior_tests.partitions(methods) if prior else {}
         live = ({k:v for k,v in required.items() if k in (proof.TEST_LIBS['UI'],proof.TEST_LIBS['Harness'])}
                 if prior else required)
         def execute(batch, name, test_filter=None):
@@ -194,13 +203,6 @@ def run_simulator(prior=None):
                         shutil.copyfile(folder/leaf,EVIDENCE/(group+'-'+leaf))
                     elif r.returncode == 0:
                         raise ValueError(('successful process without a test receipt', group, leaf))
-                if prior and name=='HarnessAccountContextTests' and r.returncode==0:
-                    bundle = folder/'test.outputs/test.xcresult'
-                    summary = EVIDENCE/(name+'-xcresult.json')
-                    with summary.open('xb') as output:
-                        subprocess.run(['xcrun','xcresulttool','get','test-results','tests','--path',str(bundle)],
-                                       stdout=output,check=True,timeout=60)
-                    proof.receipts.hosted(proof.artifacts.load(summary), methods[name])
             if r.returncode:
                 if prior:
                     from simulator_device import crash_evidence
@@ -209,12 +211,18 @@ def run_simulator(prior=None):
             selected = {t:name if test_filter else t.split(':')[-1].removesuffix('Checks') for t in batch}
             actions, runs[name] = proof.test_run(SOURCE,SCRATCH,EVIDENCE,name,run,selected,live)
             rows.extend(actions)
+            # Save each independent invocation before inspecting auxiliary
+            # evidence or starting another filter on the same target.
+            write_json(EVIDENCE/(name+'-proof.json'),dict(actions=actions,run=runs[name]))
             for target in batch:
                 group = name if test_filter else target.split(':')[-1].removesuffix('Checks')
-                library = proof.TEST_LIBS['UI' if group in parts else 'Harness' if group.startswith('Harness') else group]
+                library = proof.TEST_LIBS['Harness' if group.startswith('Harness') else group]
                 receipts[group] = proof.test_receipt(group, EVIDENCE/(group+'-test.log'),
-                    EVIDENCE/(group+'-test.xml'), parts[group] if group in parts else methods[group], module=proof.test_module(rows, library),
+                    EVIDENCE/(group+'-test.xml'), methods[group], module=proof.test_module(rows, library),
                     wrapper=target[2:].replace(':', '/'))
+                if group in ('UI','HarnessAccountContextTests','HarnessExternalSetUndoTests'):
+                    folder = SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
+                    proof.receipts.read_hosted(folder, EVIDENCE, group, methods[group])
             return r
         def attempt(batch, name, cls=None):
             # Keep the first failure and attempt independent filters. Never
@@ -228,9 +236,7 @@ def run_simulator(prior=None):
                 failures.append(exc)
             write_json(EVIDENCE/'suite-errors.json',[str(v) for v in failures])
         if prior:
-            for group, cases in parts.items():
-                classes = sorted({case.split('.')[0] for case in cases})
-                attempt([targets[2]],group,','.join(classes))
+            attempt([targets[2]],'UI')
             attempt([targets[-1]],'HarnessAccountContextTests','HarnessAccountContextTests')
         else:
             attempt(targets[:-3], 'simulator')
