@@ -11,7 +11,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 HOST = 'com.jerkgram.ios.alpha'
-DISPLAY, PRODUCT, NUMBER = '2.0.0 Alpha 1','2.0.0','205'
+DISPLAY, PRODUCT, NUMBER = '2.0.0 Alpha 1','2.0.0','206'
 OWNER = 'submodules/BuildConfig/Sources/BuildConfig.m'
 APP = '//Telegram:Telegram'
 API_KEY = 'JerkgramTelegramAPIHash'
@@ -107,8 +107,12 @@ def storage_config(root, actual):
     resolver = HERE/'AlphaAppGroup.swift'
     manifest = json.loads((HERE/'alpha-storage.json').read_text())
     inputs = manifest['files']
-    require(checksum(patch)==manifest['patch'] and checksum(resolver)==manifest['resolver']
-            and all(checksum(root/k)==v['before'] for k,v in inputs.items()),'unreviewed storage inputs')
+    policy = 'submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift'
+    require({k for k,v in inputs.items() if v['before'] is None}=={policy}
+            and not os.path.lexists(root/policy)
+            and checksum(patch)==manifest['patch'] and checksum(resolver)==manifest['resolver']
+            and all(not (root/k).is_symlink() and checksum(root/k)==v['before']
+                    for k,v in inputs.items() if k!=policy),'unreviewed storage inputs')
     names = subprocess.check_output(['git','apply','--numstat',str(patch)],cwd=root,text=True).splitlines()
     require([n.split('\t')[-1] for n in names]==sorted(inputs),'unexpected patch scope')
     subprocess.run(['git','apply','--whitespace=error',str(patch)],cwd=root,check=True)

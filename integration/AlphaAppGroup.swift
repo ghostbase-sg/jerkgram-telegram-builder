@@ -101,10 +101,8 @@ public enum AlphaAppGroup {
         let parent = open(url.path, flags)
         guard parent >= 0 else { return nil }
         defer { close(parent) }
-        // A pre-existing unscoped store can belong to the stable app. Do
-        // not enter it, claim the container, or attempt to migrate its data.
-        var existing = stat()
-        guard fstatat(parent, "telegram-data", &existing, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else { return nil }
+        // A signer may grant the same role to both installs. Only our
+        // directory determines availability. Never probe or adopt siblings.
         if create && mkdirat(parent, directory, 0o700) != 0 && errno != EEXIST { return nil }
         let fd = openat(parent, directory, flags)
         guard fd >= 0 else { return nil }

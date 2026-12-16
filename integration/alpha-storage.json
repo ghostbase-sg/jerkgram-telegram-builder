@@ -17,7 +17,7 @@
       "before": "494ca11c1cd13e80f2d9133c1438275b1ea9732c12c6ef3d379487b54f182002"
     },
     "Telegram/NotificationService/Sources/NotificationService.swift": {
-      "after": "82dc05b50340a3de8ec79e9b251de3378ac78d4aac13afef4f0b375525c977ba",
+      "after": "71aa27a2549b98f9d8fea12b3ba18bd53d2c08d56431f70476088ba27408c618",
       "before": "d353dac21f96eba2b879ea46551969b8f21c97418337ba9e92561c56ef8bf746"
     },
     "Telegram/Share/ShareRootController.swift": {
@@ -25,7 +25,7 @@
       "before": "6ecc61873e30595f82ecf77aa32279ffc740cc9fb820d528a8ad598e8c78508d"
     },
     "Telegram/SiriIntents/IntentHandler.swift": {
-      "after": "ae95c7fd1e491d49837db5ad86dff7fae69f5527e38e9123d866c95ab8142e5b",
+      "after": "46706664ddf28dea03bf7c72468b1e8219bfb4e107dff732a063751d2171c26b",
       "before": "aa3717cdd2ea3cee68174c0c9f8dd64ad4b064219ac309582122c789682ca79d"
     },
     "Telegram/WidgetKitWidget/TodayViewController.swift": {
@@ -40,27 +40,67 @@
       "after": "dbb75348b647d2c713d8404e0e75f578837b56bcd054f3d8c6e007da09dd1a6d",
       "before": "cd390ef21c9d53dafe839234408efd52825936113f7597d81eb09d480df49ffc"
     },
+    "submodules/PasscodeCore/Sources/AccountManagerIntegration.swift": {
+      "after": "fb247bf5d5dfe7c3af5a3386c4aa55564585dc6e7a525bf17416cd411be3cebc",
+      "before": "f4416034d4f41e784afc7f4e185395395c9c37ceede69d300c9b2f645393ed09"
+    },
     "submodules/PasscodeCore/Sources/Passcode.swift": {
       "after": "5554934e87c3401f0a465c0c9a7677a5e4c0bf9af41cdf5a1c3673bdd3ed7247",
       "before": "0515af061f6dbc5acca015c5d843881c7fd3201cece2eaeed16511e760c7a2bf"
+    },
+    "submodules/Postbox/Sources/Postbox.swift": {
+      "after": "b670c78e62c581ad9caa84169e3a223d69b045424c969f253030c51ac031b490",
+      "before": "67925bdf89b4969411beb96880f4913a5e712f314f6a5cdd8f7e9a9bca914c32"
+    },
+    "submodules/Postbox/Sources/SqliteValueBox.swift": {
+      "after": "b2dd6bdf80e0104cdb767e4b5f263e70d981bb3616e5415be661dde694b9ea88",
+      "before": "5593a9a8b9a2b70d40bd913ce511a5d9f71cae638862039d414353d0dfa1e73b"
+    },
+    "submodules/TelegramCore/Sources/Account/Account.swift": {
+      "after": "5f08ad785c425e109fc3207eb6dae42596dd7b75a755da4630f6d37de98ca551",
+      "before": "90fdbf408af88ad16a832c923b12496e0fc0818631927be0bdd4e6ee33642334"
+    },
+    "submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift": {
+      "after": "f099386841c0d6d14f59a57530bf8023c4f61d0546beba406729e901bce198ae",
+      "before": "eb73f39db4981dd2a6c6b83466fe974d70a30f2ed6621153729e3fd7bf8f0eab"
+    },
+    "submodules/TelegramCore/Sources/AccountManager/AccountManagerMetadataTable.swift": {
+      "after": "ebd08ec92daa23cb0d535a6d2069fc32a2de2d0f79b27e985bd2f5be77f60ff2",
+      "before": "c974cf92ecc6bbbff1a0da1357e58c68eb54862474adc3af36dda92be30104c3"
+    },
+    "submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift": {
+      "after": "9b4cd570b0569e419bcf30a7a55efa4478f3b106e37a820cac422d336c827d31",
+      "before": null
+    },
+    "submodules/TelegramCore/Sources/AccountManager/AccountManagerRecordTable.swift": {
+      "after": "e062e40f2adcaddff1e5b04336783a03671a88192131eae5df8e16d43999758b",
+      "before": "706d158629eaea369d834fc9374952cebeea87858b9f088d21f7dcb134404e25"
     },
     "submodules/TelegramUI/BUILD": {
       "after": "4330a6b9f2e0ebf1f81307f564f6f8c22af131b7d08f0773071e95c37ec56cf8",
       "before": "2f38e222ac40b2b69630021c96528a3bb7441477ac8d7e42ed13749908fde631"
     },
+    "submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift": {
+      "after": "b9616f6f226d920e3157478ce2a4758f7da3b9bbe80254242f5a99c5a73c10aa",
+      "before": "9aa8b7b77beb9936ccbfdb1e45b9ffeb03356b8295a3c2bc85e443559fc5420c"
+    },
     "submodules/TelegramUI/Sources/AppDelegate.swift": {
-      "after": "ee8728b197fd4c548c08dd99aeaf59aae768f7cd7bb568a43062c5a59679740e",
+      "after": "7785de519359e50a3040a823c1d933bd887ff67da3bcc696894724edd5af1ab8",
       "before": "953bcc64ec9a3e75745a3c584965a7d9cf10fdad314f11e65d216c7a2c7152ab"
+    },
+    "submodules/TelegramUI/Sources/NotificationContentContext.swift": {
+      "after": "d3060ea13477d6fdd15088a62ecae06334f70d2acfc2e044242db7fb30d00c59",
+      "before": "2cd74bd863a37db55e02096c0a0c01acf5d01a5e01431b338c626e6ff5277435"
     },
     "submodules/WidgetItems/BUILD": {
       "after": "96c2c114c365d5fd73731a695af781c190af72f1a9d0d8b8624c60c54f9a6d3d",
       "before": "0398eb4cd4615a9ca81e54d5920b70e35c67db481df2582f42367469d889d82e"
     },
     "submodules/WidgetItems/Sources/WidgetItems.swift": {
-      "after": "14c20dfcc41ed5d5a6ebd3b954290d4d7b4c421d0203f11dba54940dcb3a0024",
+      "after": "763da2684b3085fbfc8efb6f2dd59b7c3602903c1edd4a829f53611440ab9eed",
       "before": "8aa5bfd8ca553f273fc5592af7dad1b0515c3f777199133f40d0f39b77e33465"
     }
   },
-  "patch": "7ca2d8d6e53cbd8ca7548d002b7dc668db192591fcad888f8567337e1940b1a1",
-  "resolver": "70455ff6215b5d0f1775b32b7986d48da8f30b955d3c7d82aaecee3c7bbcaf33"
+  "patch": "6a720e01569d9f96b70a05063810213b64e9e42500cbd75bd937b7ba9fcf6e34",
+  "resolver": "7bb9c0b2409f08985addab15afd99c67d1d1b200c2b89825a72c37fda01ac115"
 }

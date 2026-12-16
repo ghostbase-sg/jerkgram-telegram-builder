@@ -112,6 +112,16 @@
                case let .success(rootPath) = preparedAppGroupRoot(appGroupUrl.path),
                let parameters = BuildConfig.existingDeviceSpecificEncryptionParameters(rootPath),
                let key = ValueBoxEncryptionParameters.Key(data: parameters.key),
+@@ -809,7 +810,8 @@
+ 
+         let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+ 
+-        self.accountManager = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false, removeDatabaseOnError: false)
++        guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManagerPreservingData(basePath: rootPath + "/accounts-metadata", useCaches: false) else { return nil }
++        self.accountManager = accountManager
+ 
+         let semaphore = DispatchSemaphore(value: 0)
+         var loggingSettings = LoggingSettings.defaultSettings
 --- a/Telegram/Share/ShareRootController.swift
 +++ b/Telegram/Share/ShareRootController.swift
 @@ -1,3 +1,4 @@
@@ -161,6 +171,21 @@
      } catch { return nil }
      guard case let .success(rootPath) = preparedAppGroupRoot(appGroupUrl.path),
            let parameters = BuildConfig.existingDeviceSpecificEncryptionParameters(rootPath),
+@@ -226,7 +227,13 @@
+         
+         let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+         
+-        let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false, removeDatabaseOnError: false)
++        guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManagerPreservingData(basePath: rootPath + "/accounts-metadata", useCaches: false) else {
++            self.appGroupUrl = nil
++            self.rootPath = nil
++            self.accountPromise.set(.single(nil))
++            self.allAccounts.set(.single([]))
++            return
++        }
+         self.accountManager = accountManager
+         
+         let encryptionParameters = environment.encryptionParameters
 --- a/Telegram/WidgetKitWidget/TodayViewController.swift
 +++ b/Telegram/WidgetKitWidget/TodayViewController.swift
 @@ -1,3 +1,4 @@
@@ -214,6 +239,39 @@
      
      var hasLegacyAppData = false
      if let appGroupUrl = maybeAppGroupUrl {
+--- a/submodules/PasscodeCore/Sources/AccountManagerIntegration.swift
++++ b/submodules/PasscodeCore/Sources/AccountManagerIntegration.swift
+@@ -92,3 +92,30 @@
+         )
+     )
+ }
++
++/// Main startup can supply a reset for a proven fresh install. Extensions
++/// may only attach to existing metadata and never receive a reset callback.
++@available(macOS 10.15, *)
++public func setupAccountManagerPreservingData<Types: AccountManagerTypes>(basePath: String, useCaches: Bool, resetLocalSecrets: (() throws -> Void)? = nil) -> AccountManager<Types>? {
++    let owner = PasscodeEnvironment.shared.isMainApp
++    guard owner == (resetLocalSecrets != nil) else { return nil }
++    return AccountManager<Types>.openPreservingData(basePath: basePath, isTemporary: !owner, useCaches: useCaches,
++        accessChallenge: AccountManagerAccessChallenge(
++            prepare: { isFreshInstallation in
++                let _ = try PasscodeEnvironment.shared.sharedAccessGroup()
++                PasscodeCredentialStore.shared.configureLock(directory: basePath)
++                if owner && isFreshInstallation {
++                    try resetLocalSecrets?()
++                }
++            },
++            resolve: { current, allowMigration in
++                return try resolveAccessChallenge(current, allowMigration)
++            },
++            finishInitialization: {
++                if owner {
++                    try PasscodeCredentialStore.shared.resumeCleanup()
++                }
++            }
++        )
++    )
++}
 --- a/submodules/PasscodeCore/Sources/Passcode.swift
 +++ b/submodules/PasscodeCore/Sources/Passcode.swift
 @@ -95,8 +95,11 @@
@@ -240,6 +298,641 @@
          return service
          #endif
      }
+--- a/submodules/Postbox/Sources/Postbox.swift
++++ b/submodules/Postbox/Sources/Postbox.swift
+@@ -2110,7 +2110,7 @@
+     return stored
+ }
+ 
+-public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration, encryptionParameters: ValueBoxEncryptionParameters, timestampForAbsoluteTimeBasedOperations: Int32, isMainProcess: Bool, isTemporary: Bool, isReadOnly: Bool, useCopy: Bool, useCaches: Bool, removeDatabaseOnError: Bool) -> Signal<PostboxResult, NoError> {
++public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration, encryptionParameters: ValueBoxEncryptionParameters, timestampForAbsoluteTimeBasedOperations: Int32, isMainProcess: Bool, isTemporary: Bool, isReadOnly: Bool, useCopy: Bool, useCaches: Bool, removeDatabaseOnError: Bool, preserveEncryptedDatabaseOnKeyFailure: Bool = false) -> Signal<PostboxResult, NoError> {
+     let queue = Postbox.sharedQueue
+     return Signal { subscriber in
+         queue.async {
+@@ -2154,7 +2154,7 @@
+ 
+             postboxLog("openPostbox, initialize SqliteValueBox")
+             
+-            guard var valueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, upgradeProgress: { progress in
++            guard var valueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, preserveEncryptedDatabaseOnKeyFailure: preserveEncryptedDatabaseOnKeyFailure, upgradeProgress: { progress in
+                 postboxLog("openPostbox, SqliteValueBox upgrading progress \(progress)")
+                 subscriber.putNext(.upgrading(progress))
+             }) else {
+@@ -2180,9 +2180,13 @@
+                         } else {
+                             if userVersion > currentUserVersion {
+                                 postboxLog("Version \(userVersion) is newer than supported")
++                                if preserveEncryptedDatabaseOnKeyFailure {
++                                    subscriber.putNext(.error)
++                                    return
++                                }
+                                 assertionFailure("Version \(userVersion) is newer than supported")
+                                 valueBox.drop()
+-                                guard let updatedValueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, upgradeProgress: { progress in
++                                guard let updatedValueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, preserveEncryptedDatabaseOnKeyFailure: preserveEncryptedDatabaseOnKeyFailure, upgradeProgress: { progress in
+                                     subscriber.putNext(.upgrading(progress))
+                                 }) else {
+                                     subscriber.putNext(.error)
+@@ -2206,7 +2210,7 @@
+                                                 valueBox.internalClose()
+                                                 let _ = try? FileManager.default.removeItem(atPath: dbBasePath)
+                                                 let _ = try? FileManager.default.moveItem(atPath: updatedPath, toPath: dbBasePath)
+-                                                guard let updatedValueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, upgradeProgress: { progress in
++                                                guard let updatedValueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, preserveEncryptedDatabaseOnKeyFailure: preserveEncryptedDatabaseOnKeyFailure, upgradeProgress: { progress in
+                                                     subscriber.putNext(.upgrading(progress))
+                                                 }) else {
+                                                     subscriber.putNext(.error)
+@@ -2217,10 +2221,14 @@
+                                     }
+                                     continue loop
+                                 } else {
++                                    postboxLog("Couldn't find any upgrade for \(userVersion)")
++                                    if preserveEncryptedDatabaseOnKeyFailure {
++                                        subscriber.putNext(.error)
++                                        return
++                                    }
+                                     assertionFailure("Couldn't find any upgrade for \(userVersion)")
+-                                    postboxLog("Couldn't find any upgrade for \(userVersion)")
+                                     valueBox.drop()
+-                                    guard let updatedValueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, upgradeProgress: { progress in
++                                    guard let updatedValueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, preserveEncryptedDatabaseOnKeyFailure: preserveEncryptedDatabaseOnKeyFailure, upgradeProgress: { progress in
+                                         subscriber.putNext(.upgrading(progress))
+                                     }) else {
+                                         subscriber.putNext(.error)
+--- a/submodules/Postbox/Sources/SqliteValueBox.swift
++++ b/submodules/Postbox/Sources/SqliteValueBox.swift
+@@ -605,6 +605,9 @@
+     /// (the main app) may do so. A read-only or temporary connection (widget, Siri, the
+     /// notification extension) runs in another process against the app's live file.
+     let removeDatabaseOnError: Bool
++    // Account archives are not expendable caches when a key is missing,
++    // unavailable after resign, or cannot authenticate an existing database.
++    private let preserveEncryptedDatabaseOnKeyFailure: Bool
+     private var database: Database!
+ 
+     /// Removes the database together with its `-wal` and `-shm`, never `db_sqlite` alone.
+@@ -706,12 +709,13 @@
+     
+     private let queue: Queue
+     
+-    public init?(basePath: String, queue: Queue, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, encryptionParameters: ValueBoxEncryptionParameters?, upgradeProgress: (Float) -> Void, inMemory: Bool = false) {
++    public init?(basePath: String, queue: Queue, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, encryptionParameters: ValueBoxEncryptionParameters?, preserveEncryptedDatabaseOnKeyFailure: Bool = false, upgradeProgress: (Float) -> Void, inMemory: Bool = false) {
+         self.basePath = basePath
+         self.isTemporary = isTemporary
+         self.isReadOnly = isReadOnly
+         self.useCaches = useCaches
+         self.removeDatabaseOnError = removeDatabaseOnError && !isReadOnly && !isTemporary
++        self.preserveEncryptedDatabaseOnKeyFailure = preserveEncryptedDatabaseOnKeyFailure
+         self.inMemory = inMemory
+         self.encryptionParameters = encryptionParameters
+         self.databasePath = basePath + "/db_sqlite"
+@@ -788,6 +792,11 @@
+             database = result
+         case let .failure(openError):
+             postboxLog("Couldn't open DB: sqlite \(openError.code), errno \(openError.systemErrno)")
++            // The archive-bearing account may be temporarily unreadable
++            // before its key is probed. Do not count that toward a wipe.
++            if self.preserveEncryptedDatabaseOnKeyFailure {
++                return nil
++            }
+             
+             if isReadOnly {
+                 postboxLog("Readonly, exiting")
+@@ -923,7 +932,8 @@
+ 
+                     if !openedWithPreviousKey {
+                         // removeDatabaseOnError already folds in isReadOnly / isTemporary.
+-                        if !self.removeDatabaseOnError {
++                        if self.preserveEncryptedDatabaseOnKeyFailure || !self.removeDatabaseOnError {
++                            postboxLog("Encrypted account database failed key validation; preserving existing files")
+                             return nil
+                         }
+ 
+@@ -937,7 +947,7 @@
+                 }
+             } else {
+                 postboxLog("Encryption key is required")
+-                if !self.removeDatabaseOnError {
++                if self.preserveEncryptedDatabaseOnKeyFailure || !self.removeDatabaseOnError {
+                     return nil
+                 }
+                 if !self.inMemory && SqliteValueBox.hasMoved(database) {
+@@ -1006,7 +1016,7 @@
+                     postboxLog("Encryption setup failed")
+                     //assert(false)
+ 
+-                    if !self.removeDatabaseOnError {
++                    if self.preserveEncryptedDatabaseOnKeyFailure || !self.removeDatabaseOnError {
+                         return nil
+                     }
+ 
+@@ -1199,7 +1209,7 @@
+         defer {
+             preparedStatement.destroy()
+         }
+-        switch preparedStatement.tryStep(handle: database.handle, pathToRemoveOnError: self.pathToRemoveOnError) {
++        switch preparedStatement.tryStep(handle: database.handle, pathToRemoveOnError: self.preserveEncryptedDatabaseOnKeyFailure ? nil : self.pathToRemoveOnError) {
+         case .success:
+             break
+         case let .failure(error):
+@@ -1232,7 +1242,7 @@
+     /// never-finishing open); a non-owning connection simply reports no database.
+     private func failForUnavailableDatabase(code: Int32) -> Database? {
+         postboxLog("Database unavailable (sqlite result \(code)), files left untouched [\(self.databasePath)]")
+-        if self.removeDatabaseOnError {
++        if self.removeDatabaseOnError && !self.preserveEncryptedDatabaseOnKeyFailure {
+             postboxLogSync()
+             preconditionFailure("Database unavailable (sqlite result \(code))")
+         }
+@@ -1240,7 +1250,7 @@
+     }
+ 
+     private var pathToRemoveOnError: String? {
+-        return self.removeDatabaseOnError ? self.databasePath : nil
++        return self.removeDatabaseOnError && !self.preserveEncryptedDatabaseOnKeyFailure ? self.databasePath : nil
+     }
+     
+     private func getUserVersion(_ database: Database) -> Int64 {
+--- a/submodules/TelegramCore/Sources/Account/Account.swift
++++ b/submodules/TelegramCore/Sources/Account/Account.swift
+@@ -321,7 +321,8 @@
+         isReadOnly: false,
+         useCopy: false,
+         useCaches: !supplementary,
+-        removeDatabaseOnError: !supplementary
++        removeDatabaseOnError: !supplementary,
++        preserveEncryptedDatabaseOnKeyFailure: true
+     )
+     
+     return postbox
+@@ -1882,7 +1883,8 @@
+         isReadOnly: false,
+         useCopy: false,
+         useCaches: false,
+-        removeDatabaseOnError: false
++        removeDatabaseOnError: false,
++        preserveEncryptedDatabaseOnKeyFailure: true
+     )
+     
+     Logger.shared.log("StandaloneStateManager", "Prepare request postbox")
+--- a/submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift
++++ b/submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift
+@@ -144,7 +144,7 @@
+         return stored
+     }
+ 
+-    fileprivate init?(queue: Queue, basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, temporarySessionId: Int64, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil, failGracefully: Bool = false) {
++    fileprivate init?(queue: Queue, basePath: String, isTemporary: Bool, isReadOnly: Bool, useCaches: Bool, removeDatabaseOnError: Bool, temporarySessionId: Int64, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil, failGracefully: Bool = false, preserveOnOpenError: Bool = false) {
+         let startTime = CFAbsoluteTimeGetCurrent()
+         
+         self.queue = queue
+@@ -154,12 +154,36 @@
+         self.temporarySessionId = temporarySessionId
+         self.canCleanPasscodeMetadata = !isReadOnly && !isTemporary
+         self.resolveAccessChallenge = accessChallenge.resolve
+-        let _ = try? FileManager.default.createDirectory(atPath: basePath, withIntermediateDirectories: true, attributes: nil)
++        // Pre-read the existing snapshot before opening or changing
++        // metadata database owners. No fallback on decode/permission/I/O errors.
++        let preservingRead: AccountManagerPreservingOpenPolicy.AtomicRead<AccountManagerAtomicState<Types>>?
++        let existingManagerData: Bool
++        if preserveOnOpenError {
++            do {
++                let directory = URL(fileURLWithPath: basePath, isDirectory: true)
++                existingManagerData = try AccountManagerPreservingOpenPolicy.hasExistingManagerData(metadataDirectory: directory)
++                let snapshot = try AccountManagerPreservingOpenPolicy.readAtomicState(AccountManagerAtomicState<Types>.self,
++                    url: URL(fileURLWithPath: self.atomicStatePath))
++                if isTemporary, case .missing = snapshot { return nil }
++                preservingRead = snapshot
++                try AccountManagerPreservingOpenPolicy.validateDatabaseOwners(metadataDirectory: directory, requireExisting: isTemporary)
++                if !isTemporary {
++                    try FileManager.default.createDirectory(atPath: basePath, withIntermediateDirectories: true, attributes: nil)
++                }
++            } catch {
++                postboxLog("AccountManager: existing local metadata unavailable; preserved")
++                return nil
++            }
++        } else {
++            preservingRead = nil
++            existingManagerData = false
++            let _ = try? FileManager.default.createDirectory(atPath: basePath, withIntermediateDirectories: true, attributes: nil)
++        }
+         let openParameters = AccountManagerImpl<Types>.databaseOpenParameters(isTemporary: isTemporary, isReadOnly: isReadOnly, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters)
+-        guard let guardValueBox = SqliteValueBox(basePath: basePath + "/guard_db", queue: queue, isTemporary: isTemporary, isReadOnly: false, useCaches: useCaches, removeDatabaseOnError: openParameters.guardRemoveDatabaseOnError, encryptionParameters: openParameters.guardDatabase, upgradeProgress: { _ in }) else {
++        guard let guardValueBox = SqliteValueBox(basePath: basePath + "/guard_db", queue: queue, isTemporary: isTemporary, isReadOnly: false, useCaches: useCaches, removeDatabaseOnError: openParameters.guardRemoveDatabaseOnError, encryptionParameters: openParameters.guardDatabase, preserveEncryptedDatabaseOnKeyFailure: preserveOnOpenError, upgradeProgress: { _ in }) else {
+             postboxLog("Could not open guard value box at \(basePath + "/guard_db")")
+             postboxLogSync()
+-            if !failGracefully {
++            if !failGracefully && !preserveOnOpenError {
+                 preconditionFailure()
+             }
+             return nil
+@@ -167,21 +191,23 @@
+         self.guardValueBox = guardValueBox
+         
+         var valueBox: SqliteValueBox?
+-        for i in 0 ..< 3 {
+-            if let valueBoxValue = SqliteValueBox(basePath: basePath + "/db", queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: openParameters.database, upgradeProgress: { _ in }) {
++        for i in 0 ..< (preserveOnOpenError ? 1 : 3) {
++            if let valueBoxValue = SqliteValueBox(basePath: basePath + "/db", queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: openParameters.database, preserveEncryptedDatabaseOnKeyFailure: preserveOnOpenError, upgradeProgress: { _ in }) {
+                 valueBox = valueBoxValue
+                 break
+             } else {
+                 postboxLog("Could not open value box at \(basePath + "/db") (try \(i))")
+                 postboxLogSync()
+                 
+-                Thread.sleep(forTimeInterval: 0.1 + 0.5 * Double(i))
++                if !preserveOnOpenError {
++                    Thread.sleep(forTimeInterval: 0.1 + 0.5 * Double(i))
++                }
+             }
+         }
+         guard let valueBox = valueBox else {
+             postboxLog("Giving up on opening value box at \(basePath + "/db")")
+             postboxLogSync()
+-            if !failGracefully {
++            if !failGracefully && !preserveOnOpenError {
+                 preconditionFailure()
+             }
+             return nil
+@@ -193,60 +219,120 @@
+         self.sharedDataTable = AccountManagerSharedDataTable(valueBox: self.valueBox, table: AccountManagerSharedDataTable.tableSpec(2), useCaches: useCaches)
+         self.noticeTable = NoticeTable(valueBox: self.valueBox, table: NoticeTable.tableSpec(3), useCaches: useCaches)
+ 
+-        let isFreshInstallation = !FileManager.default.fileExists(atPath: self.atomicStatePath)
+-            && self.legacyRecordTable.getRecords().isEmpty
+-            && self.legacyMetadataTable.getAccessChallengeData() == .none
+-        do {
+-            try accessChallenge.prepare(isFreshInstallation)
+-        } catch {
+-            postboxLog("Access challenge installation initialization deferred")
+-        }
+-        
+-        do {
+-            let data = try Data(contentsOf: URL(fileURLWithPath: self.atomicStatePath))
++        if let preservingRead {
++            let currentRead: AccountManagerPreservingOpenPolicy.AtomicRead<AccountManagerAtomicState<Types>>
+             do {
+-                let atomicState = try JSONDecoder().decode(AccountManagerAtomicState<Types>.self, from: data)
+-                self.currentAtomicState = atomicState
++                currentRead = try AccountManagerPreservingOpenPolicy.readAtomicState(AccountManagerAtomicState<Types>.self,
++                    url: URL(fileURLWithPath: self.atomicStatePath))
++                if case .available = preservingRead, case .missing = currentRead {
++                    postboxLog("AccountManager: existing metadata disappeared during open; preserved")
++                    return nil
++                }
++            } catch {
++                postboxLog("AccountManager: current metadata unavailable; preserved")
++                return nil
++            }
++            let isFreshInstallation: Bool
++            let needsInitialSnapshot: Bool
++            switch currentRead {
++            case let .available(existing):
++                self.currentAtomicState = existing
++                isFreshInstallation = false
++                needsInitialSnapshot = false
++            case .missing:
++                // ENOENT alone admits legacy reconstruction, but never
++                // guess ownership from skipped/corrupt records or orphan
++                // account directories which native cleanup might remove.
++                guard let records = self.legacyRecordTable.preservingMigrationRecords(),
++                      let pointers = self.legacyMetadataTable.preservingMigrationPointers() else {
++                    postboxLog("AccountManager: legacy metadata unavailable; preserved")
++                    return nil
++                }
++                var recordDict: [AccountRecordId: AccountRecord<Types.Attribute>] = [:]
++                for record in records { recordDict[record.id] = record }
++                if let current = pointers.current, recordDict[current] == nil {
++                    postboxLog("AccountManager: legacy current account unavailable; preserved")
++                    return nil
++                }
++                var knownIds = Set(records.map { $0.id.int64 })
++                if let auth = pointers.auth { knownIds.insert(auth.id.int64) }
++                let metadataDirectory = URL(fileURLWithPath: basePath, isDirectory: true)
++                guard (try? AccountManagerPreservingOpenPolicy.knownAccountDirectories(metadataDirectory: metadataDirectory, knownRecordIds: knownIds)) == true else {
++                    postboxLog("AccountManager: unattributed account data; preserved")
++                    return nil
++                }
++                let challenge = self.legacyMetadataTable.getAccessChallengeData()
++                isFreshInstallation = !existingManagerData && records.isEmpty && pointers.current == nil && pointers.auth == nil && challenge == .none
++                self.currentAtomicState = AccountManagerAtomicState(records: recordDict, currentRecordId: pointers.current,
++                    currentAuthRecord: pointers.auth, accessChallengeData: challenge)
++                needsInitialSnapshot = true
++            }
++            do {
++                try accessChallenge.prepare(isFreshInstallation)
++            } catch {
++                postboxLog("Access challenge installation initialization deferred")
++            }
++            if needsInitialSnapshot && !self.persistStartupAtomicState() { return nil }
++        } else {
++            let isFreshInstallation = !FileManager.default.fileExists(atPath: self.atomicStatePath)
++                && self.legacyRecordTable.getRecords().isEmpty
++                && self.legacyMetadataTable.getAccessChallengeData() == .none
++            do {
++                try accessChallenge.prepare(isFreshInstallation)
++            } catch {
++                postboxLog("Access challenge installation initialization deferred")
++            }
++
++            do {
++                let data = try Data(contentsOf: URL(fileURLWithPath: self.atomicStatePath))
++                do {
++                    let atomicState = try JSONDecoder().decode(AccountManagerAtomicState<Types>.self, from: data)
++                    self.currentAtomicState = atomicState
++                } catch let e {
++                    postboxLog("decode atomic state error: \(e)")
++                    postboxLogSync()
++
++                    if failGracefully {
++                        return nil
++                    }
++                    if removeDatabaseOnError && !isReadOnly {
++                        let _ = try? FileManager.default.removeItem(atPath: self.atomicStatePath)
++                    }
++                    preconditionFailure()
++                }
+             } catch let e {
+-                postboxLog("decode atomic state error: \(e)")
++                postboxLog("load atomic state error: \(e)")
+                 postboxLogSync()
+-                
++
+                 if failGracefully {
+                     return nil
+                 }
+-                if removeDatabaseOnError && !isReadOnly {
+-                    let _ = try? FileManager.default.removeItem(atPath: self.atomicStatePath)
+-                }
+-                preconditionFailure()
+-            }
+-        } catch let e {
+-            postboxLog("load atomic state error: \(e)")
+-            postboxLogSync()
+-            
+-            if failGracefully {
+-                return nil
+-            }
+-            if removeDatabaseOnError {
+-                var legacyRecordDict: [AccountRecordId: AccountRecord<Types.Attribute>] = [:]
+-                for record in self.legacyRecordTable.getRecords() {
+-                    legacyRecordDict[record.id] = record
+-                }
+-                self.currentAtomicState = AccountManagerAtomicState(records: legacyRecordDict, currentRecordId: self.legacyMetadataTable.getCurrentAccountId(), currentAuthRecord: self.legacyMetadataTable.getCurrentAuthAccount(), accessChallengeData: self.legacyMetadataTable.getAccessChallengeData())
+-                self.syncAtomicStateToFile()
+-            } else {
+-                preconditionFailure()
+-            }
+-        }
+-        
++                if removeDatabaseOnError {
++                    var legacyRecordDict: [AccountRecordId: AccountRecord<Types.Attribute>] = [:]
++                    for record in self.legacyRecordTable.getRecords() {
++                        legacyRecordDict[record.id] = record
++                    }
++                    self.currentAtomicState = AccountManagerAtomicState(records: legacyRecordDict, currentRecordId: self.legacyMetadataTable.getCurrentAccountId(), currentAuthRecord: self.legacyMetadataTable.getCurrentAuthAccount(), accessChallengeData: self.legacyMetadataTable.getAccessChallengeData())
++                    self.syncAtomicStateToFile()
++                } else {
++                    preconditionFailure()
++                }
++            }
++        }
++
+         let tableAccessChallengeData = self.legacyMetadataTable.getAccessChallengeData()
+         if self.currentAtomicState.accessChallengeData != .none {
+-            if tableAccessChallengeData == .none {
++            if tableAccessChallengeData == .none && !(preserveOnOpenError && isTemporary) {
+                 self.legacyMetadataTable.setAccessChallengeData(self.currentAtomicState.accessChallengeData)
+             }
+         } else if tableAccessChallengeData != .none {
+             self.currentAtomicState.accessChallengeData = tableAccessChallengeData
+-            if !isReadOnly {
+-                self.syncAtomicStateToFile()
++            if !isReadOnly && !(preserveOnOpenError && isTemporary) {
++                if preserveOnOpenError {
++                    if !self.persistStartupAtomicState() { return nil }
++                } else {
++                    self.syncAtomicStateToFile()
++                }
+             }
+         }
+         
+@@ -259,7 +345,11 @@
+                     self.legacyMetadataTable.setAccessChallengeData(migrated)
+                     self.valueBox.commit()
+                     self.currentAtomicState.accessChallengeData = migrated
+-                    self.syncAtomicStateToFile()
++                    if preserveOnOpenError {
++                        if !self.persistStartupAtomicState() { return nil }
++                    } else {
++                        self.syncAtomicStateToFile()
++                    }
+                 }
+                 self.cleanPasscodeMetadataIfNeeded()
+                 try accessChallenge.finishInitialization()
+@@ -269,7 +359,9 @@
+             postboxLog("AccountManager: access challenge credential migration deferred")
+         }
+ 
+-        postboxLog("AccountManager: currentAccountId = \(String(describing: currentAtomicState.currentRecordId))")
++        if !preserveOnOpenError {
++            postboxLog("AccountManager: currentAccountId = \(String(describing: currentAtomicState.currentRecordId))")
++        }
+         
+         self.tables.append(self.legacyMetadataTable)
+         self.tables.append(self.legacyRecordTable)
+@@ -471,6 +563,19 @@
+         try? Data([1]).write(to: URL(fileURLWithPath: marker), options: .atomic)
+     }
+ 
++    /// Only startup opt-in uses a recoverable result. Preserve native
++    /// normal transaction behavior; do not substitute a blank snapshot.
++    private func persistStartupAtomicState() -> Bool {
++        do {
++            let data = try JSONEncoder().encode(self.currentAtomicState)
++            try data.write(to: URL(fileURLWithPath: self.atomicStatePath), options: [.atomic])
++            return true
++        } catch {
++            postboxLog("AccountManager: local metadata write unavailable; preserved")
++            return false
++        }
++    }
++
+     private func syncAtomicStateToFile() {
+         if let data = try? JSONEncoder().encode(self.currentAtomicState) {
+             if let _ = try? data.write(to: URL(fileURLWithPath: self.atomicStatePath), options: [.atomic]) {
+@@ -820,6 +925,22 @@
+         }
+     }
+     
++    /// Only the persistent owner can create, migrate or reset metadata.
++    /// Temporary clients must wait for a complete readable installation.
++    public static func openPreservingData(basePath: String, isTemporary: Bool, useCaches: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> AccountManager<Types>? {
++        let queue = sharedQueue
++        var temporarySessionId: Int64 = 0
++        arc4random_buf(&temporarySessionId, 8)
++        var impl: AccountManagerImpl<Types>?
++        var mediaEncryptionKey: MediaBoxEncryptionKey?
++        queue.sync {
++            impl = AccountManagerImpl<Types>(queue: queue, basePath: basePath, isTemporary: isTemporary, isReadOnly: false, useCaches: useCaches, removeDatabaseOnError: !isTemporary, temporarySessionId: temporarySessionId, accessChallenge: accessChallenge, encryptionParameters: encryptionParameters, failGracefully: true, preserveOnOpenError: true)
++            mediaEncryptionKey = impl?.mediaEncryptionKey(canCreate: !isTemporary && encryptionParameters != nil)
++        }
++        guard let impl else { return nil }
++        return AccountManager<Types>(basePath: basePath, queue: queue, temporarySessionId: temporarySessionId, removeDatabaseOnError: !isTemporary, impl: impl, mediaEncryptionKey: mediaEncryptionKey)
++    }
++
+     public static func openReadOnly(basePath: String, useCaches: Bool, removeDatabaseOnError: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> AccountManager<Types>? {
+         let queue = sharedQueue
+         var temporarySessionId: Int64 = 0
+--- a/submodules/TelegramCore/Sources/AccountManager/AccountManagerMetadataTable.swift
++++ b/submodules/TelegramCore/Sources/AccountManager/AccountManagerMetadataTable.swift
+@@ -257,6 +257,24 @@
+         }
+     }
+     
++    /// Strictly decode the legacy record pointers during missing-snapshot
++    /// reconstruction; absent entries are distinct from malformed entries.
++    func preservingMigrationPointers() -> (current: AccountRecordId?, auth: AuthAccountRecord<Attribute>?)? {
++        var current: AccountRecordId?
++        var auth: AuthAccountRecord<Attribute>?
++        if let value = self.valueBox.get(self.table, key: self.key(.currentAccountId)) {
++            guard value.length == 8 else { return nil }
++            var id: Int64 = 0
++            value.read(&id, offset: 0, length: 8)
++            current = AccountRecordId(rawValue: id)
++        }
++        if let value = self.valueBox.get(self.table, key: self.key(.currentAuthAccount)) {
++            guard let decoded = try? AdaptedPostboxDecoder().decode(AuthAccountRecord<Attribute>.self, from: value.makeData()) else { return nil }
++            auth = decoded
++        }
++        return (current, auth)
++    }
++
+     func setCurrentAuthAccount(_ record: AuthAccountRecord<Attribute>?, operations: inout [AccountManagerMetadataOperation<Attribute>]) {
+         if let record = record {
+             let data = try! AdaptedPostboxEncoder().encode(record)
+diff --git a/submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift b/submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift
+new file mode 100644
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift
+@@ -0,0 +1,90 @@
++import Foundation
++
++/// Only a positive missing-file result may enter native legacy metadata
++/// initialization. A protected, unreadable or malformed existing snapshot
++/// must never be treated as an empty installation.
++enum AccountManagerPreservingOpenPolicy {
++    enum AtomicRead<State> {
++        case available(State)
++        case missing
++    }
++
++    static func isMissingFile(_ error: NSError) -> Bool {
++        let missing: (NSError) -> Bool = { value in
++            (value.domain == NSPOSIXErrorDomain && value.code == 2)
++                || (value.domain == NSCocoaErrorDomain
++                    && (value.code == CocoaError.fileNoSuchFile.rawValue
++                        || value.code == CocoaError.fileReadNoSuchFile.rawValue))
++        }
++        guard missing(error) else { return false }
++        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError {
++            return missing(underlying) && underlying.userInfo[NSUnderlyingErrorKey] == nil
++        }
++        return true
++    }
++
++    static func readAtomicState<State: Decodable>(_ type: State.Type, url: URL) throws -> AtomicRead<State> {
++        // A genuinely absent path is different from a dangling alias or
++        // a file that disappeared during a read. Only the former admits
++        // legacy reconstruction.
++        guard try self.itemExists(url, expectedType: .typeRegular) else { return .missing }
++        let bytes = try Data(contentsOf: url)
++        return .available(try JSONDecoder().decode(type, from: bytes))
++    }
++
++    private static func itemExists(_ url: URL, expectedType: FileAttributeType) throws -> Bool {
++        do {
++            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
++            guard attributes[.type] as? FileAttributeType == expectedType else {
++                throw CocoaError(.fileReadCorruptFile)
++            }
++            return true
++        } catch {
++            guard self.isMissingFile(error as NSError) else { throw error }
++            return false
++        }
++    }
++
++    /// Don't let SQLite create a replacement primary file if abandoned
++    /// sidecars are the only surviving part of the original database.
++    static func validateDatabaseOwners(metadataDirectory: URL, requireExisting: Bool) throws {
++        for directory in ["guard_db", "db"] {
++            let ownerDirectory = metadataDirectory.appendingPathComponent(directory, isDirectory: true)
++            guard try self.itemExists(ownerDirectory, expectedType: .typeDirectory) else {
++                if requireExisting { throw CocoaError(.fileReadNoSuchFile) }
++                continue
++            }
++            let path = ownerDirectory.appendingPathComponent("db_sqlite")
++            let primary = try self.itemExists(path, expectedType: .typeRegular)
++            let wal = try self.itemExists(URL(fileURLWithPath: path.path + "-wal"), expectedType: .typeRegular)
++            let shm = try self.itemExists(URL(fileURLWithPath: path.path + "-shm"), expectedType: .typeRegular)
++            let journal = try self.itemExists(URL(fileURLWithPath: path.path + "-journal"), expectedType: .typeRegular)
++            guard primary || (!requireExisting && !wal && !shm && !journal) else {
++                throw CocoaError(.fileReadCorruptFile)
++            }
++        }
++    }
++
++    /// Existing preferences, database files or token files make a missing
++    /// atomic snapshot a legacy/recovery case, not a fresh installation.
++    static func hasExistingManagerData(metadataDirectory: URL) throws -> Bool {
++        guard try self.itemExists(metadataDirectory, expectedType: .typeDirectory) else { return false }
++        return !(try FileManager.default.contentsOfDirectory(atPath: metadataDirectory.path)).isEmpty
++    }
++
++    /// During legacy reconstruction, do not expose an empty/incomplete
++    /// record list to the ordinary unused-account-directory cleanup.
++    /// Recognize exact native account directory names only. Directory
++    /// enumeration failure is not an empty collection.
++    static func knownAccountDirectories(metadataDirectory: URL, knownRecordIds: Set<Int64>) throws -> Bool {
++        let root = metadataDirectory.deletingLastPathComponent()
++        let entries = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
++        let known = Set(knownRecordIds.map { "account-\(UInt64(bitPattern: $0))" })
++        for entry in entries where entry.lastPathComponent.hasPrefix("account-") {
++            let suffix = entry.lastPathComponent.dropFirst("account-".count)
++            guard let raw = UInt64(suffix), String(raw) == suffix else { continue }
++            if !known.contains(entry.lastPathComponent) { return false }
++        }
++        return true
++    }
++}
+--- a/submodules/TelegramCore/Sources/AccountManager/AccountManagerRecordTable.swift
++++ b/submodules/TelegramCore/Sources/AccountManager/AccountManagerRecordTable.swift
+@@ -27,6 +27,24 @@
+         return records
+     }
+     
++    /// The explicit missing-snapshot migration must not silently skip a
++    /// malformed legacy record, unlike the historical loose lookup.
++    func preservingMigrationRecords() -> [AccountRecord<Attribute>]? {
++        var records: [AccountRecord<Attribute>] = []
++        var seen = Set<AccountRecordId>()
++        var valid = true
++        self.valueBox.scan(self.table, values: { _, value in
++            guard let record = try? AdaptedPostboxDecoder().decode(AccountRecord<Attribute>.self, from: value.makeData()),
++                  seen.insert(record.id).inserted else {
++                valid = false
++                return false
++            }
++            records.append(record)
++            return true
++        })
++        return valid ? records : nil
++    }
++
+     func getRecord(id: AccountRecordId) -> AccountRecord<Attribute>? {
+         if let value = self.valueBox.get(self.table, key: self.key(id)) {
+             if let record = try? AdaptedPostboxDecoder().decode(AccountRecord<Attribute>.self, from: value.makeData()) {
 --- a/submodules/TelegramUI/BUILD
 +++ b/submodules/TelegramUI/BUILD
 @@ -82,6 +82,7 @@
@@ -250,6 +943,21 @@
          "//submodules/CrashReporting:CrashReporting",
          "//third-party/recaptcha:RecaptchaEnterprise",
          "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+--- a/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
++++ b/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
+@@ -300,7 +300,11 @@
+             }, forceOrientation: { _ in
+             })
+             
+-            let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false, removeDatabaseOnError: false)
++            guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManagerPreservingData(basePath: rootPath + "/accounts-metadata", useCaches: false) else {
++                self.isDismissed = true
++                self.getExtensionContext()?.cancelRequest(withError: CocoaError(.fileReadUnknown))
++                return
++            }
+             initializeAccountManagement()
+             
+             do {
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
 +++ b/submodules/TelegramUI/Sources/AppDelegate.swift
 @@ -1,3 +1,4 @@
@@ -270,7 +978,38 @@
          configuration.isDiscretionary = false
          let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
          self.urlSessions.append(session)
-@@ -629,7 +630,7 @@
+@@ -589,6 +590,30 @@
+         })
+         self.clearNotificationsManager = clearNotificationsManager
+         
++        // Register once within didFinishLaunching, even if protected data
++        // becomes available only after launch. Schedule work after open.
++        if #available(iOS 13.0, *), let baseAppBundleId = Bundle.main.bundleIdentifier {
++            let cleanupTaskId = "\(baseAppBundleId).cleanup"
++            BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
++                guard self.accountManager != nil else {
++                    task.setTaskCompleted(success: false)
++                    return
++                }
++                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
++
++                let disposable = self.runCacheReindexTasks(lowImpact: true, completion: {
++                    Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
++
++                    task.setTaskCompleted(success: true)
++                })
++
++                task.expirationHandler = {
++                    disposable.dispose()
++                    task.setTaskCompleted(success: false)
++                }
++            }
++        }
++
+         return self.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
+     }
+ 
+@@ -629,7 +654,7 @@
  
      private func startWithStorage(_ application: UIApplication, options launchOptions: [UIApplication.LaunchOptionsKey: Any]?, launchStartTime: CFAbsoluteTime) -> Bool {
          guard let window = self.window, let statusBarHost = self.statusBarHost, let clearNotificationsManager = self.clearNotificationsManager else { return false }
@@ -279,7 +1018,7 @@
              self.retryStorageSetup = { [weak self] in
                  _ = self?.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
              }
-@@ -657,24 +658,24 @@
+@@ -657,24 +682,24 @@
              let russian = Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
              let message = insufficientSpace
                  ? (russian ? "Не удалось записать данные. Проверьте свободное место." : "Cannot write to storage. Check available space.")
@@ -312,7 +1051,7 @@
              if isUITest {
                  base += "/telegram-ui-tests-data"
                  if FileManager.default.fileExists(atPath: base) {
-@@ -683,13 +684,19 @@
+@@ -683,14 +708,24 @@
                  try FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: false)
              }
              rootPath = try preparedAppGroupRoot(base, createIfMissing: true).get()
@@ -334,8 +1073,56 @@
 -              let salt = ValueBoxEncryptionParameters.Salt(data: parameters.salt) else { return unavailable() }
 +              let salt = ValueBoxEncryptionParameters.Salt(data: parameters.salt) else { return unavailable("Key") }
          let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: key, salt: salt)
++        // Complete the fallible open before installing any one-shot services.
++        guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManagerPreservingData(basePath: rootPath + "/accounts-metadata", useCaches: true, resetLocalSecrets: {
++            try resetWalletLocalSecrets()
++        }) else { return unavailable("Metadata") }
          self.storageRetryButton?.removeFromSuperview()
  
+         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
+@@ -1137,9 +1172,6 @@
+             }
+         }, chatReadsHeld: self.chatReadHold.isHeld)
+         
+-        let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: false, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, resetLocalSecrets: {
+-            try resetWalletLocalSecrets()
+-        })
+         self.accountManager = accountManager
+ 
+         telegramUIDeclareEncodables()
+@@ -1829,21 +1861,6 @@
+         
+         if #available(iOS 13.0, *) {
+             let cleanupTaskId = "\(baseAppBundleId).cleanup"
+-            
+-            BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
+-                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
+-                
+-                let disposable = self.runCacheReindexTasks(lowImpact: true, completion: {
+-                    Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
+-                    
+-                    task.setTaskCompleted(success: true)
+-                })
+-                
+-                task.expirationHandler = {
+-                    disposable.dispose()
+-                    task.setTaskCompleted(success: false)
+-                }
+-            }
+             
+             BGTaskScheduler.shared.getPendingTaskRequests(completionHandler: { tasks in
+                 if tasks.contains(where: { $0.identifier == cleanupTaskId }) {
+--- a/submodules/TelegramUI/Sources/NotificationContentContext.swift
++++ b/submodules/TelegramUI/Sources/NotificationContentContext.swift
+@@ -99,7 +99,7 @@
+         
+         if sharedAccountContext == nil {
+             initializeAccountManagement()
+-            let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: true, isReadOnly: false, useCaches: false, removeDatabaseOnError: false)
++            guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManagerPreservingData(basePath: rootPath + "/accounts-metadata", useCaches: false) else { return }
+             
+             var initialPresentationDataAndSettings: InitialPresentationDataAndSettings?
+             let semaphore = DispatchSemaphore(value: 0)
 --- a/submodules/WidgetItems/BUILD
 +++ b/submodules/WidgetItems/BUILD
 @@ -12,6 +12,7 @@
@@ -359,7 +1146,7 @@
  import Foundation
  
  public enum WidgetCodingError: Error {
-@@ -362,8 +363,8 @@
+@@ -362,14 +363,19 @@
          }
          let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
          
@@ -370,3 +1157,14 @@
          
          guard let appGroupUrl = maybeAppGroupUrl else {
              return WidgetPresentationData.default
+         }
+         
+         let rootPath = rootPathForBasePath(appGroupUrl.path)
++        // This light-weight reader does not open TelegramCore's store.
++        // Match its refusal to follow a substituted data directory.
++        guard (try? FileManager.default.attributesOfItem(atPath: rootPath)[.type] as? FileAttributeType) == .typeDirectory else {
++            return WidgetPresentationData.default
++        }
+         
+         if let data = try? Data(contentsOf: URL(fileURLWithPath: widgetPresentationDataPath(rootPath: rootPath))), let value = try? JSONDecoder().decode(WidgetPresentationData.self, from: data) {
+             return value
