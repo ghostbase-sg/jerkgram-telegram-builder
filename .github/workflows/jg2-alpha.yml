@@ -116,7 +116,7 @@ jobs:
           retention-days: 14
 
   package:
-    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == 'e59cc0da8d66aa257ed701ccbc9e6261fb6ee2c3' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-alpha-download-205]')
+    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == 'e302794a2270952df940af7ac2c31893066cbd4c' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-alpha-download-206]')
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -137,15 +137,15 @@ jobs:
         run: python3 -B integration/alpha_package.py prepare
       - name: Package for owner signing and check isolated entitlements
         env:
-          ALPHA_205_PARENT: ${{ github.event.before }}
+          ALPHA_206_PARENT: ${{ github.event.before }}
           JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
           JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
         run: python3 -B integration/alpha_package.py package
       - name: Transfer the verified personal IPA for one day
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Jerkgram-2.0.0-Alpha1-Build205
-          path: alpha-output/Jerkgram-2.0.0-Alpha1-Build205.ipa
+          name: Jerkgram-2.0.0-Alpha1-Build206
+          path: alpha-output/Jerkgram-2.0.0-Alpha1-Build206.ipa
           if-no-files-found: error
           compression-level: 0
           retention-days: 1

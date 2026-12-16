@@ -1,4 +1,4 @@
-"""Independently replay an archived app build before resuming the interrupted inspection."""
+"""Replay the archived Bazel result and match all thirteen links before packaging."""
 from pathlib import Path
 import subprocess
 import zipfile
@@ -60,18 +60,27 @@ def link_outputs(stream, invocation):
 
 
 def replay(pin, archive, work):
-    require((pin['run'],pin['job'],pin['builder'])==(RUN,JOB,BUILDER)
-            and (archive.stat().st_size,build.checksum(archive))==EVIDENCE[1:], 'different recovery input')
+    expected = pin['evidence']
+    require((archive.stat().st_size,build.checksum(archive))==(expected['bytes'],expected['sha256']),
+            'different application evidence')
     work.mkdir()
     with zipfile.ZipFile(archive) as z:
-        names = ('app-process.json','app.jsonl','app.zst','alpha-inputs.json','verified.json','application.sha256')
+        names = ('app-process.json','app.jsonl','app.zst','alpha-inputs.json','verified.json','application.sha256',
+                 'app-verified.json')
         for name in names:
             member, = [v for v in z.infolist() if v.filename==name]
             (work/name).write_bytes(z.read(member))
     process = load(work/'app-process.json')
+    verified = load(work/'app-verified.json')
+    require(verified['builder']==pin['builder'] and (verified['source_run'],verified['attempt'])==(str(pin['run']),str(pin['attempt']))
+            and proof.artifacts.equal({k:verified[k] for k in process},process)
+            and verified['links']==13 and {k:v['sha256'] for k,v in verified['bundles'].items()}==pin['images'],
+            'conflicting producer inspection')
     source = load(work/'verified.json')
     config = load(work/'alpha-inputs.json')
-    require(source==load(build.HERE/'source.json') and
+    require(process['flags'].count('--define=buildNumber='+build.NUMBER)==1
+            and [arg for arg in process['flags'] if arg.startswith('--ios_multi_cpus=')]==['--ios_multi_cpus=arm64']
+            and source==load(build.HERE/'source.json') and
             process['head']==source['head']==pin['candidate'] and process['bundle']==build.HOST and
             process['target']==build.APP and process['invocation']==pin['invocation'] and
             proof.artifacts.equal(process['exit'],0) and build.checksum(work/'alpha-inputs.json')==pin['configuration']

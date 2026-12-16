@@ -31,17 +31,29 @@ PIN = HERE/'alpha-application.json'
 
 def task():
     require(__debug__ and os.environ['GITHUB_REPOSITORY']==REPO and os.environ['GITHUB_REF']=='refs/heads/'+BRANCH
-            and os.environ['GITHUB_RUN_ATTEMPT']=='1' and build.NUMBER=='205','unexpected Alpha packaging route')
+            and os.environ['GITHUB_RUN_ATTEMPT']=='1' and build.NUMBER=='206','unexpected Alpha packaging route')
     pin = proof.artifacts.load(PIN)
     require(pin['candidate']==proof.artifacts.load(HERE/'source.json')['head']
             and pin['build_tool']==checksum(HERE/'alpha_build.py')
             and pin['storage']==checksum(HERE/'alpha-storage.json')
-            and pin['builder']=='e59cc0da8d66aa257ed701ccbc9e6261fb6ee2c3' and pin['run']==49526709923,'different sources or build step')
+            and pin['builder']=='e302794a2270952df940af7ac2c31893066cbd4c'
+            and (pin['run'],pin['job'],pin['attempt'])==(49758705967,153297960976,2),'different sources or build step')
     return pin
 
 
 def authorize(pin,run,job,item):
     _producer(pin,run,job,item,'success')
+
+
+def verified_inspection(pin,run,job,item,evidence):
+    authorize(pin,run,job,item)
+    expected = pin['evidence']
+    require(run['workflow_id']==454798548 and '[jg2-alpha-build]' in run['head_commit']['message']
+            and evidence['workflow_run']==item['workflow_run'] and evidence['expired'] is False
+            and evidence['name']==f"jg2-alpha-evidence-{pin['run']}-{pin['attempt']}"
+            and (evidence['id'],evidence['size_in_bytes'],evidence['digest'])==(
+                expected['id'],expected['bytes'],'sha256:'+expected['sha256']),
+            'wrong inspection evidence')
 
 
 def interrupted_inspection(pin,run,job,item,evidence):
@@ -59,14 +71,19 @@ def interrupted_inspection(pin,run,job,item,evidence):
 
 def _producer(pin,run,job,item,inspection):
     origin = item['workflow_run']
-    require(run['id']==job['run_id']==origin['id']==pin['run'] and run['run_attempt']==job['run_attempt']==1
+    # The first allocation for 206 expired before any step started.
+    # Only the exact replacement job can provide second-attempt evidence.
+    retry = (pin['run'],pin['job'],pin['builder'])==(49758705967,153297960976,'e302794a2270952df940af7ac2c31893066cbd4c')
+    attempt = 2 if retry else 1
+    require(pin.get('attempt',1)==attempt and run['id']==job['run_id']==origin['id']==pin['run']
+            and run['run_attempt']==job['run_attempt']==attempt
             and run['event']=='push' and run['path']==WORKFLOW and job['name']=='alpha' and job['id']==pin['job']
             and run['repository']['full_name']==run['head_repository']['full_name']==REPO
             and run['head_branch']==job['head_branch']==origin['head_branch']==BRANCH
             and run['head_sha']==job['head_sha']==origin['head_sha']==pin['builder']
             and job['status']==run['status']=='completed' and job['conclusion']==run['conclusion']==inspection
             and origin['repository_id']==origin['head_repository_id']==1237883391
-            and not item['expired'] and item['name']==f"jg2-input-{pin['run']}-1"
+            and not item['expired'] and item['name']==f"jg2-input-{pin['run']}-{attempt}"
             and (item['id'],item['size_in_bytes'],item['digest'])==(pin['id'],pin['bytes'],'sha256:'+pin['sha256']),
             'wrong application producer')
     required = ['Verify the public base, tools and dependencies',
@@ -113,10 +130,10 @@ def fetch(work):
     from continuity import baseline,download_pinned
     pin = task()
     api = 'repos/'+REPO+'/actions/'
-    artifact, size, _ = alpha_replay.EVIDENCE
-    interrupted_inspection(pin,baseline.gh_json(api+f"runs/{pin['run']}/attempts/1"),
-                           baseline.gh_json(api+f"jobs/{pin['job']}"),baseline.gh_json(api+f"artifacts/{pin['id']}"),
-                           baseline.gh_json(api+f"artifacts/{artifact}"))
+    artifact, size = pin['evidence']['id'], pin['evidence']['bytes']
+    verified_inspection(pin,baseline.gh_json(api+f"runs/{pin['run']}/attempts/{pin['attempt']}"),
+                        baseline.gh_json(api+f"jobs/{pin['job']}"),baseline.gh_json(api+f"artifacts/{pin['id']}"),
+                        baseline.gh_json(api+f"artifacts/{artifact}"))
     evidence = work/'evidence.zip'
     download_pinned(evidence,'evidence',artifact,size)
     alpha_replay.replay(pin,evidence,work/'replay')
@@ -130,7 +147,9 @@ def fetch(work):
             shutil.copyfileobj(src,out)
     require(checksum(tree)==pin['tree'],'different app tree')
     app = extract(tree,work/'Payload')
-    inspect(app,pin)
+    images = inspect(app,pin)
+    require(proof.artifacts.equal(images,proof.artifacts.load(work/'replay/app-verified.json')['bundles']),
+            'inspected images differ from actual bundle contents')
     print('Revalidated the byte-identical result of the complete iOS link')
 
 
@@ -250,7 +269,7 @@ def package(work,output):
     require(meta['staged_metadata_match'] is True,'metadata mismatch')
     receipt = audit.audit(ipa)
     require(all(v['uuid']==before[k]['uuid'] for k,v in receipt['bundles'].items()),'different linked binaries')
-    require(os.environ['ALPHA_205_PARENT']==pin['builder'],'not the one-time transfer')
+    require(os.environ['ALPHA_206_PARENT']==pin['builder'],'not the one-time transfer')
     output.mkdir()
     shutil.copyfile(ipa,output/ipa.name)
     require(checksum(output/ipa.name)==receipt['sha256'],'incomplete copy')
