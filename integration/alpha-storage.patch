@@ -262,7 +262,7 @@
 +                }
 +            },
 +            resolve: { current, allowMigration in
-+                return try resolveAccessChallenge(current, allowMigration)
++                return try resolveAccessChallenge(current, allowMigration: allowMigration)
 +            },
 +            finishInitialization: {
 +                if owner {
