@@ -116,7 +116,7 @@ jobs:
           retention-days: 14
 
   package:
-    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == 'PENDING_207' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-alpha-download-207]')
+    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == '47a30bfe46e7272c9c99119f53b9f84f3d84e58a' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-alpha-download-207]')
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:

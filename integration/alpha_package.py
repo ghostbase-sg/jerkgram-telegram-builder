@@ -34,8 +34,8 @@ def task():
     source = proof.artifacts.load(HERE/'application-source.json')
     require(pin['candidate']==source['head'] and pin['patch']==source['patch']
             and pin['build_tool']==checksum(HERE/'alpha_build.py')
-            and pin['builder']=='PENDING_207'
-            and (pin['run'],pin['job'],pin['attempt'])==(0,0,1),'different sources or build step')
+            and pin['builder']=='47a30bfe46e7272c9c99119f53b9f84f3d84e58a'
+            and (pin['run'],pin['job'],pin['attempt'])==(49785417573,153379070878,1),'different sources or build step')
     return pin
 
 
