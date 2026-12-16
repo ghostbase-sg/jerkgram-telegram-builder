@@ -78,15 +78,17 @@ def replay(pin, archive, work):
             'conflicting producer inspection')
     source = load(work/'verified.json')
     config = load(work/'alpha-inputs.json')
+    application = load(build.HERE/'application-source.json')
+    projected = dict(source['files'],**application['files'])
+    projected[build.OWNER] = '5a306e011ac4a759f192e44553b90c95c9e993a480cbc7685c78c870fbdb6975'
     require(process['flags'].count('--define=buildNumber='+build.NUMBER)==1
             and [arg for arg in process['flags'] if arg.startswith('--ios_multi_cpus=')]==['--ios_multi_cpus=arm64']
             and source==load(build.HERE/'source.json') and
-            process['head']==source['head']==pin['candidate'] and process['bundle']==build.HOST and
+            source['head']==application['base'] and process['head']==application['head']==pin['candidate'] and process['bundle']==build.HOST and
             process['target']==build.APP and process['invocation']==pin['invocation'] and
             proof.artifacts.equal(process['exit'],0) and build.checksum(work/'alpha-inputs.json')==pin['configuration']
-            and config['storage']==load(build.HERE/'alpha-storage.json')
-            and config['files']['JerkgramAlphaStorage/AlphaAppGroup.swift']==build.checksum(build.HERE/'AlphaAppGroup.swift')
-            and all(config['files'][k]==data['after'] for k,data in config['storage']['files'].items())
+            and config['source']==application and config['files']==projected
+            and build.checksum(build.HERE/'application.patch')==application['patch']==pin['patch']
             and (work/'application.sha256').read_text().split()==[pin['tree'],'application.tar.zst'],
             'different application, inputs or command')
     completed,_ = proof.bazel.read(work/'app.jsonl',process['invocation'],[build.APP],process['exit'])

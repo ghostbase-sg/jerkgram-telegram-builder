@@ -24,23 +24,18 @@ BRANCH = 'infra/jg2-campaign02-apple'
 WORKFLOW = '.github/workflows/jg2-alpha.yml'
 SCRIPTS = {
     'jerkgram_finalize_build126_keychain_package1.py':'16a46d04689e33e5184ddfb424bc9999ce8c366a4f5c0daa88a8171c09b7deca',
-    'jerkgram_finalize_build128_file_picker_package1.py':'e4689e297537b1b956fb6926c5ddcaea4fcb4dd9f0ddf0195d75be1c4d5fac89'
 }
 PIN = HERE/'alpha-application.json'
-# GitHub could not allocate the first packaging job. This is the exact
-# packaging commit whose only parent produced the linked application.
-UNALLOCATED = '9d70b03f49eab758aab280454ff0378e15fad894'
-
 
 def task():
     require(__debug__ and os.environ['GITHUB_REPOSITORY']==REPO and os.environ['GITHUB_REF']=='refs/heads/'+BRANCH
-            and os.environ['GITHUB_RUN_ATTEMPT']=='1' and build.NUMBER=='206','unexpected Alpha packaging route')
+            and os.environ['GITHUB_RUN_ATTEMPT']=='1' and build.NUMBER=='207','unexpected Alpha packaging route')
     pin = proof.artifacts.load(PIN)
-    require(pin['candidate']==proof.artifacts.load(HERE/'source.json')['head']
+    source = proof.artifacts.load(HERE/'application-source.json')
+    require(pin['candidate']==source['head'] and pin['patch']==source['patch']
             and pin['build_tool']==checksum(HERE/'alpha_build.py')
-            and pin['storage']==checksum(HERE/'alpha-storage.json')
-            and pin['builder']=='e302794a2270952df940af7ac2c31893066cbd4c'
-            and (pin['run'],pin['job'],pin['attempt'])==(49758705967,153297960976,2),'different sources or build step')
+            and pin['builder']=='PENDING_207'
+            and (pin['run'],pin['job'],pin['attempt'])==(0,0,1),'different sources or build step')
     return pin
 
 
@@ -129,21 +124,10 @@ def extract(tree,destination):
     return destination/'Telegram.app'
 
 
-def replacement(pin, previous, commit):
-    require(previous['id']==153344986557 and previous['run_id']==49775507784 and previous['run_attempt']==1
-            and previous['name']=='package' and previous['head_branch']==BRANCH
-            and previous['head_sha']==commit['sha']==UNALLOCATED
-            and [parent['sha'] for parent in commit['parents']]==[pin['builder']]
-            and previous['status']=='completed' and previous['conclusion']=='cancelled'
-            and previous['runner_id']==0 and previous['steps']==[],'not an unallocated packaging job')
-
-
 def fetch(work):
     from continuity import baseline,download_pinned
     pin = task()
     api = 'repos/'+REPO+'/actions/'
-    replacement(pin,baseline.gh_json(api+'jobs/153344986557'),
-                baseline.gh_json('repos/'+REPO+'/commits/'+UNALLOCATED))
     artifact, size = pin['evidence']['id'], pin['evidence']['bytes']
     verified_inspection(pin,baseline.gh_json(api+f"runs/{pin['run']}/attempts/{pin['attempt']}"),
                         baseline.gh_json(api+f"jobs/{pin['job']}"),baseline.gh_json(api+f"artifacts/{pin['id']}"),
@@ -177,22 +161,24 @@ def inspect(app,pin):
 
 
 def add_compatibility(app,work):
-    # Use only the two previously reviewed Build203 package operations. No
+    # Candidate 205 uses the keychain packaging step only. No
     # profiles, credentials or application state are present at this point.
     scripts = HERE.parent/'scripts'
     require(all(checksum(scripts/name)==digest for name,digest in SCRIPTS.items()),'different package helpers')
     sys.path.insert(0,str(scripts))
     import jerkgram_finalize_build126_keychain_package1 as keychain
-    import jerkgram_finalize_build128_file_picker_package1 as picker
     host = app/plistlib.loads((app/'Info.plist').read_bytes())['CFBundleExecutable']
     archive = work/'host-input.zip'
-    # Minimize duplicate copies. Both helpers operate on the main app only.
+    # Minimize duplicate copies. The helper operates on the main app only.
     with zipfile.ZipFile(archive,'x') as out:
         for path in [app/'Info.plist',host]:
             out.write(path,path.relative_to(work).as_posix())
     keychain.package_ipa(archive)
-    picker.package_file_picker(archive)
     with zipfile.ZipFile(archive) as z:
+        expected = {p.relative_to(work).as_posix() for p in (host,app/'Info.plist')}
+        expected.update((app/'Frameworks'/name).relative_to(work).as_posix() for name in audit.ASSETS)
+        require(len(z.infolist())==len(expected) and set(z.namelist())==expected,
+                'unexpected packaging helper output')
         host.write_bytes(z.read(host.relative_to(work).as_posix()))
         for name,digest in audit.ASSETS.items():
             dest = app/'Frameworks'/name
@@ -205,7 +191,7 @@ def add_compatibility(app,work):
 
 
 def sign_template(bundle,info,work):
-    # Build203 uses ad-hoc executable signatures. Leave the final Apple
+    # Candidate 205 uses ad-hoc executable signatures. Leave the final Apple
     # provisioning and signing to the owner, with no imported keys here.
     expected = audit.template(info['CFBundleIdentifier'])
     entitlements = work/(bundle.name+'.entitlements')
@@ -230,7 +216,7 @@ def prepare(work):
             ready[HOST]['imports']==original[HOST]['imports']+['@executable_path/Frameworks/'+n for n in audit.ASSETS],
             'unexpected change in application linkage')
     (work/'prepared.sha256').write_text(ready[HOST]['sha256'])
-    print('Build203 compatibility assets verified on the host only')
+    print('Candidate 205 compatibility assets verified on the host only')
 
 
 def package(work,output):
@@ -283,7 +269,14 @@ def package(work,output):
     require(meta['staged_metadata_match'] is True,'metadata mismatch')
     receipt = audit.audit(ipa)
     require(all(v['uuid']==before[k]['uuid'] for k,v in receipt['bundles'].items()),'different linked binaries')
-    require(os.environ['ALPHA_206_PARENT']==UNALLOCATED,'not the one-time transfer')
+    if __package__:
+        from . import check_native_files_candidate, inspect_widget_layout
+    else:
+        import check_native_files_candidate
+        import inspect_widget_layout
+    check_native_files_candidate.verify_ipa(ipa)
+    require(inspect_widget_layout.gate(inspect_widget_layout.read_layout(ipa)), 'unsafe Widget layout')
+    require(os.environ['ALPHA_207_PARENT']==pin['builder'],'not the original build parent')
     output.mkdir()
     shutil.copyfile(ipa,output/ipa.name)
     require(checksum(output/ipa.name)==receipt['sha256'],'incomplete copy')

@@ -25,8 +25,7 @@ GROUP = 'group.'+HOST
 BRAND = 'Jerkgram Alpha'
 NAME = 'Jerkgram-2.0.0-Alpha1-Build'+build.NUMBER+'.ipa'
 OPTIONS = dict(bundle_id=HOST,display=build.DISPLAY,technical=build.PRODUCT,build=build.NUMBER)
-ASSETS = {'sideloadKeychainFix.dylib':'f8d81929c4de5799c9f5cb5b3e7d7410a7374224bef63afe88128f66fc351d79',
-          'FilePickerFix.dylib':'ece2756a52ee34110b3a0252008cce3cd58b359d7571edd080032e064bf0cc7a'}
+ASSETS = {'sideloadKeychainFix.dylib':'f8d81929c4de5799c9f5cb5b3e7d7410a7374224bef63afe88128f66fc351d79'}
 APP_GROUPS = 'com.apple.security.application-groups'
 KEY_GROUPS = 'keychain-access-groups'
 DEVELOPER = 'com.apple.developer.team-identifier'

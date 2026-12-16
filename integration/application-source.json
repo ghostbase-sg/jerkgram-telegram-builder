@@ -1,0 +1,32 @@
+{
+  "base": "69ede804806653debe7ea2047dccf851ad783b4d",
+  "head": "7652314f4675700175115b503ccea508262af2c1",
+  "tree": "2abbc371c06e2efdb1fcd8580aa74f2c490ae67a",
+  "patch": "25cb815b42c190931a454de8c55bfd209c9ee1748cbacecc8dd9851691f2c021",
+  "files": {
+    "Telegram/BroadcastUpload/BroadcastUploadExtension.swift": "f01a5e0eeaf8d9964b1e9329a77a17c8efa57b015ecf0b5dad017d83b7748144",
+    "Telegram/NotificationContent/NotificationViewController.swift": "afd59b19aac6e3bc302f2722ce51e96cc26338dd371b5fa431f40c35e43270e5",
+    "Telegram/NotificationService/Sources/NotificationService.swift": "8e3a920277ed20ebc62309b71a902950335d7aae601a4c9364560d3ebb144705",
+    "Telegram/Share/ShareRootController.swift": "1ab4e6139e185df8e79d13686ef6c9e90736b7d2a3a128375e24ff394af8dca9",
+    "Telegram/SiriIntents/IntentHandler.swift": "f314b24bda6abaa3e70e1afc0158f6ca14060b6fa026032d85ecd8df1927d003",
+    "Telegram/WidgetKitWidget/TodayViewController.swift": "8be44934586d6702cea9530696804dd92e29332dccb6f62b85b058bb980816c0",
+    "Telegram/WidgetKitWidgetTests/WidgetUnavailableTests.swift": "fb3ba7024bab404402c016a94c804fcff9cfec00e9a7e826edc4585b4f5c977c",
+    "submodules/BuildConfig/Sources/BuildConfig.m": "e999c5bf8243f8e8bf2d471d6764f0dc5f4bded2acea7b9a814e2f0fcee5edc3",
+    "submodules/DebugSettingsUI/Sources/DebugController.swift": "637bd484f8f88e295cc4d92ec171b7a10034917a8c954def94b238ba9881c66b",
+    "submodules/PasscodeCore/Sources/AccountManagerIntegration.swift": "f1c987f17ddedffabdbf4640ca2f0dd4e68d25db3ef13d8adea6645977ebf7de",
+    "submodules/PasscodeCore/Sources/Passcode.swift": "5554934e87c3401f0a465c0c9a7677a5e4c0bf9af41cdf5a1c3673bdd3ed7247",
+    "submodules/Postbox/Sources/Postbox.swift": "b670c78e62c581ad9caa84169e3a223d69b045424c969f253030c51ac031b490",
+    "submodules/Postbox/Sources/SqliteValueBox.swift": "b2dd6bdf80e0104cdb767e4b5f263e70d981bb3616e5415be661dde694b9ea88",
+    "submodules/TelegramCore/Sources/Account/Account.swift": "5f08ad785c425e109fc3207eb6dae42596dd7b75a755da4630f6d37de98ca551",
+    "submodules/TelegramCore/Sources/Account/AccountManager.swift": "c74d816745d140e057404a8a71ad5fef0d3f79aee190c00c92ef9ca495094f4b",
+    "submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift": "f099386841c0d6d14f59a57530bf8023c4f61d0546beba406729e901bce198ae",
+    "submodules/TelegramCore/Sources/AccountManager/AccountManagerMetadataTable.swift": "ebd08ec92daa23cb0d535a6d2069fc32a2de2d0f79b27e985bd2f5be77f60ff2",
+    "submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift": "9b4cd570b0569e419bcf30a7a55efa4478f3b106e37a820cac422d336c827d31",
+    "submodules/TelegramCore/Sources/AccountManager/AccountManagerRecordTable.swift": "e062e40f2adcaddff1e5b04336783a03671a88192131eae5df8e16d43999758b",
+    "submodules/TelegramUI/Components/MessageWidget/MessageWidget/Sources/MessageWidgetExtensionHost.swift": "5815c60fc39c88de234c4dbb3fb88934099bb18e397c281700de819f07ef2c57",
+    "submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift": "b9616f6f226d920e3157478ce2a4758f7da3b9bbe80254242f5a99c5a73c10aa",
+    "submodules/TelegramUI/Sources/AppDelegate.swift": "5a289019738e0b20330f37e5447b605b4b8ea6eb0f7ab86e2d9c6c8feefb208b",
+    "submodules/TelegramUI/Sources/NotificationContentContext.swift": "d3060ea13477d6fdd15088a62ecae06334f70d2acfc2e044242db7fb30d00c59",
+    "submodules/WidgetItems/Sources/WidgetItems.swift": "92253398d444cde9ccce47ec228c65294bfe4e05e16e7e344bdaf7f815d5030a"
+  }
+}

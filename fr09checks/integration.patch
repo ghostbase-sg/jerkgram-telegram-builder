@@ -537,7 +537,7 @@ index 22e73b77..ecdd5fbb 100644
              self.loadTextInputNode(useNative: self.alwaysUseNativeInput)
          }
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
-index 6444271d..4d84aa19 100644
+index 6444271d..23591085 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
 +++ b/submodules/TelegramUI/Sources/AppDelegate.swift
 @@ -235,7 +235,31 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
@@ -588,193 +588,166 @@ index 6444271d..4d84aa19 100644
      private let chatReadHold = ApplicationChatReadHold()
      let hasActiveAudioSession = Promise<Bool>(false)
      
-@@ -329,6 +359,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -305,10 +335,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         }
+         
+         let baseAppBundleId = Bundle.main.bundleIdentifier!
+-        let appGroupName = "group.\(baseAppBundleId)"
++        let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
+ 
+         let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
+-        configuration.sharedContainerIdentifier = appGroupName
++        configuration.sharedContainerIdentifier = appGroupName.isEmpty ? nil : appGroupName
+         configuration.isDiscretionary = false
+         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
+         self.urlSessions.append(session)
+@@ -329,6 +359,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
      
      private var clearNotificationsManager: ClearNotificationsManager?
-+    private var retryStorageSetup: (() -> Void)?
-+    private weak var storageRetryButton: UIButton?
++    private var launchStorageAlert: UIAlertController?
      
      private let idleTimerExtensionSubscribers = Bag<Void>()
      
-@@ -557,15 +589,110 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -557,15 +588,53 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          })
          self.clearNotificationsManager = clearNotificationsManager
          
-+        return self.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
-+    }
++        // Register once within didFinishLaunching, even if protected data
++        // becomes available only after launch. Schedule work after open.
++        if #available(iOS 13.0, *), let baseAppBundleId = Bundle.main.bundleIdentifier {
++            let cleanupTaskId = "\(baseAppBundleId).cleanup"
++            BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
++                guard self.accountManager != nil else {
++                    task.setTaskCompleted(success: false)
++                    return
++                }
++                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
 +
-+    // Retry only the storage-dependent part. Re-entering didFinishLaunching
-+    // would install the window, token observers and launch hooks twice.
-+    @objc private func retryStorage() {
-+        guard let retry = self.retryStorageSetup else { return }
-+        self.retryStorageSetup = nil
-+        retry()
-+        if self.retryStorageSetup == nil, UIApplication.shared.applicationState == .active {
-+            self.handleDidBecomeActive()
-+        }
-+    }
++                let disposable = self.runCacheReindexTasks(lowImpact: true, completion: {
++                    Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
 +
-+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
-+        self.retryStorage()
-+    }
++                    task.setTaskCompleted(success: true)
++                })
 +
-+    // Preserve the write probe before opening the database. Unlink the
-+    // private probe while open so an interrupted launch leaves no file.
-+    private static func canWriteStorage(_ rootPath: String) -> Bool {
-+        let directory = open(rootPath, O_DIRECTORY | O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
-+        guard directory >= 0 else { return false }
-+        defer { close(directory) }
-+        let name = ".launch-probe-" + UUID().uuidString
-+        let fd = openat(directory, name, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0o600)
-+        guard fd >= 0 else { return false }
-+        defer { close(fd) }
-+        let size = 128 * 1024
-+        guard unlinkat(directory, name, 0) == 0, let buffer = malloc(size) else { return false }
-+        defer { free(buffer) }
-+        arc4random_buf(buffer, size)
-+        for _ in 0 ..< 8 {
-+            guard write(fd, buffer, size) == size else { return false }
-+        }
-+        return true
-+    }
-+
-+    private func startWithStorage(_ application: UIApplication, options launchOptions: [UIApplication.LaunchOptionsKey: Any]?, launchStartTime: CFAbsoluteTime) -> Bool {
-+        guard let window = self.window, let statusBarHost = self.statusBarHost, let clearNotificationsManager = self.clearNotificationsManager else { return false }
-+        func unavailable(insufficientSpace: Bool = false) -> Bool {
-+            self.retryStorageSetup = { [weak self] in
-+                _ = self?.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
++                task.expirationHandler = {
++                    disposable.dispose()
++                    task.setTaskCompleted(success: false)
++                }
 +            }
-+            if self.storageRetryButton == nil {
-+                // Scene and push callbacks may log before a real store exists.
-+                let silent = Logger(rootPath: "", basePath: "")
-+                silent.logToFile = false
-+                silent.logToConsole = false
-+                Logger.setSharedLogger(silent)
-+                let button = UIButton(type: .system)
-+                button.titleLabel?.numberOfLines = 0
-+                button.titleLabel?.textAlignment = .center
-+                button.addTarget(self, action: #selector(self.retryStorage), for: .touchUpInside)
-+                button.translatesAutoresizingMaskIntoConstraints = false
-+                let container = self.mainWindow.hostView.containerView
-+                container.addSubview(button)
-+                NSLayoutConstraint.activate([
-+                    button.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-+                    button.leadingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-+                    button.trailingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-+                    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
-+                ])
-+                self.storageRetryButton = button
-+            }
-+            let russian = Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
-+            let message = insufficientSpace
-+                ? (russian ? "Не удалось записать данные. Проверьте свободное место." : "Cannot write to storage. Check available space.")
-+                : (russian ? "Хранилище недоступно." : "Storage is unavailable.")
-+            self.storageRetryButton?.setTitle(message + (russian ? "\nПовторить" : "\nTry Again"), for: .normal)
++        }
++
++        func unavailable(_ russianMessage: String, _ englishMessage: String) -> Bool {
++            let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true
++            let alert = UIAlertController(title: russian ? "Хранилище недоступно" : "Storage unavailable",
++                                          message: russian ? russianMessage : englishMessage, preferredStyle: .alert)
++            alert.addAction(UIAlertAction(title: "OK", style: .default))
++            self.launchStorageAlert = alert
 +            return true
++        }
++
++        func containerUnavailable() -> Bool {
++            return unavailable("Групповой контейнер приложения недоступен с текущей подписью. Данные не сброшены. Не удаляйте приложение; проверьте совместимость подписи и App Groups.", "The shared app container is unavailable with this signature. No data reset was performed. Do not delete the app; verify compatible signing and App Groups.")
 +        }
 +
          let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
 -        
 -        let baseAppBundleId = Bundle.main.bundleIdentifier!
-+        guard let baseAppBundleId = Bundle.main.bundleIdentifier else { return unavailable() }
-         let appGroupName = "group.\(baseAppBundleId)"
+-        let appGroupName = "group.\(baseAppBundleId)"
 -        try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
--            BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
--        })
--        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
--        
-+        let isUITest = CommandLine.arguments.contains("--ui-test")
-+        let appGroupUrl: URL
-+        let rootPath: String
-+        do {
-+            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
-+                BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
-+            })
-+            guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) else { return unavailable() }
-+            appGroupUrl = url
-+            var base = url.path
-+            if isUITest {
-+                base += "/telegram-ui-tests-data"
-+                if FileManager.default.fileExists(atPath: base) {
-+                    try FileManager.default.removeItem(atPath: base)
-+                }
-+                try FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: false)
-+            }
-+            rootPath = try preparedAppGroupRoot(base, createIfMissing: true).get()
-+        } catch {
-+            return unavailable()
++        guard let baseAppBundleId = Bundle.main.bundleIdentifier else {
++            return containerUnavailable()
 +        }
-+        guard Self.canWriteStorage(rootPath) else { return unavailable(insufficientSpace: true) }
-+        guard let parameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId),
-+              let key = ValueBoxEncryptionParameters.Key(data: parameters.key),
-+              let salt = ValueBoxEncryptionParameters.Salt(data: parameters.salt) else { return unavailable() }
-+        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: key, salt: salt)
-+        self.storageRetryButton?.removeFromSuperview()
++        let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
++        let passcodeConfigured = (try? PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, keychainScope: appGroupName == "group.\(baseAppBundleId)" ? nil : baseAppBundleId), privateAccessGroup: {
+             BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
+-        })
++        })) != nil
+         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+-        
 +
          let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
          self.buildConfig = buildConfig
          let signatureDict = BuildConfigExtra.signatureDict()
-@@ -687,11 +814,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -687,11 +756,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              networkEngineFactory: RustNetworkEngineFactory()
          )
          
 -        guard let appGroupUrl = maybeAppGroupUrl else {
 -            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
 -            return true
--        }
++        guard let appGroupUrl = maybeAppGroupUrl, passcodeConfigured else {
++            return containerUnavailable()
+         }
 -        
++
          var isDebugConfiguration = false
          #if DEBUG
          isDebugConfiguration = true
-@@ -707,59 +829,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
-             LoggingSettings.defaultSettings = LoggingSettings(logToFile: false, logToConsole: false, redactSensitiveData: true)
+@@ -708,29 +776,37 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          }
          
--        let isUITest = CommandLine.arguments.contains("--ui-test")
+         let isUITest = CommandLine.arguments.contains("--ui-test")
 -
 -        let rootPath: String
--        if isUITest {
++        var base = appGroupUrl.path
+         if isUITest {
 -            let testDataPath = appGroupUrl.path + "/telegram-ui-tests-data"
 -            let _ = try? FileManager.default.removeItem(atPath: testDataPath)
 -            rootPath = rootPathForBasePath(testDataPath)
 -        } else {
 -            rootPath = rootPathForBasePath(appGroupUrl.path)
--        }
++            base += "/telegram-ui-tests-data"
++            if FileManager.default.fileExists(atPath: base) {
++                do {
++                    try FileManager.default.removeItem(atPath: base)
++                } catch {
++                    return containerUnavailable()
++                }
++            }
+         }
 -        if !isUITest {
 -            performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
--        }
++        guard case let .success(rootPath) = preparedAppGroupRoot(base, createIfMissing: true) else {
++            return containerUnavailable()
+         }
 -        
 -        let deviceSpecificEncryptionParameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId)
 -        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: deviceSpecificEncryptionParameters.key)!, salt: ValueBoxEncryptionParameters.Salt(data: deviceSpecificEncryptionParameters.salt)!)
 -        
++        guard let parameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId),
++              let key = ValueBoxEncryptionParameters.Key(data: parameters.key),
++              let salt = ValueBoxEncryptionParameters.Salt(data: parameters.salt) else {
++            return unavailable("Не удалось безопасно открыть локальный ключ аккаунта. Существующие данные не сброшены. Разблокируйте устройство и повторно откройте приложение.", "The local account key could not be opened safely. Existing data was not reset. Unlock the device and reopen the app.")
++        }
++        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: key, salt: salt)
++
          TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
-         
--        let writeAbilityTestFile = TempBox.shared.tempFile(fileName: "test.bin")
--        var writeAbilityTestSuccess = true
--        if let testFile = ManagedFile(queue: nil, path: writeAbilityTestFile.path, mode: .readwrite) {
--            let bufferSize = 128 * 1024
--            let randomBuffer = malloc(bufferSize)!
--            defer {
--                free(randomBuffer)
--            }
--            arc4random_buf(randomBuffer, bufferSize)
--            var writtenBytes = 0
--            while writtenBytes < 1024 * 1024 {
--                let actualBytes = testFile.write(randomBuffer, count: bufferSize)
--                writtenBytes += actualBytes
--                if actualBytes != bufferSize {
--                    writeAbilityTestSuccess = false
--                    break
--                }
--            }
--            testFile._unsafeClose()
--            TempBox.shared.dispose(writeAbilityTestFile)
--        } else {
--            writeAbilityTestSuccess = false
--        }
 -        
--        if !writeAbilityTestSuccess {
+         let writeAbilityTestFile = TempBox.shared.tempFile(fileName: "test.bin")
+         var writeAbilityTestSuccess = true
+         if let testFile = ManagedFile(queue: nil, path: writeAbilityTestFile.path, mode: .readwrite) {
+             let bufferSize = 128 * 1024
+-            let randomBuffer = malloc(bufferSize)!
++            guard let randomBuffer = malloc(bufferSize) else {
++                testFile._unsafeClose()
++                TempBox.shared.dispose(writeAbilityTestFile)
++                return unavailable("Недостаточно памяти.", "Insufficient memory.")
++            }
+             defer {
+                 free(randomBuffer)
+             }
+@@ -745,21 +821,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+                 }
+             }
+             testFile._unsafeClose()
+-            TempBox.shared.dispose(writeAbilityTestFile)
+         } else {
+             writeAbilityTestSuccess = false
+         }
+-        
++        TempBox.shared.dispose(writeAbilityTestFile)
+         if !writeAbilityTestSuccess {
 -            let alertController = UIAlertController(title: nil, message: "The device does not have sufficient free space.", preferredStyle: .alert)
 -            alertController.addAction(UIAlertAction(title: "OK", style: .default, handler: { _ in
 -                preconditionFailure()
@@ -782,12 +755,14 @@ index 6444271d..4d84aa19 100644
 -            self.mainWindow?.presentNative(alertController)
 -            
 -            return true
--        }
++            return unavailable("Недостаточно свободного места.", "The device does not have sufficient free space.")
+         }
 -        
++
          let legacyLogs: [String] = [
              "broadcast-logs",
              "siri-logs",
-@@ -996,7 +1067,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -996,7 +1065,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          }, getAvailableAlternateIcons: {
              if #available(iOS 10.3, *) {
                  var icons = [
@@ -806,7 +781,27 @@ index 6444271d..4d84aa19 100644
                      PresentationAppIcon(name: "New2", imageName: "New2"),
                      PresentationAppIcon(name: "New1", imageName: "New1"),
                      PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
-@@ -1499,8 +1580,22 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1056,13 +1135,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             }
+         }, chatReadsHeld: self.chatReadHold.isHeld)
+         
+-        let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: false, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, resetLocalSecrets: {
+-            try resetWalletLocalSecrets()
+-        })
+-        self.accountManager = accountManager
+-
+         telegramUIDeclareEncodables()
+         initializeAccountManagement()
++        guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManagerPreservingData(basePath: rootPath + "/accounts-metadata", useCaches: true, resetLocalSecrets: {
++            try resetWalletLocalSecrets()
++        }) else {
++            return unavailable("Не удалось безопасно открыть данные аккаунта. Существующие файлы не сбрасываются. Разблокируйте устройство, проверьте подпись и повторно откройте приложение.", "Account data could not be opened safely. Existing files are not reset. Unlock the device, verify compatible signing and reopen the app.")
++        }
++        self.accountManager = accountManager
+ 
+         if isUITest,
+            let deleteIdx = CommandLine.arguments.firstIndex(of: "--delete-test-account"),
+@@ -1499,8 +1579,22 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                  contextValue.context.account.shouldKeepBackgroundDownloadConnections.set(.single(false))
              }
              self.crashReportPromptDisposable.set(nil)
@@ -829,7 +824,7 @@ index 6444271d..4d84aa19 100644
                  setupLegacyComponents(context: context.context)
                  let isReady = context.isReady.get()
                  contextReadyDisposable.set((isReady
-@@ -1515,6 +1610,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1515,6 +1609,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
  
                      self.mainWindow.debugAction = nil
                      self.mainWindow.viewController = context.rootController
@@ -839,7 +834,29 @@ index 6444271d..4d84aa19 100644
                      
                      #if DEBUG
                      if firstTime {
-@@ -1785,6 +1883,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -1732,21 +1829,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         if #available(iOS 13.0, *) {
+             let cleanupTaskId = "\(baseAppBundleId).cleanup"
+             
+-            BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
+-                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
+-                
+-                let disposable = self.runCacheReindexTasks(lowImpact: true, completion: {
+-                    Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
+-                    
+-                    task.setTaskCompleted(success: true)
+-                })
+-                
+-                task.expirationHandler = {
+-                    disposable.dispose()
+-                    task.setTaskCompleted(success: false)
+-                }
+-            }
+-            
+             BGTaskScheduler.shared.getPendingTaskRequests(completionHandler: { tasks in
+                 if tasks.contains(where: { $0.identifier == cleanupTaskId }) {
+                     Logger.shared.log("App \(self.episodeId)", "Already have a cleanup task pending")
+@@ -1785,6 +1867,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          var previousReportedMemoryConsumption = 0
          let _ = Foundation.Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true, block: { _ in
              let value = getMemoryConsumption()
@@ -849,44 +866,48 @@ index 6444271d..4d84aa19 100644
              if abs(value - previousReportedMemoryConsumption) > 1 * 1024 * 1024 {
                  previousReportedMemoryConsumption = value
                  Logger.shared.log("App \(self.episodeId)", "Memory consumption: \(value / (1024 * 1024)) MB")
-@@ -2161,6 +2262,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2161,6 +2246,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleDidEnterBackground() {
-+        guard self.retryStorageSetup == nil else { return }
++        guard self.accountManager != nil else { return }
 +        self.currentCheckForUpdatesDisposable.set(nil)
          let _ = (self.sharedContextPromise.get()
          |> take(1)
          |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-@@ -2209,6 +2312,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2209,6 +2296,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleWillEnterForeground() {
-+        guard self.retryStorageSetup == nil else { return }
++        guard self.accountManager != nil else { return }
          self.chatReadHold.willEnterForeground()
          
          if self.isActiveValue {
-@@ -2243,6 +2347,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2243,6 +2331,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
  
      func handleDidBecomeActive() {
-+        if let retry = self.retryStorageSetup {
-+            self.retryStorageSetup = nil
-+            retry()
-+            guard self.retryStorageSetup == nil else { return }
++        if let alert = self.launchStorageAlert {
++            if let root = self.window?.rootViewController,
++               root.viewIfLoaded?.window != nil, root.presentedViewController == nil {
++                self.launchStorageAlert = nil
++                root.present(alert, animated: true)
++            }
++            return
 +        }
++        guard self.accountManager != nil else { return }
          self.isInForegroundValue = true
          self.isInForegroundPromise.set(true)
          self.isActiveValue = true
-@@ -2286,6 +2395,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -2286,6 +2383,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
      }
      
      func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-+        guard self.retryStorageSetup == nil else { completionHandler(.noData); return }
++        guard self.accountManager != nil else { completionHandler(.noData); return }
          let _ = (self.sharedContextPromise.get()
          |> take(1)
          |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-@@ -3494,72 +3604,72 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+@@ -3494,72 +3592,72 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          completionHandler()
      }
      
@@ -1019,7 +1040,7 @@ index 6444271d..4d84aa19 100644
      override var next: UIResponder? {
          if let context = self.contextValue, let controller = context.context.keyShortcutsController {
              return controller
-@@ -3721,32 +3831,6 @@ private func storyIdFromNotification(peerId: PeerId, notification: UNNotificatio
+@@ -3721,32 +3819,6 @@ private func storyIdFromNotification(peerId: PeerId, notification: UNNotificatio
      return nil
  }
  

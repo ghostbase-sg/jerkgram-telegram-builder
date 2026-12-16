@@ -1,118 +1,49 @@
---- a/Telegram/BUILD
-+++ b/Telegram/BUILD
-@@ -1180,6 +1180,7 @@
-         "-warnings-as-errors",
-     ],
-     deps = [
-+        "//JerkgramAlphaStorage",
-         "//submodules/TelegramUI",
-         "//submodules/PasscodeCore",
-         "//submodules/TelegramUI/Components/ShareExtensionContext"
-@@ -1280,6 +1281,7 @@
-         "-warnings-as-errors",
-     ],
-     deps = [
-+        "//JerkgramAlphaStorage",
-         "//submodules/BuildConfig:BuildConfig",
-         "//submodules/TelegramCore:TelegramCore",
-         "//submodules/TelegramUI:TelegramUI",
-@@ -1382,6 +1384,7 @@
-         ":WidgetAssets",
-     ],
-     deps = [
-+        "//JerkgramAlphaStorage",
-         "//submodules/BuildConfig:BuildConfig",
-         "//submodules/WidgetItems:WidgetItems_iOS14",
-         "//submodules/WidgetItemsUtils:WidgetItemsUtils",
-@@ -1559,6 +1562,7 @@
-         ":IntentsAssets"
-     ],
-     deps = [
-+        "//JerkgramAlphaStorage",
-         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
-         "//submodules/Postbox:Postbox",
-         "//submodules/TelegramCore:TelegramCore",
-@@ -1692,6 +1696,7 @@
-         "-warnings-as-errors",
-     ],
-     deps = [
-+        "//JerkgramAlphaStorage",
-         "//submodules/TelegramCore:TelegramCore",
-         "//submodules/TelegramUI:TelegramUI",
-         "//submodules/TelegramVoip:TelegramVoip",
+diff --git a/Telegram/BroadcastUpload/BroadcastUploadExtension.swift b/Telegram/BroadcastUpload/BroadcastUploadExtension.swift
+index 35c2633397925dde6ce08f61294ca565a9d35de1..3261d3032d526da1a35ee236eaba5da06fd6e9aa 100644
 --- a/Telegram/BroadcastUpload/BroadcastUploadExtension.swift
 +++ b/Telegram/BroadcastUpload/BroadcastUploadExtension.swift
-@@ -1,3 +1,4 @@
-+import JerkgramAlphaStorage
- import Foundation
- import ReplayKit
- import CoreVideo
-@@ -318,8 +319,8 @@
+@@ -318,7 +318,7 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
  
          let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
  
 -        let appGroupName = "group.\(baseAppBundleId)"
--        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
-+        let appGroupName = AlphaAppGroup.identifier(for: baseAppBundleId)
-+        let maybeAppGroupUrl = AlphaAppGroup.container(appGroupName)
++        let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
+         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
  
          guard let appGroupUrl = maybeAppGroupUrl else {
-             self.finishWithError()
+diff --git a/Telegram/NotificationContent/NotificationViewController.swift b/Telegram/NotificationContent/NotificationViewController.swift
+index d2b26b1a813d5618bc4a07548246c12c4e9b25b8..db070e0520146dd6c0dbbe7b05138a56f81b3297 100644
 --- a/Telegram/NotificationContent/NotificationViewController.swift
 +++ b/Telegram/NotificationContent/NotificationViewController.swift
-@@ -1,3 +1,4 @@
-+import JerkgramAlphaStorage
- import UIKit
- import PasscodeCore
- import UserNotifications
-@@ -26,11 +27,11 @@
+@@ -26,9 +26,9 @@ class NotificationViewController: UIViewController, UNNotificationContentExtensi
              
              let languagesCategory = "ios"
              
 -            let appGroupName = "group.\(baseAppBundleId)"
-+            let appGroupName = AlphaAppGroup.identifier(for: baseAppBundleId)
++            let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
              do {
 -                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
-+                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: AlphaAppGroup.keychainScope(for: appGroupName)))
++                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: appGroupName == "group.\(baseAppBundleId)" ? nil : baseAppBundleId))
              } catch { return }
--            let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
-+            let maybeAppGroupUrl = AlphaAppGroup.container(appGroupName)
+             let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
              
-             guard let appGroupUrl = maybeAppGroupUrl else {
-                 return
---- a/Telegram/NotificationService/BUILD
-+++ b/Telegram/NotificationService/BUILD
-@@ -9,6 +9,7 @@
-         "Sources/*.swift",
-     ]),
-     deps = [
-+        "//JerkgramAlphaStorage",
-         "//submodules/Postbox:Postbox",
-         "//submodules/TelegramCore:TelegramCore",
-         "//submodules/BuildConfig:BuildConfig",
+diff --git a/Telegram/NotificationService/Sources/NotificationService.swift b/Telegram/NotificationService/Sources/NotificationService.swift
+index c6b52d50f130ba2ed644968aa1f835d7dbbd2dcb..dd278d907f60f793488dc469d3eb1e58a31f2c99 100644
 --- a/Telegram/NotificationService/Sources/NotificationService.swift
 +++ b/Telegram/NotificationService/Sources/NotificationService.swift
-@@ -1,3 +1,4 @@
-+import JerkgramAlphaStorage
- import Foundation
- import PasscodeCore
- import UserNotifications
-@@ -785,11 +786,11 @@
+@@ -785,9 +785,9 @@ private final class NotificationServiceHandler {
          let apiHash: String = buildConfig.apiHash
          let languagesCategory = "ios"
  
 -        let appGroupName = "group.\(baseAppBundleId)"
-+        let appGroupName = AlphaAppGroup.identifier(for: baseAppBundleId)
++        let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
          do {
 -            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
-+            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: AlphaAppGroup.keychainScope(for: appGroupName)))
++            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: appGroupName == "group.\(baseAppBundleId)" ? nil : baseAppBundleId))
          } catch { return nil }
--        guard let appGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName),
-+        guard let appGroupUrl = AlphaAppGroup.container(appGroupName),
+         guard let appGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName),
                case let .success(rootPath) = preparedAppGroupRoot(appGroupUrl.path),
-               let parameters = BuildConfig.existingDeviceSpecificEncryptionParameters(rootPath),
-               let key = ValueBoxEncryptionParameters.Key(data: parameters.key),
-@@ -809,7 +810,8 @@
+@@ -809,7 +809,8 @@ private final class NotificationServiceHandler {
  
          let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
  
@@ -122,56 +53,43 @@
  
          let semaphore = DispatchSemaphore(value: 0)
          var loggingSettings = LoggingSettings.defaultSettings
+diff --git a/Telegram/Share/ShareRootController.swift b/Telegram/Share/ShareRootController.swift
+index 9bf956fc90f35ecd576bd00f289a8ba8b8d8c940..6366d7b01a86ec333ad9cc5a33bb1949dba38764 100644
 --- a/Telegram/Share/ShareRootController.swift
 +++ b/Telegram/Share/ShareRootController.swift
-@@ -1,3 +1,4 @@
-+import JerkgramAlphaStorage
- import UIKit
- import PasscodeCore
- import TelegramUI
-@@ -38,14 +39,14 @@
+@@ -38,9 +38,9 @@ class ShareRootController: UIViewController {
              
              let languagesCategory = "ios"
              
 -            let appGroupName = "group.\(baseAppBundleId)"
-+            let appGroupName = AlphaAppGroup.identifier(for: baseAppBundleId)
++            let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
              do {
 -                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
-+                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: AlphaAppGroup.keychainScope(for: appGroupName)))
++                try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: appGroupName == "group.\(baseAppBundleId)" ? nil : baseAppBundleId))
              } catch {
                  self.showStorageUnavailable()
                  return
-             }
--            let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
-+            let maybeAppGroupUrl = AlphaAppGroup.container(appGroupName)
-             
-             guard let appGroupUrl = maybeAppGroupUrl else {
-                 self.showStorageUnavailable()
+diff --git a/Telegram/SiriIntents/IntentHandler.swift b/Telegram/SiriIntents/IntentHandler.swift
+index 38be73ef970cfc17a7158b9cc6f910fa3c5d6e50..2f156531bea59b74eb702f4ded79ff1e318be749 100644
 --- a/Telegram/SiriIntents/IntentHandler.swift
 +++ b/Telegram/SiriIntents/IntentHandler.swift
-@@ -1,3 +1,4 @@
-+import JerkgramAlphaStorage
- import Foundation
- import PasscodeCore
- import Intents
-@@ -102,13 +103,13 @@
+@@ -102,13 +102,13 @@ private func makeExtensionEnvironment() -> ExtensionEnvironment? {
      
      let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
      
 -    let appGroupName = "group.\(baseAppBundleId)"
--    guard let appGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) else {
-+    let appGroupName = AlphaAppGroup.identifier(for: baseAppBundleId)
-+    guard let appGroupUrl = AlphaAppGroup.container(appGroupName) else {
++    let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
+     guard let appGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) else {
          return nil
      }
      
      do {
 -        try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
-+        try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: AlphaAppGroup.keychainScope(for: appGroupName)))
++        try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: appGroupName == "group.\(baseAppBundleId)" ? nil : baseAppBundleId))
      } catch { return nil }
      guard case let .success(rootPath) = preparedAppGroupRoot(appGroupUrl.path),
            let parameters = BuildConfig.existingDeviceSpecificEncryptionParameters(rootPath),
-@@ -226,7 +227,13 @@
+@@ -226,7 +226,13 @@ class DefaultIntentHandler: INExtension, INSendMessageIntentHandling, INSearchFo
          
          let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
          
@@ -186,62 +104,159 @@
          self.accountManager = accountManager
          
          let encryptionParameters = environment.encryptionParameters
+@@ -930,7 +936,7 @@ class DefaultIntentHandler: INExtension, INSendMessageIntentHandling, INSearchFo
+         
+         if storageUnavailableOrLocked(self.appGroupUrl) {
+             guard let url = self.appGroupUrl, case .success = preparedAppGroupRoot(url.path) else { completion(nil, nil); return }
+-            let presentationData = WidgetPresentationData.getForExtension()
++            let presentationData = WidgetPresentationData.getForExtension(resolveGroup: jerkgramResolvedApplicationGroupIdentifier(fallback:))
+             
+             let error = NSError(domain: presentationData.generalLockedTitle, code: 1, userInfo: [
+                 NSLocalizedDescriptionKey: presentationData.generalLockedText
+@@ -1089,7 +1095,7 @@ private final class WidgetIntentHandler {
+         
+         if storageUnavailableOrLocked(self.appGroupUrl) {
+             
+-            //let presentationData = WidgetPresentationData.getForExtension()
++            //let presentationData = WidgetPresentationData.getForExtension(resolveGroup: jerkgramResolvedApplicationGroupIdentifier(fallback:))
+             
+             let error = NSError(domain: "Locked", code: 1, userInfo: [
+                 NSLocalizedDescriptionKey: "Open Telegram and enter passcode to edit widget."
+@@ -1519,7 +1525,7 @@ private func mapPeersToFriends(accountId: AccountRecordId, accountPeerId: PeerId
+             
+             var displayTitle = peer.debugDisplayTitle
+             if peer.id == accountPeerId {
+-                displayTitle = WidgetPresentationData.getForExtension().chatSavedMessages
++                displayTitle = WidgetPresentationData.getForExtension(resolveGroup: jerkgramResolvedApplicationGroupIdentifier(fallback:)).chatSavedMessages
+             }
+             
+             items.append(Friend(identifier: "\(accountId.int64):\(peer.id.toInt64())", display: displayTitle, subtitle: nil, image: profileImage))
+diff --git a/Telegram/WidgetKitWidget/TodayViewController.swift b/Telegram/WidgetKitWidget/TodayViewController.swift
+index 887e3a6c3b84fe0fd0d45ab8f55ba6a56dd8efa0..d8932f3a3e60a65d69d7b87ed2629a33673987a6 100644
 --- a/Telegram/WidgetKitWidget/TodayViewController.swift
 +++ b/Telegram/WidgetKitWidget/TodayViewController.swift
-@@ -1,3 +1,4 @@
-+import JerkgramAlphaStorage
- #if arch(arm64) || arch(x86_64)
- 
- import UIKit
-@@ -124,14 +125,14 @@
+@@ -124,9 +124,9 @@ private func getCommonTimeline(friends: [Friend]?, in context: TimelineProviderC
      
      let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
      
 -    let appGroupName = "group.\(baseAppBundleId)"
-+    let appGroupName = AlphaAppGroup.identifier(for: baseAppBundleId)
++    let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
      do {
 -        try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
-+        try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: AlphaAppGroup.keychainScope(for: appGroupName)))
++        try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension, keychainScope: appGroupName == "group.\(baseAppBundleId)" ? nil : baseAppBundleId))
      } catch {
          completion(SimpleEntry.storageUnavailableTimeline(at: entryDate))
          return
+@@ -943,7 +943,7 @@ struct Static_Widget: Widget {
+     private let kind: String = "Static_Widget"
+ 
+     public var body: some WidgetConfiguration {
+-        let presentationData = WidgetPresentationData.getForExtension()
++        let presentationData = WidgetPresentationData.getForExtension(resolveGroup: jerkgramResolvedApplicationGroupIdentifier(fallback:))
+         
+         if #available(iOSApplicationExtension 15.0, iOS 15.0, *) {
+             return IntentConfiguration(kind: kind, intent: SelectFriendsIntent.self, provider: Provider(), content: { entry in
+@@ -969,7 +969,7 @@ struct Static_AvatarsWidget: Widget {
+     private let kind: String = "Static_AvatarsWidget"
+ 
+     public var body: some WidgetConfiguration {
+-        let presentationData = WidgetPresentationData.getForExtension()
++        let presentationData = WidgetPresentationData.getForExtension(resolveGroup: jerkgramResolvedApplicationGroupIdentifier(fallback:))
+         
+         if #available(iOSApplicationExtension 15.0, iOS 15.0, *) {
+             return IntentConfiguration(kind: kind, intent: SelectAvatarFriendsIntent.self, provider: AvatarsProvider(), content: { entry in
+diff --git a/Telegram/WidgetKitWidgetTests/WidgetUnavailableTests.swift b/Telegram/WidgetKitWidgetTests/WidgetUnavailableTests.swift
+index 37612e9c77a5c37d690fc2f51c2f7a4348a10df5..dfc776785dc6d5cff71064f15f97ebf02cb35781 100644
+--- a/Telegram/WidgetKitWidgetTests/WidgetUnavailableTests.swift
++++ b/Telegram/WidgetKitWidgetTests/WidgetUnavailableTests.swift
+@@ -90,7 +90,7 @@ final class WidgetUnavailableTests: XCTestCase {
+             XCTAssertEqual(try Data(contentsOf: file), fixture)
+         }
+         try fs.removeItem(at: file)
+-        for name in ["account-9", "accounts-metadata", ".tempkey.backup"] {
++        for name in ["account-9", "accounts-metadata", ".tempkey.backup", "unknown-owner"] {
+             let marker = root.appendingPathComponent(name)
+             try fs.createDirectory(at: marker, withIntermediateDirectories: false)
+             XCTAssertNil(BuildConfig.deviceSpecificEncryptionParameters(root.path, baseAppBundleId: "fixture"))
+diff --git a/submodules/BuildConfig/Sources/BuildConfig.m b/submodules/BuildConfig/Sources/BuildConfig.m
+index f4c9491d9db7ab676362dfb0ed46167a330964e8..df88b4f9d775df2bf86a5ab5d955520b7e7410e2 100644
+--- a/submodules/BuildConfig/Sources/BuildConfig.m
++++ b/submodules/BuildConfig/Sources/BuildConfig.m
+@@ -431,6 +431,39 @@ static bool readExistingDeviceParameters(const char *path, void *bytes) {
+                                                              salt:[data subdataWithRange:NSMakeRange(32, 16)]];
+ }
+ 
++/* Build201/202 wrote categorical diagnostic receipts into the native root
++ * before key creation. Recognize only that exact legacy non-database owner;
++ * unknown names, directories, links, oversized data and unreadable entries
++ * still fail closed. Do not remove or modify any legacy receipt. */
++static bool legacyDiagnosticsOnly(int rootFD) {
++    static const char *roles[] = {
++        "app.json", "broadcast.json", "notificationContent.json",
++        "notificationService.json", "share.json", "widget.json", "siri.json"
++    };
++    int fd = openat(rootFD, "jerkgram-extension-diagnostics", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++    if (fd < 0) return false;
++    DIR *dir = fdopendir(fd);
++    if (!dir) { close(fd); return false; }
++    bool result = false;
++    for (;;) {
++        errno = 0;
++        struct dirent *entry = readdir(dir);
++        if (!entry) { result = errno == 0; break; }
++        const char *name = entry->d_name;
++        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
++        bool known = false;
++        for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
++            if (!strcmp(name, roles[i])) { known = true; break; }
++        }
++        struct stat state;
++        if (!known || fstatat(fd, name, &state, AT_SYMLINK_NOFOLLOW) != 0 ||
++            !S_ISREG(state.st_mode) || state.st_nlink != 1 ||
++            state.st_size < 0 || state.st_size > 8192) break;
++    }
++    closedir(dir);
++    return result;
++}
++
+ // A missing key is only a first launch when no account storage exists.
+ // This slow path is also used for the native 32-byte legacy migration.
+ static bool mayInitializeDeviceParameters(int directory) {
+@@ -449,10 +482,12 @@ static bool mayInitializeDeviceParameters(int directory) {
+             fresh = errno == 0;
+             break;
+         }
+-        if (strncmp(entry->d_name, "account-", 8) == 0 || strcmp(entry->d_name, "accounts-metadata") == 0 ||
+-            (strncmp(entry->d_name, ".tempkey", 8) == 0 && strcmp(entry->d_name, ".tempkey.lock") != 0)) {
+-            break;
+-        }
++        const char *name = entry->d_name;
++        if (!strcmp(name, ".") || !strcmp(name, "..") || !strcmp(name, ".tempkey.lock") ||
++            !strcmp(name, "logs") || !strcmp(name, "temp")) continue;
++        if (!strcmp(name, "jerkgram-extension-diagnostics") && legacyDiagnosticsOnly(directory)) continue;
++        // An unknown owner, a previous key or a database is not a clean install.
++        break;
      }
--    let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
-+    let maybeAppGroupUrl = AlphaAppGroup.container(appGroupName)
-     
-     guard let appGroupUrl = maybeAppGroupUrl else {
-         completion(SimpleEntry.storageUnavailableTimeline(at: entryDate))
---- a/submodules/DebugSettingsUI/BUILD
-+++ b/submodules/DebugSettingsUI/BUILD
-@@ -10,6 +10,7 @@
-         "-warnings-as-errors",
-     ],
-     deps = [
-+        "//JerkgramAlphaStorage",
-         "//submodules/BuildConfig:BuildConfig",
-         "//submodules/CrashReporting:CrashReporting",
-         "//submodules/AsyncDisplayKit:AsyncDisplayKit",
+     closedir(entries);
+     return fresh;
+diff --git a/submodules/DebugSettingsUI/Sources/DebugController.swift b/submodules/DebugSettingsUI/Sources/DebugController.swift
+index 01f0f7a8c16f0a950ce642982e7c36e06133264a..8d9dfb0433ee6250b8fcd6bc73d9738873212d47 100644
 --- a/submodules/DebugSettingsUI/Sources/DebugController.swift
 +++ b/submodules/DebugSettingsUI/Sources/DebugController.swift
-@@ -1,3 +1,4 @@
-+import JerkgramAlphaStorage
- import Foundation
- import UIKit
- import MessageWidget
-@@ -2743,8 +2744,8 @@
+@@ -2743,7 +2743,7 @@ public func debugController(sharedContext: SharedAccountContext, context: Accoun
          return getNavigationControllerImpl?()
      })
      
 -    let appGroupName = "group.\(Bundle.main.bundleIdentifier!)"
--    let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
-+    let appGroupName = AlphaAppGroup.identifier(for: Bundle.main.bundleIdentifier ?? "")
-+    let maybeAppGroupUrl = AlphaAppGroup.container(appGroupName)
++    let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(Bundle.main.bundleIdentifier ?? "")")
+     let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
      
      var hasLegacyAppData = false
-     if let appGroupUrl = maybeAppGroupUrl {
+diff --git a/submodules/PasscodeCore/Sources/AccountManagerIntegration.swift b/submodules/PasscodeCore/Sources/AccountManagerIntegration.swift
+index 63039ccf103b35dd7475f7067631baa66399406d..f177c5b6d748e0b63839b5e9eacfdb661b41f120 100644
 --- a/submodules/PasscodeCore/Sources/AccountManagerIntegration.swift
 +++ b/submodules/PasscodeCore/Sources/AccountManagerIntegration.swift
-@@ -92,3 +92,30 @@
+@@ -92,3 +92,30 @@ public func setupAccountManager<Types: AccountManagerTypes>(basePath: String, is
          )
      )
  }
@@ -272,9 +287,11 @@
 +        )
 +    )
 +}
+diff --git a/submodules/PasscodeCore/Sources/Passcode.swift b/submodules/PasscodeCore/Sources/Passcode.swift
+index 549dd26c85fcc635b69b303fdc2109b3f2f55f03..0763bef746c7001b09ab4e6c19417e66e58d546d 100644
 --- a/submodules/PasscodeCore/Sources/Passcode.swift
 +++ b/submodules/PasscodeCore/Sources/Passcode.swift
-@@ -95,8 +95,11 @@
+@@ -95,8 +95,11 @@ public final class PasscodeEnvironment: @unchecked Sendable {
              throw PasscodeError.unavailable
          }
          #if !os(macOS)
@@ -288,7 +305,7 @@
              throw PasscodeError.unavailable
          }
          #endif
-@@ -134,6 +137,9 @@
+@@ -134,6 +137,9 @@ final class PasscodeKeychain: PasscodeStorage {
          #if os(macOS)
          return PasscodeKeychainScope.service(service, environment: self.environment)
          #else
@@ -298,9 +315,11 @@
          return service
          #endif
      }
+diff --git a/submodules/Postbox/Sources/Postbox.swift b/submodules/Postbox/Sources/Postbox.swift
+index 39c0ca9e77edf3042f5cf6ca3c50edca0e3582e7..f0eda88c032619c98f4f1d892a4ac3ef6603e373 100644
 --- a/submodules/Postbox/Sources/Postbox.swift
 +++ b/submodules/Postbox/Sources/Postbox.swift
-@@ -2110,7 +2110,7 @@
+@@ -2110,7 +2110,7 @@ func postboxMediaEncryptionKey(metadataTable: MetadataTable, valueBox: SqliteVal
      return stored
  }
  
@@ -309,7 +328,7 @@
      let queue = Postbox.sharedQueue
      return Signal { subscriber in
          queue.async {
-@@ -2154,7 +2154,7 @@
+@@ -2154,7 +2154,7 @@ public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration,
  
              postboxLog("openPostbox, initialize SqliteValueBox")
              
@@ -318,7 +337,7 @@
                  postboxLog("openPostbox, SqliteValueBox upgrading progress \(progress)")
                  subscriber.putNext(.upgrading(progress))
              }) else {
-@@ -2180,9 +2180,13 @@
+@@ -2180,9 +2180,13 @@ public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration,
                          } else {
                              if userVersion > currentUserVersion {
                                  postboxLog("Version \(userVersion) is newer than supported")
@@ -333,7 +352,7 @@
                                      subscriber.putNext(.upgrading(progress))
                                  }) else {
                                      subscriber.putNext(.error)
-@@ -2206,7 +2210,7 @@
+@@ -2206,7 +2210,7 @@ public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration,
                                                  valueBox.internalClose()
                                                  let _ = try? FileManager.default.removeItem(atPath: dbBasePath)
                                                  let _ = try? FileManager.default.moveItem(atPath: updatedPath, toPath: dbBasePath)
@@ -342,26 +361,28 @@
                                                      subscriber.putNext(.upgrading(progress))
                                                  }) else {
                                                      subscriber.putNext(.error)
-@@ -2217,10 +2221,14 @@
+@@ -2217,10 +2221,14 @@ public func openPostbox(basePath: String, seedConfiguration: SeedConfiguration,
                                      }
                                      continue loop
                                  } else {
-+                                    postboxLog("Couldn't find any upgrade for \(userVersion)")
+-                                    assertionFailure("Couldn't find any upgrade for \(userVersion)")
+                                     postboxLog("Couldn't find any upgrade for \(userVersion)")
 +                                    if preserveEncryptedDatabaseOnKeyFailure {
 +                                        subscriber.putNext(.error)
 +                                        return
 +                                    }
-                                     assertionFailure("Couldn't find any upgrade for \(userVersion)")
--                                    postboxLog("Couldn't find any upgrade for \(userVersion)")
++                                    assertionFailure("Couldn't find any upgrade for \(userVersion)")
                                      valueBox.drop()
 -                                    guard let updatedValueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, upgradeProgress: { progress in
 +                                    guard let updatedValueBox = SqliteValueBox(basePath: dbBasePath, queue: queue, isTemporary: isTemporary, isReadOnly: isReadOnly, useCaches: useCaches, removeDatabaseOnError: removeDatabaseOnError, encryptionParameters: encryptionParameters, preserveEncryptedDatabaseOnKeyFailure: preserveEncryptedDatabaseOnKeyFailure, upgradeProgress: { progress in
                                          subscriber.putNext(.upgrading(progress))
                                      }) else {
                                          subscriber.putNext(.error)
+diff --git a/submodules/Postbox/Sources/SqliteValueBox.swift b/submodules/Postbox/Sources/SqliteValueBox.swift
+index 45853e5e8a1c3c4089045ef3e561be65fd06e5e7..cb25bfd0a2986a5852f65caf629b75f70c83b057 100644
 --- a/submodules/Postbox/Sources/SqliteValueBox.swift
 +++ b/submodules/Postbox/Sources/SqliteValueBox.swift
-@@ -605,6 +605,9 @@
+@@ -605,6 +605,9 @@ public final class SqliteValueBox: ValueBox {
      /// (the main app) may do so. A read-only or temporary connection (widget, Siri, the
      /// notification extension) runs in another process against the app's live file.
      let removeDatabaseOnError: Bool
@@ -371,7 +392,7 @@
      private var database: Database!
  
      /// Removes the database together with its `-wal` and `-shm`, never `db_sqlite` alone.
-@@ -706,12 +709,13 @@
+@@ -706,12 +709,13 @@ public final class SqliteValueBox: ValueBox {
      
      private let queue: Queue
      
@@ -386,7 +407,7 @@
          self.inMemory = inMemory
          self.encryptionParameters = encryptionParameters
          self.databasePath = basePath + "/db_sqlite"
-@@ -788,6 +792,11 @@
+@@ -788,6 +792,11 @@ public final class SqliteValueBox: ValueBox {
              database = result
          case let .failure(openError):
              postboxLog("Couldn't open DB: sqlite \(openError.code), errno \(openError.systemErrno)")
@@ -398,7 +419,7 @@
              
              if isReadOnly {
                  postboxLog("Readonly, exiting")
-@@ -923,7 +932,8 @@
+@@ -923,7 +932,8 @@ public final class SqliteValueBox: ValueBox {
  
                      if !openedWithPreviousKey {
                          // removeDatabaseOnError already folds in isReadOnly / isTemporary.
@@ -408,7 +429,7 @@
                              return nil
                          }
  
-@@ -937,7 +947,7 @@
+@@ -937,7 +947,7 @@ public final class SqliteValueBox: ValueBox {
                  }
              } else {
                  postboxLog("Encryption key is required")
@@ -417,7 +438,7 @@
                      return nil
                  }
                  if !self.inMemory && SqliteValueBox.hasMoved(database) {
-@@ -1006,7 +1016,7 @@
+@@ -1006,7 +1016,7 @@ public final class SqliteValueBox: ValueBox {
                      postboxLog("Encryption setup failed")
                      //assert(false)
  
@@ -426,7 +447,7 @@
                          return nil
                      }
  
-@@ -1199,7 +1209,7 @@
+@@ -1199,7 +1209,7 @@ public final class SqliteValueBox: ValueBox {
          defer {
              preparedStatement.destroy()
          }
@@ -435,7 +456,7 @@
          case .success:
              break
          case let .failure(error):
-@@ -1232,7 +1242,7 @@
+@@ -1232,7 +1242,7 @@ public final class SqliteValueBox: ValueBox {
      /// never-finishing open); a non-owning connection simply reports no database.
      private func failForUnavailableDatabase(code: Int32) -> Database? {
          postboxLog("Database unavailable (sqlite result \(code)), files left untouched [\(self.databasePath)]")
@@ -444,7 +465,7 @@
              postboxLogSync()
              preconditionFailure("Database unavailable (sqlite result \(code))")
          }
-@@ -1240,7 +1250,7 @@
+@@ -1240,7 +1250,7 @@ public final class SqliteValueBox: ValueBox {
      }
  
      private var pathToRemoveOnError: String? {
@@ -453,9 +474,11 @@
      }
      
      private func getUserVersion(_ database: Database) -> Int64 {
+diff --git a/submodules/TelegramCore/Sources/Account/Account.swift b/submodules/TelegramCore/Sources/Account/Account.swift
+index c3f81b5f19b20ffe6708967d57b2a287e2c988da..a6f28a50db76bedfecbf2dce18202e7472df667b 100644
 --- a/submodules/TelegramCore/Sources/Account/Account.swift
 +++ b/submodules/TelegramCore/Sources/Account/Account.swift
-@@ -321,7 +321,8 @@
+@@ -321,7 +321,8 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
          isReadOnly: false,
          useCopy: false,
          useCaches: !supplementary,
@@ -465,7 +488,7 @@
      )
      
      return postbox
-@@ -1882,7 +1883,8 @@
+@@ -1882,7 +1883,8 @@ public func standaloneStateManager(
          isReadOnly: false,
          useCopy: false,
          useCaches: false,
@@ -475,9 +498,86 @@
      )
      
      Logger.shared.log("StandaloneStateManager", "Prepare request postbox")
+diff --git a/submodules/TelegramCore/Sources/Account/AccountManager.swift b/submodules/TelegramCore/Sources/Account/AccountManager.swift
+index 02e0be6f63c38702e5613f95c30ec5797f6d8668..21d6d7db63d99e17fb1329c4aed470c376da718a 100644
+--- a/submodules/TelegramCore/Sources/Account/AccountManager.swift
++++ b/submodules/TelegramCore/Sources/Account/AccountManager.swift
+@@ -261,6 +261,41 @@ public func initializeAccountManagement() {
+ 
+ private let appGroupStorageDirectory = "telegram-data"
+ 
++// Candidate 205. The profile only selects a name. The system container
++// lookup and Keychain still enforce the grants of the calling process.
++public func jerkgramResolvedApplicationGroupIdentifier(fallback: String) -> String {
++    let bundle = Bundle.main.bundleURL
++    let app = bundle.deletingLastPathComponent().deletingLastPathComponent()
++    let sources = app.pathExtension == "app" ? [bundle, app] : [bundle]
++    for source in sources {
++        guard let data = try? Data(contentsOf: source.appendingPathComponent("embedded.mobileprovision")),
++              let start = data.range(of: Data("<plist".utf8)),
++              let end = data.range(of: Data("</plist>".utf8), options: .backwards),
++              start.lowerBound < end.upperBound,
++              let profile = try? PropertyListSerialization.propertyList(
++                from: data[start.lowerBound..<end.upperBound], options: [], format: nil
++              ) as? [String: Any],
++              let entitlements = profile["Entitlements"] as? [String: Any],
++              let names = entitlements["com.apple.security.application-groups"] as? [String] else {
++            continue
++        }
++        let groups = names.filter { !$0.isEmpty }
++        if groups.contains(fallback) { return fallback }
++        let roles = groups.filter { $0.hasSuffix(".1") }
++        let candidates = roles.count == 1 ? roles : groups
++        if candidates.count == 1 {
++            let name = candidates[0]
++            // A parallel installation must not adopt its parent app's named group.
++            let prefix = name.hasSuffix(".1") ? String(name.dropLast(2)) : name
++            if !name.hasPrefix("group.") || fallback.hasPrefix(prefix + ".") {
++                return fallback
++            }
++            return name
++        }
++    }
++    return fallback
++}
++
+ public func rootPathForBasePath(_ appGroupPath: String) -> String {
+     return appGroupPath + "/" + appGroupStorageDirectory
+ }
+@@ -295,13 +330,23 @@ public func preparedAppGroupRoot(_ appGroupPath: String, createIfMissing: Bool =
+ func prepareAppGroupRoot(_ appGroupPath: String, createIfMissing: Bool, excludeFromBackup: (String) throws -> Bool) -> Result<String, AppGroupStorageFailure> {
+     guard appGroupPath.hasPrefix("/"), !appGroupPath.utf8.contains(0) else { return .failure(.identity) }
+     let rootPath = rootPathForBasePath(appGroupPath)
+-    let group = open(appGroupPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+-    guard group >= 0 else { return .failure(.unavailable) }
+-    defer { close(group) }
+-    if createIfMissing && mkdirat(group, appGroupStorageDirectory, 0o700) != 0 && errno != EEXIST {
++    // A personal installation may receive a URL before the directory exists.
++    // Use the Candidate's recursive creation in the main app only. Do not
++    // require a readable parent descriptor or enumerate neighbouring stores.
++    var parent = stat()
++    if lstat(appGroupPath, &parent) == 0 {
++        guard (parent.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR) else { return .failure(.identity) }
++    } else if errno != ENOENT || !createIfMissing {
+         return .failure(.unavailable)
+     }
+-    let fd = openat(group, appGroupStorageDirectory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
++    if createIfMissing {
++        do {
++            try FileManager.default.createDirectory(atPath: rootPath, withIntermediateDirectories: true)
++        } catch {
++            return .failure(.unavailable)
++        }
++    }
++    let fd = open(rootPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+     guard fd >= 0 else {
+         return .failure(errno == ELOOP || errno == ENOTDIR ? .identity : .unavailable)
+     }
+diff --git a/submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift b/submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift
+index 52a6edee290aef51e8ad7901cc76e15a28306520..534793a16440150b51fbc71052058b64c8583dc8 100644
 --- a/submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift
 +++ b/submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift
-@@ -144,7 +144,7 @@
+@@ -144,7 +144,7 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
          return stored
      }
  
@@ -486,7 +586,7 @@
          let startTime = CFAbsoluteTimeGetCurrent()
          
          self.queue = queue
-@@ -154,12 +154,36 @@
+@@ -154,12 +154,36 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
          self.temporarySessionId = temporarySessionId
          self.canCleanPasscodeMetadata = !isReadOnly && !isTemporary
          self.resolveAccessChallenge = accessChallenge.resolve
@@ -526,7 +626,7 @@
                  preconditionFailure()
              }
              return nil
-@@ -167,21 +191,23 @@
+@@ -167,21 +191,23 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
          self.guardValueBox = guardValueBox
          
          var valueBox: SqliteValueBox?
@@ -554,7 +654,7 @@
                  preconditionFailure()
              }
              return nil
-@@ -193,60 +219,120 @@
+@@ -193,60 +219,120 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
          self.sharedDataTable = AccountManagerSharedDataTable(valueBox: self.valueBox, table: AccountManagerSharedDataTable.tableSpec(2), useCaches: useCaches)
          self.noticeTable = NoticeTable(valueBox: self.valueBox, table: NoticeTable.tableSpec(3), useCaches: useCaches)
  
@@ -574,12 +674,19 @@
              do {
 -                let atomicState = try JSONDecoder().decode(AccountManagerAtomicState<Types>.self, from: data)
 -                self.currentAtomicState = atomicState
+-            } catch let e {
+-                postboxLog("decode atomic state error: \(e)")
+-                postboxLogSync()
+-                
+-                if failGracefully {
 +                currentRead = try AccountManagerPreservingOpenPolicy.readAtomicState(AccountManagerAtomicState<Types>.self,
 +                    url: URL(fileURLWithPath: self.atomicStatePath))
 +                if case .available = preservingRead, case .missing = currentRead {
 +                    postboxLog("AccountManager: existing metadata disappeared during open; preserved")
-+                    return nil
-+                }
+                     return nil
+                 }
+-                if removeDatabaseOnError && !isReadOnly {
+-                    let _ = try? FileManager.default.removeItem(atPath: self.atomicStatePath)
 +            } catch {
 +                postboxLog("AccountManager: current metadata unavailable; preserved")
 +                return nil
@@ -599,7 +706,8 @@
 +                      let pointers = self.legacyMetadataTable.preservingMigrationPointers() else {
 +                    postboxLog("AccountManager: legacy metadata unavailable; preserved")
 +                    return nil
-+                }
+                 }
+-                preconditionFailure()
 +                var recordDict: [AccountRecordId: AccountRecord<Types.Attribute>] = [:]
 +                for record in records { recordDict[record.id] = record }
 +                if let current = pointers.current, recordDict[current] == nil {
@@ -618,7 +726,13 @@
 +                self.currentAtomicState = AccountManagerAtomicState(records: recordDict, currentRecordId: pointers.current,
 +                    currentAuthRecord: pointers.auth, accessChallengeData: challenge)
 +                needsInitialSnapshot = true
-+            }
+             }
+-        } catch let e {
+-            postboxLog("load atomic state error: \(e)")
+-            postboxLogSync()
+-            
+-            if failGracefully {
+-                return nil
 +            do {
 +                try accessChallenge.prepare(isFreshInstallation)
 +            } catch {
@@ -633,7 +747,11 @@
 +                try accessChallenge.prepare(isFreshInstallation)
 +            } catch {
 +                postboxLog("Access challenge installation initialization deferred")
-+            }
+             }
+-            if removeDatabaseOnError {
+-                var legacyRecordDict: [AccountRecordId: AccountRecord<Types.Attribute>] = [:]
+-                for record in self.legacyRecordTable.getRecords() {
+-                    legacyRecordDict[record.id] = record
 +
 +            do {
 +                let data = try Data(contentsOf: URL(fileURLWithPath: self.atomicStatePath))
@@ -652,39 +770,13 @@
 +                    }
 +                    preconditionFailure()
 +                }
-             } catch let e {
--                postboxLog("decode atomic state error: \(e)")
++            } catch let e {
 +                postboxLog("load atomic state error: \(e)")
-                 postboxLogSync()
--                
++                postboxLogSync()
 +
-                 if failGracefully {
-                     return nil
-                 }
--                if removeDatabaseOnError && !isReadOnly {
--                    let _ = try? FileManager.default.removeItem(atPath: self.atomicStatePath)
--                }
--                preconditionFailure()
--            }
--        } catch let e {
--            postboxLog("load atomic state error: \(e)")
--            postboxLogSync()
--            
--            if failGracefully {
--                return nil
--            }
--            if removeDatabaseOnError {
--                var legacyRecordDict: [AccountRecordId: AccountRecord<Types.Attribute>] = [:]
--                for record in self.legacyRecordTable.getRecords() {
--                    legacyRecordDict[record.id] = record
--                }
--                self.currentAtomicState = AccountManagerAtomicState(records: legacyRecordDict, currentRecordId: self.legacyMetadataTable.getCurrentAccountId(), currentAuthRecord: self.legacyMetadataTable.getCurrentAuthAccount(), accessChallengeData: self.legacyMetadataTable.getAccessChallengeData())
--                self.syncAtomicStateToFile()
--            } else {
--                preconditionFailure()
--            }
--        }
--        
++                if failGracefully {
++                    return nil
++                }
 +                if removeDatabaseOnError {
 +                    var legacyRecordDict: [AccountRecordId: AccountRecord<Types.Attribute>] = [:]
 +                    for record in self.legacyRecordTable.getRecords() {
@@ -694,9 +786,14 @@
 +                    self.syncAtomicStateToFile()
 +                } else {
 +                    preconditionFailure()
-+                }
-+            }
-+        }
+                 }
+-                self.currentAtomicState = AccountManagerAtomicState(records: legacyRecordDict, currentRecordId: self.legacyMetadataTable.getCurrentAccountId(), currentAuthRecord: self.legacyMetadataTable.getCurrentAuthAccount(), accessChallengeData: self.legacyMetadataTable.getAccessChallengeData())
+-                self.syncAtomicStateToFile()
+-            } else {
+-                preconditionFailure()
+             }
+         }
+-        
 +
          let tableAccessChallengeData = self.legacyMetadataTable.getAccessChallengeData()
          if self.currentAtomicState.accessChallengeData != .none {
@@ -717,7 +814,7 @@
              }
          }
          
-@@ -259,7 +345,11 @@
+@@ -259,7 +345,11 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
                      self.legacyMetadataTable.setAccessChallengeData(migrated)
                      self.valueBox.commit()
                      self.currentAtomicState.accessChallengeData = migrated
@@ -730,7 +827,7 @@
                  }
                  self.cleanPasscodeMetadataIfNeeded()
                  try accessChallenge.finishInitialization()
-@@ -269,7 +359,9 @@
+@@ -269,7 +359,9 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
              postboxLog("AccountManager: access challenge credential migration deferred")
          }
  
@@ -741,7 +838,7 @@
          
          self.tables.append(self.legacyMetadataTable)
          self.tables.append(self.legacyRecordTable)
-@@ -471,6 +563,19 @@
+@@ -471,6 +563,19 @@ final class AccountManagerImpl<Types: AccountManagerTypes> {
          try? Data([1]).write(to: URL(fileURLWithPath: marker), options: .atomic)
      }
  
@@ -761,7 +858,7 @@
      private func syncAtomicStateToFile() {
          if let data = try? JSONEncoder().encode(self.currentAtomicState) {
              if let _ = try? data.write(to: URL(fileURLWithPath: self.atomicStatePath), options: [.atomic]) {
-@@ -820,6 +925,22 @@
+@@ -820,6 +925,22 @@ public final class AccountManager<Types: AccountManagerTypes> {
          }
      }
      
@@ -784,9 +881,11 @@
      public static func openReadOnly(basePath: String, useCaches: Bool, removeDatabaseOnError: Bool, accessChallenge: AccountManagerAccessChallenge, encryptionParameters: ValueBoxEncryptionParameters? = nil) -> AccountManager<Types>? {
          let queue = sharedQueue
          var temporarySessionId: Int64 = 0
+diff --git a/submodules/TelegramCore/Sources/AccountManager/AccountManagerMetadataTable.swift b/submodules/TelegramCore/Sources/AccountManager/AccountManagerMetadataTable.swift
+index 4ee5f70ab339e80b9b72b9bbef6029a8c1e5c4a2..ab815eb72e8b02522124cf5685a6a3cdf880fd60 100644
 --- a/submodules/TelegramCore/Sources/AccountManager/AccountManagerMetadataTable.swift
 +++ b/submodules/TelegramCore/Sources/AccountManager/AccountManagerMetadataTable.swift
-@@ -257,6 +257,24 @@
+@@ -257,6 +257,24 @@ final class AccountManagerMetadataTable<Attribute: AccountRecordAttribute>: Tabl
          }
      }
      
@@ -813,6 +912,7 @@
              let data = try! AdaptedPostboxEncoder().encode(record)
 diff --git a/submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift b/submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift
 new file mode 100644
+index 0000000000000000000000000000000000000000..4dbdb46dc43a0fe1578de35d521f3506dc70f681
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift
 @@ -0,0 +1,90 @@
@@ -906,9 +1006,11 @@ new file mode 100644
 +        return true
 +    }
 +}
+diff --git a/submodules/TelegramCore/Sources/AccountManager/AccountManagerRecordTable.swift b/submodules/TelegramCore/Sources/AccountManager/AccountManagerRecordTable.swift
+index 2c2896727fbccec29dc303af33f34094d2853e9e..a59f7aae4bd6c4955bda00d2ce57f25412fbc329 100644
 --- a/submodules/TelegramCore/Sources/AccountManager/AccountManagerRecordTable.swift
 +++ b/submodules/TelegramCore/Sources/AccountManager/AccountManagerRecordTable.swift
-@@ -27,6 +27,24 @@
+@@ -27,6 +27,24 @@ final class AccountManagerRecordTable<Attribute: AccountRecordAttribute>: Table
          return records
      }
      
@@ -933,19 +1035,103 @@ new file mode 100644
      func getRecord(id: AccountRecordId) -> AccountRecord<Attribute>? {
          if let value = self.valueBox.get(self.table, key: self.key(id)) {
              if let record = try? AdaptedPostboxDecoder().decode(AccountRecord<Attribute>.self, from: value.makeData()) {
---- a/submodules/TelegramUI/BUILD
-+++ b/submodules/TelegramUI/BUILD
-@@ -82,6 +82,7 @@
-         "//conditions:default": [],
-     }),
-     deps = [
-+        "//JerkgramAlphaStorage",
-         "//submodules/CrashReporting:CrashReporting",
-         "//third-party/recaptcha:RecaptchaEnterprise",
-         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+diff --git a/submodules/TelegramUI/Components/MessageWidget/MessageWidget/Sources/MessageWidgetExtensionHost.swift b/submodules/TelegramUI/Components/MessageWidget/MessageWidget/Sources/MessageWidgetExtensionHost.swift
+index dd5428692b2c9e0f8c86e7d6b3ae0e8acdb09ba1..0a7dd00e275120aeb1847321a0299490a6736b2a 100644
+--- a/submodules/TelegramUI/Components/MessageWidget/MessageWidget/Sources/MessageWidgetExtensionHost.swift
++++ b/submodules/TelegramUI/Components/MessageWidget/MessageWidget/Sources/MessageWidgetExtensionHost.swift
+@@ -126,7 +126,10 @@ private actor WidgetExtensionConnector {
+     private let launches: WidgetExtensionCounter
+     private var current: WidgetExtensionConnection?
+     private var launching: Task<WidgetExtensionConnection, Error>?
+-    private var identity: AppExtensionIdentity?
++    // Objective-C class discovery can realize Swift actor metadata on hosts
++    // older than this feature. Keep the weak-linked Apple type out of the
++    // instance layout; it is only unboxed inside the available discovery path.
++    private var identity: Any?
+     /// Discovery found no extension: the bundle cannot gain one, so every later request fails at once.
+     private var missing = false
+ 
+@@ -185,7 +188,7 @@ private actor WidgetExtensionConnector {
+ 
+     /// The extension bound to the app's point; the monitor may take a moment to list it.
+     private func findIdentity() async throws -> AppExtensionIdentity {
+-        if let identity = self.identity {
++        if let identity = self.identity as? AppExtensionIdentity {
+             return identity
+         }
+         do {
+@@ -209,8 +212,11 @@ private actor WidgetExtensionConnector {
+ /// One launched extension process and its session.
+ @available(iOS 26.0, *)
+ private final class WidgetExtensionConnection: @unchecked Sendable {
+-    private let process: AppExtensionProcess
+-    private let session: XPCSession
++    // Captured by closures constructed exclusively on the supported OS.
++    // Do not put weak-linked ExtensionFoundation/XPC types into eager class
++    // metadata: older hosts can realize a class even without instantiating it.
++    private let sendRequest: (WidgetExtensionRequest) async throws -> WidgetExtensionReply
++    private let closeSession: () -> Void
+     private let interruption: WidgetExtensionFlag
+     private let closed = WidgetExtensionFlag()
+ 
+@@ -227,8 +233,22 @@ private final class WidgetExtensionConnection: @unchecked Sendable {
+         do {
+             let session = try process.makeXPCSession()
+             try session.activate()
+-            self.process = process
+-            self.session = session
++            self.sendRequest = { request in
++                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<WidgetExtensionReply, Error>) in
++                    let once = WidgetExtensionResumeOnce(continuation)
++                    do {
++                        try session.send(request, replyHandler: { (result: Result<WidgetExtensionReply, any Error>) in
++                            once.resume(with: result)
++                        })
++                    } catch {
++                        once.resume(with: .failure(error))
++                    }
++                }
++            }
++            self.closeSession = {
++                session.cancel(reason: "widget runtime connection closed")
++                process.invalidate()
++            }
+         } catch {
+             process.invalidate()
+             throw error
+@@ -237,16 +257,7 @@ private final class WidgetExtensionConnection: @unchecked Sendable {
+ 
+     /// The reply, or the session's failure; the caller's deadline bounds the wait.
+     func send(_ request: WidgetExtensionRequest) async throws -> WidgetExtensionReply {
+-        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<WidgetExtensionReply, Error>) in
+-            let once = WidgetExtensionResumeOnce(continuation)
+-            do {
+-                try self.session.send(request, replyHandler: { (result: Result<WidgetExtensionReply, any Error>) in
+-                    once.resume(with: result)
+-                })
+-            } catch {
+-                once.resume(with: .failure(error))
+-            }
+-        }
++        return try await self.sendRequest(request)
+     }
+ 
+     /// Ends the session and lets the process go; only the first call does anything.
+@@ -254,8 +265,7 @@ private final class WidgetExtensionConnection: @unchecked Sendable {
+         guard self.closed.setIfUnset() else {
+             return
+         }
+-        self.session.cancel(reason: "widget runtime connection closed")
+-        self.process.invalidate()
++        self.closeSession()
+     }
+ }
+ 
+diff --git a/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift b/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
+index 5c6f2ee628d770b9f057a05a1c86c827432a9638..b423ee9f738676e630e6c80f7b1a89183b55ac21 100644
 --- a/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
 +++ b/submodules/TelegramUI/Components/ShareExtensionContext/Sources/ShareExtensionContext.swift
-@@ -300,7 +300,11 @@
+@@ -300,7 +300,11 @@ public class ShareRootControllerImpl {
              }, forceOrientation: { _ in
              })
              
@@ -958,19 +1144,16 @@ new file mode 100644
              initializeAccountManagement()
              
              do {
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index 4d84aa19bd6ad804cd6828470cbd7f289770ba39..23591085fb90027ed9f176619b5a55f2e1b3b738 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
 +++ b/submodules/TelegramUI/Sources/AppDelegate.swift
-@@ -1,3 +1,4 @@
-+import JerkgramAlphaStorage
- import UIKit
- import SwiftSignalKit
- import Display
-@@ -335,10 +336,10 @@
+@@ -335,10 +335,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          }
          
          let baseAppBundleId = Bundle.main.bundleIdentifier!
 -        let appGroupName = "group.\(baseAppBundleId)"
-+        let appGroupName = AlphaAppGroup.identifier(for: baseAppBundleId)
++        let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
  
          let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
 -        configuration.sharedContainerIdentifier = appGroupName
@@ -978,10 +1161,22 @@ new file mode 100644
          configuration.isDiscretionary = false
          let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
          self.urlSessions.append(session)
-@@ -589,6 +590,30 @@
+@@ -359,8 +359,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+     
+     private var clearNotificationsManager: ClearNotificationsManager?
+-    private var retryStorageSetup: (() -> Void)?
+-    private weak var storageRetryButton: UIButton?
++    private var launchStorageAlert: UIAlertController?
+     
+     private let idleTimerExtensionSubscribers = Bag<Void>()
+     
+@@ -589,109 +588,52 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          })
          self.clearNotificationsManager = clearNotificationsManager
          
+-        return self.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
+-    }
 +        // Register once within didFinishLaunching, even if protected data
 +        // becomes available only after launch. Schedule work after open.
 +        if #available(iOS 13.0, *), let baseAppBundleId = Bundle.main.bundleIdentifier {
@@ -992,109 +1187,233 @@ new file mode 100644
 +                    return
 +                }
 +                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
-+
+ 
+-    // Retry only the storage-dependent part. Re-entering didFinishLaunching
+-    // would install the window, token observers and launch hooks twice.
+-    @objc private func retryStorage() {
+-        guard let retry = self.retryStorageSetup else { return }
+-        self.retryStorageSetup = nil
+-        retry()
+-        if self.retryStorageSetup == nil, UIApplication.shared.applicationState == .active {
+-            self.handleDidBecomeActive()
+-        }
+-    }
 +                let disposable = self.runCacheReindexTasks(lowImpact: true, completion: {
 +                    Logger.shared.log("App \(self.episodeId)", "Completed cleanup task")
-+
+ 
+-    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+-        self.retryStorage()
+-    }
 +                    task.setTaskCompleted(success: true)
 +                })
-+
+ 
+-    // Preserve the write probe before opening the database. Unlink the
+-    // private probe while open so an interrupted launch leaves no file.
+-    private static func canWriteStorage(_ rootPath: String) -> Bool {
+-        let directory = open(rootPath, O_DIRECTORY | O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+-        guard directory >= 0 else { return false }
+-        defer { close(directory) }
+-        let name = ".launch-probe-" + UUID().uuidString
+-        let fd = openat(directory, name, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0o600)
+-        guard fd >= 0 else { return false }
+-        defer { close(fd) }
+-        let size = 128 * 1024
+-        guard unlinkat(directory, name, 0) == 0, let buffer = malloc(size) else { return false }
+-        defer { free(buffer) }
+-        arc4random_buf(buffer, size)
+-        for _ in 0 ..< 8 {
+-            guard write(fd, buffer, size) == size else { return false }
 +                task.expirationHandler = {
 +                    disposable.dispose()
 +                    task.setTaskCompleted(success: false)
 +                }
 +            }
-+        }
-+
-         return self.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
-     }
+         }
+-        return true
+-    }
  
-@@ -629,7 +654,7 @@
- 
-     private func startWithStorage(_ application: UIApplication, options launchOptions: [UIApplication.LaunchOptionsKey: Any]?, launchStartTime: CFAbsoluteTime) -> Bool {
-         guard let window = self.window, let statusBarHost = self.statusBarHost, let clearNotificationsManager = self.clearNotificationsManager else { return false }
+-    private func startWithStorage(_ application: UIApplication, options launchOptions: [UIApplication.LaunchOptionsKey: Any]?, launchStartTime: CFAbsoluteTime) -> Bool {
+-        guard let window = self.window, let statusBarHost = self.statusBarHost, let clearNotificationsManager = self.clearNotificationsManager else { return false }
 -        func unavailable(insufficientSpace: Bool = false) -> Bool {
-+        func unavailable(_ stage: String, insufficientSpace: Bool = false) -> Bool {
-             self.retryStorageSetup = { [weak self] in
-                 _ = self?.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
-             }
-@@ -657,24 +682,24 @@
-             let russian = Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
-             let message = insufficientSpace
-                 ? (russian ? "Не удалось записать данные. Проверьте свободное место." : "Cannot write to storage. Check available space.")
+-            self.retryStorageSetup = { [weak self] in
+-                _ = self?.startWithStorage(application, options: launchOptions, launchStartTime: launchStartTime)
+-            }
+-            if self.storageRetryButton == nil {
+-                // Scene and push callbacks may log before a real store exists.
+-                let silent = Logger(rootPath: "", basePath: "")
+-                silent.logToFile = false
+-                silent.logToConsole = false
+-                Logger.setSharedLogger(silent)
+-                let button = UIButton(type: .system)
+-                button.titleLabel?.numberOfLines = 0
+-                button.titleLabel?.textAlignment = .center
+-                button.addTarget(self, action: #selector(self.retryStorage), for: .touchUpInside)
+-                button.translatesAutoresizingMaskIntoConstraints = false
+-                let container = self.mainWindow.hostView.containerView
+-                container.addSubview(button)
+-                NSLayoutConstraint.activate([
+-                    button.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+-                    button.leadingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+-                    button.trailingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+-                    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+-                ])
+-                self.storageRetryButton = button
+-            }
+-            let russian = Locale.preferredLanguages.first?.lowercased().hasPrefix("ru") == true
+-            let message = insufficientSpace
+-                ? (russian ? "Не удалось записать данные. Проверьте свободное место." : "Cannot write to storage. Check available space.")
 -                : (russian ? "Хранилище недоступно." : "Storage is unavailable.")
-+                : (russian ? "Хранилище недоступно (\(stage))." : "Storage unavailable (\(stage)).")
-             self.storageRetryButton?.setTitle(message + (russian ? "\nПовторить" : "\nTry Again"), for: .normal)
+-            self.storageRetryButton?.setTitle(message + (russian ? "\nПовторить" : "\nTry Again"), for: .normal)
++        func unavailable(_ russianMessage: String, _ englishMessage: String) -> Bool {
++            let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true
++            let alert = UIAlertController(title: russian ? "Хранилище недоступно" : "Storage unavailable",
++                                          message: russian ? russianMessage : englishMessage, preferredStyle: .alert)
++            alert.addAction(UIAlertAction(title: "OK", style: .default))
++            self.launchStorageAlert = alert
              return true
          }
  
++        func containerUnavailable() -> Bool {
++            return unavailable("Групповой контейнер приложения недоступен с текущей подписью. Данные не сброшены. Не удаляйте приложение; проверьте совместимость подписи и App Groups.", "The shared app container is unavailable with this signature. No data reset was performed. Do not delete the app; verify compatible signing and App Groups.")
++        }
++
          let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
 -        guard let baseAppBundleId = Bundle.main.bundleIdentifier else { return unavailable() }
 -        let appGroupName = "group.\(baseAppBundleId)"
-+        guard let baseAppBundleId = Bundle.main.bundleIdentifier else { return unavailable("ID") }
-+        let appGroupName = AlphaAppGroup.identifier(for: baseAppBundleId)
-         let isUITest = CommandLine.arguments.contains("--ui-test")
+-        let isUITest = CommandLine.arguments.contains("--ui-test")
 -        let appGroupUrl: URL
-+        guard !appGroupName.isEmpty else { return unavailable("Profile") }
-+        guard let containerUrl = AlphaAppGroup.authorizedContainer(appGroupName) else { return unavailable("App Group") }
-+        guard let appGroupUrl = AlphaAppGroup.storage(in: containerUrl, name: appGroupName, create: true) else { return unavailable("Alpha") }
-         let rootPath: String
-         do {
+-        let rootPath: String
+-        do {
 -            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
-+            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, keychainScope: AlphaAppGroup.keychainScope(for: appGroupName)), privateAccessGroup: {
-                 BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
-             })
+-                BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
+-            })
 -            guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) else { return unavailable() }
 -            appGroupUrl = url
 -            var base = url.path
-+            var base = appGroupUrl.path
-             if isUITest {
-                 base += "/telegram-ui-tests-data"
-                 if FileManager.default.fileExists(atPath: base) {
-@@ -683,14 +708,24 @@
-                 try FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: false)
-             }
-             rootPath = try preparedAppGroupRoot(base, createIfMissing: true).get()
-+        } catch let failure as AppGroupStorageFailure {
-+            switch failure {
-+            case .unavailable: return unavailable("Directory")
-+            case .identity: return unavailable("Identity")
-+            case .backupExclusion: return unavailable("Backup")
-+            }
-         } catch {
+-            if isUITest {
+-                base += "/telegram-ui-tests-data"
+-                if FileManager.default.fileExists(atPath: base) {
+-                    try FileManager.default.removeItem(atPath: base)
+-                }
+-                try FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: false)
+-            }
+-            rootPath = try preparedAppGroupRoot(base, createIfMissing: true).get()
+-        } catch {
 -            return unavailable()
--        }
++        guard let baseAppBundleId = Bundle.main.bundleIdentifier else {
++            return containerUnavailable()
+         }
 -        guard Self.canWriteStorage(rootPath) else { return unavailable(insufficientSpace: true) }
-+            return unavailable("Setup")
-+        }
-+        guard Self.canWriteStorage(rootPath) else { return unavailable("Write", insufficientSpace: true) }
-         guard let parameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId),
-               let key = ValueBoxEncryptionParameters.Key(data: parameters.key),
+-        guard let parameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId),
+-              let key = ValueBoxEncryptionParameters.Key(data: parameters.key),
 -              let salt = ValueBoxEncryptionParameters.Salt(data: parameters.salt) else { return unavailable() }
-+              let salt = ValueBoxEncryptionParameters.Salt(data: parameters.salt) else { return unavailable("Key") }
-         let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: key, salt: salt)
-+        // Complete the fallible open before installing any one-shot services.
-+        guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManagerPreservingData(basePath: rootPath + "/accounts-metadata", useCaches: true, resetLocalSecrets: {
-+            try resetWalletLocalSecrets()
-+        }) else { return unavailable("Metadata") }
-         self.storageRetryButton?.removeFromSuperview()
+-        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: key, salt: salt)
+-        self.storageRetryButton?.removeFromSuperview()
++        let appGroupName = jerkgramResolvedApplicationGroupIdentifier(fallback: "group.\(baseAppBundleId)")
++        let passcodeConfigured = (try? PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService, keychainScope: appGroupName == "group.\(baseAppBundleId)" ? nil : baseAppBundleId), privateAccessGroup: {
++            BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
++        })) != nil
++        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
  
          let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
-@@ -1137,9 +1172,6 @@
+         self.buildConfig = buildConfig
+@@ -814,6 +756,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             networkEngineFactory: RustNetworkEngineFactory()
+         )
+         
++        guard let appGroupUrl = maybeAppGroupUrl, passcodeConfigured else {
++            return containerUnavailable()
++        }
++
+         var isDebugConfiguration = false
+         #if DEBUG
+         isDebugConfiguration = true
+@@ -829,8 +775,60 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+             LoggingSettings.defaultSettings = LoggingSettings(logToFile: false, logToConsole: false, redactSensitiveData: true)
+         }
+         
++        let isUITest = CommandLine.arguments.contains("--ui-test")
++        var base = appGroupUrl.path
++        if isUITest {
++            base += "/telegram-ui-tests-data"
++            if FileManager.default.fileExists(atPath: base) {
++                do {
++                    try FileManager.default.removeItem(atPath: base)
++                } catch {
++                    return containerUnavailable()
++                }
++            }
++        }
++        guard case let .success(rootPath) = preparedAppGroupRoot(base, createIfMissing: true) else {
++            return containerUnavailable()
++        }
++        guard let parameters = BuildConfig.deviceSpecificEncryptionParameters(rootPath, baseAppBundleId: baseAppBundleId),
++              let key = ValueBoxEncryptionParameters.Key(data: parameters.key),
++              let salt = ValueBoxEncryptionParameters.Salt(data: parameters.salt) else {
++            return unavailable("Не удалось безопасно открыть локальный ключ аккаунта. Существующие данные не сброшены. Разблокируйте устройство и повторно откройте приложение.", "The local account key could not be opened safely. Existing data was not reset. Unlock the device and reopen the app.")
++        }
++        let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: key, salt: salt)
++
+         TempBox.initializeShared(basePath: rootPath, processType: "app", launchSpecificId: Int64.random(in: Int64.min ... Int64.max))
+-        
++        let writeAbilityTestFile = TempBox.shared.tempFile(fileName: "test.bin")
++        var writeAbilityTestSuccess = true
++        if let testFile = ManagedFile(queue: nil, path: writeAbilityTestFile.path, mode: .readwrite) {
++            let bufferSize = 128 * 1024
++            guard let randomBuffer = malloc(bufferSize) else {
++                testFile._unsafeClose()
++                TempBox.shared.dispose(writeAbilityTestFile)
++                return unavailable("Недостаточно памяти.", "Insufficient memory.")
++            }
++            defer {
++                free(randomBuffer)
++            }
++            arc4random_buf(randomBuffer, bufferSize)
++            var writtenBytes = 0
++            while writtenBytes < 1024 * 1024 {
++                let actualBytes = testFile.write(randomBuffer, count: bufferSize)
++                writtenBytes += actualBytes
++                if actualBytes != bufferSize {
++                    writeAbilityTestSuccess = false
++                    break
++                }
++            }
++            testFile._unsafeClose()
++        } else {
++            writeAbilityTestSuccess = false
++        }
++        TempBox.shared.dispose(writeAbilityTestFile)
++        if !writeAbilityTestSuccess {
++            return unavailable("Недостаточно свободного места.", "The device does not have sufficient free space.")
++        }
++
+         let legacyLogs: [String] = [
+             "broadcast-logs",
+             "siri-logs",
+@@ -1137,13 +1135,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
              }
          }, chatReadsHeld: self.chatReadHold.isHeld)
          
 -        let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManager(basePath: rootPath + "/accounts-metadata", isTemporary: false, isReadOnly: false, useCaches: true, removeDatabaseOnError: true, resetLocalSecrets: {
 -            try resetWalletLocalSecrets()
 -        })
-         self.accountManager = accountManager
- 
+-        self.accountManager = accountManager
+-
          telegramUIDeclareEncodables()
-@@ -1829,21 +1861,6 @@
-         
+         initializeAccountManagement()
++        guard let accountManager: AccountManager<TelegramAccountManagerTypes> = setupAccountManagerPreservingData(basePath: rootPath + "/accounts-metadata", useCaches: true, resetLocalSecrets: {
++            try resetWalletLocalSecrets()
++        }) else {
++            return unavailable("Не удалось безопасно открыть данные аккаунта. Существующие файлы не сбрасываются. Разблокируйте устройство, проверьте подпись и повторно откройте приложение.", "Account data could not be opened safely. Existing files are not reset. Unlock the device, verify compatible signing and reopen the app.")
++        }
++        self.accountManager = accountManager
+ 
+         if isUITest,
+            let deleteIdx = CommandLine.arguments.firstIndex(of: "--delete-test-account"),
+@@ -1830,21 +1829,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
          if #available(iOS 13.0, *) {
              let cleanupTaskId = "\(baseAppBundleId).cleanup"
--            
+             
 -            BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
 -                Logger.shared.log("App \(self.episodeId)", "Executing cleanup task")
 -                
@@ -1109,12 +1428,62 @@ new file mode 100644
 -                    task.setTaskCompleted(success: false)
 -                }
 -            }
-             
+-            
              BGTaskScheduler.shared.getPendingTaskRequests(completionHandler: { tasks in
                  if tasks.contains(where: { $0.identifier == cleanupTaskId }) {
+                     Logger.shared.log("App \(self.episodeId)", "Already have a cleanup task pending")
+@@ -2262,7 +2246,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+ 
+     func handleDidEnterBackground() {
+-        guard self.retryStorageSetup == nil else { return }
++        guard self.accountManager != nil else { return }
+         self.currentCheckForUpdatesDisposable.set(nil)
+         let _ = (self.sharedContextPromise.get()
+         |> take(1)
+@@ -2312,7 +2296,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+ 
+     func handleWillEnterForeground() {
+-        guard self.retryStorageSetup == nil else { return }
++        guard self.accountManager != nil else { return }
+         self.chatReadHold.willEnterForeground()
+         
+         if self.isActiveValue {
+@@ -2347,11 +2331,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+ 
+     func handleDidBecomeActive() {
+-        if let retry = self.retryStorageSetup {
+-            self.retryStorageSetup = nil
+-            retry()
+-            guard self.retryStorageSetup == nil else { return }
++        if let alert = self.launchStorageAlert {
++            if let root = self.window?.rootViewController,
++               root.viewIfLoaded?.window != nil, root.presentedViewController == nil {
++                self.launchStorageAlert = nil
++                root.present(alert, animated: true)
++            }
++            return
+         }
++        guard self.accountManager != nil else { return }
+         self.isInForegroundValue = true
+         self.isInForegroundPromise.set(true)
+         self.isActiveValue = true
+@@ -2395,7 +2383,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     }
+     
+     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+-        guard self.retryStorageSetup == nil else { completionHandler(.noData); return }
++        guard self.accountManager != nil else { completionHandler(.noData); return }
+         let _ = (self.sharedContextPromise.get()
+         |> take(1)
+         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+diff --git a/submodules/TelegramUI/Sources/NotificationContentContext.swift b/submodules/TelegramUI/Sources/NotificationContentContext.swift
+index eaed2a550752aec72ff18b4dd9f1aebb56569b32..ba4bd24c1440afb50cdaddfb3325bfcdc452da0a 100644
 --- a/submodules/TelegramUI/Sources/NotificationContentContext.swift
 +++ b/submodules/TelegramUI/Sources/NotificationContentContext.swift
-@@ -99,7 +99,7 @@
+@@ -99,7 +99,7 @@ public final class NotificationViewControllerImpl {
          
          if sharedAccountContext == nil {
              initializeAccountManagement()
@@ -1123,40 +1492,30 @@ new file mode 100644
              
              var initialPresentationDataAndSettings: InitialPresentationDataAndSettings?
              let semaphore = DispatchSemaphore(value: 0)
---- a/submodules/WidgetItems/BUILD
-+++ b/submodules/WidgetItems/BUILD
-@@ -12,6 +12,7 @@
-     visibility = [
-         "//visibility:public",
-     ],
-+    deps = ["//JerkgramAlphaStorage"],
- )
- 
- swift_library(
-@@ -26,4 +27,5 @@
-     visibility = [
-         "//visibility:public",
-     ],
-+    deps = ["//JerkgramAlphaStorage"],
- )
+diff --git a/submodules/WidgetItems/Sources/WidgetItems.swift b/submodules/WidgetItems/Sources/WidgetItems.swift
+index 4a5eabe02498beff28756a0a71901fc5453c1f86..26db33a8c5db2ae463b8f3f61fe32b0b5dcfd16b 100644
 --- a/submodules/WidgetItems/Sources/WidgetItems.swift
 +++ b/submodules/WidgetItems/Sources/WidgetItems.swift
-@@ -1,3 +1,4 @@
-+import JerkgramAlphaStorage
- import Foundation
- 
- public enum WidgetCodingError: Error {
-@@ -362,14 +363,19 @@
+@@ -355,14 +355,14 @@ public struct WidgetPresentationData: Codable, Equatable {
+         self.chatSavedMessages = chatSavedMessages
+     }
+     
+-    public static func getForExtension() -> WidgetPresentationData {
+-        let appBundleIdentifier = Bundle.main.bundleIdentifier!
+-        guard let lastDotRange = appBundleIdentifier.range(of: ".", options: [.backwards]) else {
++    public static func getForExtension(resolveGroup: (String) -> String) -> WidgetPresentationData {
++        guard let appBundleIdentifier = Bundle.main.bundleIdentifier,
++              let lastDotRange = appBundleIdentifier.range(of: ".", options: [.backwards]) else {
+             return WidgetPresentationData.default
          }
          let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
          
 -        let appGroupName = "group.\(baseAppBundleId)"
--        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
-+        let appGroupName = AlphaAppGroup.identifier(for: baseAppBundleId)
-+        let maybeAppGroupUrl = AlphaAppGroup.container(appGroupName)
++        let appGroupName = resolveGroup("group.\(baseAppBundleId)")
+         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
          
          guard let appGroupUrl = maybeAppGroupUrl else {
-             return WidgetPresentationData.default
+@@ -370,6 +370,11 @@ public struct WidgetPresentationData: Codable, Equatable {
          }
          
          let rootPath = rootPathForBasePath(appGroupUrl.path)

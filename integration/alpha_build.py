@@ -11,14 +11,14 @@ import time
 
 HERE = Path(__file__).resolve().parent
 HOST = 'com.jerkgram.ios.alpha'
-DISPLAY, PRODUCT, NUMBER = '2.0.0 Alpha 1','2.0.0','206'
+DISPLAY, PRODUCT, NUMBER = '2.0.0 Alpha 1','2.0.0','207'
 OWNER = 'submodules/BuildConfig/Sources/BuildConfig.m'
 APP = '//Telegram:Telegram'
 API_KEY = 'JerkgramTelegramAPIHash'
 FRAMEWORKS = ('MtProtoKit','SwiftSignalKit','Postbox','TelegramCore','TelegramUI','WidgetRuntimeFramework')
 EXTENSIONS = ('BroadcastUpload','SiriIntents','NotificationContent','NotificationService','Share','Widget')
 API_ANCHOR = '_apiHash = @(APP_CONFIG_API_HASH);'
-# Same configuration binding as Build203, applied only in this throwaway build.
+# Same configuration binding as Candidate 205, applied only in this throwaway build.
 BINDING = '''id packagedHash = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"JerkgramTelegramAPIHash"];
         _apiHash = [packagedHash isKindOfClass:[NSString class]] && [packagedHash length] == 32
             ? packagedHash : @(APP_CONFIG_API_HASH);'''
@@ -48,12 +48,12 @@ def credentials():
 
 
 def prepare_rules(root):
-    # Same reviewed device build preparation as Build203, scoped to this
+    # Same reviewed device build preparation as Candidate 205, scoped to this
     # throwaway checkout only. The helper also verifies the gitlink and blob.
     scripts = HERE.parent/'scripts'
     helper = scripts/'prepare_jg13_build_rules.py'
     require(__debug__ and checksum(helper)=='658ba02aa9c04c824132335305d6e7a2cd24bc43561e225eb394621d2c105b95',
-            'changed Build203 rule preparation')
+            'changed Candidate 205 rule preparation')
     sys.path.insert(0,str(scripts))
     import prepare_jg13_build_rules as rules
     rules.SOURCE = root/'build-system/bazel-rules/rules_apple'
@@ -100,39 +100,25 @@ def public_config(root, signed, config):
     return dict(files={**signed['files'],OWNER:checksum(file)},variables=checksum(directory/'variables.bzl'))
 
 
-def storage_config(root, actual):
-    """Apply the exact reviewed overlay only to a disposable Alpha checkout."""
-    import json
-    patch = HERE/'alpha-storage.patch'
-    resolver = HERE/'AlphaAppGroup.swift'
-    manifest = json.loads((HERE/'alpha-storage.json').read_text())
-    inputs = manifest['files']
-    policy = 'submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift'
-    require({k for k,v in inputs.items() if v['before'] is None}=={policy}
-            and not os.path.lexists(root/policy)
-            and checksum(patch)==manifest['patch'] and checksum(resolver)==manifest['resolver']
-            and all(not (root/k).is_symlink() and checksum(root/k)==v['before']
-                    for k,v in inputs.items() if k!=policy),'unreviewed storage inputs')
+def application_sources(root, prerequisite, manifest):
+    """Advance the verified production baseline to the committed Foundation tree."""
+    patch = HERE/'application.patch'
+    require(checksum(HERE/'application-source.json')=='3066cc69431607ca174be91f973d93073b46d7d4e84c57f83ad83c46ed3f1c20'
+            and manifest['head']==(HERE/'application-commit.txt').read_text().strip()
+            and manifest['base']==prerequisite['head'] and checksum(patch)==manifest['patch'],
+            'different application projection')
+    expected = manifest['files']
     names = subprocess.check_output(['git','apply','--numstat',str(patch)],cwd=root,text=True).splitlines()
-    require([n.split('\t')[-1] for n in names]==sorted(inputs),'unexpected patch scope')
-    subprocess.run(['git','apply','--whitespace=error',str(patch)],cwd=root,check=True)
-    require(all(checksum(root/k)==v['after'] for k,v in inputs.items()),'unexpected storage configuration')
-    module = root/'JerkgramAlphaStorage'
-    module.mkdir()
-    shutil.copyfile(resolver,module/resolver.name)
-    (module/'BUILD').write_text("""load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
-
-swift_library(
-    name = "JerkgramAlphaStorage",
-    module_name = "JerkgramAlphaStorage",
-    srcs = ["AlphaAppGroup.swift"],
-    copts = ["-warnings-as-errors"],
-    visibility = ["//visibility:public"],
-)
-""")
-    actual['storage'] = manifest
-    actual['files'].update({k:v['after'] for k,v in inputs.items()})
-    actual['files'].update({str(p.relative_to(root)):checksum(p) for p in module.iterdir()})
+    require([n.split('\t')[-1] for n in names]==sorted(expected)
+            and [r.split('\t')[2] for r in (HERE/'application-inputs.tsv').read_text().splitlines()]==sorted(expected),
+            'unexpected application paths')
+    subprocess.run(['git','apply','--index','--whitespace=error',str(patch)],cwd=root,check=True)
+    projected = subprocess.check_output(['git','write-tree'],cwd=root,text=True).strip()
+    require(projected=='d95fa72d24d4d2660d07d407ef3a6991e0c37386','different production Git tree')
+    actual = dict(prerequisite['files'], **expected)
+    require(all((root/name).is_file() and not (root/name).is_symlink() and checksum(root/name)==digest
+                for name,digest in actual.items()),'unverified application source')
+    return dict(manifest, files=actual)
 
 
 def executable(data, framework):
@@ -150,12 +136,14 @@ def executable(data, framework):
             platforms.append(struct.unpack_from('<I',data,pos+8)[0])
         if cmd==0x1b and length==24:
             uuids.append(data[pos+8:pos+24].hex())
-        if cmd in (0xc,0x80000018,0x8000001f,0x80000023):
+        if cmd in (0xc,0x80000018,0x8000001f,0x80000023,0x20):
             offset = struct.unpack_from('<I',data,pos+8)[0]
             require(24<=offset<length,'bad dylib path')
             imports.append(data[pos+offset:pos+length].split(b'\0')[0].decode())
         pos += length
     require(pos==32+size and platforms==[2] and len(uuids)==1,'not a linked iOS device executable')
+    if NUMBER == '207':
+        require(all(Path(dep).name != 'FilePickerFix.dylib' for dep in imports),'obsolete Files load command')
     return dict(arch='arm64',platform='iOS',uuid=uuids[0],imports=imports,sha256=hashlib.sha256(data).hexdigest())
 
 
@@ -199,12 +187,14 @@ def main():
     signed = proof.artifacts.load(EVIDENCE/'verified.json')
     require(signed==proof.artifacts.load(HERE/'source.json') and
             signed['head']=='69ede804806653debe7ea2047dccf851ad783b4d','unapproved candidate')
+    application = proof.artifacts.load(HERE/'application-source.json')
+    signed = application_sources(SOURCE,signed,application)
     actual = public_config(SOURCE,signed,credentials())
-    require(actual['files'][OWNER]=='a1c654b4e11ffe4fb2b92bf23b0e6fbd56b5923610801e3847986033b333c404'
+    actual['source'] = application
+    require(actual['files'][OWNER]=='5a306e011ac4a759f192e44553b90c95c9e993a480cbc7685c78c870fbdb6975'
             and actual['variables']=='ef02ad93fba6e1a1a6f60e6b0d938bd944d648d1aac2367fd42a612f7802a5b9',
             'changed Alpha configuration')
     build.check_public(SOURCE,os.environ)
-    storage_config(SOURCE,actual)
     rules_path,actual['rules'] = prepare_rules(SOURCE)
     write_json(EVIDENCE/'alpha-inputs.json',actual)
     def verify():
