@@ -27,6 +27,9 @@ SCRIPTS = {
     'jerkgram_finalize_build128_file_picker_package1.py':'e4689e297537b1b956fb6926c5ddcaea4fcb4dd9f0ddf0195d75be1c4d5fac89'
 }
 PIN = HERE/'alpha-application.json'
+# GitHub could not allocate the first packaging job. This is the exact
+# packaging commit whose only parent produced the linked application.
+UNALLOCATED = '9d70b03f49eab758aab280454ff0378e15fad894'
 
 
 def task():
@@ -126,10 +129,21 @@ def extract(tree,destination):
     return destination/'Telegram.app'
 
 
+def replacement(pin, previous, commit):
+    require(previous['id']==153344986557 and previous['run_id']==49775507784 and previous['run_attempt']==1
+            and previous['name']=='package' and previous['head_branch']==BRANCH
+            and previous['head_sha']==commit['sha']==UNALLOCATED
+            and [parent['sha'] for parent in commit['parents']]==[pin['builder']]
+            and previous['status']=='completed' and previous['conclusion']=='cancelled'
+            and previous['runner_id']==0 and previous['steps']==[],'not an unallocated packaging job')
+
+
 def fetch(work):
     from continuity import baseline,download_pinned
     pin = task()
     api = 'repos/'+REPO+'/actions/'
+    replacement(pin,baseline.gh_json(api+'jobs/153344986557'),
+                baseline.gh_json('repos/'+REPO+'/commits/'+UNALLOCATED))
     artifact, size = pin['evidence']['id'], pin['evidence']['bytes']
     verified_inspection(pin,baseline.gh_json(api+f"runs/{pin['run']}/attempts/{pin['attempt']}"),
                         baseline.gh_json(api+f"jobs/{pin['job']}"),baseline.gh_json(api+f"artifacts/{pin['id']}"),
@@ -269,7 +283,7 @@ def package(work,output):
     require(meta['staged_metadata_match'] is True,'metadata mismatch')
     receipt = audit.audit(ipa)
     require(all(v['uuid']==before[k]['uuid'] for k,v in receipt['bundles'].items()),'different linked binaries')
-    require(os.environ['ALPHA_206_PARENT']==pin['builder'],'not the one-time transfer')
+    require(os.environ['ALPHA_206_PARENT']==UNALLOCATED,'not the one-time transfer')
     output.mkdir()
     shutil.copyfile(ipa,output/ipa.name)
     require(checksum(output/ipa.name)==receipt['sha256'],'incomplete copy')
