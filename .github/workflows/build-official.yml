@@ -94,7 +94,7 @@ jobs:
             fi
           fi
           git merge-base --is-ancestor b7429bc2352d7363b49197ccee1738fd932ae685 HEAD
-          test "$(git rev-parse HEAD^)" = f932add1849ce78a266127c7157be9d8a8abc6ea
+          test "$(git rev-parse HEAD^)" = 57b1370db857cb8fd95a5581cfdbf914c3278809
           echo "54ba8bd5cfba0f699ae87bbba0b62e64783c53c2a119150298790ee704fec42a  patches/settings2-13.5/manifest.json" | shasum -a 256 -c -
           jq -e '(.owners | length) == 612 and .patch_sha256 == "fcaeb85d4df6a9965a91d29d01115b8ce7f7be61460e1fcd917df948015f498e"' \
             patches/settings2-13.5/manifest.json >/dev/null
@@ -114,6 +114,14 @@ jobs:
           mkdir -p artifacts
           bash scripts/build_jerkgram_settings2.sh --preflight-only 2>&1 | tee artifacts/settings2-phase1.log
           (cd work/swiftgram-src && python3 -B ../../tests/winter/audit.py)
+      - name: Reserve space for the full cache and final ProcessAndSign
+        run: |
+          set -euo pipefail
+          python3 -B tests/winter/test_runner_space.py
+          python3 -B scripts/winter_runner_space.py
+          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
+          xcrun --sdk iphoneos --show-sdk-build-version
+          df -k "$RUNNER_TEMP" >> artifacts/phase1/disk.log
       - name: Restore and verify the full AC/CAS from Build 211 or an explicit fallback
         id: cache_restore
         env:
