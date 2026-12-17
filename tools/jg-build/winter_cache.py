@@ -138,21 +138,47 @@ def inspect(archive, policy):
     return records, total
 
 
-def restore(path, destination, policy):
+RECLAIM = 64 << 20
+
+
+def restore(path, destination, policy, *, consume_download=False):
+    """Only fetch's private scratch ZIP may release already verified tails."""
     require(not destination.exists() and not destination.is_symlink(), 'Destination exists')
     require(path.stat().st_size <= MAX_ZIP and sha256(path) == policy['artifact_zip_sha256'],
             'ZIP digest or size mismatch')
-    with zipfile.ZipFile(path) as archive:
+    with path.open('r+b' if consume_download else 'rb') as stream, zipfile.ZipFile(stream) as archive:
         records, total = inspect(archive, policy)
-        space(destination.parent, total + 4096 * len(records))
+        names = list(records)
+        required = total + 4096 * len(records)
+        if consume_download:
+            # The central directory and verified inventory are now in memory.
+            # Read backwards. Only reclaim a suffix after its last member passes.
+            names.sort(key=lambda name: archive.getinfo(name).header_offset, reverse=True)
+            original_size = remaining = path.stat().st_size
+            allocated = required = 0
+            for name in names:
+                allocated += records[name][0] + 4096
+                required = max(required, allocated - (original_size - remaining))
+                offset = archive.getinfo(name).header_offset
+                if remaining - offset >= RECLAIM:
+                    remaining = offset
+            remaining = original_size
+        space(destination.parent, required)
         with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
             stage = Path(tmp) / 'cache'
-            for name, record in records.items():
+            for name in names:
+                record = records[name]
                 target = stage / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(name) as src, target.open('xb') as dst:
                     require(transfer(src, dst) == record[:3], 'Incorrect cache payload')
                 os.utime(target, ns=(record[3], record[3]))
+                if consume_download:
+                    offset = archive.getinfo(name).header_offset
+                    if remaining - offset >= RECLAIM:
+                        stream.truncate(offset)
+                        remaining = offset
+                        require(shutil.disk_usage(destination.parent).free >= RESERVE, 'Cache reserve exhausted')
             stage.rename(destination)
 
 
@@ -222,7 +248,7 @@ def fetch(policy, destination):
         path_zip = Path(folder) / 'seed.zip'
         with path_zip.open('xb') as f:
             subprocess.run(['gh', 'api', path + '/zip'], stdout=f, check=True)
-        restore(path_zip, destination, policy)
+        restore(path_zip, destination, policy, consume_download=True)
 
 
 if __name__ == '__main__':

@@ -166,6 +166,32 @@ class Cache(unittest.TestCase):
             cache.fetch(policy, self.dest)
         self.assertEqual((self.dest/'cas/ab/.blob').read_bytes(), b'content')
 
+    def test_consume_scratch_only(self):
+        self.prepare()
+        self.pack()
+        original = self.archive.read_bytes()
+        scratch = self.root / 'download.zip'
+        scratch.write_bytes(original)
+        with patch.object(cache, 'RECLAIM', 1):
+            cache.restore(scratch, self.dest, self.policy, consume_download=True)
+        self.assertEqual(self.archive.read_bytes(), original)
+        self.assertLess(scratch.stat().st_size, len(original))
+        for name, value in self.files.items():
+            if name != cache.INDEX:
+                self.assertEqual((self.dest/name).read_bytes(), value)
+                self.assertEqual((self.dest/name).stat().st_mtime_ns, (self.source/name).stat().st_mtime_ns)
+
+    def test_partial_reclaim_failure_is_atomic(self):
+        self.prepare()
+        doc = json.loads(self.files[cache.INDEX])
+        doc['files']['ac/aa/key'][2] = 'f'*64
+        self.files[cache.INDEX] = json.dumps(doc).encode()
+        self.policy['index_sha256'] = cache.hashlib.sha256(self.files[cache.INDEX]).hexdigest()
+        self.pack()
+        with patch.object(cache, 'RECLAIM', 1), self.assertRaisesRegex(ValueError, 'Incorrect cache payload'):
+            cache.restore(self.archive, self.dest, self.policy, consume_download=True)
+        self.assertEqual(set(self.root.iterdir()), {self.source, self.archive})
+
     def test_receipt_ranges(self):
         self.prepare()
         self.pack()
