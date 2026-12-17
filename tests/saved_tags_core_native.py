@@ -4,6 +4,7 @@ from saved_tags_native import assemble, declaration
 
 def assemble_core(root, source, folder):
     paths = assemble(root, source, folder)
+    paths.append(source/'submodules/Postbox/Sources/LocalSavedTagsPortable.swift')
     core=source/'submodules/TelegramCore/Sources/TelegramEngine/Messages'
     service=(core/'LocalSavedTagsService.swift').read_text()
     boundary=folder/'Boundary.swift'
@@ -44,5 +45,20 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--reopen-pro
     exit(0)
 }
 '''
-    (folder/'main.swift').write_text(prefix+reopen+(root/'tests/fixtures/beta2_saved_tags/core-native.swift').read_text())
+    admission = '''
+JerkgramLocalPremiumPolicy.update(masterEnabled: true)
+let (testBox, _) = open("gates.sqlite")
+let testTransaction = Transaction(FixturePostbox(testBox))
+testBox.begin()
+JerkgramLocalPremiumPolicy.updateTags(accountPeerId: peer.toInt64(), enabled: false)
+rejects(.unavailable) { try testTransaction.createLocalSavedTag(selfPeerId: peer, name: "Disabled").get() }
+JerkgramLocalPremiumPolicy.updateTags(accountPeerId: peer.toInt64(), enabled: true)
+JerkgramLocalPremiumPolicy.update(masterEnabled: false)
+rejects(.unavailable) { try testTransaction.createLocalSavedTag(selfPeerId: peer, name: "Disabled").get() }
+JerkgramLocalPremiumPolicy.update(masterEnabled: true)
+require(try testTransaction.localSavedTagsCatalogue(selfPeerId: peer).get().tags.isEmpty, "blocked write persisted")
+testBox.commit()
+print("PASS disabled local write rejection and no hidden rows")
+'''
+    (folder/'main.swift').write_text(prefix+reopen+admission+(root/'tests/fixtures/beta2_saved_tags/core-native.swift').read_text())
     return paths+[folder/'Core.swift']

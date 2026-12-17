@@ -1,0 +1,357 @@
+{
+  "pathsRelativeTo": "resources.json",
+  "runtime": [
+    {
+      "id": "personal.cross",
+      "role": "Poster",
+      "path": "Native/CrossIII/Poster/JGEx1-cross-Poster.png",
+      "bundleName": "JGEx1-cross-Poster.png",
+      "bytes": 23267,
+      "sha256": "ba5ed387a6aafc82b0031452f13b610a5788d06eaebb03e3f96aceca9e665411"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Entry",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Entry.tgs",
+      "bundleName": "JGEx1-cross-Entry.tgs",
+      "bytes": 3287,
+      "sha256": "734f7614b0897e9fc1fbd4bdb106e28630a8da7fe4159d5463585b3b3af51a34"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Idle",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Idle.tgs",
+      "bundleName": "JGEx1-cross-Idle.tgs",
+      "bytes": 4579,
+      "sha256": "0b46407f37056c3124a82a7ac9d5ae6f835e2f109402a94d508bc363b2421341"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Tap",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Tap.tgs",
+      "bundleName": "JGEx1-cross-Tap.tgs",
+      "bytes": 7966,
+      "sha256": "bf27ac76bde81a0dee7a7bd66bf6e333aecd21137e4c8d59dfd938d013d7c65b"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Hide",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Hide.tgs",
+      "bundleName": "JGEx1-cross-Hide.tgs",
+      "bytes": 3311,
+      "sha256": "6a34e1f62f01f8504cc097b44e966d3d2bfcc679df8fdf605a1e71e968fa6687"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Restore",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Restore.tgs",
+      "bundleName": "JGEx1-cross-Restore.tgs",
+      "bytes": 3301,
+      "sha256": "52fffadef47b541bd5d136fa06dde12fc0ad2432b6c2e7eb0aef1e6d04b6ed7c"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Poster",
+      "path": "Native/Wired/Poster/JGEx1-wired-Poster.png",
+      "bundleName": "JGEx1-wired-Poster.png",
+      "bytes": 30358,
+      "sha256": "5e9e1d0fdd651784e5fedd2e693ddb9e61a17836f7338387ddaad8602bcf2f3f"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Entry",
+      "path": "Native/Wired/TGS/JGEx1-wired-Entry.tgs",
+      "bundleName": "JGEx1-wired-Entry.tgs",
+      "bytes": 4371,
+      "sha256": "94475a60398d1a317e2623c0041746de5acf6cd4cbd7d1448964a860a1c4d1b2"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Idle",
+      "path": "Native/Wired/TGS/JGEx1-wired-Idle.tgs",
+      "bundleName": "JGEx1-wired-Idle.tgs",
+      "bytes": 5555,
+      "sha256": "b0c9bbb3a70f349f8d08a8481dfb77cebe62290fa43ba959fd58761987363a81"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Tap",
+      "path": "Native/Wired/TGS/JGEx1-wired-Tap.tgs",
+      "bundleName": "JGEx1-wired-Tap.tgs",
+      "bytes": 12054,
+      "sha256": "143af877e6c4c03f2f195b39c3315a54aa773588955a5bd0d2ffe6d55f1eba2c"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Hide",
+      "path": "Native/Wired/TGS/JGEx1-wired-Hide.tgs",
+      "bundleName": "JGEx1-wired-Hide.tgs",
+      "bytes": 4387,
+      "sha256": "439af29de62d35360e268a282d6c23eddb6b24d1943b7f851a5640f40eb0589b"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Restore",
+      "path": "Native/Wired/TGS/JGEx1-wired-Restore.tgs",
+      "bundleName": "JGEx1-wired-Restore.tgs",
+      "bytes": 4386,
+      "sha256": "8905981daf92d39fbf49a2fd22ad10aff5ee0529168b65a2f6f901047e34fc10"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Poster",
+      "path": "Native/Kasumi/Poster/JGEx1-kasumi-Poster.png",
+      "bundleName": "JGEx1-kasumi-Poster.png",
+      "bytes": 87853,
+      "sha256": "62314fcdf7297cdaaeca32e48bae59e4d93bcfe9b40b027b08215ff185bc38d6"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Entry",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Entry.tgs",
+      "bundleName": "JGEx1-kasumi-Entry.tgs",
+      "bytes": 33435,
+      "sha256": "16e45a67775e3920a7b903459a474e4ad922c5a8c138908d293eabedf63c90a0"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Idle",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Idle.tgs",
+      "bundleName": "JGEx1-kasumi-Idle.tgs",
+      "bytes": 16569,
+      "sha256": "c8b1afa7f28094ab77df35a12153b82f1a7cfbecd33f2fc6e0f5c1a55c22405f"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Ambient-Glint",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Ambient-Glint.tgs",
+      "bundleName": "JGEx1-kasumi-Ambient-Glint.tgs",
+      "bytes": 23515,
+      "sha256": "6d19c7fca57acebe3b9debd04fb561dc2dba1ae4a5d0c649c759384c10d2b78d"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Ambient-Dew",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Ambient-Dew.tgs",
+      "bundleName": "JGEx1-kasumi-Ambient-Dew.tgs",
+      "bytes": 30634,
+      "sha256": "b9e856456603c98ca7722365b54455d6f5e2f213a0bde9967e706e5198838c34"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Ambient-Breeze",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Ambient-Breeze.tgs",
+      "bundleName": "JGEx1-kasumi-Ambient-Breeze.tgs",
+      "bytes": 34965,
+      "sha256": "7be20249ecc84518dccfa20fe9ce2fd86014ff944d85b23001a4421df7128330"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Tap",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Tap.tgs",
+      "bundleName": "JGEx1-kasumi-Tap.tgs",
+      "bytes": 46407,
+      "sha256": "0d3a0f28f10ffa802ce168850c370ca66ad02842639a608d4bf2d2a01caea953"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Tap-Ripple",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Tap-Ripple.tgs",
+      "bundleName": "JGEx1-kasumi-Tap-Ripple.tgs",
+      "bytes": 50566,
+      "sha256": "18d90f7606c090638db9b5ca7c1307f648998013c92658a7b1fd2d825fbbb022"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Tap-Gust",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Tap-Gust.tgs",
+      "bundleName": "JGEx1-kasumi-Tap-Gust.tgs",
+      "bytes": 52858,
+      "sha256": "5154804c4cf083da033617cc55f094ceafc1b3efa9674d523d8a2778eb99a873"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Hide",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Hide.tgs",
+      "bundleName": "JGEx1-kasumi-Hide.tgs",
+      "bytes": 30969,
+      "sha256": "f66d33d2a3ab26ca02d177c24ac06ced8be1c33d70d86e301d65158c7c1e00af"
+    },
+    {
+      "id": "personal.kasumi",
+      "role": "Restore",
+      "path": "Native/Kasumi/TGS/JGEx1-kasumi-Restore.tgs",
+      "bundleName": "JGEx1-kasumi-Restore.tgs",
+      "bytes": 33156,
+      "sha256": "cf756e180a263d232acfa3f1fd2dbb530b1897528561338c63fc48c9c37ac735"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Poster",
+      "path": "Native/ArgentII/Poster/JGEx1-argent2-Poster.png",
+      "bundleName": "JGEx1-argent2-Poster.png",
+      "bytes": 73277,
+      "sha256": "091159f40a6d2b22ac715416f2d08d1a6209c7ba9e89aa2ceb93ecb56a38edbb"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Entry",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Entry.tgs",
+      "bundleName": "JGEx1-argent2-Entry.tgs",
+      "bytes": 16557,
+      "sha256": "69da6b0166fc6eff7f790b4bae4a3c08168a78ef3e7121c01fc65ae9c4690c23"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Idle",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Idle.tgs",
+      "bundleName": "JGEx1-argent2-Idle.tgs",
+      "bytes": 4737,
+      "sha256": "f49a757f2d5f29f05b68a47d646452e1d19f7f703052624ddde7b3d17a5da443"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Ambient-Lustre",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Ambient-Lustre.tgs",
+      "bundleName": "JGEx1-argent2-Ambient-Lustre.tgs",
+      "bytes": 9601,
+      "sha256": "e4006ea9c040f1b90be9028ddcb91fe0aee39d8244e55481415be198aa04b64d"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Ambient-Pearl",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Ambient-Pearl.tgs",
+      "bundleName": "JGEx1-argent2-Ambient-Pearl.tgs",
+      "bytes": 16694,
+      "sha256": "f3c830a4651e55a5984daea03c8ec776adec5ae11aecb81a5363ae94c0225433"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Ambient-Tide",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Ambient-Tide.tgs",
+      "bundleName": "JGEx1-argent2-Ambient-Tide.tgs",
+      "bytes": 16129,
+      "sha256": "d2e771549a5c15c0e9ab244a58b42240ce47a79336282910ea90c17f1bc873d5"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Tap",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Tap.tgs",
+      "bundleName": "JGEx1-argent2-Tap.tgs",
+      "bytes": 25612,
+      "sha256": "6c9281210c69f39e5eb38bb16dbaee4cb450dc35fe904c4d185fc67c307e21e9"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Tap-Gravity",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Tap-Gravity.tgs",
+      "bundleName": "JGEx1-argent2-Tap-Gravity.tgs",
+      "bytes": 27247,
+      "sha256": "dacd962835f8977b18264d89a35294a458c3dc4150568a378727c58734ad221b"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Tap-Current",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Tap-Current.tgs",
+      "bundleName": "JGEx1-argent2-Tap-Current.tgs",
+      "bytes": 29335,
+      "sha256": "60cb4abf0ada1918a7f6614012473cca7fc2f0bb2217b010dfbe969a050ceefc"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Hide",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Hide.tgs",
+      "bundleName": "JGEx1-argent2-Hide.tgs",
+      "bytes": 14968,
+      "sha256": "247cfddd28688ebe12ed75499982c698cd3aeab5b8d74e95ee4aa20e05585887"
+    },
+    {
+      "id": "personal.argent2",
+      "role": "Restore",
+      "path": "Native/ArgentII/TGS/JGEx1-argent2-Restore.tgs",
+      "bundleName": "JGEx1-argent2-Restore.tgs",
+      "bytes": 16293,
+      "sha256": "b45345578f05c95c5acaaea811a89e9fc5de8bfba1a5e30e00fe288389c5ba28"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Tap-Snap",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Tap-Snap.tgs",
+      "bundleName": "JGEx1-cross-Tap-Snap.tgs",
+      "bytes": 11958,
+      "sha256": "5f5496623dd475095019079be30ae7410c56af6093b403b17e10f09013bc79db"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Tap-Orbit",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Tap-Orbit.tgs",
+      "bundleName": "JGEx1-cross-Tap-Orbit.tgs",
+      "bytes": 17775,
+      "sha256": "43039d1f3ddda0008bdf1ab533ab0cd06954cb215e3d8a1297e92acd7c2e88bd"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Ambient-Glint",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Ambient-Glint.tgs",
+      "bundleName": "JGEx1-cross-Ambient-Glint.tgs",
+      "bytes": 9262,
+      "sha256": "b98a0254d85b3348fab0b32c41aafb184911250ba44ae9b90d5a552abc0c0ee7"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Ambient-Trace",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Ambient-Trace.tgs",
+      "bundleName": "JGEx1-cross-Ambient-Trace.tgs",
+      "bytes": 27353,
+      "sha256": "6c67c69e0348f3e357ab02789c252cdaabb804978e5d7b055ad176c26d96f6a3"
+    },
+    {
+      "id": "personal.cross",
+      "role": "Ambient-Hinge",
+      "path": "Native/CrossIII/TGS/JGEx1-cross-Ambient-Hinge.tgs",
+      "bundleName": "JGEx1-cross-Ambient-Hinge.tgs",
+      "bytes": 8747,
+      "sha256": "155f511a44552f68a75d65e0f65f5b55f9b97db72e74bdbcc5ff9652b881e898"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Tap-Pulse",
+      "path": "Native/Wired/TGS/JGEx1-wired-Tap-Pulse.tgs",
+      "bundleName": "JGEx1-wired-Tap-Pulse.tgs",
+      "bytes": 14510,
+      "sha256": "153c54725598feb5ca90304b15552e9a8a3fdfceb2530387a7342e27829ac3a5"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Tap-Rewind",
+      "path": "Native/Wired/TGS/JGEx1-wired-Tap-Rewind.tgs",
+      "bundleName": "JGEx1-wired-Tap-Rewind.tgs",
+      "bytes": 19412,
+      "sha256": "ba39b94ea68e47f8221fef2f13b51d3c114585f963124da54d5e7bb240eb020a"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Ambient-Scan",
+      "path": "Native/Wired/TGS/JGEx1-wired-Ambient-Scan.tgs",
+      "bundleName": "JGEx1-wired-Ambient-Scan.tgs",
+      "bytes": 9695,
+      "sha256": "48784c8414990b5832b6d7191141b03c3421d2c9875e3dd5d8119756801f94d1"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Ambient-Cable",
+      "path": "Native/Wired/TGS/JGEx1-wired-Ambient-Cable.tgs",
+      "bundleName": "JGEx1-wired-Ambient-Cable.tgs",
+      "bytes": 10673,
+      "sha256": "fdb6cf2a5f02456beb7dc528bba5fd60eacf7835f7d868225fb5d67a2287ebb5"
+    },
+    {
+      "id": "personal.wired",
+      "role": "Ambient-Sleep",
+      "path": "Native/Wired/TGS/JGEx1-wired-Ambient-Sleep.tgs",
+      "bundleName": "JGEx1-wired-Ambient-Sleep.tgs",
+      "bytes": 10739,
+      "sha256": "4099ac720006ad84c1aadd84bfd64f12f51450f2e6719babf9ba349d770a6b5a"
+    }
+  ]
+}

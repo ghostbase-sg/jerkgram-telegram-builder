@@ -64,7 +64,10 @@ TRIO_FILES = {'submodules/TelegramUI/Resources/' + name for name in (
     'JGTrio1-pole-Tap-Orbit.tgs',
     'JGTrio1-pole-Tap.tgs',
 )}
-RESOURCE_OWNERS.update(dict.fromkeys(TRIO_FILES, '//submodules/TelegramUI:TelegramUIResources'))
+EXCLUSIVE_FILES = {'submodules/TelegramUI/Resources/' + row['bundleName']
+                   for row in json.loads((BASE / 'trio/resources.json').read_bytes())['runtime']}
+DECORATION_FILES = TRIO_FILES | EXCLUSIVE_FILES
+RESOURCE_OWNERS.update(dict.fromkeys(DECORATION_FILES, '//submodules/TelegramUI:TelegramUIResources'))
 
 
 def split_test_owners(owners):
@@ -148,11 +151,11 @@ def product_graph_targets(source, bazel, owners, *, with_libraries=False):
     product_graph = 'deps(//Telegram:Telegram)'
     owners_targets = select_targets(query(product_graph, 'label_kind'), packages)
     resources = resource_targets(owners)
-    if TRIO_FILES.intersection(owners):
+    if DECORATION_FILES.intersection(owners):
         labels = set(query('labels(srcs, //submodules/TelegramUI:TelegramUIResources)', 'label').splitlines())
-        required = {'//submodules/TelegramUI:Resources/' + Path(name).name for name in TRIO_FILES}
-        if not TRIO_FILES.issubset(owners) or not required.issubset(labels):
-            raise RuntimeError('Incomplete Trio payload in manifest or TelegramUIResources')
+        required = {'//submodules/TelegramUI:Resources/' + Path(name).name for name in DECORATION_FILES}
+        if not DECORATION_FILES.issubset(owners) or not required.issubset(labels):
+            raise RuntimeError('Incomplete decoration payload in manifest or TelegramUIResources')
     if resources:
         missing_resources = resources - set(query(product_graph, 'label').splitlines())
         if missing_resources:

@@ -24,10 +24,10 @@ print("PASS actual HistoryFilter local/cloud identity")
 /* EXACT_RENDER_GATE */
 let renderTheme = NSObject()
 let renderStrings = NSObject()
-func renderKey(_ revision: Int64 = 1, _ selected: String? = nil, _ width: CGFloat = 390) -> JerkgramLocalSavedTagsRenderKey {
+func renderKey(_ revision: Int64 = 1, _ selected: String? = nil, _ width: CGFloat = 390, premium: Bool = false) -> JerkgramLocalSavedTagsRenderKey {
     return JerkgramLocalSavedTagsRenderKey(revision: revision, selectedId: selected,
         theme: ObjectIdentifier(renderTheme), strings: ObjectIdentifier(renderStrings),
-        width: width, leftInset: 0, rightInset: 0, available: true)
+        width: width, leftInset: 0, rightInset: 0, available: true, premium: premium)
 }
 var renderGate = JerkgramLocalSavedTagsRenderGate()
 require(renderGate.update(renderKey()), "first native strip render suppressed")
@@ -37,6 +37,8 @@ require(redundantBuilds == 0, "unchanged native panel inputs rebuilt local butto
 require(renderGate.update(renderKey(2)), "catalogue revision did not rebuild chips")
 require(renderGate.update(renderKey(2, "selected")), "selection did not rebuild chips")
 require(renderGate.update(renderKey(2, "selected", 430)), "width did not relayout chips")
+require(renderGate.update(renderKey(2, "selected", 430, premium: true)), "premium change left stale chips")
+require(renderGate.update(renderKey(2, "selected", 430)), "premium loss left cloud selector visible")
 renderGate.invalidate()
 require(renderGate.update(renderKey(2, "selected", 430)), "return from cloud domain failed to rebuild local chips")
 print("PASS exact native strip render gate skips 1000 unchanged panel updates")

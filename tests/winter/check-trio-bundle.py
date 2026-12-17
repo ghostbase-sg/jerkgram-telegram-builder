@@ -90,7 +90,7 @@ if hashlib.sha256(release.read_bytes()).hexdigest() != 'ad758a7ce270282dc55e3497
     raise SystemExit('Incorrect release index')
 index = json.loads(release.read_bytes())
 if artifact.is_dir():
-    names = [p.relative_to(artifact).as_posix() for p in artifact.rglob('JGTrio1-*')]
+    names = [p.relative_to(artifact).as_posix() for pattern in ('JGTrio1-*', 'JGEx1-*') for p in artifact.rglob(pattern)]
     def read(name):
         return (artifact/name).read_bytes()
 else:
@@ -99,7 +99,7 @@ else:
     if len(roots) != 1:
         raise SystemExit('Expected exactly one app at Payload root')
     prefix = 'Payload/'+roots.pop()+'/'
-    names = [n[len(prefix):] for n in archive.namelist() if n.startswith(prefix) and Path(n).name.startswith('JGTrio1-')]
+    names = [n[len(prefix):] for n in archive.namelist() if n.startswith(prefix) and Path(n).name.startswith(('JGTrio1-', 'JGEx1-'))]
     def read(name):
         return archive.read(prefix+name)
 
@@ -109,8 +109,12 @@ for d in index['decorations']:
     check[stem+'Poster.png'] = d['posterSHA256']
     for key, clip in d['clips'].items():
         check[stem+key+'.tgs'] = clip['tgsSHA256']
-if len(check)!=33 or sorted(names)!=sorted(check):
-    raise SystemExit(f'Expected 33 unique root resources. Missing {set(check)-set(names)}, extra {set(names)-set(check)}, count {len(names)}')
+exclusive = (refs/'resources.json').read_bytes()
+if hashlib.sha256(exclusive).hexdigest() != 'c62fef84aa0c8a4be28b6400dfc8efae6da3e8db0997e44cdd2c73362ef393a6':
+    raise SystemExit('Incorrect exclusive resource index')
+check.update({r['bundleName']: r['sha256'] for r in json.loads(exclusive)['runtime']})
+if len(check) != 77 or sorted(names) != sorted(check):
+    raise SystemExit(f'Expected 77 unique root resources. Missing {set(check)-set(names)}, extra {set(names)-set(check)}, count {len(names)}')
 for name, digest in check.items():
     if name.endswith('.png'):
         ref = (refs/name).read_bytes()
@@ -122,4 +126,4 @@ for name, digest in check.items():
             raise SystemExit(name+' '+str(error))
     elif hashlib.sha256(read(name)).hexdigest() != digest:
         raise SystemExit('Byte mismatch '+name)
-print('PASS bundle paths, 30 TGS hashes and 3 decoded posters')
+print('PASS bundle paths, 70 TGS hashes and 7 decoded posters')

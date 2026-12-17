@@ -70,8 +70,8 @@ assert hashlib.sha256(plane).hexdigest() == 'bf53330c359bb661f93b86f292d48206a31
 assert 'Jerkgram/Settings/AboutPlane' in ambient and 'keyboardLayoutGuide' in ambient
 assert 'isUserInteractionEnabled = false' in ambient and 'area == .chats && !external ? Float(0)' in ambient
 assert 'settings.snowRate(in: .chats)' in chat
-assert page.count('ItemListSwitchItem(') == 1 and 'WinterSettings.Intensity.allCases' in page
-assert page.count('store.update(') == 8 and 'data.strings.jerkgram' in page
+assert page.count('ItemListSwitchItem(') == 2 and 'WinterSettings.Intensity.allCases' in page
+assert page.count('store.update(') == 10 and 'data.strings.jerkgram' in page
 print('PASS Winter source: exact PNG, Bazel inputs, SGNY emitter, wallpaper ownership, both Settings 2 routes, snow and decorations UI')
 
 model = (s / 'Sources/Jerkgram/WinterSettings.swift').read_text()
@@ -88,7 +88,7 @@ for token in ['belowSubview: content', 'field.attach(to: .below(messages)', 'fie
 assert 'below(historyNodeContainer.view)' in node
 for path,anchor in [['submodules/TelegramUI/Sources/ChatControllerNode.swift', 'below(historyNodeContainer.view)'], ['submodules/ChatListUI/Sources/ChatListControllerNode.swift', 'effectiveContainerNode.ambientList'], ['submodules/ItemListUI/Sources/ItemListControllerNode.swift', 'canvas(listNode.view)'], ['submodules/CallListUI/Sources/CallListControllerNode.swift', 'canvas(listNode.view)'], ['submodules/ContactListUI/Sources/ContactsControllerNode.swift', 'canvas(contactListNode.listNode.view)'], ['submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift', 'below(scrollNode.view)'], ['submodules/TelegramUI/Components/News/NewsScreen/Sources/NewsScreenNode.swift', 'canvas(activeList.coreList)'], ['submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift', 'pageView.map { .below($0.core.pageScroller) }'], ['submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2Screen.swift', 'componentView?.jerkgramListCanvas.map { .canvas($0) }'], ['submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsScreen.swift', '.below($0.core.pageScroller)']]:
     assert anchor in Path(path).read_text(), path
-print('PASS Build 211 shared settings, portable v1, R5, native planes and previews')
+print('PASS Build 212 shared settings, portable v1, R5, native planes and previews')
 for source in ['PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift', 'ProfileScreen/Sources/Actions/ProfileMenuPresenter.swift']:
     assert 'winterDecorationsController(' in (peer/source).read_text()
 refs = Path(__file__).resolve().parents[2] / 'patches/settings2-13.5/trio'
@@ -117,3 +117,12 @@ assert '"//submodules/LottieBinding:LottieBinding"' in (owner / 'BUILD').read_te
 assert 'instance.renderFrame(with: Int32(sample.index)' in (owner / 'Sources/WinterTrioPlayer.swift').read_text()
 assert 'photoCursor.sample(progress, art: art)' in (owner / 'Sources/WinterTrioView.swift').read_text()
 print('PASS Flight mask and emitter, Trio photo renderer and direct dependency')
+
+exclusive = (refs / 'resources.json').read_bytes()
+assert hashlib.sha256(exclusive).hexdigest() == 'c62fef84aa0c8a4be28b6400dfc8efae6da3e8db0997e44cdd2c73362ef393a6'
+expected = {r['bundleName']: r['sha256'] for r in json.loads(exclusive)['runtime']}
+assert len(expected) == 44
+assert expected == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (u/'Resources').glob('JGEx1-*')}
+assert 'decorationsEnabled' in model and 'decorationsEnabled' in page
+assert 'ExclusiveArt' not in page
+print('PASS exclusive resources, master switch and private catalogue')

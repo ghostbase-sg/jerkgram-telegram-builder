@@ -45,7 +45,8 @@ class NativeTags(unittest.TestCase):
             ('EXACT_FACTORY',declaration(owner,'func jerkgramSavedTagsController(')),
             ('EXACT_PRESENTATION',declaration(owner,'func jerkgramPresentSavedTagsController('))]:
             fixture=fixture.replace('/* '+marker+' */',body)
-        return fixture
+        policy = declaration(self.read('Postbox/Sources/LocalSavedTagsTable.swift'), 'public enum JerkgramLocalPremiumPolicy {')
+        return fixture.replace('/* POLICY */', policy)
     def test_ui_boundary_fixture_assembly(self):
         source=self.ui_boundary_fixture_source()
         self.assertNotIn('/* EXACT_',source)
@@ -150,7 +151,11 @@ class NativeTags(unittest.TestCase):
             ('/* EXACT_PAGE_PROVIDER */',declaration(service,'public final class LocalSavedTagsPageProvider {')),
             ('/* EXACT_COORDINATOR */',declaration(history,'final class JerkgramLocalSavedTagsHistory {'))]:
             fixture=fixture.replace(token,body)
-        return fixture
+        policy = declaration(self.read('Postbox/Sources/LocalSavedTagsTable.swift'), 'public enum JerkgramLocalPremiumPolicy {')
+        return 'import Foundation\n' + policy + '''
+extension Int { func toInt64() -> Int64 { Int64(self) } }
+JerkgramLocalPremiumPolicy.update(masterEnabled: true)
+''' + fixture
     def test_full_coordinator_fixture_assembly(self):
         source=self.coordinator_fixture_source()
         self.assertNotIn('/* EXACT_',source)

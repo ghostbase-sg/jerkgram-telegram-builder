@@ -27,7 +27,17 @@ final class SharedContext {
     let currentPresentationData = PresentationValue()
     let mainWindow: Window1? = Window1()
 }
-final class AccountContext { let sharedContext = SharedContext() }
+/* POLICY */
+struct FixturePeerId { func toInt64() -> Int64 { 0 } }
+struct FixtureAccount { let peerId = FixturePeerId() }
+final class AccountContext {
+    let account = FixtureAccount()
+    let sharedContext = SharedContext()
+}
+final class JerkgramSavedTagsSession {
+    init(context: AccountContext, selectedIds: [MessageId]) {}
+    func presentNative() {}
+}
 final class JerkgramSavedTagsController: ViewController {
     init(context: AccountContext, selectedIds: [MessageId]) { super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
