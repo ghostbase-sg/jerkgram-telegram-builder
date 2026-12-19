@@ -9,7 +9,7 @@ class Space(unittest.TestCase):
     def setUp(self):
         self.env = dict(GITHUB_ACTIONS='true', RUNNER_ENVIRONMENT='github-hosted',
                         GITHUB_REPOSITORY='ghostbase-sg/jerkgram-telegram-builder',
-                        GITHUB_REF='refs/heads/codex/winter-212', GITHUB_JOB='compile',
+                        GITHUB_REF='refs/heads/codex/winter-213', GITHUB_JOB='compile',
                         RUNNER_OS='macOS', DEVELOPER_DIR=str(DEVELOPER))
         self.released = []
 

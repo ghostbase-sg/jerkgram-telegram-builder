@@ -36,7 +36,7 @@ class Candidate(unittest.TestCase):
         manifest = (base / 'manifest.json').read_bytes()
         self.assertIn(hashlib.sha256(manifest).hexdigest(), WORKFLOW)
         data = json.loads(manifest)
-        self.assertEqual(len(data['owners']), 612)
+        self.assertEqual(len(data['owners']), 622)
         self.assertIn('//submodules/TelegramUI:TelegramUIResources', resource_targets(data['owners']))
         self.assertEqual(len(EXCLUSIVE_FILES), 44)
         self.assertEqual(EXCLUSIVE_FILES, {key for key in data['owners'] if '/JGEx1-' in key})
@@ -44,9 +44,9 @@ class Candidate(unittest.TestCase):
         self.assertEqual(TRIO_FILES, {key for key in data['owners'] if '/JGTrio1-' in key})
         self.assertIn('tests/winter/check-trio-bundle.py', WORKFLOW)
         seed = (base / 'winter-seed.json').read_bytes()
-        self.assertEqual(json.loads(seed)['artifact_id'], 16753516336)
-        self.assertEqual(json.loads(seed)['source_sha'], '1062309296074c2781f434beadbeec68fadbe54e')
-        self.assertEqual(json.loads(seed)['artifact_zip_sha256'], 'db982b9bd7f3e36a605fa6e93dc2418c36b912da417a40ef197332fd2dc66f45')
+        self.assertEqual(json.loads(seed)['artifact_id'], 17198535494)
+        self.assertEqual(json.loads(seed)['source_sha'], 'cac98b2ee961d7fc053c60079ba0e1670f0887a8')
+        self.assertEqual(json.loads(seed)['artifact_zip_sha256'], '1875a7b416ab1cbfb35835e8580060ac7bbd40b0fd58f003727090cc5c4f1b7c')
         self.assertIn(hashlib.sha256(seed).hexdigest(), WORKFLOW)
         self.assertIn('tests/winter/check_personalization.py', WORKFLOW)
         patch = (base / 'candidate.patch').read_bytes()
@@ -58,14 +58,14 @@ class Candidate(unittest.TestCase):
     def test_manual(self):
         self.assertIn("\non:\n  workflow_dispatch:", WORKFLOW)
         self.assertNotIn('\n  push:', WORKFLOW)
-        self.assertIn("github.ref == 'refs/heads/codex/winter-212'", WORKFLOW)
+        self.assertIn("github.ref == 'refs/heads/codex/winter-213'", WORKFLOW)
         self.assertIn('default: stop', WORKFLOW)
         self.assertIn("needs.baseline-receipt.result == 'success'", WORKFLOW)
 
     def test_files(self):
         config = configuration()
         self.assertTrue(native_files_candidate(config))
-        for changes in [dict(build_number=205), dict(build_number=206), dict(build_number=207), dict(build_number=208), dict(build_number=209), dict(build_number=210), dict(build_number=211),
+        for changes in [dict(build_number=205), dict(build_number=206), dict(build_number=207), dict(build_number=208), dict(build_number=209), dict(build_number=210), dict(build_number=211), dict(build_number=212),
                         dict(release_type='Stable'), dict(native_files_candidate=1)]:
             with self.assertRaises(RuntimeError):
                 native_files_candidate({**config, **changes})
