@@ -18,7 +18,7 @@ SHA = '17175cad1bd67fbae387f0ea2fdca503ad044f0b'
 DIGEST = 'ffe30e4686d5151340332162bd1ca5b5fb3a3d2a9a16ded31d603015a337a577'
 SIZE = 7183899
 INPUT = '638e8540ed99429eed02923d45e76f6efa1c0ca033e1989ac38c34cda3531b9b'
-OUTPUT = '5bbf7a88be5e542382287ba2938b1dbb316a78c2ddc04bafd5133a543865a930'
+OUTPUT = '54bdffea316aabdb5cd4aa317fecd7e076ccbad100ddac7b755b10e848ac9cae'
 TOOLS = {'fr09checks':'25278f6a167707103e6c154257b2fa098671c045',
          'integration/host.sh':'a681cd362baf7a34d7e1aa3ecc18a06f12c2aa77',
          'integration/assets.py':'368afddc4471a525901c0acb2a89413aef32e584',

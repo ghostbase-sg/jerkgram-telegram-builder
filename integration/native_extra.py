@@ -25,6 +25,13 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+def simulator_capacity(free, verified):
+    # 50515235426 reached all batches with this warm set. Larger layers
+    # occupy the same volume as newly materialized outputs and test bundles.
+    # Do not let an extra cached byte replace a byte of working space.
+    return free + min(verified, 11_968_034_183) >= 32 * 1024**3
+
+
 def partitions(groups):
     """Keep the UIChecks target, run window owners in a separate process."""
     ui = groups['UI']

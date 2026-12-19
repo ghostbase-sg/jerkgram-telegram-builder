@@ -157,7 +157,7 @@ if restored.exists():
     from checkpoint import simulator_credit
     space['verified_cache_bytes'] = simulator_credit(proof.artifacts.load(restored))
     write_json(EVIDENCE/'simulator-space.json',space)
-if space['before_tests'] + space.get('verified_cache_bytes',0) < 32 * 1024**3:
+if not native_extra.simulator_capacity(space['before_tests'], space.get('verified_cache_bytes',0)):
     raise RuntimeError('Insufficient simulator scratch after configuration')
 # Confined to this job. Test results are never reused.
 # Keep the same output base for all filters. Never reuse a test result.
@@ -244,6 +244,12 @@ def run_simulator(prior=None):
                     wrapper=target[2:].replace(':', '/'), report=report)
             return r
         def attempt(batch, name, cls=None):
+            available = shutil.disk_usage(SCRATCH).free
+            space.setdefault('before_batch', {})[name] = available
+            write_json(EVIDENCE/'simulator-space.json', space)
+            print('Simulator scratch before', name, available, flush=True)
+            if available < 3 * 1024**3:
+                raise RuntimeError('Insufficient simulator working space before '+name)
             # Keep the first failure and attempt independent filters. Never
             # authorize a partial registry even if the last command passes.
             try:
