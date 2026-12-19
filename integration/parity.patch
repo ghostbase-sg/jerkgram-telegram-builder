@@ -617,6 +617,43 @@ index c4332216d02c5db78f5a0bd38efb97b596c1451f..ce56cec385eaa5c1b7222c93c6a29b2f
          self.addControllerIfNeeded()
          self.controller.viewWillAppear(false)
      }
+diff --git a/submodules/AvatarNode/Sources/PeerAvatar.swift b/submodules/AvatarNode/Sources/PeerAvatar.swift
+index caf06427e9d569ff95b7c27847d07b334aedb644..492f68d3f531569a282a4b904976b849c67551a7 100644
+--- a/submodules/AvatarNode/Sources/PeerAvatar.swift
++++ b/submodules/AvatarNode/Sources/PeerAvatar.swift
+@@ -166,7 +166,7 @@ public func peerAvatarCompleteImage(postbox: Postbox, peer: EnginePeer, forcePro
+     return iconSignal
+ }
+ 
+-public func peerAvatarImage(account: Account, peerReference: PeerReference?, authorOfMessage: MessageReference?, representation: TelegramMediaImageRepresentation?, displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0), clipStyle: AvatarNodeClipStyle = .round, blurred: Bool = false, inset: CGFloat = 0.0, emptyColor: UIColor? = nil, synchronousLoad: Bool = false, provideUnrounded: Bool = false, cutoutRect: CGRect? = nil) -> Signal<(UIImage, UIImage)?, NoError>? {
++public func peerAvatarImage(account: Account, peerReference: PeerReference?, authorOfMessage: MessageReference?, representation: TelegramMediaImageRepresentation?, displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0), clipStyle: AvatarNodeClipStyle = .round, blurred: Bool = false, inset: CGFloat = 0.0, emptyColor: UIColor? = nil, synchronousLoad: Bool = false, provideUnrounded: Bool = false, cutoutRect: CGRect? = nil, completeOnly: Bool = false) -> Signal<(UIImage, UIImage)?, NoError>? {
+     return peerAvatarImage(
+         postbox: account.postbox,
+         peerReference: peerReference,
+@@ -179,13 +179,20 @@ public func peerAvatarImage(account: Account, peerReference: PeerReference?, aut
+         emptyColor: emptyColor,
+         synchronousLoad: synchronousLoad,
+         provideUnrounded: synchronousLoad,
+-        cutoutRect: cutoutRect
++        cutoutRect: cutoutRect,
++        completeOnly: completeOnly
+     )
+ }
+     
+-public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, authorOfMessage: MessageReference?, representation: TelegramMediaImageRepresentation?, displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0), clipStyle: AvatarNodeClipStyle = .round, blurred: Bool = false, inset: CGFloat = 0.0, emptyColor: UIColor? = nil, synchronousLoad: Bool = false, provideUnrounded: Bool = false, cutoutRect: CGRect? = nil) -> Signal<(UIImage, UIImage)?, NoError>? {
++public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, authorOfMessage: MessageReference?, representation: TelegramMediaImageRepresentation?, displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0), clipStyle: AvatarNodeClipStyle = .round, blurred: Bool = false, inset: CGFloat = 0.0, emptyColor: UIColor? = nil, synchronousLoad: Bool = false, provideUnrounded: Bool = false, cutoutRect: CGRect? = nil, completeOnly: Bool = false) -> Signal<(UIImage, UIImage)?, NoError>? {
+     if let imageData = peerAvatarImageData(postbox: postbox, peerReference: peerReference, authorOfMessage: authorOfMessage, representation: representation, synchronousLoad: synchronousLoad) {
+-        return imageData
++        // Preserve the phase attached to these exact bytes until admission.
++        // Ordinary avatars still receive their immediate thumbnail.
++        let selected = completeOnly ? (imageData |> filter { data in
++            guard let (_, phase) = data, case .complete = phase else { return false }
++            return true
++        }) : imageData
++        return selected
+         |> mapToSignal { data -> Signal<(UIImage, UIImage)?, NoError> in
+             let generate = deferred { () -> Signal<(UIImage, UIImage)?, NoError> in
+                 if emptyColor == nil && data == nil {
 diff --git a/submodules/BotPaymentsUI/Sources/BotCardTokenizationTransport.swift b/submodules/BotPaymentsUI/Sources/BotCardTokenizationTransport.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..12f2dfa2d663a2032668458184b23ff093df730b
@@ -831,7 +868,7 @@ index 12600a573a581af84d8d10638f661155cbfc466b..e7c238c9ad3348327637df1f68ce9344
              }
                  
 diff --git a/submodules/ChatListUI/Sources/ChatListFilterPresetController.swift b/submodules/ChatListUI/Sources/ChatListFilterPresetController.swift
-index 1cbc2010359339f9dfb8a76f1ad0c2e751cea576..b9171ff98b771f48aa04f84ce628e8af5e6a0fd4 100644
+index 1cbc2010359339f9dfb8a76f1ad0c2e751cea576..e283c0924b96721cde716a2fc57f3deb62cd1818 100644
 --- a/submodules/ChatListUI/Sources/ChatListFilterPresetController.swift
 +++ b/submodules/ChatListUI/Sources/ChatListFilterPresetController.swift
 @@ -688,11 +688,8 @@ private func chatListFilterPresetControllerEntries(context: AccountContext, pres
@@ -848,16 +885,74 @@ index 1cbc2010359339f9dfb8a76f1ad0c2e751cea576..b9171ff98b771f48aa04f84ce628e8af
          return entries
      }
      var hasLinks = false
-@@ -1493,6 +1490,8 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
+@@ -1492,7 +1489,9 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
+     var dismissImpl: (() -> Void)?
      var focusOnNameImpl: (() -> Void)?
      var clearFocusImpl: (() -> Void)?
-     var applyImpl: ((Bool, @escaping () -> Void) -> Void)?
+-    var applyImpl: ((Bool, @escaping () -> Void) -> Void)?
 +    var savingFolder = false
-+    weak var saveProgress: OverlayStatusController?
++    let pendingSync = MetaDisposable()
++    actionsDisposable.add(pendingSync)
      var getControllerImpl: (() -> ViewController?)?
      var presentInGlobalOverlayImpl: ((ViewController) -> Void)?
      var pushPremiumController: ((ViewController) -> Void)?
-@@ -1768,7 +1767,7 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
+@@ -1503,6 +1502,55 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
+     }
+     
+     let currentPeers = Atomic<[EnginePeer.Id: EngineRenderedPeer]>(value: [:])
++    // A share request owns its progress controller. A plain save cannot
++    // dismiss a different request's overlay while cloud sync is pending.
++    func savePreset(waitForSync: Bool, failed: @escaping () -> Void = {}, completed: @escaping () -> Void) {
++        guard !savingFolder else { return }
++        savingFolder = true
++        let _ = (updatedCurrentPreset |> take(1) |> deliverOnMainQueue).start(next: { currentPreset in
++            let state = stateValue.with { $0 }
++            var includePeers = currentPreset?.data?.includePeers ?? ChatListFilterIncludePeers()
++            includePeers.setPeers(state.additionallyIncludePeers)
++            let data = ChatListFilterData(isShared: currentPreset?.data?.isShared ?? false,
++                hasSharedLinks: currentPreset?.data?.hasSharedLinks ?? false, categories: state.includeCategories,
++                excludeMuted: state.excludeMuted, excludeRead: state.excludeRead, excludeArchived: state.excludeArchived,
++                includePeers: includePeers, excludePeers: state.additionallyExcludePeers, color: state.color)
++
++            let save: Signal<[ChatListFilter]?, NoError>
++            if initialPreset != nil && currentPreset == nil {
++                // A deleted folder must not silently become a new one.
++                save = .single(nil)
++            } else {
++                save = context.engine.peers.saveChatFolder(original: initialPreset, title: state.name, data: data)
++            }
++            let _ = (save |> deliverOnMainQueue).start(next: { filters in
++                guard let filters else {
++                    savingFolder = false
++                    let strings = context.sharedContext.currentPresentationData.with { $0.strings }
++                    failed()
++                    presentControllerImpl?(textAlertController(context: context, title: nil, text: strings.Login_UnknownError, actions: [
++                        TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
++                    ]), nil)
++                    return
++                }
++                updated(filters)
++
++                if waitForSync && (initialPreset?.id ?? 0) >= 0 {
++                    pendingSync.set((context.engine.peers.chatListFiltersAreSynced()
++                    |> filter { $0 }
++                    |> take(1)
++                    |> deliverOnMainQueue).start(next: { _ in
++                        savingFolder = false
++                        completed()
++                    }))
++                } else {
++                    savingFolder = false
++                    completed()
++                }
++            })
++        })
++    }
++
+     let stateWithPeers = statePromise.get()
+     |> mapToSignal { state -> Signal<(ChatListFilterPresetControllerState, [EngineRenderedPeer], [EngineRenderedPeer]), NoError> in
+         let currentPeersValue = currentPeers.with { $0 }
+@@ -1768,7 +1816,7 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
              }
          },
          createLink: {
@@ -866,26 +961,36 @@ index 1cbc2010359339f9dfb8a76f1ad0c2e751cea576..b9171ff98b771f48aa04f84ce628e8af
              if initialPreset == nil {
                  let presentationData = context.sharedContext.currentPresentationData.with { $0 }
                  let text = presentationData.strings.ChatListFilter_AlertCreateFolderBeforeSharingText
-@@ -1785,6 +1784,7 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
-                 }
-                 
+@@ -1787,7 +1835,9 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
                  let statusController = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: nil))
-+                saveProgress = statusController
                  presentControllerImpl?(statusController, nil)
                  
-                 applyImpl?(true, { [weak statusController] in
-@@ -2014,54 +2014,34 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
+-                applyImpl?(true, { [weak statusController] in
++                savePreset(waitForSync: true, failed: { [weak statusController] in
++                    statusController?.dismiss()
++                }, completed: { [weak statusController] in
+                     let state = stateValue.with({ $0 })
+                     
+                     let _ = (updatedCurrentPreset |> take(1) |> deliverOnMainQueue).start(next: { currentPreset in
+@@ -1851,7 +1901,7 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
+         }, openLink: { link in
+             let _ = (updatedCurrentPreset |> take(1) |> deliverOnMainQueue).start(next: { currentPreset in
+                 if let currentPreset, let _ = currentPreset.data {
+-                    applyImpl?(false, {
++                    savePreset(waitForSync: false, completed: {
+                         let state = stateValue.with({ $0 })
+                         pushControllerImpl?(folderInviteLinkListController(context: context, filterId: currentPreset.id, title: currentPreset.title, allPeerIds: state.additionallyIncludePeers, currentInvitation: link, linkUpdated: { updatedLink in
+                             if updatedLink != link {
+@@ -2013,71 +2063,6 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
+     )
          
      var attemptNavigationImpl: ((@escaping (Bool) -> Void) -> Void)?
-     applyImpl = { waitForSync, completed in
-+        guard !savingFolder else { return }
-+        savingFolder = true
-         let _ = (updatedCurrentPreset |> take(1) |> deliverOnMainQueue).start(next: { currentPreset in
-             let state = stateValue.with { $0 }
+-    applyImpl = { waitForSync, completed in
+-        let _ = (updatedCurrentPreset |> take(1) |> deliverOnMainQueue).start(next: { currentPreset in
+-            let state = stateValue.with { $0 }
 -            
 -            var includePeers = ChatListFilterIncludePeers()
-+            var includePeers = currentPreset?.data?.includePeers ?? ChatListFilterIncludePeers()
-             includePeers.setPeers(state.additionallyIncludePeers)
+-            includePeers.setPeers(state.additionallyIncludePeers)
 -            
 -            let _ = (context.engine.peers.updateChatListFiltersInteractively { filters in
 -                if let original = initialPreset, original.id < -1 {
@@ -927,32 +1032,45 @@ index 1cbc2010359339f9dfb8a76f1ad0c2e751cea576..b9171ff98b771f48aa04f84ce628e8af
 -                    filters.append(updatedFilter)
 -                }
 -                return filters
-+            let data = ChatListFilterData(isShared: currentPreset?.data?.isShared ?? false,
-+                hasSharedLinks: currentPreset?.data?.hasSharedLinks ?? false, categories: state.includeCategories,
-+                excludeMuted: state.excludeMuted, excludeRead: state.excludeRead, excludeArchived: state.excludeArchived,
-+                includePeers: includePeers, excludePeers: state.additionallyExcludePeers, color: state.color)
-+
-+            let save: Signal<[ChatListFilter]?, NoError>
-+            if initialPreset != nil && currentPreset == nil {
-+                // A deleted folder must not silently become a new one.
-+                save = .single(nil)
-+            } else {
-+                save = context.engine.peers.saveChatFolder(original: initialPreset, title: state.name, data: data)
-             }
+-            }
 -            |> deliverOnMainQueue).start(next: { filters in
-+            let _ = (save |> deliverOnMainQueue).start(next: { filters in
-+                savingFolder = false
-+                guard let filters else {
-+                    let strings = context.sharedContext.currentPresentationData.with { $0.strings }
-+                    saveProgress?.dismiss()
-+                    presentControllerImpl?(textAlertController(context: context, title: nil, text: strings.Login_UnknownError, actions: [
-+                        TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})
-+                    ]), nil)
-+                    return
-+                }
-                 updated(filters)
-                 
-                 if waitForSync && (initialPreset?.id ?? 0) >= 0 {
+-                updated(filters)
+-                
+-                if waitForSync && (initialPreset?.id ?? 0) >= 0 {
+-                    let _ = (context.engine.peers.chatListFiltersAreSynced()
+-                    |> filter { $0 }
+-                    |> take(1)
+-                    |> deliverOnMainQueue).start(next: { _ in
+-                        completed()
+-                    })
+-                } else {
+-                    completed()
+-                }
+-            })
+-        })
+-    }
+-    
+     var previousState = stateValue.with { $0 }
+     var previousSharedLinks: [ExportedChatFolderLink]?
+     var hadLinks: Bool = false
+@@ -2115,7 +2100,7 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
+             }
+         })
+         let rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: .bold, enabled: state.isComplete, action: {
+-            applyImpl?(false, {
++            savePreset(waitForSync: false, completed: {
+                 dismissImpl?()
+             })
+         })
+@@ -2207,7 +2192,7 @@ public func chatListFilterPresetController(context: AccountContext, currentPrese
+                 dismissImpl?()
+             }),
+             TextAlertAction(type: .defaultAction, title: presentationData.strings.ChatListFilter_SaveAlertActionSave, action: {
+-                applyImpl?(false, {
++                savePreset(waitForSync: false, completed: {
+                     dismissImpl?()
+                 })
+         })]), nil)
 diff --git a/submodules/ChatListUI/Sources/ChatListFilterPresetListController.swift b/submodules/ChatListUI/Sources/ChatListFilterPresetListController.swift
 index 6c384a6580885b1937c935528d8b504ce84892af..d23c698aabd71ead48b3afc36158c6985776e69b 100644
 --- a/submodules/ChatListUI/Sources/ChatListFilterPresetListController.swift
@@ -19995,20 +20113,89 @@ index 6525c6aa9ea648b74ff28f81cb7d2542e13deb50..f63473a72ddd9b96214b9daa728a9048
                              sliderView.trackColor = item.theme.list.itemAccentColor.withAlphaComponent(0.45)
                              sliderView.knobImage = PresentationResourcesItemList.knobImage(item.theme)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfilePrimaryMaterial.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfilePrimaryMaterial.swift
-index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056a499a236 100644
+index 99d420ad4a5e992ba203127dd25175f3c55bedb5..808854990895602c9595bd11a2804959af450692 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfilePrimaryMaterial.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfilePrimaryMaterial.swift
-@@ -27,6 +27,7 @@ public final class ProfilePrimaryMaterial {
+@@ -9,9 +9,57 @@ import WallpaperBackgroundNode
+ import AsyncDisplayKit
+ import Display
+ 
++/// One typed, unclipped avatar for the visible profile and overlapping
++/// settings pages. A completed load has no ongoing MediaBox subscription.
++final class ProfileCompactPhoto {
++    private weak var context: AccountContext?
++    private let peerId: EnginePeer.Id
++    private let resourceId: String
++    private(set) var image: UIImage?
++    private var observation: Disposable?
++    private let observers = Bag<() -> Void>()
++
++    init(context: AccountContext, peer: EnginePeer, representation: TelegramMediaImageRepresentation) {
++        self.context = context
++        self.peerId = peer.id
++        self.resourceId = representation.resource.id.stringRepresentation
++        let account = context.account
++        let signal = deferred { () -> Signal<(UIImage, UIImage)?, NoError> in
++            return peerAvatarImage(account: account, peerReference: PeerReference(peer), authorOfMessage: nil,
++                representation: representation, displayDimensions: CGSize(width: 360.0, height: 360.0),
++                clipStyle: .none, completeOnly: true) ?? .complete()
++        }
++        self.observation = (signal
++        |> runOn(Queue.concurrentDefaultQueue())
++        |> take(1)
++        |> deliverOnMainQueue).startStrict(next: { [weak self] images in
++            guard let self, let images else { return }
++            self.image = images.0
++            for update in self.observers.copyItems() {
++                update()
++            }
++        })
++    }
++
++    func matches(context: AccountContext, peer: EnginePeer, resourceId: String) -> Bool {
++        return self.context === context && self.peerId == peer.id && self.resourceId == resourceId
++    }
++
++    func observe(_ update: @escaping () -> Void) -> Disposable {
++        let index = self.observers.add(update)
++        return ActionDisposable { [weak self] in
++            self?.observers.remove(index)
++        }
++    }
++
++    deinit {
++        self.observation?.dispose()
++    }
++}
++
+ /// A visible primary profile's contribution behind its native scroll content.
+-/// Both screens supply a still already delivered to their own avatar. No media
+-/// fetches or alternate players. Personal wallpaper files use completed local data.
++/// Expanded photos come from their current page. Video stays on the native
++/// player. Personal wallpaper files use completed local data.
+ public final class ProfilePrimaryMaterial {
+     private typealias Style = JerkgramGlassPreference.Style
+ 
+@@ -27,17 +75,41 @@ public final class ProfilePrimaryMaterial {
      private var wallpaperStill: ProfileWallpaperStill?
      private var wallpaperSurface: ProfileWallpaperSurface?
      public var onMountedChanged: (() -> Void)?
 +    public private(set) var allowsPaneBlur = false
      public var isMounted: Bool { self.surface != nil || self.wallpaperSurface != nil }
++    // A pending wallpaper, hidden page or suspended scene has no backdrop
++    // to show through a transparent cover. Let the header keep its own fill.
++    public var mountedStyle: JerkgramGlassPreference.Style? {
++        return self.isMounted ? self.style : nil
++    }
      private var foreground: Disposable?
      private var active = false
-@@ -35,9 +36,24 @@ public final class ProfilePrimaryMaterial {
+     private var pageRefreshQueued = false
+     private weak var watchedPage: TransformImageNode?
      private var posterObservation: Disposable?
      private var requestedPage = false
++    private var requestedCompact = false
++    private var compactPhoto: ProfileCompactPhoto?
++    private var compactObservation: Disposable?
      private weak var avatarVideo: UniversalVideoNode?
 +    private var compactVideo: ProfileAvatarVideoView?
 +
@@ -20032,7 +20219,24 @@ index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056
          self.avatarVideo = source()
      }
  
-@@ -97,6 +113,8 @@ public final class ProfilePrimaryMaterial {
+@@ -60,10 +132,14 @@ public final class ProfilePrimaryMaterial {
+ 
+     private func setStyle(_ style: Style?) {
+         if let style {
+-            let wasActive = self.style != nil
++            let previous = self.style
++            let wasMounted = self.isMounted
+             self.style = style
+-            if wasActive {
++            if let previous {
+                 self.refreshIfNeeded()
++                if previous.avatar != style.avatar, wasMounted, self.isMounted {
++                    self.onMountedChanged?()
++                }
+                 return
+             }
+             let center = NotificationCenter.default
+@@ -97,6 +173,8 @@ public final class ProfilePrimaryMaterial {
      }
  
      private func suspend() {
@@ -20041,9 +20245,11 @@ index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056
          self.settingsObservation?.dispose()
          self.settingsObservation = nil
          self.clear()
-@@ -117,8 +135,12 @@ public final class ProfilePrimaryMaterial {
+@@ -116,12 +194,50 @@ public final class ProfilePrimaryMaterial {
+             }
          }
          self.requestedPage = false
++        self.requestedCompact = false
          let mounted = self.isMounted
 +        let previousBlur = self.allowsPaneBlur
 +        self.allowsPaneBlur = !ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -20055,7 +20261,43 @@ index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056
          if !self.requestedPage {
              self.stopWatchingPage()
          }
-@@ -138,7 +160,12 @@ public final class ProfilePrimaryMaterial {
++        if !self.requestedCompact {
++            self.stopWatchingCompact()
++        }
++    }
++
++    public func compactStill(for peer: EnginePeer, sharing source: ProfileSettingsImageSource?) -> UIImage? {
++        guard self.active, !peer.isDeleted, !peer.isCopyProtectionEnabled,
++              let representation = peer.profileImageRepresentations.last else { return nil }
++        self.requestedCompact = true
++        let id = representation.resource.id.stringRepresentation
++        if let current = self.compactPhoto, current.matches(context: self.context, peer: peer, resourceId: id) {
++            source?.compactPhoto = current
++            return current.image
++        }
++        self.stopWatchingCompact()
++        let current: ProfileCompactPhoto
++        if let shared = source?.compactPhoto, shared.matches(context: self.context, peer: peer, resourceId: id) {
++            current = shared
++        } else {
++            current = ProfileCompactPhoto(context: self.context, peer: peer, representation: representation)
++            source?.compactPhoto = current
++        }
++        self.compactPhoto = current
++        self.compactObservation = current.observe { [weak self] in
++            self?.pageChanged()
++        }
++        return current.image
++    }
++
++    private func stopWatchingCompact() {
++        self.compactObservation?.dispose()
++        self.compactObservation = nil
++        self.compactPhoto = nil
+     }
+ 
+     /// The native pager reports an index before installing its new item.
+@@ -138,7 +254,12 @@ public final class ProfilePrimaryMaterial {
      }
  
      public func selectedStill(_ node: TransformImageNode, poster: @autoclosure () -> UIImage?, observe: (@escaping () -> Void) -> Disposable) -> UIImage? {
@@ -20069,7 +20311,7 @@ index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056
          self.requestedPage = true
          if self.watchedPage !== node {
              self.stopWatchingPage()
-@@ -148,7 +175,7 @@ public final class ProfilePrimaryMaterial {
+@@ -148,7 +269,7 @@ public final class ProfilePrimaryMaterial {
                  self.pageChanged()
              }
          }
@@ -20078,7 +20320,15 @@ index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056
      }
  
      private func stopWatchingPage() {
-@@ -376,57 +403,73 @@ final class ProfileWallpaperSurface: UIView {
+@@ -164,6 +285,7 @@ public final class ProfilePrimaryMaterial {
+ 
+     private func unmount() {
+         let mounted = self.isMounted
++        self.stopWatchingCompact()
+         self.stopWatchingPage()
+         self.surface?.removeFromSuperview()
+         self.surface = nil
+@@ -376,57 +498,73 @@ final class ProfileWallpaperSurface: UIView {
      }
  }
  
@@ -20185,7 +20435,7 @@ index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056
              }
          }
      }
-@@ -468,6 +511,28 @@ final class ProfileMaterialSurface: UIView {
+@@ -468,6 +606,28 @@ final class ProfileMaterialSurface: UIView {
          self.stopVideo()
      }
  
@@ -20214,7 +20464,7 @@ index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056
      override init(frame: CGRect) {
          super.init(frame: frame)
          self.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-@@ -487,7 +552,6 @@ final class ProfileMaterialSurface: UIView {
+@@ -487,7 +647,6 @@ final class ProfileMaterialSurface: UIView {
          super.layoutSubviews()
          self.gradient.frame = self.bounds
          self.image.frame = self.bounds
@@ -20222,7 +20472,7 @@ index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056
          self.blur?.frame = self.bounds
      }
  
-@@ -536,6 +600,8 @@ final class ProfileMaterialSurface: UIView {
+@@ -536,6 +695,8 @@ final class ProfileMaterialSurface: UIView {
              }
              self.blur?.contentView.backgroundColor = base.mixedWith(accent, alpha: 0.25).withAlphaComponent(0.35)
          } else {
@@ -20232,7 +20482,7 @@ index 99d420ad4a5e992ba203127dd25175f3c55bedb5..f7bbd110e3bffac563326d5fc8925056
              self.blur = nil
          }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfileSettingsListMaterial.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfileSettingsListMaterial.swift
-index 68b5bdef5f8eac71e1a9b35cc3c8317eac8b137c..2e0b20de6f68678c6f07d04a90b321a86690bf2f 100644
+index 68b5bdef5f8eac71e1a9b35cc3c8317eac8b137c..aae7e5d4e5355f2c2af6da9704ec37ba42a31053 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfileSettingsListMaterial.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfileSettingsListMaterial.swift
 @@ -1,6 +1,6 @@
@@ -20243,7 +20493,16 @@ index 68b5bdef5f8eac71e1a9b35cc3c8317eac8b137c..2e0b20de6f68678c6f07d04a90b321a8
  import SwiftSignalKit
  
  /// The settings root already receives avatar and gallery events while a
-@@ -35,12 +35,9 @@ public final class ProfileSettingsImageSource {
+@@ -8,6 +8,8 @@ import SwiftSignalKit
+ /// No images, account data or controllers are held here.
+ public final class ProfileSettingsImageSource {
+     private let observers = Bag<() -> Void>()
++    // Only mounted materials retain the request during an interactive transition.
++    weak var compactPhoto: ProfileCompactPhoto?
+ 
+     public init() {}
+ 
+@@ -35,12 +37,9 @@ public final class ProfileSettingsImageSource {
  extension ProfilePrimaryMaterial {
      /// Use the originating settings page's already loaded source. Never retain
      /// that page or start a second avatar request for a child controller.
@@ -20258,7 +20517,7 @@ index 68b5bdef5f8eac71e1a9b35cc3c8317eac8b137c..2e0b20de6f68678c6f07d04a90b321a8
              guard let list else { return }
              if let visible {
                  // A cancelled interactive pop can report appearance again.
-@@ -60,18 +57,16 @@ extension ProfilePrimaryMaterial {
+@@ -60,18 +59,16 @@ extension ProfilePrimaryMaterial {
                          material?.refreshIfNeeded()
                      })
                  } else {
@@ -20342,6 +20601,94 @@ index f2967afe4a803b05bddf5f8fa1f0ad984e89962c..91a8b4022817a893c940eb3c2bf9211a
      func testReplacedWallpaperSizeIsCheckedOnOpen() throws {
          let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
          try Data([1, 2]).write(to: url)
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
+index ca78432470a9003d3e646a583598cfb6e9a2b93c..6eda9e63be153f46a4fc53cfe9818e94a5a4f6e6 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
+@@ -62,6 +62,27 @@ private func patternScaleValueAt(fraction: CGFloat, t: CGFloat, reverse: Bool) -
+ }
+ 
+ public final class PeerInfoCoverComponent: Component {
++    /// The profile can supply its own full-screen background. Keep the
++    /// peer's native pattern and avatar transitions above that background.
++    public enum Background: Equatable {
++        case standard
++        case profileMaterial(avatar: Bool)
++
++        var fillAlpha: CGFloat {
++            return self == .standard ? 1.0 : 0.0
++        }
++
++        func avatarAlpha(transitionFraction: CGFloat) -> CGFloat {
++            let remaining = 1.0 - transitionFraction
++            switch self {
++            case .standard:
++                return remaining
++            case let .profileMaterial(avatar):
++                return remaining * (avatar ? 0.08 : 0.16)
++            }
++        }
++    }
++
+     public enum Subject: Equatable {
+         case peer(EnginePeer)
+         case managedBot(EnginePeer)
+@@ -137,6 +158,7 @@ public final class PeerInfoCoverComponent: Component {
+     public let avatarTransitionFraction: CGFloat
+     public let patternTransitionFraction: CGFloat
+     public let patternIconScale: CGFloat
++    public let background: Background
+     
+     public init(
+         context: AccountContext,
+@@ -152,7 +174,8 @@ public final class PeerInfoCoverComponent: Component {
+         gradientCenter: CGPoint = CGPoint(x: 0.5, y: 0.5),
+         avatarTransitionFraction: CGFloat,
+         patternTransitionFraction: CGFloat,
+-        patternIconScale: CGFloat = 1.0
++        patternIconScale: CGFloat = 1.0,
++        background: Background = .standard
+     ) {
+         self.context = context
+         self.subject = subject
+@@ -168,6 +191,7 @@ public final class PeerInfoCoverComponent: Component {
+         self.avatarTransitionFraction = avatarTransitionFraction
+         self.patternTransitionFraction = patternTransitionFraction
+         self.patternIconScale = patternIconScale
++        self.background = background
+     }
+     
+     public static func ==(lhs: PeerInfoCoverComponent, rhs: PeerInfoCoverComponent) -> Bool {
+@@ -210,7 +234,7 @@ public final class PeerInfoCoverComponent: Component {
+         if lhs.patternTransitionFraction != rhs.patternTransitionFraction {
+             return false
+         }
+-        if lhs.patternIconScale != rhs.patternIconScale {
++        if lhs.patternIconScale != rhs.patternIconScale || lhs.background != rhs.background {
+             return false
+         }
+         return true
+@@ -428,6 +452,11 @@ public final class PeerInfoCoverComponent: Component {
+             let previousComponent = self.component
+             self.component = component
+             self.currentSize = availableSize
++            if (previousComponent?.background ?? .standard) != component.background {
++                let fill = component.background.fillAlpha
++                self.backgroundView.alpha = fill
++                self.backgroundGradientLayer.opacity = Float(fill)
++            }
+                         
+             if previousComponent?.subject?.fileId != component.subject?.fileId {
+                 if let fileId = component.subject?.fileId, fileId != 0 {
+@@ -581,7 +610,7 @@ public final class PeerInfoCoverComponent: Component {
+                 self.avatarBackgroundGradientLayer.isHidden = component.subject?.colors(context: component.context, isDark: component.isDark) == nil
+             }
+             transition.setFrame(layer: self.avatarBackgroundGradientLayer, frame: CGSize(width: 300.0, height: 300.0).centered(around: component.avatarCenter))
+-            transition.setAlpha(layer: self.avatarBackgroundGradientLayer, alpha: 1.0 - component.avatarTransitionFraction)
++            transition.setAlpha(layer: self.avatarBackgroundGradientLayer, alpha: component.background.avatarAlpha(transitionFraction: component.avatarTransitionFraction))
+             
+             let backgroundPatternContainerFrame = CGRect(origin: CGPoint(x: 0.0, y: availableSize.height), size: CGSize(width: availableSize.width, height: 0.0))
+             transition.containedViewLayoutTransition.updateFrameAdditive(view: self.backgroundPatternContainer, frame: backgroundPatternContainerFrame)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
 index 31b6b81cf3b38d872701af5615833103bfb24715..d1d67989144041eef24e05701acb9e8ee9c20f32 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
@@ -23048,7 +23395,7 @@ index 027642388d91cdf03be74742a1eb321e0f2a1ab4..0f4310f67008a86be67e218889e1bac2
          return height
      }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
-index d7a87b9c434c5765474b4e62e1caaee05d52ad40..93b6918d5577684f23128ca9bb98dd7c339b0658 100644
+index d7a87b9c434c5765474b4e62e1caaee05d52ad40..8adf776db7fa7d4564206d405faff7b12d82de67 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
 @@ -84,7 +84,7 @@ enum PeerInfoHeaderTextFieldNodeKey: Equatable {
@@ -23060,6 +23407,15 @@ index d7a87b9c434c5765474b4e62e1caaee05d52ad40..93b6918d5577684f23128ca9bb98dd7c
  }
  
  let TitleNodeStateRegular = 0
+@@ -592,7 +592,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+     private var currentStatusIcon: CredibilityIcon?
+     
+     private var currentPanelStatusData: PeerInfoStatusData?
+-    func update(width: CGFloat, containerHeight: CGFloat, containerInset: CGFloat, sideInsets: PeerInfoSideInsets, statusBarHeight: CGFloat, navigationHeight: CGFloat, presentedInFormSheet: Bool, isMediaOnly: Bool, contentOffset: CGFloat, paneContainerY: CGFloat, presentationData: PresentationData, peer: EnginePeer?, cachedData: EngineCachedPeerData?, threadData: MessageHistoryThreadData?, peerNotificationSettings: TelegramPeerNotificationSettings?, threadNotificationSettings: TelegramPeerNotificationSettings?, globalNotificationSettings: EngineGlobalNotificationSettings?, statusData: PeerInfoStatusData?, panelStatusData: (PeerInfoStatusData?, PeerInfoStatusData?, CGFloat?), isSecretChat: Bool, isContact: Bool, isSettings: Bool, state: PeerInfoState, profileGiftsContext: ProfileGiftsContext?, screenData: PeerInfoScreenData?, isSearching: Bool, metrics: LayoutMetrics, deviceMetrics: DeviceMetrics, transition: ContainedViewLayoutTransition, additive: Bool, animateHeader: Bool) -> CGFloat {
++    func update(width: CGFloat, containerHeight: CGFloat, containerInset: CGFloat, sideInsets: PeerInfoSideInsets, statusBarHeight: CGFloat, navigationHeight: CGFloat, presentedInFormSheet: Bool, isMediaOnly: Bool, contentOffset: CGFloat, paneContainerY: CGFloat, presentationData: PresentationData, peer: EnginePeer?, cachedData: EngineCachedPeerData?, threadData: MessageHistoryThreadData?, peerNotificationSettings: TelegramPeerNotificationSettings?, threadNotificationSettings: TelegramPeerNotificationSettings?, globalNotificationSettings: EngineGlobalNotificationSettings?, statusData: PeerInfoStatusData?, panelStatusData: (PeerInfoStatusData?, PeerInfoStatusData?, CGFloat?), isSecretChat: Bool, isContact: Bool, isSettings: Bool, materialStyle: JerkgramGlassPreference.Style?, state: PeerInfoState, profileGiftsContext: ProfileGiftsContext?, screenData: PeerInfoScreenData?, isSearching: Bool, metrics: LayoutMetrics, deviceMetrics: DeviceMetrics, transition: ContainedViewLayoutTransition, additive: Bool, animateHeader: Bool) -> CGFloat {
+         // iPhone Duo: keep the header out of the side strip; without one every expression below is today's.
+         let stripLeft = sideInsets.stripLeft
+         let stripRight = sideInsets.stripRight
 @@ -723,7 +723,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                  credibilityIcon = .scam
              } else if let emojiStatus = peer.emojiStatus {
@@ -23069,6 +23425,65 @@ index d7a87b9c434c5765474b4e62e1caaee05d52ad40..93b6918d5577684f23128ca9bb98dd7c
                  credibilityIcon = .premium
              } else {
                  credibilityIcon = .none
+@@ -762,15 +762,15 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+         let collapsedHeaderNavigationContentsPrimaryColor = presentationData.theme.list.itemPrimaryTextColor
+         let expandedAvatarNavigationContentsPrimaryColor: UIColor = .white
+         
+-        let regularContentButtonBackgroundColor: UIColor
++        var regularContentButtonBackgroundColor: UIColor
+         let collapsedHeaderContentButtonBackgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
+         let expandedAvatarContentButtonBackgroundColor: UIColor = UIColor(white: 1.0, alpha: 0.1)
+         
+-        let regularHeaderButtonBackgroundColor: UIColor
++        var regularHeaderButtonBackgroundColor: UIColor
+         let collapsedHeaderButtonBackgroundColor: UIColor = .clear
+         let expandedAvatarHeaderButtonBackgroundColor: UIColor = UIColor(white: 0.0, alpha: 0.5)
+         
+-        let regularContentButtonForegroundColor: UIColor = peer?.effectiveProfileColor != nil ? UIColor.white : presentationData.theme.list.itemAccentColor
++        var regularContentButtonForegroundColor: UIColor = peer?.effectiveProfileColor != nil ? UIColor.white : presentationData.theme.list.itemAccentColor
+         let collapsedHeaderContentButtonForegroundColor = presentationData.theme.list.itemAccentColor
+         let expandedAvatarContentButtonForegroundColor: UIColor = .white
+         
+@@ -812,7 +812,19 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+             regularContentButtonBackgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
+             regularHeaderButtonBackgroundColor = .clear
+         }
+-        self.contentButtonBackgroundColor = regularNavigationContentsSecondaryColor.mixedWith(regularContentButtonBackgroundColor, alpha: 0.5)
++        let editingEdgeColor: UIColor
++        if materialStyle != nil {
++            let dark = presentationData.theme.overallDarkAppearance
++            let white: CGFloat = dark ? 0.0 : 1.0
++            regularContentButtonBackgroundColor = UIColor(white: white, alpha: dark ? 0.16 : 0.20)
++            regularHeaderButtonBackgroundColor = UIColor(white: white, alpha: dark ? 0.12 : 0.16)
++            regularContentButtonForegroundColor = .white
++            self.contentButtonBackgroundColor = regularContentButtonBackgroundColor
++            editingEdgeColor = UIColor(white: white, alpha: dark ? 0.26 : 0.18)
++        } else {
++            self.contentButtonBackgroundColor = regularNavigationContentsSecondaryColor.mixedWith(regularContentButtonBackgroundColor, alpha: 0.5)
++            editingEdgeColor = presentationData.theme.list.blocksBackgroundColor
++        }
+         
+         let collapsedHeaderNavigationContentsSecondaryColor = presentationData.theme.list.itemSecondaryTextColor
+         let expandedAvatarNavigationContentsSecondaryColor: UIColor = .white
+@@ -844,7 +856,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+         let editingEdgeEffectHeight: CGFloat = 40.0
+         let editingEdgeEffectFrame = CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: width, height: navigationHeight + 10.0))
+         transition.updateFrame(view: self.editingEdgeEffectView, frame: editingEdgeEffectFrame)
+-        self.editingEdgeEffectView.update(content: presentationData.theme.list.blocksBackgroundColor, blur: true, rect: editingEdgeEffectFrame, edge: .top, edgeSize: editingEdgeEffectHeight, transition: ComponentTransition(transition))
++        self.editingEdgeEffectView.update(content: editingEdgeColor, blur: true, rect: editingEdgeEffectFrame, edge: .top, edgeSize: editingEdgeEffectHeight, transition: ComponentTransition(transition))
+         let editingBackgroundAlpha: CGFloat
+         if state.isEditing {
+             editingBackgroundAlpha = max(0.0, min(1.0, contentOffset / 20.0))
+@@ -2500,7 +2512,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+                 defaultHeight: backgroundDefaultHeight,
+                 gradientCenter: CGPoint(x: 0.5, y: buttonKeys.isEmpty ? 0.5 : 0.45),
+                 avatarTransitionFraction: max(0.0, min(1.0, titleCollapseFraction)),
+-                patternTransitionFraction: buttonsTransitionFraction * backgroundTransitionFraction
++                patternTransitionFraction: buttonsTransitionFraction * backgroundTransitionFraction,
++                background: materialStyle.map { .profileMaterial(avatar: $0.avatar) } ?? .standard
+             )),
+             environment: {},
+             containerSize: CGSize(width: width + bannerInset * 2.0, height: apparentBackgroundHeight + bannerInset)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderSingleLineTextFieldNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderSingleLineTextFieldNode.swift
 index 3bdc198ceb6b2e0c80a4d29b64b2f97360f5656b..9a6815b3ce6093f6a9208bbc28b99381531a1e0d 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderSingleLineTextFieldNode.swift
@@ -23188,7 +23603,7 @@ index 0f8d18175aff0af726786d2e4c062a6873240b2a..1f7d60b21ca5709817552a3d07aa7948
          
          if !callMessages.isEmpty {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-index 6705391cfbc5287c21d77333f21c61d28276b2f2..66500f67e77c5f65dd0167b8cc565bce50fc4db2 100644
+index 6705391cfbc5287c21d77333f21c61d28276b2f2..b56dd864fc20387009e3d6b1b88d16cec6d8a4e9 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 @@ -157,6 +157,7 @@ enum PeerInfoMemberAction {
@@ -23346,17 +23761,29 @@ index 6705391cfbc5287c21d77333f21c61d28276b2f2..66500f67e77c5f65dd0167b8cc565bce
              self.forceIsContactPromise.get(),
              reactionSourceMessage
          ).startStrict(next: { [weak self] data, forceIsContact, reactionSourceMessage in
-@@ -2836,7 +2903,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2822,7 +2889,6 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+     }
+     
+     private var profileMaterial: ProfilePrimaryMaterial?
+-    private weak var materialAvatar: UIImage?
+     private var settingsImages: ProfileSettingsImageSource?
+ 
+     private var materialInHierarchy = false
+@@ -2836,7 +2902,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
      private func updateMaterialLifetime() {
          guard !self.isMediaOnly, self.chatLocation.threadId == nil else { return }
          guard self.materialInHierarchy && self.materialPageVisible else {
++            let hadBackdrop = self.profileMaterial?.isMounted == true
 +            self.profileMaterial?.onMountedChanged = nil
              self.profileMaterial = nil
 +            self.paneContainerNode.updateJerkgramVisualState(glassEnabled: false, allowsBlur: false)
++            if hadBackdrop {
++                self.requestLayout()
++            }
              return
          }
          guard self.profileMaterial == nil else { return }
-@@ -2844,9 +2913,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -2844,9 +2916,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              guard let self else { return }
              material.update(host: self.view, below: self.scrollNode.view, peer: self.data?.peer, cachedData: self.data?.cachedData, theme: self.presentationData.theme, avatar: self.materialStill(material))
          }
@@ -23369,9 +23796,71 @@ index 6705391cfbc5287c21d77333f21c61d28276b2f2..66500f67e77c5f65dd0167b8cc565bce
          let context = self.context
          if self.settingsImages == nil { self.settingsImages = ProfileSettingsImageSource() }
          ProfilePrimaryMaterial.attachSettingsBackground(to: list, context: context, images: self.settingsImages) { [weak self] material, host in
-@@ -2998,6 +3069,27 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
-             self.materialAvatar = nil
+@@ -2855,18 +2929,26 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
          }
+     }
+ 
+-    static func primaryMaterialImage(_ image: UIImage?, node: ImageNode, resource: String?, removed: Set<String>) -> UIImage? {
++    static func primaryMaterialImage(_ image: @autoclosure () -> UIImage?, node: ImageNode, resource: String?, removed: Set<String>) -> UIImage? {
+         // AvatarNode may clear contents for an override without publishing
+         // contentUpdated(nil). The peer snapshot can still name the old photo.
+         guard let resource, !removed.contains(resource), node.contents != nil else { return nil }
+-        return image
++        return image()
+     }
+ 
+     private func materialStill(_ material: ProfilePrimaryMaterial) -> UIImage? {
+         guard let peer = self.data?.peer, !peer.isDeleted else { return nil }
+         let container = self.headerNode.avatarListNode.avatarContainerNode
+-        let primary = Self.primaryMaterialImage(self.materialAvatar, node: container.avatarNode.imageNode, resource: peer.profileImageRepresentations.last?.resource.id.stringRepresentation, removed: container.removedPhotoResourceIds)
++        func primaryImage() -> UIImage? {
++            if self.isSettings && self.settingsImages == nil {
++                self.settingsImages = ProfileSettingsImageSource()
++            }
++            return Self.primaryMaterialImage(material.compactStill(for: peer, sharing: self.settingsImages),
++                node: container.avatarNode.imageNode, resource: peer.profileImageRepresentations.last?.resource.id.stringRepresentation,
++                removed: container.removedPhotoResourceIds)
++        }
+         guard self.headerNode.isAvatarExpanded else {
++            let primary = primaryImage()
+             if primary != nil { material.offerAvatarVideo(container.videoNode) }
+             return primary
+         }
+@@ -2880,7 +2962,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+             material.offerAvatarVideo(page.playingAvatar)
+             return material.selectedStill(page.imageNode, poster: page.currentPoster, observe: page.observePoster)
+         default:
+-            return list.currentIndex == 0 ? primary : nil
++            return list.currentIndex == 0 ? primaryImage() : nil
+         }
+     }
+ 
+@@ -2900,15 +2982,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+                 self?.profileMaterial?.pageChanged()
+                 self?.settingsImages?.changed()
+             }
+-            // Keep AvatarNode's own badge and content delivery intact. Its
+-            // current image owns the still, including during window detachment.
+-            let avatar = self.headerNode.avatarListNode.avatarContainerNode.avatarNode
+-            self.materialAvatar = avatar.unroundedImage
+-            let imageNode = avatar.imageNode
++            // AvatarNode controls visibility, including local removal. A preview
++            // is never the image source for the full-screen material.
++            let imageNode = self.headerNode.avatarListNode.avatarContainerNode.avatarNode.imageNode
+             let previous = imageNode.contentUpdated
+             imageNode.contentUpdated = { [weak self] image in
+                 previous?(image)
+-                self?.materialAvatar = image
+                 self?.profileMaterial?.refreshIfNeeded()
+                 self?.settingsImages?.changed()
+             }
+@@ -2994,10 +3073,28 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+                 previousMemberCount = memberList.count
+             }
+         }
+-        if previousData?.peer?.smallProfileImage != data.peer?.smallProfileImage {
+-            self.materialAvatar = nil
+-        }
          self.data = data
 +        if let peer = data.peer, case .user = peer,
 +           let historyToken = jerkgramLegacyProfileHistoryToken(account: self.context.account) {
@@ -23397,7 +23886,7 @@ index 6705391cfbc5287c21d77333f21c61d28276b2f2..66500f67e77c5f65dd0167b8cc565bce
          if let settingsImages = self.settingsImages, settingsImages.isObserved, previousData?.peer != data.peer {
              settingsImages.changed()
          }
-@@ -4255,7 +4347,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -4255,7 +4352,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              return
          }
          if self.peerId == self.context.account.peerId {
@@ -23406,7 +23895,16 @@ index 6705391cfbc5287c21d77333f21c61d28276b2f2..66500f67e77c5f65dd0167b8cc565bce
          } else if case .channel = self.data?.peer {
              controller.push(ChannelAppearanceScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, peerId: self.peerId, boostStatus: self.boostStatus))
          }
-@@ -5920,7 +6012,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5866,7 +5963,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+         let headerInset = sideInsets.base
+         
+         let _ = self.updateNavigationButtonSets(layout: layout)
+-        let headerHeight = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : self.scrollNode.view.contentOffset.y, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: self.data?.savedMessagesPeer ?? self.data?.peer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: transition.isAnimated)
++        let headerHeight = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : self.scrollNode.view.contentOffset.y, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: self.data?.savedMessagesPeer ?? self.data?.peer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, materialStyle: self.profileMaterial?.mountedStyle, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: transition.isAnimated)
+         
+         let headerFrame = CGRect(origin: CGPoint(x: 0.0, y: contentHeight), size: CGSize(width: layout.size.width, height: layout.size.height))
+         if additive {
+@@ -5920,7 +6017,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                          contentHeight -= 16.0
                      }
                  }
@@ -23415,7 +23913,7 @@ index 6705391cfbc5287c21d77333f21c61d28276b2f2..66500f67e77c5f65dd0167b8cc565bce
                  let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                  if fadesIn {
                      sectionNode.frame = sectionFrame
-@@ -5982,7 +6074,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -5982,7 +6079,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                  }
                  
                  let sectionWidth = layout.size.width - insets.left - insets.right
@@ -23424,7 +23922,7 @@ index 6705391cfbc5287c21d77333f21c61d28276b2f2..66500f67e77c5f65dd0167b8cc565bce
                  let sectionFrame = CGRect(origin: CGPoint(x: insets.left, y: contentHeight), size: CGSize(width: sectionWidth, height: sectionHeight))
                  
                  if wasAdded {
-@@ -6072,11 +6164,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6072,11 +6169,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                              }).map({ $0._asMessage() })), shareAsLink: false)
                          }
                      })
@@ -23438,7 +23936,16 @@ index 6705391cfbc5287c21d77333f21c61d28276b2f2..66500f67e77c5f65dd0167b8cc565bce
                  }, reportMessages: { [weak self] in
                      guard let strongSelf = self, let messageIds = strongSelf.state.selectedMessageIds, !messageIds.isEmpty else {
                          return
-@@ -6321,6 +6413,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -6285,7 +6382,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+                 let sideInsets = peerInfoSideInsets(layout: layout)
+                 let headerInset = sideInsets.base
+ 
+-                let _ = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : offsetY, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: self.data?.savedMessagesPeer ?? self.data?.peer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: animateHeader)
++                let _ = self.headerNode.update(width: layout.size.width, containerHeight: layout.size.height, containerInset: headerInset, sideInsets: sideInsets, statusBarHeight: layout.navigationBarStatusBarHeight ?? 0.0, navigationHeight: navigationHeight, presentedInFormSheet: layout.presentedInFormSheet, isMediaOnly: self.isMediaOnly, contentOffset: self.isMediaOnly ? 212.0 : offsetY, paneContainerY: self.paneContainerNode.frame.minY, presentationData: self.presentationData, peer: self.data?.savedMessagesPeer ?? self.data?.peer, cachedData: self.data?.cachedData, threadData: self.data?.threadData, peerNotificationSettings: self.data?.peerNotificationSettings, threadNotificationSettings: self.data?.threadNotificationSettings, globalNotificationSettings: self.data?.globalNotificationSettings, statusData: self.data?.status, panelStatusData: self.customStatusData, isSecretChat: self.peerId.namespace == Namespaces.Peer.SecretChat, isContact: self.data?.isContact ?? false, isSettings: self.isSettings, materialStyle: self.profileMaterial?.mountedStyle, state: self.state, profileGiftsContext: self.data?.profileGiftsContext, screenData: self.data, isSearching: self.searchDisplayController != nil, metrics: layout.metrics, deviceMetrics: layout.deviceMetrics, transition: transition, additive: additive, animateHeader: animateHeader)
+             }
+             
+             let paneAreaExpansionDistance: CGFloat = 32.0
+@@ -6321,6 +6418,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              // iPhone Duo: the panes and tabs stay out of the side strip; the container stays full width.
              let paneSideInsets = peerInfoSideInsets(layout: layout)
              self.paneContainerNode.stripInsets = (paneSideInsets.stripLeft, paneSideInsets.stripRight)
@@ -23448,7 +23955,7 @@ index 6705391cfbc5287c21d77333f21c61d28276b2f2..66500f67e77c5f65dd0167b8cc565bce
              self.paneContainerNode.update(size: self.paneContainerNode.bounds.size, sideInset: paneSideInsets.paneSideInset, topInset: paneContainerTopInset, bottomInset: bottomInset, deviceMetrics: layout.deviceMetrics, visibleHeight: visibleHeight, expansionFraction: self.initialExpandPanes ? 1.0 : effectiveAreaExpansionFraction, presentationData: self.presentationData, data: self.data, areTabsHidden: self.headerNode.customNavigationContentNode != nil, disableTabSwitching: disableTabSwitching, navigationHeight: navigationHeight, transition: transition)
              // A pinned tab on CoreList's engine at its top hands a drag down to the page, which unpins the tabs in one
              // gesture (the user, 2026-11-18); a tab that is not pinned is locked at its top anyway.
-@@ -6917,7 +7012,14 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
+@@ -6917,7 +7017,14 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
              theme: peerInfoNavigationBarTheme(glass: .plain, base: baseNavigationBarPresentationData.theme),
              strings: baseNavigationBarPresentationData.strings
          ))
@@ -23768,6 +24275,32 @@ index 45aa4079e27edb53df0e5640b021ef56b288d684..d6abc0ed0bb0ed509ad470effa0f3dc6
              items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 105, label: .text(""), text: presentationData.strings.Settings_SendGift, icon: PresentationResourcesSettings.premiumGift, action: {
                  interaction.openSettings(.premiumGift)
              }))
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Tests/PeerInfoScrollVisibilityTests.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Tests/PeerInfoScrollVisibilityTests.swift
+index 3183cf486453415e796fb2ba068d168e0b82ad1e..81d4b2a1e4b0bc55ec78ef8d20d58144457cba3a 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Tests/PeerInfoScrollVisibilityTests.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Tests/PeerInfoScrollVisibilityTests.swift
+@@ -9,11 +9,18 @@ final class PeerInfoScrollVisibilityTests: XCTestCase {
+     func testSupersededAvatarIsNotUsedDuringPeerRefresh() {
+         let node = ImageNode()
+         let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }
++        var requests = 0
++        func requestPhoto() -> UIImage {
++            requests += 1
++            return image
++        }
+         node.contents = image.cgImage
+-        XCTAssertTrue(PeerInfoScreenNode.primaryMaterialImage(image, node: node, resource: "old", removed: []) === image)
+-        XCTAssertNil(PeerInfoScreenNode.primaryMaterialImage(image, node: node, resource: "old", removed: ["old"]))
++        XCTAssertTrue(PeerInfoScreenNode.primaryMaterialImage(requestPhoto(), node: node, resource: "old", removed: []) === image)
++        XCTAssertNil(PeerInfoScreenNode.primaryMaterialImage(requestPhoto(), node: node, resource: "old", removed: ["old"]))
++        XCTAssertNil(PeerInfoScreenNode.primaryMaterialImage(requestPhoto(), node: node, resource: nil, removed: []))
+         node.contents = nil
+-        XCTAssertNil(PeerInfoScreenNode.primaryMaterialImage(image, node: node, resource: "old", removed: []))
++        XCTAssertNil(PeerInfoScreenNode.primaryMaterialImage(requestPhoto(), node: node, resource: "old", removed: []))
++        XCTAssertEqual(requests, 1)
+     }
+ 
+     @MainActor
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
 index 08011565e1907ea542ed2db9f764b53ac20220a1..3c9a4d797950e2272fe5a2a77bbb26d22b260123 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
@@ -24491,7 +25024,7 @@ index 31a5801d4e5928e2765aba3bc327c675a1aaf2c7..5a8d91d25b47a942ba16c8a8579012d9
 +    }
  }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfilePhotoView.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfilePhotoView.swift
-index 664c89e80276e470f18cadd95ab9ce07d40ad934..a52a09fea8861120e15c14d89130900c4a1b5e97 100644
+index 664c89e80276e470f18cadd95ab9ce07d40ad934..8d18747a6d3e00fb85682e208658b79388d1a6c4 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfilePhotoView.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfilePhotoView.swift
 @@ -66,6 +66,18 @@ final class ProfilePhotoView: UIView {
@@ -24513,16 +25046,19 @@ index 664c89e80276e470f18cadd95ab9ce07d40ad934..a52a09fea8861120e15c14d89130900c
      func materialStill(for peer: EnginePeer?, context: AccountContext, material: ProfilePrimaryMaterial) -> UIImage? {
          guard self.underlayContext === context else { return nil }
          if self.materialExpanded, self.listContext === context, let list = self.listContainer {
-@@ -82,6 +94,9 @@ final class ProfilePhotoView: UIView {
+@@ -82,7 +94,11 @@ final class ProfilePhotoView: UIView {
          guard let peer, self.underlayPeerId == peer.id, self.underlayRepresentation == peer.smallProfileImage else {
              return nil
          }
+-        return self.primaryStill
 +        if !self.materialExpanded {
 +            material.offerAvatarVideo(self.compactAvatarVideo(for: peer, context: context, material: material))
 +        }
-         return self.primaryStill
++        guard self.primaryStill != nil else { return nil }
++        return material.compactStill(for: peer, sharing: self.settingsImageSource())
      }
  
+     private var readyDisposable: Disposable?
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift
 index a1e90cd28b15e8ead5dc0db59cb4b8005e89c05e..cfae1f96caba89dc80a17d4c444e3305bedd435d 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift

@@ -42,7 +42,7 @@ def authorized(route, pin, sha):
             and job['id']==pin['job'] and job['run_id']==branch['id']==run_id
             and job['status']==run['status']=='completed' and job['run_attempt']==run['run_attempt']==1
             and job['head_sha']==run['head_sha']==branch['head_sha']==producer
-            and job['head_branch']==run['head_branch']==branch['head_branch']==BRANCH
+            and job['head_branch']==run['head_branch']==branch['head_branch']==('infra/jg2-foundation-native' if route=='production' else BRANCH)
             and branch['repository_id']==branch['head_repository_id']==1237883391
             and item['name']==f'{prefix}-{route}-{run_id}-1' and item['expired'] is False
             and item['size_in_bytes']==pin['size'] and item['id']==pin['id']
@@ -151,7 +151,7 @@ def recover(route, dest, parent, evidence):
     env = os.environ
     source = HERE/'recovery.json'
     require(__debug__ and env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']=='refs/heads/infra/jg2-foundation-native'
-            and baseline.sha256(source)=='03a547b071994a28f63ea3c6b686162e8f123e67d305d5c99caf5508d8b107e5'
+            and baseline.sha256(source)=='d3c2148159cdd9ded3b67a9b2b3af91de345459f43d359cedcbf6d6ce950744b'
             and baseline.sha256(INSTALLER)==PIN and
             baseline.sha256(cache.TOOLS/'baseline.py')=='5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637',
             'unreviewed checkpoint settings')

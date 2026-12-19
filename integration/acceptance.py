@@ -1,6 +1,7 @@
 """One production action audit and one simulator XCTest group. Never build the app."""
 import json, shutil, subprocess, sys
 import proof
+import native_extra
 from pathlib import Path
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'campaign02'))
@@ -18,11 +19,14 @@ if sys.argv[1:] == ['owners']:
     write_json(EVIDENCE/'owners.json',audit)
     print({t:len(v) for t,v in audit.items()})
     sys.exit()
+if sys.argv[1:] == ['settings-model']:
+    native_extra.settings_run(proof, m, SOURCE, EVIDENCE, SCRATCH, BAZEL, write_json)
+    sys.exit()
 if sys.argv[1:] == ['model']:
     import model
     model.run(m, SOURCE, EVIDENCE, SCRATCH, BAZEL, write_json)
     sys.exit()
-assert sys.argv[1:] in (['tests'], ['tests','resume-ui'])
+proof.require(sys.argv[1:] == ['tests'], 'no reuse of stale simulator evidence')
 
 tests=SOURCE/'AccumulatedTests'
 tests.mkdir()
@@ -124,6 +128,8 @@ for group in ('Widget', 'Speech', 'Harness'):
     overlay.write_text(content)
     targets.append('//' + package + ':' + label)
 targets.append(proof.SWITCH_TARGET)
+extra = native_extra.overlays(SOURCE, proof.TEST_LIBS, phone, version)
+targets.extend(extra.values())
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 # Keep completed XCTest output in the job log even if another test
 # bundle is still compiling when the independent runner times out.
@@ -184,7 +190,7 @@ def run_simulator(prior=None):
         # Bazel can reuse the same testlogs path for the next filter.
         rows, failures = [], []
         receipts, runs = {}, {}
-        methods = proof.simulator_methods()
+        methods = native_extra.partitions(proof.simulator_methods())
         if prior:
             methods.update(proof.logic_groups())
         live = ({k:v for k,v in required.items() if k==proof.TEST_LIBS['UI']}
@@ -201,9 +207,8 @@ def run_simulator(prior=None):
                     stat = path.stat()
                     return (stat.st_ino, stat.st_mtime_ns, stat.st_size)
             previous = {(t,leaf):snapshot(t,leaf) for t in batch for leaf in ('test.log','test.xml')}
-            if prior:
-                import time
-                began = time.time()
+            import time
+            began = time.time()
             with observe(EVIDENCE/(name+'-host.ndjson')):
                 r = subprocess.run(start+['test',*flags,*args,*batch],cwd=SOURCE)
             write_json(EVIDENCE/(name+'-process.json'),dict(invocation=run, targets=batch, filter=test_filter,
@@ -217,9 +222,8 @@ def run_simulator(prior=None):
                     elif r.returncode == 0:
                         raise ValueError(('successful process without a test receipt', group, leaf))
             if r.returncode:
-                if prior:
-                    from simulator_device import crash_evidence
-                    write_json(EVIDENCE/(name+'-diagnosis.json'),crash_evidence(device,began,SOURCE))
+                from simulator_device import crash_evidence
+                write_json(EVIDENCE/(name+'-diagnosis.json'),crash_evidence(device,began,SOURCE,batch))
                 return r
             selected = {t:name if test_filter else t.split(':')[-1].removesuffix('Checks') for t in batch}
             actions, runs[name] = proof.test_run(SOURCE,SCRATCH,EVIDENCE,name,run,selected,live)
@@ -230,9 +234,9 @@ def run_simulator(prior=None):
             for target in batch:
                 group = name if test_filter else target.split(':')[-1].removesuffix('Checks')
                 library = (proof.SWITCH_LIBRARY if group=='Switch' else
-                           proof.TEST_LIBS['Harness' if group.startswith('Harness') else 'UI' if group=='UIAudio' else group])
+                           proof.TEST_LIBS['Harness' if group.startswith('Harness') else 'UI' if group=='UIWindows' else group])
                 report = None
-                if group in ('Switch','HarnessAccountContextTests','HarnessExternalSetUndoTests'):
+                if group in ('Switch','HarnessAccountContextTests','HarnessExternalSetUndoTests','HostedKeyboard'):
                     folder = SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
                     report = proof.receipts.read_hosted(folder, EVIDENCE, group, methods[group])
                 receipts[group] = proof.test_receipt(group, EVIDENCE/(group+'-test.log'),
@@ -257,13 +261,16 @@ def run_simulator(prior=None):
                 attempt([targets[2]],group,proof.select_classes(cases))
         else:
             attempt([targets[n] for n in (0,1,3)], 'simulator')
-            attempt([targets[2]],'UI',proof.ui_filter())
+            for group in ('UI','UIWindows'):
+                attempt([targets[2]],group,proof.select_classes(methods[group]))
             for group, target in [('Widget', targets[4]), ('Speech', targets[5])]:
                 (cls,) = {case.split('.')[0] for case in methods[group]}
                 attempt([target], group, cls)
             attempt([targets[6]],'HarnessAccountContextTests','HarnessAccountContextTests')
             attempt([targets[6]],'HarnessExternalSetUndoTests','HarnessExternalSetUndoTests')
             attempt([targets[7]], 'Switch')
+            for group,target in extra.items():
+                attempt([target],group,proof.select_classes(methods[group]))
         if failures:
             if isinstance(failures[0], Exception):
                 raise failures[0]
@@ -272,7 +279,13 @@ def run_simulator(prior=None):
             if prior:
                 write_json(EVIDENCE/'retry-methods.json',receipts)
                 receipts = proof.join_logic(receipts,prior['hosted'])
-            receipts = proof.merge_ui(receipts)
+            import ui_bundle
+            compiler, = [r for r in rows if r['target']==proof.TEST_LIBS['UI']]
+            linked = ui_bundle.replay(SCRATCH/'UI.zst', runs['UI']['invocation'], compiler=compiler)
+            repeated = ui_bundle.replay(SCRATCH/'UIWindows.zst', runs['UIWindows']['invocation'])
+            proof.require(linked == repeated, 'window tests used another UIChecks.xctest')
+            write_json(EVIDENCE/'ui-bundle.json',dict(tree=linked))
+            receipts = proof.merge_ui(native_extra.join_windows(receipts,methods))
             if prior:
                 receipts = prior_tests.combine(proof.methods(),prior['methods'],receipts)
             assert receipts == {g:sorted(names) for g,names in proof.methods().items()}

@@ -28,7 +28,7 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
 # Pin the exact source bindings as well as the ordered owner list.
 if sha(here.parent/'campaign02/compact.py') != 'cf3b42433a98f1ffa7aaa97a5f153c3b55f2a8a28e9f8c814ec50bc7179fff8c':
     raise ValueError('unreviewed compact decoder')
-if sha(here/'inputs.tsv') != '721b90157d9ded7c9c92872b4427ffddef1d7f3e6a2846510e3d06796b342df4':
+if sha(here/'inputs.tsv') != 'a97fe6e071a8c9a18323f1a07129ee2049ea4af69f1624824f087bd85ed49bb4':
     raise ValueError('unreviewed compiler paths')
 if sha(here/'support.tsv') != '76032c4026ecc15f5337c522447b67d984078e068ab889e0b865588482778e2f':
     raise ValueError('unreviewed test support')
@@ -37,18 +37,24 @@ if sha(here/'methods.tsv') != 'b456b9dae968919a92c99b78ee8283ef2099475bd1fbf74b3
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
 for name, digest in {
+    'native_extra.py': 'fe0b83af198a7c093be4354d4e22259845fbcfcefdf68a3562cb68f5c435440a',
+    'ui_bundle.py': 'cf416be2c25b800f3cd7bb5837f4e1bdc7f7d136bdea6faf223ed78c1c36b5b2',
+    'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
+    'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
+    'controls.py': '78739e0b8bed6b39f43ee107edb241a1c0f0c3f2a1d47b8b1f0483e719a22394',
+
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
-    'simulator_device.py': '09f59df776c4382b94b02b7e2a18170271e2dcf1f0398d3ce36dffcc431df994',
-    'proof.py': '5c90c2a1e0056838f3a217f019cd738cff658d4eb338b746e06f8be8238d9e11',
+    'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
+    'proof.py': '5f0855e364562d59c32e4fb2a3e80e33574a881564a3d8ce4edce78957f30a46',
     'driver.py': '335e05bb5aa442700c03c858461924ac96a482634428851fb6d21336e25b69e1',
     'artifacts.py': 'd19f4ccca28b723378db6b1a4978f6a6f4aee8ed5346f692c3360961f646f335',
     'bazel.py': 'b29dc691a8b638a3b2c6414936e413c93490038d06a8d5602abc621c7d4988f3',
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '1fbee0f2e6583096dd40df794b544bf8826d82d29d732a47378c68a98842d07a',
+    'model-resources.json': 'd63adbb2327a35006a1674d5d66ec15fadb469f0606dedb04d77136ea5939d1c',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
-    'acceptance.py': '94df7550278a46576fe7253954cec7db15498f9156e714e9e102fe7b08d9d3b0',
+    'acceptance.py': '672aa21d1e74d7d60b2a8ab9af20ea395b2434c0ff80a94d36cfe689e12b4146',
 }.items():
     if sha(here/name) != digest:
         raise ValueError('unreviewed evidence validator ' + name)

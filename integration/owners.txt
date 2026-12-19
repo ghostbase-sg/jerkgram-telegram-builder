@@ -8,6 +8,7 @@
 //submodules/AccountContext:AccountContext
 //submodules/AttachmentUI:AttachmentUI
 //submodules/AuthorizationUI:AuthorizationUI
+//submodules/AvatarNode:AvatarNode
 //submodules/BotPaymentsUI:BotPaymentsUI
 //submodules/Camera/CameraNeo:CameraNeo
 //submodules/ChatListUI:ChatListUI
@@ -75,6 +76,7 @@
 //submodules/TelegramUI/Components/MessageWidget/MessageWidget:MessageWidget
 //submodules/TelegramUI/Components/PeerInfo/MessagePriceItem:MessagePriceItem
 //submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon:PeerInfoCommon
+//submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent:PeerInfoCoverComponent
 //submodules/TelegramUI/Components/PeerInfo/PeerInfoData:PeerInfoData
 //submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode:PeerInfoPaneNode
 //submodules/TelegramUI/Components/PeerInfo/PeerInfoPanes:PeerInfoPanes

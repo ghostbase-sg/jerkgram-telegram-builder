@@ -20,7 +20,9 @@ def capture(simulator):
     manifest = proof.artifacts.load(EVIDENCE/'verified.json')
     graph = proof.expected(manifest, simulator=simulator)
     if simulator:
+        import native_extra
         graph.update(proof.model_expected(manifest))
+        graph.update(native_extra.settings_owners(proof, manifest))
     stems = {Path(p).stem for paths in graph.values() for p in paths}
     stems.update(t.split(':')[1] for t in graph)
     stems.update('lib'+t.split(':')[1] for t in graph)

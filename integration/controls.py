@@ -13,12 +13,13 @@ else:
 
 require, load = cache.proof.require, cache.proof.artifacts.load
 HERE = cache.HERE
-RUN, JOB, ARTIFACT = 49370528725, 151941797023, 16805607339
-SHA = '52721d441c669b7d46092e51755c3cbb4f282d8a'
-DIGEST = '2ef6a2c08f60a08260911825d1342060132026b3174012f278d55f1a0ff50f22'
-SIZE = 14305231
-INPUT = '8547e30e385dd3a5f8faade949e9749067a2182b3277f195e47fc6bd2dd9c267'
-TOOLS = {'fr09checks':'c63ec30502c0b71a850ca2dcc7607a8c35e73133',
+RUN, JOB, ARTIFACT = 50499701676, 155820078142, 17316707877
+SHA = 'ba3914f812451acfa1fec62a669ed18eaf70b33f'
+DIGEST = 'a8d0e7c48c3643abede1ab2013356f983f2552e352db494baec05f8900c0fa10'
+SIZE = 23642693
+INPUT = '6e991d12f45d328062e64a0d02fcc23460b8ca691151bf2353f72efeca4e2d51'
+OUTPUT = '4ee6735d9eff1a2bdb902807a94abe8241a0ac387d410652d49fc02f665cc549'
+TOOLS = {'fr09checks':'25278f6a167707103e6c154257b2fa098671c045',
          'integration/host.sh':'a681cd362baf7a34d7e1aa3ecc18a06f12c2aa77',
          'integration/assets.py':'368afddc4471a525901c0acb2a89413aef32e584',
          'campaign02/prepare.py':'9a564a5770154cb36c0b1f92cb96b098564bf270'}
@@ -32,7 +33,7 @@ def verify(job, artifact, archive, evidence, tools):
     require(job['id']==JOB and job['run_id']==producer['id']==RUN and job['name']=='controls'
             and job['status']=='completed' and job['run_attempt']==1
             and job['head_sha']==producer['head_sha']==SHA
-            and job['head_branch']==producer['head_branch']==cache.BRANCH
+            and job['head_branch']==producer['head_branch']=='infra/jg2-foundation-native'
             and producer['repository_id']==producer['head_repository_id']==1237883391
             and artifact['id']==ARTIFACT and artifact['name']==f'jg2-modules-{RUN}-1'
             and artifact['expired'] is False and artifact['size_in_bytes']==archive.stat().st_size==SIZE
@@ -49,8 +50,9 @@ def verify(job, artifact, archive, evidence, tools):
         require(z.read('b0.json')==(evidence/'b0.json').read_bytes() and
                 hashlib.sha256(z.read('verified.json')).hexdigest()==INPUT
                 and current==load(HERE/'source.json') and prior['base']==current['base']
-                and prior['files'].keys()==current['files'].keys()
-                and all(v==prior['files'][p] or p.endswith('.swift') for p,v in current['files'].items()),
+                and cache.baseline.sha256(HERE/'source.json')==OUTPUT and prior['layers']==current['layers']
+                and {p:v for p,v in prior['files'].items() if not p.endswith('.swift')}==
+                    {p:v for p,v in current['files'].items() if not p.endswith('.swift')},
                 'changed environment, graph or resources')
         # All Swift used by host.sh is covered independently by fr09checks.
         return {name:z.read(name) for name in FILES}

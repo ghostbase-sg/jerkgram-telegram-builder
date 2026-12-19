@@ -97,6 +97,7 @@ swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/So
 swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
 swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
 swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
+swift	//submodules/AvatarNode:AvatarNode	submodules/AvatarNode/Sources/PeerAvatar.swift
 swift	//submodules/BotPaymentsUI:BotPaymentsUI	submodules/BotPaymentsUI/Sources/BotCardTokenizationTransport.swift
 swift	//submodules/BotPaymentsUI:BotPaymentsUI	submodules/BotPaymentsUI/Sources/BotCheckoutNativeCardEntryControllerNode.swift
 header	//submodules/BuildConfig:BuildConfig	submodules/BuildConfig/PublicHeaders/BuildConfig/BuildConfig.h
@@ -403,6 +404,7 @@ swift	//submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon:PeerInfoCommon	
 swift	//submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon:PeerInfoCommon	submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfileSettingsListMaterial.swift
 swift	//submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon:PeerInfoCommon	submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/ProfileWallpaperStill.swift
 test	UI	submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Tests/ProfileMaterialSurfaceTests.swift
+swift	//submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent:PeerInfoCoverComponent	submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
 swift	//submodules/TelegramUI/Components/PeerInfo/PeerInfoData:PeerInfoData	submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
 swift	//submodules/TelegramUI/Components/PeerInfo/PeerInfoData:PeerInfoData	submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoMembers.swift
 swift	//submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode:PeerInfoPaneNode	submodules/TelegramUI/Components/PeerInfo/PeerInfoPaneNode/Sources/PeerInfoPaneNode.swift

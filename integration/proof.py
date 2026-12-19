@@ -71,7 +71,7 @@ def expected(manifest, simulator=False):
     require(listing.keys() == manifest['files'].keys(), 'unreviewed paths')
     inputs = defaultdict(dict)
     for path, (kind, owners) in listing.items():
-        if simulator and kind == 'test':
+        if simulator and kind == 'test' and owners != 'SettingsModel':
             name = 'AccumulatedTests/' + Path(path).name if owners in ('UI', 'Display') else path
             inputs[TEST_LIBS[owners]][name] = manifest['files'][path]
         elif not simulator and kind in ('swift', 'header', 'objc'):
@@ -85,7 +85,7 @@ def expected(manifest, simulator=False):
                 inputs[TEST_LIBS['Postbox']][path] = digest
             else:
                 inputs[TEST_LIBS['Display']]['AccumulatedTests/' + Path(path).name] = digest
-        require(set(inputs) == set(TEST_LIBS.values()), 'missing XCTest group')
+        require(set(inputs) == set(TEST_LIBS.values()) - {TEST_LIBS['SettingsModel']}, 'missing XCTest group')
     else:
         owners = sorted(t for t, paths in inputs.items() if any(p.endswith('.swift') for p in paths))
         require(owners == manifest['targets'] == (HERE / 'owners.txt').read_text().splitlines(), 'owner drift')
@@ -178,6 +178,12 @@ def events(stream, required, source, invocation=None, tests=None, *, action_keys
     records, kinds, logged, producers = {}, {}, {}, set()
     started = False
     test_files, ran, reported = {}, set(), set()
+    host_target = MODEL_TARGET
+    if tests and set(tests) == {TEST_LIBS['SettingsModel']}:
+        host_target = TEST_LIBS['SettingsModel']
+    host_wrapper = host_target[2:].replace(':','/')
+    host_module = host_wrapper.replace('/','_')
+    discovery_main = 'bazel-out/darwin_arm64-dbg/bin/' + host_wrapper + '_test_discovery_srcs/main.swift'
     discovery = None
     generated = False
     macro_directories = {}
@@ -214,7 +220,7 @@ def events(stream, required, source, invocation=None, tests=None, *, action_keys
         if kind == 3:
             if tests and path.endswith(('/test.log','/test.xml')) and '/testlogs/' in path:
                 test_files[key] = (path, digest(body, 2))
-            if key in test_files or path in wanted or path in (driver.SWIFT_WORKER, DISCOVERER, DISCOVERY_MAIN) or path.startswith('bazel-out/') and (
+            if key in test_files or path in wanted or path in (driver.SWIFT_WORKER, DISCOVERER, discovery_main) or path.startswith('bazel-out/') and (
                     path.endswith(('.params', '.rsp', '.filelist', '.swiftfilelist', '.json', '.yaml', '.yml', '.vfsoverlay')) or '.params-' in path):
                 records[key] = {path: digest(body, 2)}
         elif kind == 6:
@@ -244,15 +250,15 @@ def events(stream, required, source, invocation=None, tests=None, *, action_keys
             mnemonic = string(body, 8)
             if tests is not None and mnemonic == 'TestRunner':
                 runner(body, label, records.get(scalar(body, 4, 0),{}), test_files, tests, ran, reported, archived_failures)
-            if label == MODEL_TARGET and label in required and mnemonic == 'SwiftTestDiscovery':
+            if label == host_target and label in required and mnemonic == 'SwiftTestDiscovery':
                 tool = records.get(scalar(body, 4, 0),{}).get(DISCOVERER,'')
                 require(tests and set(tests) == {label} and discovery is None and len(body[6]) == 1
                         and re.fullmatch('[a-f0-9]{64}',tool) and not scalar(body,9,0)
                         and string(body,10) in ('','SUCCESS') and string(body,11)
-                        and [v.decode() for v in body[1]] == [DISCOVERER,'--objc-test-discovery','--main-output',DISCOVERY_MAIN],
+                        and [v.decode() for v in body[1]] == [DISCOVERER,'--objc-test-discovery','--main-output',discovery_main],
                         'unrecognized Swift test discovery')
                 output = fields(body[6][0])
-                discovery = records.get(scalar(output,5,0),{}).get(DISCOVERY_MAIN,'')
+                discovery = records.get(scalar(output,5,0),{}).get(discovery_main,'')
                 require(set(output)=={5} and re.fullmatch('[a-f0-9]{64}',discovery), 'missing discovery output')
             if label not in required or mnemonic not in ('SwiftCompile', 'CppCompile', 'ObjcCompile'):
                 continue
@@ -267,13 +273,13 @@ def events(stream, required, source, invocation=None, tests=None, *, action_keys
                 # swift_test creates a second module on the same label. It
                 # must consume only the discovery source and can never supply
                 # evidence for any of the registered methods.
-                if mnemonic == 'SwiftCompile' and label == MODEL_TARGET and discovery:
-                    require(not generated and inputs.get(DISCOVERY_MAIN)==discovery
+                if mnemonic == 'SwiftCompile' and label == host_target and discovery:
+                    require(not generated and inputs.get(discovery_main)==discovery
                             and not scalar(body,9,0) and string(body,10) in ('','SUCCESS') and string(body,11),
                             'unbound test discovery driver')
                     helper = driver.parse(args,mnemonic,inputs,source,label,macro_outputs=directories)
-                    require(helper['sources']==[DISCOVERY_MAIN] and helper['mode']=='model'
-                            and helper['module']==MODEL_MODULE+'__GeneratedTestDiscoveryRunner'
+                    require(helper['sources']==[discovery_main] and helper['mode']=='model'
+                            and helper['module']==host_module+'__GeneratedTestDiscoveryRunner'
                             and len(helper['triples'])==1 and re.fullmatch(r'arm64-apple-macosx?\d+(?:\.\d+){1,2}',helper['triples'][0])
                             and set(helper['bindings'].values()) == {p for p in object_outputs(body,kinds,logged)
                                                                      if p.endswith('.o')},
@@ -493,7 +499,7 @@ def simulator_graph(required):
 def simulator_methods():
     groups = methods()
     hosted = {m for m in groups['UI'] if m.startswith(SWITCH_CLASS+'.')}
-    require(len(hosted)==2 and len(groups['UI'])==139 and 'Switch' not in groups, 'unexpected UIKit coverage')
+    require(len(hosted)==2 and len(groups['UI'])==145 and 'Switch' not in groups, 'unexpected UIKit coverage')
     groups['UI'] -= hosted
     groups['Switch'] = hosted
     return groups
@@ -506,7 +512,7 @@ def ui_filter():
 def logic_groups():
     names = simulator_methods()['UI']
     audio = {method for method in names if method.startswith('ConversionOwnershipTests.')}
-    require(len(audio)==5 and len(names-audio)==132,'unexpected logic test sets')
+    require(len(audio)==5 and len(names-audio)==138,'unexpected logic test sets')
     return {'UI':names-audio,'UIAudio':audio}
 
 

@@ -29,13 +29,13 @@ def create_device(runtime):
             result.check_returncode()
     raise RuntimeError('No compatible iPhone for ' + runtime)
 
-def trace(report):
+def trace(report, packages):
     """Keep only exception type and image-relative stacks from the test process."""
     from pathlib import Path
-    if report.get('procName') not in ('xctest','ComposerHarness','UIHost'):
+    if report.get('procName') not in TEST_PROCESSES:
         return
     images = report['usedImages']
-    if not any(img.get('name') in ('UIChecks','HarnessChecks','SwitchChecks') for img in images):
+    if not any(img.get('name') in packages for img in images):
         return
     def stack(frames):
         result = []
@@ -50,35 +50,18 @@ def trace(report):
                 thrown=stack(report.get('lastExceptionBacktrace',[])))
 
 
-def crash_evidence(device, began, source):
-    """Best effort. A missing report never turns a failed process into a pass."""
-    from pathlib import Path
-    import time
-    home = Path.home()/'Library'
-    roots = [home/'Logs/DiagnosticReports',home/'Developer/CoreSimulator/Devices'/device/'data/Library/Logs/DiagnosticReports']
-    reports = []
-    for _ in range(5):
-        for root in roots:
-            for path in root.glob('*.ips'):
-                if not path.name.startswith(('xctest-', 'ComposerHarness-', 'UIHost-')):
-                    continue
-                try:
-                    if path.is_symlink() or path.stat().st_mtime < began or path.stat().st_size>16*1024**2:
-                        continue
-                    data = trace(json.loads(path.read_text().split('\n',1)[1]))
-                    if data:
-                        reports.append(data)
-                except (KeyError,ValueError,TypeError,IndexError,OSError):
-                    continue
-        if reports:
-            break
-        time.sleep(2)
-    for report in reports:
-        for image in ('UIChecks','HarnessChecks','SwitchChecks'):
+TEST_PROCESSES = ('xctest','ComposerHarness','UIHost','DisplayAccessibilityTestHost')
+
+
+def crash_evidence(device, began, source, batch):
+    import native_extra
+    packages = {target.split(':')[1]:target[2:].split(':')[0] for target in batch}
+    summary = native_extra.crashes(device, began, TEST_PROCESSES, lambda report: trace(report, packages))
+    for report in summary['reports']:
+        for image, package in packages.items():
             frames = [f for f in report['frames']+report['thrown'] if f['image']==image and f['uuid']]
             if not frames:
                 continue
-            package = 'AccumulatedTests' if image=='UIChecks' else 'Tests/ComposerHarness'
             for exe in (source/'bazel-bin'/package).glob('**/'+image):
                 if not exe.is_file() or exe.parent.suffix!='.xctest':
                     continue
@@ -95,7 +78,7 @@ def crash_evidence(device, began, source):
                         break
                 except (OSError,ValueError,TypeError,subprocess.SubprocessError):
                     continue
-    return dict(reports=reports)
+    return summary
 
 
 @contextmanager

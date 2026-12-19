@@ -320,6 +320,9 @@ jobs:
       - name: Run the exclusive macOS MessageTranscriberTests with model fixtures
         if: "!contains(github.event.head_commit.message, '[jg2-prior-model]')"
         run: python3 -B integration/acceptance.py model
+      - name: Verify the independent Settings v2 macOS XCTest suite
+        if: "!cancelled() && steps.snapshot.outcome == 'success'"
+        run: python3 -B integration/acceptance.py settings-model
       - name: Keep model results before the long simulator build
         if: "!cancelled() && steps.snapshot.outcome == 'success' && !contains(github.event.head_commit.message, '[jg2-prior-model]')"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -329,6 +332,8 @@ jobs:
             campaign02-evidence/
             ${{ env.CAMPAIGN_SCRATCH }}/model.zst
             ${{ env.CAMPAIGN_SCRATCH }}/model.jsonl
+            ${{ env.CAMPAIGN_SCRATCH }}/settings-model.zst
+            ${{ env.CAMPAIGN_SCRATCH }}/settings-model.jsonl
           if-no-files-found: error
           retention-days: 14
       - name: Run accumulated simulator XCTest including diagnostics
