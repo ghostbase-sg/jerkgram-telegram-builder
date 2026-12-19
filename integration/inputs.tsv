@@ -160,6 +160,8 @@ swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/Coding.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/ItemCacheTable.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/LocalSavedTags.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/MediaBoxContent.swift
+swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/MessageHistoryView.swift
+swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/MessageHistoryViewState.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/PersonalTagTransfer.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/Postbox.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/PreferencesTable.swift
@@ -184,6 +186,7 @@ graph	-	submodules/SettingsUI/BUILD
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/AppIconSelection.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveInspection.swift
+swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveMedia.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveSelection.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentHistoryStore.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift
@@ -250,7 +253,9 @@ swift	//submodules/TelegramCallsUI:TelegramCallsUI	submodules/TelegramCallsUI/So
 swift	//submodules/TelegramCallsUI:TelegramCallsUI	submodules/TelegramCallsUI/Sources/ProfileCallBackdrop.swift
 swift	//submodules/TelegramCallsUI:TelegramCallsUI	submodules/TelegramCallsUI/Sources/VideoChatParticipantVideoComponent.swift
 test	UI	submodules/TelegramCallsUI/Tests/CallProfilePresentationTests.swift
+graph	-	submodules/TelegramCore/BUILD
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Account/Account.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Account/AccountIntermediateState.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Account/AccountManager.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/AccountManager/AccountManagerImpl.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/AccountManager/AccountManagerMetadataTable.swift
@@ -262,7 +267,12 @@ swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Jer
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramHTTPSPolicy.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramLegacyProfileHistoryLifecycle.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramPortableProfiles.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramProfileArchiveRow.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramProfileArchiveStore.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramProfileHistoryRecords.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramProfileObservation.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramProfileRefresh.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramProfileRefreshQueue.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramProfileReports.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Network/FetchV2.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Network/JerkgramDownloadBoostPolicy.swift
@@ -276,11 +286,15 @@ swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Set
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Settings/JerkgramLocalAppearanceStore.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Settings/JerkgramOptions.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Settings/JerkgramRetentionPreferences.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/AccountStateEventHub.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/AccountStateManager.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/AccountViewTracker.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Fetch.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/HistoryViewStateValidation.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/JerkgramBotHistory.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/JerkgramBotHistoryCheckpoint.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/JerkgramBotHistoryPage.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/JerkgramHistoryExpiry.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/JerkgramMessageHistory.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/JerkgramRetainedAttachments.swift
@@ -295,8 +309,12 @@ swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Sta
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/ServerMessageMerge.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/StoredMessageConfirmation.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Sync/FinalStateReplayer.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Sync/StateReplay+Finalize.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Sync/StateReplay+Peers.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Sync/StateReplay.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Peers.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/SyncCore/GhostBaseMessageAttribute.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/SyncCore/SyncCore_AudioTranscriptionMessageAttribute.swift
@@ -326,6 +344,7 @@ swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Tel
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/TelegramEngine/Peers/ChatListFiltering.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/TelegramEngine/Peers/RemovePeerChat.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/TelegramEngine/Peers/TelegramEnginePeers.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/TelegramEngine/Peers/UpdateCachedPeerData.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/TelegramEngine/Resources/CollectCacheUsageStats.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/TelegramEngine/Resources/TelegramEngineResources.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/UpdatePeers.swift

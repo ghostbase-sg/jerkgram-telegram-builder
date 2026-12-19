@@ -151,7 +151,7 @@ def recover(route, dest, parent, evidence):
     env = os.environ
     source = HERE/'recovery.json'
     require(__debug__ and env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']=='refs/heads/infra/jg2-foundation-native'
-            and baseline.sha256(source)=='54dc3877d4e228c1f92a5d843387c8c49c9498b763757f78a32dab91342d2df6'
+            and baseline.sha256(source)=='cfa5f4dbc751b9433cf19b80f3417223ea7b5a22ddd80e9a0866913a9d26acfb'
             and baseline.sha256(INSTALLER)==PIN and
             baseline.sha256(cache.TOOLS/'baseline.py')=='5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637',
             'unreviewed checkpoint settings')

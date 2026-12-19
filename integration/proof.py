@@ -502,7 +502,7 @@ def simulator_graph(required):
 def simulator_methods():
     groups = methods()
     hosted = {m for m in groups['UI'] if m.startswith(SWITCH_CLASS+'.')}
-    require(len(hosted)==2 and len(groups['UI'])==146 and 'Switch' not in groups, 'unexpected UIKit coverage')
+    require(len(hosted)==2 and len(groups['UI'])==149 and 'Switch' not in groups, 'unexpected UIKit coverage')
     groups['UI'] -= hosted
     groups['Switch'] = hosted
     return groups
