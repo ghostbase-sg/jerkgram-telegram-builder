@@ -548,7 +548,7 @@ index cd206f4feb4a3f38cefba5d70567eac6e6ea4100..f2c89d74a365226be23d14895f109a43
              items.append(AuthorizationLayoutItem(node: self.resetNode, size: resetSize, spacingBefore: AuthorizationLayoutItemSpacing(weight: 10.0, maxValue: 10.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
          } else {
 diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
-index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f3b5418d6 100644
+index 9f9d88664935d82c8e3683a2cb64c26974388699..ecb8af06b8a83cf6d633e479c42a00418d04872a 100644
 --- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
 +++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
 @@ -49,6 +49,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
@@ -559,9 +559,12 @@ index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f
              self.updateNavigationItems()
              self.controllerNode.inProgress = self.inProgress
              self.confirmationController?.inProgress = self.inProgress
-@@ -61,6 +62,10 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+@@ -60,13 +61,20 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+     
      weak var confirmationController: PhoneConfirmationController?
      
++    private weak var changeNumberContext: AccountContext?
++    private var changeNumberObservation: Disposable?
      private let termsDisposable = MetaDisposable()
 +    private let botRequest = MetaDisposable()
 +    private var botEntry: UUID?
@@ -570,19 +573,42 @@ index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f
      
      private let hapticFeedback = HapticFeedback()
      
-@@ -105,6 +110,8 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+-    public init(sharedContext: SharedAccountContext, account: UnauthorizedAccount?, countriesConfiguration: CountriesConfiguration? = nil, apiId: Int32, apiHash: String, isTestingEnvironment: Bool, otherAccountPhoneNumbers: ((String, AccountRecordId, Bool)?, [(String, AccountRecordId, Bool)]), network: Network, presentationData: PresentationData, openUrl: @escaping (String) -> Void, back: @escaping () -> Void) {
++    public init(sharedContext: SharedAccountContext, account: UnauthorizedAccount?, changeNumberContext: AccountContext? = nil, countriesConfiguration: CountriesConfiguration? = nil, apiId: Int32, apiHash: String, isTestingEnvironment: Bool, otherAccountPhoneNumbers: ((String, AccountRecordId, Bool)?, [(String, AccountRecordId, Bool)]), network: Network, presentationData: PresentationData, openUrl: @escaping (String) -> Void, back: @escaping () -> Void) {
+         self.sharedContext = sharedContext
+         self.account = account
++        self.changeNumberContext = changeNumberContext
+         self.apiId = apiId
+         self.apiHash = apiHash
+         self.isTestingEnvironment = isTestingEnvironment
+@@ -104,7 +112,10 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+     }
      
      deinit {
++        self.changeNumberObservation?.dispose()
          self.termsDisposable.dispose()
 +        self.botRequest.dispose()
 +        self.passkeyRequest.dispose()
      }
      
      @objc private func cancelPressed() {
-@@ -150,10 +157,12 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+@@ -150,10 +161,25 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
              strongSelf.view.endEditing(true)
              self?.present(debugController(sharedContext: strongSelf.sharedContext, context: nil, modal: true), in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
          }, hasOtherAccounts: self.otherAccountPhoneNumbers.0 != nil)
++        if self.account == nil, let context = self.changeNumberContext {
++            let node = self.controllerNode
++            self.changeNumberObservation = (self.sharedContext.activeAccountContexts
++            |> map { [weak context] accounts -> Account? in
++                guard let account = context?.account, accounts.primary?.account === account,
++                      accounts.accounts.contains(where: { $0.1.account === account }) else { return nil }
++                return account
++            }
++            |> deliverOnMainQueue).start(next: { [weak node] account in
++                node?.changeNumberAccount = account
++                node?.refreshGhostButton()
++            })
++        }
 +        self.controllerNode.loginAsBot = { [weak self] in self?.openBotEntry() }
          self.controllerNode.accountUpdated = { [weak self] account in
              guard let strongSelf = self else {
@@ -592,7 +618,7 @@ index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f
              strongSelf.account = account
              strongSelf.accountUpdated?(account)
          }
-@@ -203,13 +212,98 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+@@ -203,13 +229,98 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
          self.loadAndPresentPasskey(force: false)
      }
      
@@ -696,7 +722,7 @@ index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f
                  let decodeBase64: (String) -> Data? = { string in
                      var string = string.replacingOccurrences(of: "-", with: "+")
                          .replacingOccurrences(of: "_", with: "/")
-@@ -219,11 +313,6 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+@@ -219,11 +330,6 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
                      return Data(base64Encoded: string)
                  }
                  
@@ -708,7 +734,7 @@ index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f
                  guard let params = try? JSONSerialization.jsonObject(with: passkeyData) as? [String: Any] else {
                      return
                  }
-@@ -243,6 +332,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+@@ -243,6 +349,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
                  let platformProvider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: relyingPartyIdentifier)
                  let platformKeyRequest = platformProvider.createCredentialAssertionRequest(challenge: challengeData)
                  let authController = ASAuthorizationController(authorizationRequests: [platformKeyRequest])
@@ -716,7 +742,7 @@ index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f
                  authController.delegate = self
                  authController.presentationContextProvider = self
                  if force {
-@@ -250,15 +340,15 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+@@ -250,15 +357,15 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
                  } else {
                      authController.performRequests(options: [.preferImmediatelyAvailableCredentials])
                  }
@@ -736,7 +762,7 @@ index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f
              
              let encodeBase64URL: (Data) -> String = { data in
                  var string = data.base64EncodedString()
-@@ -304,6 +394,9 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+@@ -304,6 +411,9 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
      }
  
      public func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: any Error) {
@@ -746,7 +772,7 @@ index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f
          if (error as NSError).domain == "com.apple.AuthenticationServices.AuthorizationError" && (error as NSError).code == 1001 {
              self.controllerNode.updateDisplayPasskeyLoginOption()
              if let validLayout = self.validLayout {
-@@ -326,7 +419,10 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+@@ -326,7 +436,10 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
      private var animatingIn = false
      override public func viewWillAppear(_ animated: Bool) {
          super.viewWillAppear(animated)
@@ -759,21 +785,22 @@ index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f
              self.animatingIn = true
              if let (buttonFrame, buttonTitle, animationSnapshot, textSnapshot) = self.transitionInArguments {
 diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
-index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e64d3094a2 100644
+index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..13520cc15cdaf27557959d2db3e92be09207acef 100644
 --- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
 +++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
-@@ -321,6 +321,10 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -321,6 +321,11 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
      private let phoneAndCountryNode: PhoneAndCountryNode
      private let contactSyncNode: ContactSyncNode
      private let proceedNode: SolidRoundedButtonNode
-+    private let ghostButton: SolidRoundedButtonNode?
-+    private let ghostHint: ImmediateTextNode?
++    private let ghostButton: SolidRoundedButtonNode
++    private let ghostHint: ImmediateTextNode
++    weak var changeNumberAccount: Account?
 +    private let botLoginButton: HighlightableButtonNode?
 +    var loginAsBot: (() -> Void)?
      
      private var qrNode: ASImageNode?
      private let exportTokenDisposable = MetaDisposable()
-@@ -365,6 +369,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -365,6 +370,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
              self.phoneAndCountryNode.phoneInputNode.enableEditing = !self.inProgress
              self.phoneAndCountryNode.phoneInputNode.alpha = self.inProgress ? 0.6 : 1.0
              self.phoneAndCountryNode.countryButton.isEnabled = !self.inProgress
@@ -782,19 +809,19 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
              
              if self.inProgress != oldValue {
                  if self.inProgress {
-@@ -430,6 +436,26 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -430,6 +437,24 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          self.proceedNode.progressType = .embedded
          self.proceedNode.isEnabled = false
          self.proceedNode.accessibilityIdentifier = "Auth.PhoneEntry.ContinueButton"
++        let hint = ImmediateTextNode()
++        hint.maximumNumberOfLines = 2
++        hint.textAlignment = .center
++        hint.attributedText = NSAttributedString(string: strings.jerkgram.authGhostModeHint, font: Font.regular(13.0), textColor: theme.list.itemPrimaryTextColor.withAlphaComponent(0.65))
++        self.ghostHint = hint
++        let button = SolidRoundedButtonNode(title: nil, theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 25.0)
++        button.accessibilityIdentifier = "Auth.PhoneEntry.GhostModeButton"
++        self.ghostButton = button
 +        if account != nil {
-+            let hint = ImmediateTextNode()
-+            hint.maximumNumberOfLines = 2
-+            hint.textAlignment = .center
-+            hint.attributedText = NSAttributedString(string: strings.jerkgram.authGhostModeHint, font: Font.regular(13.0), textColor: theme.list.itemPrimaryTextColor.withAlphaComponent(0.65))
-+            self.ghostHint = hint
-+            let button = SolidRoundedButtonNode(title: nil, theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 25.0)
-+            button.accessibilityIdentifier = "Auth.PhoneEntry.GhostModeButton"
-+            self.ghostButton = button
 +            let bot = HighlightableButtonNode()
 +            bot.setAttributedTitle(NSAttributedString(string: strings.jerkgram.botLoginButton, font: Font.regular(16.0),
 +                textColor: theme.list.itemAccentColor, paragraphAlignment: .center), for: [])
@@ -802,37 +829,38 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
 +            bot.accessibilityTraits = [.button]
 +            self.botLoginButton = bot
 +        } else {
-+            self.ghostHint = nil
-+            self.ghostButton = nil
 +            self.botLoginButton = nil
 +        }
  
          super.init()
          
-@@ -446,6 +472,22 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -446,6 +471,25 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          self.addSubnode(self.phoneAndCountryNode)
          self.addSubnode(self.contactSyncNode)
          self.addSubnode(self.proceedNode)
-+        if let ghostHint = self.ghostHint, let ghostButton = self.ghostButton {
-+            self.addSubnode(ghostHint)
-+            self.addSubnode(ghostButton)
-+            if let bot = self.botLoginButton {
-+                self.addSubnode(bot)
-+                bot.addTarget(self, action: #selector(self.botPressed), forControlEvents: .touchUpInside)
-+            }
-+            self.refreshGhostButton()
-+            ghostButton.pressed = { [weak self] in
-+                guard let self, let login = self.account?.jerkgramGhostLogin else { return }
-+                let policy = JerkgramGhostModePolicy.shared
++        self.addSubnode(self.ghostHint)
++        self.addSubnode(self.ghostButton)
++        if let bot = self.botLoginButton {
++            self.addSubnode(bot)
++            bot.addTarget(self, action: #selector(self.botPressed), forControlEvents: .touchUpInside)
++        }
++        self.refreshGhostButton()
++        self.ghostButton.pressed = { [weak self] in
++            guard let self else { return }
++            let policy = JerkgramGhostModePolicy.shared
++            if let login = self.account?.jerkgramGhostLogin {
 +                guard let selected = policy.selectedBeforeLogin(login) else { return }
 +                policy.selectBeforeLogin(login, enabled: !selected)
-+                self.refreshGhostButton()
++            } else if let owner = self.changeNumberAccount {
++                policy.toggleForNumberChange(accountPeerId: owner.jerkgramPreferenceId)
++                owner.refreshJerkgramPresence()
 +            }
++            self.refreshGhostButton()
 +        }
          self.addSubnode(self.animationNode)
          self.addSubnode(self.managedAnimationNode)
          self.contactSyncNode.isHidden = true
-@@ -483,10 +525,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -483,10 +527,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          }
          
          if let account = account {
@@ -844,7 +872,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
          }
          
          self.proceedNode.pressed = { [weak self] in
-@@ -494,8 +533,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -494,8 +535,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          }
          
          self.animationNode.completed = { [weak self] _ in
@@ -856,7 +884,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
          }
      }
      
-@@ -515,6 +555,18 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -515,6 +557,27 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
      
      private var animationSnapshotView: UIView?
      private var textSnapshotView: UIView?
@@ -866,8 +894,17 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
 +    }
 +
 +    func refreshGhostButton() {
-+        guard let login = self.account?.jerkgramGhostLogin, let button = self.ghostButton else { return }
-+        let selected = JerkgramGhostModePolicy.shared.selectedBeforeLogin(login)
++        let button = self.ghostButton
++        let policy = JerkgramGhostModePolicy.shared
++        let selected: Bool?
++        if let login = self.account?.jerkgramGhostLogin {
++            selected = policy.selectedBeforeLogin(login)
++        } else if let owner = self.changeNumberAccount {
++            let selection = policy.selection(accountPeerId: owner.jerkgramPreferenceId)
++            selected = selection.ready ? selection.enabled : nil
++        } else {
++            selected = nil
++        }
 +        button.title = self.strings.jerkgram.authGhostModeStatus(enabled: selected == true)
 +        button.isEnabled = selected != nil
 +    }
@@ -875,15 +912,15 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
      private var forcedButtonFrame: CGRect?
      
      func willAnimateIn(buttonFrame: CGRect, buttonTitle: String, animationSnapshot: UIView, textSnapshot: UIView) {
-@@ -608,6 +660,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -608,6 +671,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          }
          
          let titleInset: CGFloat = layout.size.width > 320.0 ? 18.0 : 0.0
-+        let keyboardVisible = self.ghostButton != nil && (layout.inputHeight ?? 0.0) > 0.0
++        let keyboardVisible = (layout.inputHeight ?? 0.0) > 0.0
          let additionalBottomInset: CGFloat = layout.size.width > 320.0 ? 80.0 : 10.0
          
          self.titleNode.attributedText = NSAttributedString(string: self.account == nil ? self.strings.Login_NewNumber : self.strings.Login_PhoneTitle, font: Font.bold(28.0), textColor: self.theme.list.itemPrimaryTextColor)
-@@ -642,7 +695,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -642,7 +706,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          ]
          
          if layout.size.width > 320.0 {
@@ -894,7 +931,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
              self.proceedNode.isHidden = false
          } else {
              insets.top = navigationBarHeight
-@@ -650,14 +705,14 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -650,14 +716,14 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          }
  
          let contactSyncSize = self.contactSyncNode.updateLayout(width: maximumWidth)
@@ -911,7 +948,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
              items.removeFirst()
              insets.top = navigationBarHeight
          }
-@@ -668,21 +723,44 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -668,21 +734,42 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
              self.managedAnimationNode.isHidden = self.animationNode.supernode != nil
          } else {
              self.animationNode.isHidden = true
@@ -920,7 +957,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
          }
          
 +        // Preserve the release's 40 pt bottom action band, including compact input.
-+        let actionBandHeight: CGFloat = self.ghostButton == nil ? 0.0 : 40.0
++        let actionBandHeight: CGFloat = 40.0
          let buttonFrame: CGRect
          if let forcedButtonFrame = self.forcedButtonFrame, (layout.inputHeight ?? 0.0).isZero {
              buttonFrame = forcedButtonFrame
@@ -930,6 +967,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
          }
          
          transition.updateFrame(node: self.proceedNode, frame: buttonFrame)
+-        
 +        if let bot = self.botLoginButton {
 +            let size = bot.measure(CGSize(width: maximumWidth - inset * 2.0, height: 44.0))
 +            bot.isHidden = keyboardVisible
@@ -937,20 +975,18 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
 +                y: buttonFrame.maxY + 4.0, width: size.width, height: 36.0))
 +        }
 +        var contentBottom = layout.size.height - insets.bottom - additionalBottomInset
-+        if let ghostButton = self.ghostButton, let ghostHint = self.ghostHint {
-+            let hintSize = ghostHint.updateLayout(CGSize(width: proceedSize.width, height: CGFloat.greatestFiniteMagnitude))
-+            let height = ghostButton.updateLayout(width: proceedSize.width, transition: transition)
-+            let ghostFrame = CGRect(x: buttonFrame.minX, y: buttonFrame.minY - 10.0 - height, width: proceedSize.width, height: height)
-+            let hintFrame = CGRect(origin: CGPoint(x: buttonFrame.minX, y: ghostFrame.minY - 6.0 - hintSize.height), size: hintSize)
-+            transition.updateFrame(node: ghostButton, frame: ghostFrame)
-+            transition.updateFrame(node: ghostHint, frame: hintFrame)
-+            ghostButton.isHidden = keyboardVisible
-+            ghostHint.isHidden = keyboardVisible
-+            if keyboardVisible && layout.size.width > 320.0 {
-+                contentBottom = min(contentBottom, hintFrame.minY - 10.0)
-+            }
++        let hintSize = ghostHint.updateLayout(CGSize(width: proceedSize.width, height: CGFloat.greatestFiniteMagnitude))
++        let height = ghostButton.updateLayout(width: proceedSize.width, transition: transition)
++        let ghostFrame = CGRect(x: buttonFrame.minX, y: buttonFrame.minY - 10.0 - height, width: proceedSize.width, height: height)
++        let hintFrame = CGRect(origin: CGPoint(x: buttonFrame.minX, y: ghostFrame.minY - 6.0 - hintSize.height), size: hintSize)
++        transition.updateFrame(node: ghostButton, frame: ghostFrame)
++        transition.updateFrame(node: ghostHint, frame: hintFrame)
++        ghostButton.isHidden = keyboardVisible
++        ghostHint.isHidden = keyboardVisible
++        if keyboardVisible && layout.size.width > 320.0 {
++            contentBottom = min(contentBottom, hintFrame.minY - 10.0)
 +        }
-         
++
          self.animationNode.updateLayout(size: animationSize)
          
 -        let _ = layoutAuthorizationItems(bounds: CGRect(origin: CGPoint(x: bandMinX, y: insets.top), size: CGSize(width: bandWidth, height: layout.size.height - insets.top - insets.bottom - additionalBottomInset)), items: items, transition: transition, failIfDoesNotFit: false)
@@ -958,7 +994,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
          
          transition.updateFrame(node: self.managedAnimationNode, frame: self.animationNode.frame)
          
-@@ -736,6 +814,20 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -736,6 +823,20 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          }
      }
      
@@ -979,7 +1015,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e6
      private func refreshQrToken() {
          guard let account = self.account else {
              return
-@@ -789,13 +881,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -789,13 +890,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
                      strongSelf.refreshQrToken()
                  }))
              case let .changeAccountAndRetry(account):
@@ -1193,6 +1229,52 @@ index 3eb032d6bca5de3a1d7c4dce0b69280680bcb964..4725872f624edc613d358b82a0aaf9a0
                              throw ReponseError.generic
                          }
  
+diff --git a/submodules/BuildConfig/BUILD b/submodules/BuildConfig/BUILD
+index 4f8f0aaf8f08cf1741c2712161cc36b2f9beddd1..2c7c8ece88b314219555f5b1ba4855320eafd50f 100644
+--- a/submodules/BuildConfig/BUILD
++++ b/submodules/BuildConfig/BUILD
+@@ -12,6 +12,11 @@ load(
+     "telegram_enable_siri",
+ )
+ 
++config_setting(
++    name = "alpha_packaged_configuration",
++    define_values = {"jerkgram_alpha_packaged_configuration": "1"},
++)
++
+ objc_library(
+     name = "BuildConfig",
+     module_name = "BuildConfig",
+@@ -29,7 +34,10 @@ objc_library(
+         "-DAPP_SPECIFIC_URL_SCHEME=\\\"{}\\\"".format(telegram_app_specific_url_scheme),
+         "-DAPP_CONFIG_IS_ICLOUD_ENABLED={}".format("true" if telegram_enable_icloud else "false"),
+         "-DAPP_CONFIG_IS_SIRI_ENABLED={}".format("true" if telegram_enable_siri else "false"),
+-    ],
++    ] + select({
++        ":alpha_packaged_configuration": ["-DJERKGRAM_ALPHA_PACKAGED_CONFIGURATION=1"],
++        "//conditions:default": [],
++    }),
+     hdrs = glob([
+         "PublicHeaders/**/*.h",
+     ]),
+diff --git a/submodules/BuildConfig/Sources/BuildConfig.m b/submodules/BuildConfig/Sources/BuildConfig.m
+index df88b4f9d775df2bf86a5ab5d955520b7e7410e2..3392d4c6b24466669e53b215fa2e9ba2e33621f0 100644
+--- a/submodules/BuildConfig/Sources/BuildConfig.m
++++ b/submodules/BuildConfig/Sources/BuildConfig.m
+@@ -137,7 +137,13 @@ API_AVAILABLE(ios(10))
+     self = [super init];
+     if (self != nil) {
+         _apiId = APP_CONFIG_API_ID;
++#if defined(JERKGRAM_ALPHA_PACKAGED_CONFIGURATION) && JERKGRAM_ALPHA_PACKAGED_CONFIGURATION
++        id packagedHash = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"JerkgramTelegramAPIHash"];
++        _apiHash = [packagedHash isKindOfClass:[NSString class]] && [packagedHash length] == 32
++            ? packagedHash : @(APP_CONFIG_API_HASH);
++#else
+         _apiHash = @(APP_CONFIG_API_HASH);
++#endif
+         
+         _dataDict = [[NSMutableDictionary alloc] init];
+         
 diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
 index a2b5298407173ce95175ffb5d2a355e2dc922df1..9178a5d325342ca2021b1c281aebf4d9cd9df046 100644
 --- a/submodules/ChatListUI/Sources/ChatListController.swift
@@ -3711,10 +3793,100 @@ index 467231453a159ed25c847a5649bd7d242509a041..3032a22a91f62985e902cd4f0212bb45
              let anchorPeerId: PeerId
              switch locations {
 diff --git a/submodules/Postbox/Sources/PersonalTagTransfer.swift b/submodules/Postbox/Sources/PersonalTagTransfer.swift
-index 98a5be0060935386056f57d12c40f8ef4ae9eb56..babcb0e3bbaa04050259b778817cd156bf2ebae4 100644
+index 98a5be0060935386056f57d12c40f8ef4ae9eb56..6888c02b74ec2e9ab43a0795b065e839178e5e74 100644
 --- a/submodules/Postbox/Sources/PersonalTagTransfer.swift
 +++ b/submodules/Postbox/Sources/PersonalTagTransfer.swift
-@@ -698,3 +698,260 @@ struct PersonalTagArchiveTable {
+@@ -427,10 +427,12 @@ struct PersonalTagArchiveTable {
+             let id = self.number(key, 1, Int32.self)
+             guard id > 0, allowed(), let current = resolve(id) else { throw Failure.conflict }
+             let links = try self.relations(id, catalogue: catalogue)
+-            guard !links.isEmpty, links.allSatisfy({ current.timestamp == $0.timestamp && current.threadId == $0.threadId }) else {
+-                throw Failure.conflict
++            guard !links.isEmpty else { throw Failure.conflict }
++            // Export never needs to mutate the catalogue or open the filter
++            // first. The live Saved message owns its timestamp and thread.
++            for link in links {
++                page.append(Transfer.Link(tagId: link.tagId, messageId: id, timestamp: current.timestamp, threadId: current.threadId))
+             }
+-            page.append(contentsOf: links)
+         }
+         guard allowed(), page.count + cursor.links.count <= expected.links else { throw Failure.conflict }
+         if keys.count > limit {
+@@ -489,6 +491,7 @@ struct PersonalTagArchiveTable {
+         var cache: [String: Data] = [:]
+         var tags: [Data] = []
+         tags.reserveCapacity(changes.newLinks.count)
++        var moves: [IndexMove] = []
+         var capacity = 2 * changes.newLinks.count
+         var last: Int32?
+         for link in changes.newLinks {
+@@ -496,7 +499,11 @@ struct PersonalTagArchiveTable {
+                 guard allowed() else { throw Failure.owner }
+                 last = link.messageId
+                 if let original = prior[link.messageId]?.first {
+-                    guard link.threadId == original.threadId, link.timestamp == original.timestamp else { throw Failure.conflict }
++                    if link.threadId != original.threadId || link.timestamp != original.timestamp {
++                        let existing = try relations(link.messageId, catalogue: current)
++                        let move = try indexMove(existing, to: link)
++                        if preview != nil { moves.append(move) }
++                    }
+                     capacity += 1
+                 } else {
+                     capacity += link.threadId == nil ? 3 : 4
+@@ -534,12 +541,52 @@ struct PersonalTagArchiveTable {
+         if current.confirmedEmpty {
+             self.linkRows(changes.newLinks, tags: tags, prior: prior, writing: true, check: { _ in }, emit: put)
+         } else {
++            for move in moves { apply(move) }
+             for (key, value) in staged { put(key, value) }
+         }
+         for (key, value) in metadata { put(key, value) }
+         return plan
+     }
+ 
++    private struct IndexMove {
++        var removed: [Data] = []
++        var written: [(Data, Data)] = []
++    }
++
++    /// The caller has just validated every existing direction with relations().
++    /// Only secondary keys move. The message id, tag UUIDs and counts stay put.
++    /// Stage the whole change so an import preview or a collision writes nothing.
++    private func indexMove(_ existing: [Transfer.Link], to target: Transfer.Link) throws -> IndexMove {
++        guard let old = existing.first, old.messageId == target.messageId else { throw Failure.invalid }
++        let id = packed(old.messageId)
++        let from = stamp(old)
++        let to = stamp(target)
++        let before = indices(old, time: from, messageId: id)
++        let after = indices(target, time: to, messageId: id)
++        var move = IndexMove()
++        for path in before where !after.contains(path) { move.removed.append(path) }
++        for path in after where !before.contains(path) {
++            guard try read(path) == nil else { throw Failure.invalid }
++            move.written.append((path, id))
++        }
++        let single = record(target, count: 1)
++        for link in existing {
++            let prefix = Data([3]) + (try uuid(link.tagId))
++            if from != to {
++                guard try read(prefix + to) == nil else { throw Failure.invalid }
++                move.removed.append(prefix + from)
++            }
++            move.written.append((prefix + to, single))
++        }
++        move.written.append((Data([4]) + id, record(target, count: Int32(existing.count))))
++        return move
++    }
++
++    private func apply(_ move: IndexMove) {
++        for path in move.removed { erase(path) }
++        for (path, value) in move.written { put(path, value) }
++    }
++
+     private func linkRows(_ links: [Transfer.Link], tags: [Data], prior: [Int32: (first: Transfer.Link, count: Int)],
+                           writing: Bool, check: (Data) throws -> Void, emit: (Data, Data) -> Void) rethrows {
+         var index = 0
+@@ -698,3 +745,257 @@ struct PersonalTagArchiveTable {
          return revision
      }
  }
@@ -3916,7 +4088,9 @@ index 98a5be0060935386056f57d12c40f8ef4ae9eb56..babcb0e3bbaa04050259b778817cd156
 +                    let message = Transfer.Link(tagId: tag, messageId: id, timestamp: native.timestamp, threadId: native.threadId)
 +                    var prior: [Int32: (first: Transfer.Link, count: Int)] = [:]
 +                    if let stored = before.first {
-+                        guard stored.timestamp == message.timestamp, stored.threadId == message.threadId else { throw Failure.conflict }
++                        if stored.timestamp != message.timestamp || stored.threadId != message.threadId {
++                            apply(try indexMove(before, to: message))
++                        }
 +                        prior[id] = (stored, before.count)
 +                    }
 +                    try self.linkRows([message], tags: [token], prior: prior, writing: true, check: { path in
@@ -3939,16 +4113,11 @@ index 98a5be0060935386056f57d12c40f8ef4ae9eb56..babcb0e3bbaa04050259b778817cd156
 +            var updated = false
 +            for id in Set(ids) {
 +                guard id > 0, let native = resolve(id), allowed() else { throw Failure.conflict }
-+                var oldKeys: [Data] = []
-+                let links = try relations(id, catalogue: current, stageRemoval: { oldKeys.append($0) })
++                let links = try relations(id, catalogue: current)
 +                guard let first = links.first else { throw Failure.conflict }
 +                guard first.timestamp != native.timestamp || first.threadId != native.threadId else { continue }
-+                let target = links.map { Transfer.Link(tagId: $0.tagId, messageId: id, timestamp: native.timestamp, threadId: native.threadId) }
-+                let tags = try links.map { try uuid($0.tagId) }
-+                for path in oldKeys { erase(path) }
-+                try linkRows(target, tags: tags, prior: [:], writing: true, check: { path in
-+                    guard try self.read(path) == nil else { throw Failure.invalid }
-+                }, emit: put)
++                let target = Transfer.Link(tagId: first.tagId, messageId: id, timestamp: native.timestamp, threadId: native.threadId)
++                apply(try indexMove(links, to: target))
 +                updated = true
 +            }
 +            if !updated { return (nil, current.revision, nil) }
@@ -3976,7 +4145,7 @@ index 98a5be0060935386056f57d12c40f8ef4ae9eb56..babcb0e3bbaa04050259b778817cd156
 +    }
 +}
 diff --git a/submodules/Postbox/Sources/Postbox.swift b/submodules/Postbox/Sources/Postbox.swift
-index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd38bdf9cc7 100644
+index f0eda88c032619c98f4f1d892a4ac3ef6603e373..58562173f667879757e49dabf907bb62b98375c4 100644
 --- a/submodules/Postbox/Sources/Postbox.swift
 +++ b/submodules/Postbox/Sources/Postbox.swift
 @@ -16,6 +16,22 @@ public enum MessageAttributeScanResult {
@@ -4173,7 +4342,19 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
      public func clearItemCacheCollection(collectionId: ItemCacheCollectionId) {
          assert(!self.disposed)
          self.postbox?.clearItemCacheCollection(collectionId: collectionId)
-@@ -2269,6 +2388,7 @@ final class PostboxImpl {
+@@ -1224,6 +1343,11 @@ public final class Transaction {
+         self.postbox?.enumeratePreferencesEntries(f)
+     }
+     
++    public func checkedPreferencesEntry(key: ValueBoxKey) -> PreferencesEntryLookup {
++        guard self.queue.isCurrent(), !self.disposed, let box = self.postbox else { return .failed }
++        return box.preferencesTable.checkedEntry(key: key)
++    }
++
+     public func getPreferencesEntry(key: ValueBoxKey) -> PreferencesEntry? {
+         assert(!self.disposed)
+         return self.postbox?.getPreferencesEntry(key: key)
+@@ -2269,6 +2393,7 @@ final class PostboxImpl {
      /// Opened by the main app, not an extension: only it runs the one-time counter conversion.
      let isMainProcess: Bool
      private let basePath: String
@@ -4181,7 +4362,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
      let valueBox: SqliteValueBox
      private let tempDir: TempBoxDirectory?
      
-@@ -2576,13 +2696,14 @@ final class PostboxImpl {
+@@ -2576,13 +2701,14 @@ final class PostboxImpl {
          self.currentAfterCommitActions.append(f)
      }
  
@@ -4197,7 +4378,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
          self.seedConfiguration = seedConfiguration
          self.isMainProcess = isMainProcess
          self.tempDir = tempDir
-@@ -2910,7 +3031,7 @@ final class PostboxImpl {
+@@ -2910,7 +3036,7 @@ final class PostboxImpl {
          metaDisposable.set(disposable)
      }
      
@@ -4206,7 +4387,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
          // R2 holes below each new message only: one already stored is where it was, its spaces as they were. Each
          // anchored chat's anchor is read before its batch is stored, so a first read's initial anchor (the seed's hook)
          // sees the store as it was and a first store above the history never takes itself as the anchor. The derived
-@@ -2968,6 +3089,7 @@ final class PostboxImpl {
+@@ -2968,6 +3094,7 @@ final class PostboxImpl {
                  }
              }
              
@@ -4214,7 +4395,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
              if let bag = self.installedMessageActionsByPeerId[peerId] {
                  for f in bag.copyItems() {
                      f(peerMessages, transaction)
-@@ -4614,14 +4736,14 @@ final class PostboxImpl {
+@@ -4614,14 +4741,14 @@ final class PostboxImpl {
          }
      }
      
@@ -4231,7 +4412,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
              }
                  
              return signal
-@@ -4672,7 +4794,8 @@ final class PostboxImpl {
+@@ -4672,7 +4799,8 @@ final class PostboxImpl {
          additionalData: [AdditionalMessageHistoryViewData],
          useRootInterfaceStateForThread: Bool,
          includeAnchorWhileLoading: Bool = false,
@@ -4241,7 +4422,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
      ) -> Disposable {
          var topTaggedMessages: [MessageId.Namespace: MessageHistoryTopTaggedMessage?] = [:]
          var mainPeerIdForTopTaggedMessages: (peerId: PeerId, threadId: Int64?)?
-@@ -4785,7 +4908,7 @@ final class PostboxImpl {
+@@ -4785,7 +4913,7 @@ final class PostboxImpl {
              readStates = transientReadStates
          }
          
@@ -4250,7 +4431,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
          
          let initialUpdateType: ViewUpdateType = .Initial
          
-@@ -5566,18 +5689,11 @@ final class PostboxImpl {
+@@ -5566,18 +5694,11 @@ final class PostboxImpl {
          }
      }
      
@@ -4271,7 +4452,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
                  }
                  complete(verified == true)
              }
-@@ -5848,6 +5964,8 @@ public class Postbox {
+@@ -5848,6 +5969,8 @@ public class Postbox {
      
      let queue: Queue
      private let impl: QueueLocalObject<PostboxImpl>
@@ -4280,7 +4461,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
  
      public let seedConfiguration: SeedConfiguration
      public let mediaBox: MediaBox
-@@ -5867,6 +5985,7 @@ public class Postbox {
+@@ -5867,6 +5990,7 @@ public class Postbox {
          mediaEncryptionKey: MediaBoxEncryptionKey? = nil
      ) {
          self.queue = queue
@@ -4288,7 +4469,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
  
          self.seedConfiguration = seedConfiguration
  
-@@ -5877,11 +5996,13 @@ public class Postbox {
+@@ -5877,11 +6001,13 @@ public class Postbox {
          }
  
          let isInTransaction = self.isInTransaction
@@ -4302,7 +4483,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
                  seedConfiguration: seedConfiguration,
                  valueBox: valueBox,
                  timestampForAbsoluteTimeBasedOperations: timestampForAbsoluteTimeBasedOperations,
-@@ -5936,11 +6057,11 @@ public class Postbox {
+@@ -5936,11 +6062,11 @@ public class Postbox {
      }
  
      /// Read directly from the history and index tables in a fresh checked
@@ -4317,7 +4498,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
                      subscriber.putNext(verified)
                      subscriber.putCompletion()
                  })
-@@ -5949,6 +6070,37 @@ public class Postbox {
+@@ -5949,6 +6075,37 @@ public class Postbox {
          }
      }
  
@@ -4355,7 +4536,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
      #if JERKGRAM_PERF_AUDIT
      public func interruptHistoryReadForTesting(_ kind: HistoryReadFault, after: Int = 0) {
          precondition(after >= 0)
-@@ -6091,7 +6243,8 @@ public class Postbox {
+@@ -6091,7 +6248,8 @@ public class Postbox {
          orderStatistics: MessageHistoryViewOrderStatistics,
          additionalData: [AdditionalMessageHistoryViewData] = [],
          useRootInterfaceStateForThread: Bool = false,
@@ -4365,7 +4546,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
      ) -> Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError> {
          return Signal { subscriber in
              let disposable = MetaDisposable()
-@@ -6114,7 +6267,8 @@ public class Postbox {
+@@ -6114,7 +6272,8 @@ public class Postbox {
                      orderStatistics: orderStatistics,
                      additionalData: additionalData,
                      useRootInterfaceStateForThread: useRootInterfaceStateForThread,
@@ -4375,6 +4556,44 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..ac6a774fdc9747d01765edb165479cd3
                  ).start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion))
              }
  
+diff --git a/submodules/Postbox/Sources/PreferencesTable.swift b/submodules/Postbox/Sources/PreferencesTable.swift
+index 3da3ee2c3f7f9583bec4ace565e7fa69f815698c..f207abc361136b44a18a7bcd78dba24958b390ae 100644
+--- a/submodules/Postbox/Sources/PreferencesTable.swift
++++ b/submodules/Postbox/Sources/PreferencesTable.swift
+@@ -4,6 +4,12 @@ enum PreferencesOperation {
+     case update(ValueBoxKey, PreferencesEntry?)
+ }
+ 
++public enum PreferencesEntryLookup {
++    case failed
++    case missing
++    case entry(PreferencesEntry)
++}
++
+ private struct CachedEntry {
+     let entry: PreferencesEntry?
+ }
+@@ -37,6 +43,20 @@ final class PreferencesTable: Table {
+         }
+     }
+     
++    // A caller verifying a reservation needs the stored row, not the last
++    // value handed to set(). Honour only changes staged in this transaction.
++    func checkedEntry(key: ValueBoxKey) -> PreferencesEntryLookup {
++        if self.updatedEntryKeys.contains(key) {
++            guard let staged = self.cachedEntries[key] else { return .failed }
++            return staged.entry.map(PreferencesEntryLookup.entry) ?? .missing
++        }
++        guard let database = self.valueBox as? SqliteValueBox else { return .failed }
++        return database.checkedHistoryRead { () -> PreferencesEntryLookup? in
++            guard let buffer = database.get(self.table, key: key) else { return .missing }
++            return .entry(PreferencesEntry(data: buffer.makeData()))
++        } ?? .failed
++    }
++
+     func getKeysWithPrefix(keyPrefix: ValueBoxKey) -> [ValueBoxKey] {
+         var result: [ValueBoxKey] = []
+         
 diff --git a/submodules/Postbox/Sources/SqliteValueBox.swift b/submodules/Postbox/Sources/SqliteValueBox.swift
 index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47f63194cf 100644
 --- a/submodules/Postbox/Sources/SqliteValueBox.swift
@@ -4511,6 +4730,20 @@ index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47
          if let _ = self.tables[table.id] {
              let statement = self.getStatement(table, key: key)
              
+diff --git a/submodules/Postbox/Tests/PersonalTagTransferTests.swift b/submodules/Postbox/Tests/PersonalTagTransferTests.swift
+index 7c41c90c7a1c53dd5cc8047629b1fa13e8589b0c..edf5608042613e0aa18c959d78cbd2b2a8a297cb 100644
+--- a/submodules/Postbox/Tests/PersonalTagTransferTests.swift
++++ b/submodules/Postbox/Tests/PersonalTagTransferTests.swift
+@@ -251,6 +251,9 @@ final class PersonalTagTableTests: XCTestCase {
+                 XCTAssertEqual(current.source.tags, source.tags)
+                 XCTAssertEqual(current.source.memberships, [.init(tagId: id, messageId: 7, timestamp: 101, threadId: -5)])
+                 XCTAssertEqual(try JSONDecoder().decode(PersonalTagPayload.self, from: JSONEncoder().encode(current)), current)
++                let updated = try table.export(resolve: { _ in (102, nil) })
++                XCTAssertEqual(updated.source.memberships, [.init(tagId: id, messageId: 7, timestamp: 102, threadId: nil)])
++                XCTAssertEqual(try table.inventory(), stored)
+                 XCTAssertEqual(try table.prepare(payload, resolve: resolve, allowed: { true }).links, 0)
+                 XCTAssertThrowsError(try table.prepare(payload, resolve: resolve, applying: preview, allowed: { true }))
+                 XCTAssertThrowsError(try PersonalTagArchiveTable(box: box, peer: 10).export(resolve: resolve))
 diff --git a/submodules/Postbox/Tests/SqliteValueBoxRecoveryPolicyTests.swift b/submodules/Postbox/Tests/SqliteValueBoxRecoveryPolicyTests.swift
 index 85aa0311ba74627247d5fabf49f10045c4a64e55..41cb94a68d2a5bffc67ecd1ebf73de0af98a3c7a 100644
 --- a/submodules/Postbox/Tests/SqliteValueBoxRecoveryPolicyTests.swift
@@ -4843,6 +5076,19 @@ index 9ec3f98f731e8858fc53e104ee1d6edeed5356df..dc72db4ccbd9928501c7b8a3544bb14a
          "//submodules/ContextUI:ContextUI",
          "//submodules/Markdown:Markdown",
          "//submodules/UndoUI:UndoUI",
+diff --git a/submodules/SettingsUI/Sources/ChangePhoneNumberController.swift b/submodules/SettingsUI/Sources/ChangePhoneNumberController.swift
+index c5a0d35e88c3eabb0bc814bd41f064ad897657e2..6de6d9eac78506598522128e0262105b9930e693 100644
+--- a/submodules/SettingsUI/Sources/ChangePhoneNumberController.swift
++++ b/submodules/SettingsUI/Sources/ChangePhoneNumberController.swift
+@@ -22,7 +22,7 @@ public func ChangePhoneNumberController(context: AccountContext) -> ViewControll
+     let requestDisposable = MetaDisposable()
+     let changePhoneDisposable = MetaDisposable()
+     
+-    let controller = AuthorizationSequencePhoneEntryController(sharedContext: context.sharedContext, account: nil, countriesConfiguration: context.currentCountriesConfiguration.with { $0 }, apiId: 0, apiHash: "", isTestingEnvironment: false, otherAccountPhoneNumbers: (nil, []), network: context.account.network, presentationData: presentationData, openUrl: { _ in }, back: {
++    let controller = AuthorizationSequencePhoneEntryController(sharedContext: context.sharedContext, account: nil, changeNumberContext: context, countriesConfiguration: context.currentCountriesConfiguration.with { $0 }, apiId: 0, apiHash: "", isTestingEnvironment: false, otherAccountPhoneNumbers: (nil, []), network: context.account.network, presentationData: presentationData, openUrl: { _ in }, back: {
+         dismissImpl?()
+     })
+     controller.loginWithNumber = { [weak controller] phoneNumber, _ in
 diff --git a/submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift b/submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift
 index e42e4d60e1b9a9531a25e9903d64f9835b985ec2..18d1d2503b0ca7e8dff681b24207b6430db17f0f 100644
 --- a/submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift	
@@ -7921,11 +8167,14 @@ index 0000000000000000000000000000000000000000..243e9fc6d560bd08d43ac76dcab7b21b
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..c5d92c17ce254fbeb6237404c4dcb469da893488
+index 0000000000000000000000000000000000000000..1dfd466b9f1a7c79689c846438463c36702f2be9
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,90 @@
 +import Foundation
++#if canImport(Darwin)
++import Darwin
++#endif
 +
 +struct JerkgramLocalStorageMeasurement: Equatable {
 +    var recoveredMediaBytes: Int64 = 0
@@ -7937,6 +8186,20 @@ index 0000000000000000000000000000000000000000..c5d92c17ce254fbeb6237404c4dcb469
 +    var profileAuxiliaryBytes: Int64 = 0
 +    var incomplete = false
 +
++    // A crash between the last deletion and finishing the journal can
++    // leave an empty category with no selectable slice in the storage chart.
++    func reviewedEmpty(in pending: Set<String>) -> Set<String> {
++        guard !self.incomplete else { return [] }
++        return pending.filter { category in
++            switch category {
++            case "messages": return self.messageHistoryBytes == 0
++            case "media": return self.recoveredMediaBytes == 0
++            case "profiles": return self.profileHistoryBytes == 0
++            default: return false
++            }
++        }
++    }
++
 +    // Called only by the storage screen's utility worker, never during list layout.
 +    static func measure(accountDirectory: URL, mediaDirectory: URL, profileDirectory: URL,
 +                        reviewAccountFile: (String, Int64) throws -> Void = { _, _ in },
@@ -7945,8 +8208,13 @@ index 0000000000000000000000000000000000000000..c5d92c17ce254fbeb6237404c4dcb469
 +        func files(_ directory: URL, add: (URL, Int64) -> Void) {
 +            let manager = FileManager.default
 +            guard allowed() else { result.incomplete = true; return }
-+            var isDirectory: ObjCBool = false
-+            guard manager.fileExists(atPath: directory.path, isDirectory: &isDirectory) else { return }
++            // fileExists also returns false for a denied lookup or a dangling
++            // symlink. Neither is evidence that a previous clear finished.
++            var info = stat()
++            guard lstat(directory.path, &info) == 0 else {
++                if errno != ENOENT { result.incomplete = true }
++                return
++            }
 +            // The supplied root is already resolved by the caller. A symlink
 +            // in a descendant component must never select another account.
 +            guard directory.resolvingSymlinksInPath().standardizedFileURL.path == directory.standardizedFileURL.path else {
@@ -7957,7 +8225,7 @@ index 0000000000000000000000000000000000000000..c5d92c17ce254fbeb6237404c4dcb469
 +                result.incomplete = true
 +                return
 +            }
-+            guard isDirectory.boolValue,
++            guard info.st_mode & S_IFMT == S_IFDIR,
 +                  let enumeration = manager.enumerator(
 +                    at: directory,
 +                    includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
@@ -7970,7 +8238,8 @@ index 0000000000000000000000000000000000000000..c5d92c17ce254fbeb6237404c4dcb469
 +                    let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
 +                    if values.isSymbolicLink == true { result.incomplete = true; enumeration.skipDescendants(); continue }
 +                    guard values.isRegularFile == true else { continue }
-+                    add(url, Int64(max(0, values.fileSize ?? 0)))
++                    guard let size = values.fileSize, size >= 0 else { result.incomplete = true; continue }
++                    add(url, Int64(size))
 +                } catch { result.incomplete = true }
 +            }
 +        }
@@ -8617,7 +8886,7 @@ index 0000000000000000000000000000000000000000..c5a65bb5f385628904095e2bab2e8205
 +    }
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsController.swift
-index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c1406647e223 100644
+index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..463b48f2553e5a4cc82fa796166239cc3a8a25f6 100644
 --- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsController.swift
 @@ -8,7 +8,8 @@ import TelegramUIPreferences
@@ -8681,7 +8950,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
      })
  
      public var icon: UIImage? { Self.icons[self] ?? nil }
-@@ -91,171 +65,475 @@ public enum JerkgramSettingsPage: Int, CaseIterable {
+@@ -91,171 +65,479 @@ public enum JerkgramSettingsPage: Int, CaseIterable {
      private func makeList(context: AccountContext, configureList: ((ItemListController) -> Void)?) -> JerkgramPageController {
          switch self {
          case .about: return jerkgramAboutController(context: context)
@@ -8937,13 +9206,13 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
 +                        warning = strings.russian
 +                            ? "В этом сеансе возникал сбой записи истории."
 +                            : "History capture encountered a write failure in this session."
-+                    }
+                     }
+-                    return rows
 +                    if capture.droppedNewEvents > 0 {
 +                        warning += strings.russian
 +                            ? " Новые записи, не сохранённые после сбоя: \(capture.droppedNewEvents)."
 +                            : " New captures not persisted after the failure: \(capture.droppedNewEvents)."
-                     }
--                    return rows
++                    }
 +                    rows.append(Row(36, 6, warning, .hint))
                  }
 -            }, open: {
@@ -8986,12 +9255,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
 +                        status = strings.russian ? "Настройки отличаются от последнего импорта. Они могли измениться позже или не сохраниться. Проверьте их перед повтором." : "Settings differ from the last import. They may have changed later or failed to persist. Check them before retrying."
 +                    case .unavailable:
 +                        status = strings.russian ? "Не удалось проверить результат импорта. Проверьте данные перед повтором." : "Could not verify the last import. Check your data before retrying."
-                     }
--                    result.append(Row(40, 1, strings.russian ? "Интерфейс" : "Interface", .header))
--                    result.append(Row(41, 1, ProfileBackgroundOption.settings.title(language: language), .toggle(.child(.settings), selection[.settings])))
--                    result.append(Row(42, 1, strings.messageSeconds, .toggle(.seconds, secondsEnabled)))
--                    if phone != nil {
--                        result.append(Row(43, 1, strings.hideMyPhone, .toggle(.phone, hidden)))
++                    }
 +                    rows.append(Row(40, 4, status, .hint))
 +                    if storage.canRecover {
 +                        let title = verification == .matching
@@ -8999,9 +9263,11 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
 +                            : (strings.russian ? "Повторно применить настройки" : "Reapply Imported Settings")
 +                        rows.append(Row(41, 4, title, .link("")))
                      }
--                    result.append(Row(44, 1, strings.memory, .toggle(.memory, memoryEnabled)))
+-                    result.append(Row(40, 1, strings.russian ? "Интерфейс" : "Interface", .header))
+-                    result.append(Row(41, 1, ProfileBackgroundOption.settings.title(language: language), .toggle(.child(.settings), selection[.settings])))
+-                    result.append(Row(42, 1, strings.messageSeconds, .toggle(.seconds, secondsEnabled)))
 -                    if phone != nil {
--                        result.append(Row(45, 1, strings.hidePhoneHint, .hint))
+-                        result.append(Row(43, 1, strings.hideMyPhone, .toggle(.phone, hidden)))
 +                } else if let phase = storage.phase {
 +                    let status: String
 +                    switch phase {
@@ -9012,7 +9278,9 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
 +                    case .foldersApplied:
 +                        status = strings.russian ? "Изменения были применены, но запись об импорте осталась. Проверьте данные." : "Changes were applied, but the import marker remains. Check your data."
                      }
--                    return result
+-                    result.append(Row(44, 1, strings.memory, .toggle(.memory, memoryEnabled)))
+-                    if phone != nil {
+-                        result.append(Row(45, 1, strings.hidePhoneHint, .hint))
 +                    rows.append(Row(40, 4, status + (strings.russian ? " Для повтора снова выберите файл и подтвердите изменения." : " To retry, select the file again and confirm changes."), .hint))
 +                }
 +                if storage.bytes > 0 {
@@ -9026,11 +9294,15 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
 +                }
 +                if let pending = storage.pendingClear {
 +                    if !pending.isEmpty {
++                        if !storage.emptyPending.isEmpty {
++                            rows.append(Row(46, 8, strings.russian ? "Завершить прерванную очистку" : "Finish Interrupted Clear", .link("")))
++                        }
 +                        let names = PersonalSettingsTransfer.categoryNames(pending, russian: strings.russian)
 +                        rows.append(Row(45, 8, strings.russian
 +                            ? "Предыдущая очистка могла быть прервана: \(names). При необходимости повторите выбранную очистку; новые записи не удаляются автоматически из-за этого статуса."
 +                            : "An earlier clear may have been interrupted: \(names). Repeat the selected clear if necessary; this status never automatically deletes newer records.", .hint))
-+                    }
+                     }
+-                    return result
 +                } else {
 +                    rows.append(Row(45, 8, strings.russian
 +                        ? "Статус предыдущей очистки недоступен. Никакая дополнительная очистка не запускается автоматически."
@@ -9069,6 +9341,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
 +        case 31, 32: transfer.start(from: controller, importing: id == 32)
 +        case 41: transfer.confirmRecovery(from: controller)
 +        case 42: transfer.confirmCleanup(from: controller)
++        case 46: transfer.confirmEmptyClear(from: controller)
 +        default: break
 +        }
 +    }, transfer: transfer, update: { _, enabled in
@@ -9298,7 +9571,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
      }
  
      let stableId: Int32
-@@ -276,7 +554,7 @@ private struct Row: ItemListNodeEntry {
+@@ -276,7 +558,7 @@ private struct Row: ItemListNodeEntry {
          let actions = arguments as! PageActions
          switch self.content {
          case .header:
@@ -9307,7 +9580,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
          case .hint:
              return ItemListTextItem(presentationData: presentationData, text: .plain(self.title), sectionId: self.section)
          case let .link(label, style):
-@@ -286,13 +564,57 @@ private struct Row: ItemListNodeEntry {
+@@ -286,13 +568,57 @@ private struct Row: ItemListNodeEntry {
              return ItemListDisclosureItem(
                  presentationData: presentationData, systemStyle: .glass, title: self.title,
                  attributedTitle: NSAttributedString(string: self.title, attributes: [.font: Font.regular(size), .foregroundColor: colors.itemPrimaryTextColor]),
@@ -9369,7 +9642,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
                  // Both inputs submit a desired value, never a second inversion of the stored value.
                  actions.update?(key, !value)
              })
-@@ -303,6 +625,9 @@ private struct Row: ItemListNodeEntry {
+@@ -303,6 +629,9 @@ private struct Row: ItemListNodeEntry {
  }
  
  private struct PageActions {
@@ -9379,7 +9652,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
      let open: (Int32) -> Void
      let update: ((SwitchKey, Bool) -> Void)?
      let confirmed: ((SwitchKey) -> Bool?)?
-@@ -310,26 +635,27 @@ private struct PageActions {
+@@ -310,26 +639,27 @@ private struct PageActions {
  
  private typealias RowBuilder = (PresentationData) -> [Row]
  
@@ -9419,7 +9692,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..a6d8463298d06c81ef994b789ac3c140
          let list = ItemListNodeState(presentationData: presentation, entries: build(data), style: .blocks, animateChanges: false)
          return (state, (list, actions))
      }
-@@ -339,3 +665,199 @@ private func pageController(context: AccountContext, page: JerkgramSettingsPage,
+@@ -339,3 +669,199 @@ private func pageController(context: AccountContext, page: JerkgramSettingsPage,
      if let transfer { controller.didDisappear = { _ in transfer.leaveStorage() } }
      return controller
  }
@@ -10634,7 +10907,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..fd949baae62daaaa1a3b30428fa06dee
      }
  }
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
-index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69b79fec24 100644
+index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..0fb7062c1e8cc1d0b86cb8c31e55183ca790de24 100644
 --- a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
 @@ -8,12 +8,54 @@ import TelegramPresentationData
@@ -10870,7 +11143,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
              }
          }
      }
-@@ -181,10 +268,15 @@ final class PersonalSettingsTransfer {
+@@ -181,10 +268,16 @@ final class PersonalSettingsTransfer {
      struct Storage: Equatable {
          enum Verification { case matching, changed, unavailable }
          var bytes: Int64 = 0
@@ -10880,13 +11153,14 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
          var verification: Verification?
          var canRecover = false
 +        var pendingClear: Set<String>? = []
++        var emptyPending: Set<String> = []
 +        var legacyImportPending = false
 +        var ownerUnavailable = false
 +        var captureStatus: JerkgramHistoryCaptureStatus?
  
          // A missing, old, unrelated or inconsistent receipt cannot authorize
          // changes to the defaults domain, even if the preview is still current.
-@@ -233,6 +325,24 @@ final class PersonalSettingsTransfer {
+@@ -233,6 +326,25 @@ final class PersonalSettingsTransfer {
      }
  
      private let storageValue = ValuePromise(Storage(), ignoreRepeated: true)
@@ -10903,6 +11177,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
 +        let events: DocumentHistoryStore.LegacyReview?
 +        let generation: JerkgramLegacyProfileHistoryToken?
 +        let clear: DocumentImportJournal.Clear?
++        let emptyPending: Set<String>
 +    }
 +    private var selection: StorageSelection?
 +    private weak var cleanupLease: WriteLease?
@@ -10911,7 +11186,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
      private struct Recovery {
          let receipt: PersonalImportReceipt
          let pending: DocumentImportJournal.Intent?
-@@ -247,17 +357,16 @@ final class PersonalSettingsTransfer {
+@@ -247,17 +359,16 @@ final class PersonalSettingsTransfer {
      private var scratch: (DocumentImportJournal, DocumentImportJournal.ScratchPreview)?
  
      func watchStorage() {
@@ -10934,7 +11209,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
              }
          }))
      }
-@@ -267,32 +376,42 @@ final class PersonalSettingsTransfer {
+@@ -267,32 +378,42 @@ final class PersonalSettingsTransfer {
          self.hideStorage()
      }
  
@@ -10982,7 +11257,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                      pending = preview.pending
                      result = Storage(bytes: preview.eligibleBytes, phase: preview.phase, incomplete: preview.scanFailed)
                      if preview.bytes > 0 { scratch = (journal, preview) }
-@@ -300,20 +419,68 @@ final class PersonalSettingsTransfer {
+@@ -300,20 +421,68 @@ final class PersonalSettingsTransfer {
              } catch {
                  result.incomplete = true
              }
@@ -11054,11 +11329,10 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                         case let .committed(receipt) = status,
                         result.verification == .matching || (result.verification == .changed &&
                          PersonalSettingsArchive.ImportPreview.recovery(receipt, recordId: owner.recordId, account: owner.peerId) != nil) {
-@@ -321,6 +488,16 @@ final class PersonalSettingsTransfer {
+@@ -321,6 +490,22 @@ final class PersonalSettingsTransfer {
                          result.canRecover = true
                      }
                      self.scratch = scratch
-+                    self.selection = StorageSelection(messages: messages, restored: restored, restoredMedia: restoredMedia, profiles: profiles, attachments: attachments, legacy: legacy, events: events, generation: generation, clear: clear)
 +                    var measurement = legacy
 +                    measurement.profileHistoryBytes += profiles?.bytes ?? 0
 +                    measurement.profileAuxiliaryBytes += (profiles?.bytes ?? 0) + (restored?.footprint.profiles ?? 0)
@@ -11066,12 +11340,19 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
 +                    measurement.profileHistoryBytes += restored?.footprint.profiles ?? 0
 +                    measurement.recoveredMediaBytes += restoredMedia.reduce(restored?.footprint.media ?? 0) { $0 + $1.bytes }
 +                    if messages.incomplete || profiles?.incomplete != false { measurement.incomplete = true }
++                    if let clear, let events, generation != nil, events.logBytes == legacy.messageHistoryBytes {
++                        result.emptyPending = measurement.reviewedEmpty(in: clear.pendingCategories)
++                        if attachments?.bytes != 0 || !restoredMedia.isEmpty || events.mediaBytes != 0 {
++                            result.emptyPending.remove("media")
++                        }
++                    }
++                    self.selection = StorageSelection(messages: messages, restored: restored, restoredMedia: restoredMedia, profiles: profiles, attachments: attachments, legacy: legacy, events: events, generation: generation, clear: clear, emptyPending: result.emptyPending)
 +                    result.captureStatus = messages.captureStatus
 +                    result.measurement = measurement
                      self.storageValue.set(result)
                  })
              }
-@@ -353,8 +530,7 @@ final class PersonalSettingsTransfer {
+@@ -353,8 +538,7 @@ final class PersonalSettingsTransfer {
      func confirmRecovery(from page: ViewController) {
          guard !self.busy, !Self.writing.contains(self.peer), let recovery = self.recovery else { return }
          self.page = page
@@ -11081,7 +11362,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
          self.admitted(ticket) { owner in
              let preview: PersonalSettingsArchive.ImportPreview?
              var text: String
-@@ -375,7 +551,7 @@ final class PersonalSettingsTransfer {
+@@ -375,7 +559,7 @@ final class PersonalSettingsTransfer {
              let confirm = recovery.finishOnly ? (owner.ru ? "Завершить" : "Finish") : (owner.ru ? "Применить" : "Apply")
              owner.alert(text, confirm: confirm) { [weak owner] in
                  owner?.admitted(ticket) { current in
@@ -11090,7 +11371,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                      current.busy = true
                      _ = current.scan?.swap(false)
                      current.observeAccess(ticket, lease: lease) {
-@@ -387,7 +563,7 @@ final class PersonalSettingsTransfer {
+@@ -387,7 +571,7 @@ final class PersonalSettingsTransfer {
      }
  
      private func recover(_ ticket: UUID, lease: WriteLease, recovery: Recovery, preview: PersonalSettingsArchive.ImportPreview?) {
@@ -11099,7 +11380,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
          let status = self.context.account.personalImportStatus(allowed: { lease.access.allowed })
          let _ = (status |> deliverOnMainQueue).startStandalone(next: { status in
              guard status == .committed(recovery.receipt), lease.access.allowed, self.generation == ticket, self.visible else {
-@@ -399,7 +575,8 @@ final class PersonalSettingsTransfer {
+@@ -399,7 +583,8 @@ final class PersonalSettingsTransfer {
                  do {
                      let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
                      let journal = try DocumentImportJournal.existingSettings(owner: owner, base: base)
@@ -11109,7 +11390,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                      Queue.mainQueue().async {
                          let allowed = { lease.access.allowed && self.generation == ticket && self.visible }
                          let installed: Bool
-@@ -427,11 +604,163 @@ final class PersonalSettingsTransfer {
+@@ -427,11 +612,180 @@ final class PersonalSettingsTransfer {
          })
      }
  
@@ -11121,9 +11402,15 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
 +        ].compactMap { $0 }.joined(separator: ", ")
 +    }
 +
-+    func confirmHistoryCleanup(from page: ViewController, categories: Set<String>) {
++    func confirmEmptyClear(from page: ViewController) {
++        guard let selection = self.selection, !selection.emptyPending.isEmpty else { return }
++        self.confirmHistoryCleanup(from: page, categories: selection.emptyPending, finishOnly: true)
++    }
++
++    func confirmHistoryCleanup(from page: ViewController, categories: Set<String>, finishOnly: Bool = false) {
 +        guard !self.busy, self.storageVisible, !Self.writing.contains(self.peer),
 +              let selection = self.selection else { return }
++        guard !finishOnly || (selection.clear != nil && categories == selection.emptyPending) else { return }
 +        let messages = categories.contains("messages")
 +        let profiles = categories.contains("profiles")
 +        let media = categories.contains("media")
@@ -11143,18 +11430,20 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
 +                return
 +            }
 +            if selection.legacy.incomplete || events.logBytes != selection.legacy.messageHistoryBytes
-+                || (media && (selection.attachments?.bytes != selection.legacy.recoveredMediaBytes - events.mediaBytes || (selection.legacy.recoveredMediaBytes == 0 && selection.restoredMedia.isEmpty && (selection.restored?.footprint.media ?? 0) == 0)))
++                || (media && (selection.attachments?.bytes != selection.legacy.recoveredMediaBytes - events.mediaBytes || (!finishOnly && selection.legacy.recoveredMediaBytes == 0 && selection.restoredMedia.isEmpty && (selection.restored?.footprint.media ?? 0) == 0)))
 +                || (messages && selection.messages.incomplete)
 +                || (profiles && (selection.profiles?.incomplete != false || selection.legacy.profileAuxiliaryBytes != 0
 +                    || (selection.legacy.profileHistoryBytes != 0 && selection.profiles?.hasObserver != true))) {
 +                owner.alert(ru ? "Не удалось подтвердить принадлежность всех файлов. Удаление не начато." : "Ownership of all selected files could not be verified. No deletion started.")
 +                return
 +            }
-+            guard !messages || events.logBytes > 0 || selection.messages.bytes > 0 || (selection.restored?.footprint.messages ?? 0) > 0,
-+                  !profiles || selection.profiles?.hasObserver == true || (selection.profiles?.bytes ?? 0) > 0 || (selection.restored?.footprint.profiles ?? 0) > 0 else { return }
-+            let text = (ru ? "Очистить локальные данные Jerkgram: " : "Clear local Jerkgram data: ") + names +
++            guard finishOnly || !messages || events.logBytes > 0 || selection.messages.bytes > 0 || (selection.restored?.footprint.messages ?? 0) > 0,
++                  finishOnly || !profiles || selection.profiles?.hasObserver == true || (selection.profiles?.bytes ?? 0) > 0 || (selection.restored?.footprint.profiles ?? 0) > 0 else { return }
++            let text = finishOnly
++                ? (ru ? "При проверке выбранные категории были пусты: \(names). Завершить запись о прерванной очистке? Данные не удаляются." : "These categories were empty when checked: \(names). Finish the interrupted clear record? No data will be deleted.")
++                : (ru ? "Очистить локальные данные Jerkgram: " : "Clear local Jerkgram data: ") + names +
 +                (ru ? "? Будут очищены выбранные записи в хранилищах, охваченных этой операцией. Обычные сообщения на сервере не удаляются. Копии в других хранилищах, резервных копиях и экспортированных файлах могут остаться. Физическое стирание не гарантируется." : "? This clears selected records in the stores covered by this operation. Ordinary server messages are not deleted. Copies in other stores, backups and exported files may remain. Physical erasure is not guaranteed.")
-+            let confirm = TextAlertAction(type: .destructiveAction, title: owner.data.strings.Common_Delete, action: { [weak owner] in
++            let confirm = TextAlertAction(type: finishOnly ? .defaultAction : .destructiveAction, title: finishOnly ? owner.data.strings.Common_OK : owner.data.strings.Common_Delete, action: { [weak owner] in
 +                guard let owner, owner.generation == ticket, owner.storageVisible, owner.visible, !owner.busy,
 +                      owner.selection?.messages === selection.messages, let lease = WriteLease(owner.peer, ownsArchive: owner.requestAccess) else { return }
 +                owner.busy = true
@@ -11249,6 +11538,15 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
 +                            let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
 +                                                                   appropriateFor: nil, create: true)
 +                            let current = { allowed() && token == jerkgramLegacyProfileHistoryToken(account: account) }
++                            if finishOnly {
++                                // Recheck the exact journal generation. Never replay a
++                                // deletion against data written since the empty review.
++                                let (journal, operation) = try DocumentImportJournal.beginClear(owner: identity, base: base,
++                                    selecting: categories, replacing: selection.clear, allowed: current)
++                                try journal.finishClear(operation, allowed: current)
++                                Queue.mainQueue().async { completed(current()) }
++                                return
++                            }
 +                            let rewrite = try events.prepare(owner: identity, categories: removal, allowed: current)
 +                            let (journal, operation) = try DocumentImportJournal.beginClear(owner: identity, base: base,
 +                                selecting: categories, replacing: selection.clear, allowed: current)
@@ -11261,7 +11559,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
 +                    }
 +                }
 +            })
-+            owner.page?.present(textAlertController(context: owner.context, title: ru ? "Удаление локальных данных" : "Delete Local Data", text: text,
++            owner.page?.present(textAlertController(context: owner.context, title: finishOnly ? "Jerkgram" : (ru ? "Удаление локальных данных" : "Delete Local Data"), text: text,
 +                actions: [TextAlertAction(type: .genericAction, title: owner.data.strings.Common_Cancel, action: {}), confirm]), in: .window(.root))
 +        }
 +    }
@@ -11275,7 +11573,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
          self.admitted(ticket) { owner in
              var text = owner.ru
                  ? "Удалить временные файлы импорта старше суток (\(owner.strings.byteCount(preview.bytes)))? Настройки и запись о прерванном импорте сохранятся."
-@@ -441,7 +770,7 @@ final class PersonalSettingsTransfer {
+@@ -441,7 +795,7 @@ final class PersonalSettingsTransfer {
              }
              owner.alert(text, confirm: owner.ru ? "Очистить" : "Clear") { [weak owner] in
                  owner?.admitted(ticket) { current in
@@ -11284,7 +11582,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                      current.busy = true
                      _ = current.scan?.swap(false)
                      current.observeAccess(ticket, lease: lease) {
-@@ -467,117 +796,204 @@ final class PersonalSettingsTransfer {
+@@ -467,117 +821,204 @@ final class PersonalSettingsTransfer {
          }
      }
  
@@ -11446,9 +11744,9 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
 +                            owner.exportFailed()
 +                            return
 +                        }
-                     }
-                 }
-             }
++                    }
++                }
++            }
 +
 +            guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
 +                  DocumentImportJournal.canTransfer(owner: Self.identity(account), base: base) else {
@@ -11498,7 +11796,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
 +                        guard attachments.count < DocumentArchiveReader.fileLimit, attachment.bytes <= remainingBytes else { return false }
 +                        attachments.append(attachment)
 +                        remainingBytes -= attachment.bytes
-+                    }
+                     }
 +                    return true
 +                } catch { return false }
 +            }
@@ -11532,8 +11830,8 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
 +                Queue.mainQueue().async { [weak alert] in
 +                    guard let alert, !alert.isBeingDismissed else { return }
 +                    alert.dismiss(animated: false)
-+                }
-+            }
+                 }
+             }
          }
      }
  
@@ -11574,7 +11872,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                  }
              }
              |> map { inspection, values, preview in
-@@ -591,12 +1007,30 @@ final class PersonalSettingsTransfer {
+@@ -591,12 +1032,30 @@ final class PersonalSettingsTransfer {
              self.reading = nil
              guard case let .inspected(inspection) = result else { self.busy = false; return }
              self.busy = true
@@ -11608,7 +11906,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                      owner.alert(owner.ru ? "Проверьте аккаунт, лимиты папок и совместимость меток. Изменения не внесены." : "Check the account, Telegram folder limits and tag compatibility. Nothing was changed.")
                      return
                  }
-@@ -605,43 +1039,56 @@ final class PersonalSettingsTransfer {
+@@ -605,43 +1064,56 @@ final class PersonalSettingsTransfer {
                      return
                  }
                  owner.busy = true
@@ -11677,7 +11975,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                          if let previous, case let .inventoryMatched(_, _, _, digest) = inspection {
                              if previous.manifestSHA256 == digest {
                                  text += owner.ru ? "\nЭтот файл уже выбирался. Проверьте текущие значения перед повторным применением." : "\nThis file was selected before. Check current values before reapplying."
-@@ -649,9 +1096,9 @@ final class PersonalSettingsTransfer {
+@@ -649,9 +1121,9 @@ final class PersonalSettingsTransfer {
                                  text += owner.ru ? "\nПредыдущая операция относится к другому архиву. Подтверждение заменит только её запись, без автоматического отката." : "\nA different archive was previously selected. Confirming supersedes its marker without an automatic rollback."
                              }
                          }
@@ -11689,7 +11987,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                              }
                          })
                      }
-@@ -662,19 +1109,69 @@ final class PersonalSettingsTransfer {
+@@ -662,19 +1134,69 @@ final class PersonalSettingsTransfer {
          }
      }
  
@@ -11763,7 +12061,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                  Queue.mainQueue().async {
                      guard self.generation == ticket else { return }
                      guard lease.access.allowed, self.visible else {
-@@ -689,7 +1186,7 @@ final class PersonalSettingsTransfer {
+@@ -689,7 +1211,7 @@ final class PersonalSettingsTransfer {
                      }
                      guard original.current() else {
                          self.refreshStorage()
@@ -11772,7 +12070,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                          return
                      }
                      let commit = self.context.account.restorePersonalOrganization(preview, operation: marker.operationId,
-@@ -712,14 +1209,17 @@ final class PersonalSettingsTransfer {
+@@ -712,14 +1234,17 @@ final class PersonalSettingsTransfer {
                              }
                              return
                          }
@@ -11792,7 +12090,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
          let account = self.peer
          Queue.concurrentDefaultQueue().async {
              guard lease.access.allowed,
-@@ -734,7 +1234,7 @@ final class PersonalSettingsTransfer {
+@@ -734,7 +1259,7 @@ final class PersonalSettingsTransfer {
                  return
              }
              guard let marker else {
@@ -11801,7 +12099,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
                  return
              }
              do {
-@@ -742,10 +1242,14 @@ final class PersonalSettingsTransfer {
+@@ -742,10 +1267,14 @@ final class PersonalSettingsTransfer {
                  let stores = marker.phase == .mutationStarted
                      ? try journal.advance(marker, to: .storesApplied, allowed: { lease.access.allowed })
                      : marker
@@ -11818,7 +12116,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
              }
          }
      }
-@@ -753,6 +1257,13 @@ final class PersonalSettingsTransfer {
+@@ -753,6 +1282,13 @@ final class PersonalSettingsTransfer {
      private func refreshSettings() {
          let context = self.context
          context.jerkgramGlass.refresh()
@@ -11832,7 +12130,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..ecea88488087d016c98c10400bdcfd69
          (context as? JerkgramGroupVisibilityProviding)?.jerkgramGroupVisibility.refresh()
          JerkgramMemoryPreference.forContext(context).refresh()
          JerkgramMessageSecondsPreference.forContext(context).refresh()
-@@ -760,14 +1271,26 @@ final class PersonalSettingsTransfer {
+@@ -760,14 +1296,26 @@ final class PersonalSettingsTransfer {
          (context as? JerkgramSendStyleProviding)?.jerkgramSendStyle.refresh()
      }
  
@@ -12550,7 +12848,7 @@ index e2d91b998b5ef77f1194737a33c914a6bc5be735..2e96caa0e336e370307bad7b7d1380f5
          XCTAssertEqual(JerkgramSettingsStrings(language: "en").support, "Support the Project")
      }
 diff --git a/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift b/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
-index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..a631f94b8b769a57c649e24d1672e2716f1cde70 100644
+index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..f2d425ec8cc85f75eace1eec9eac87839f450122 100644
 --- a/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
 +++ b/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
 @@ -2,6 +2,8 @@ import Foundation
@@ -13151,7 +13449,7 @@ index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..a631f94b8b769a57c649e24d1672e271
      func testWireCountPrecedesAccountFilteringAndCannotPromoteGlobalOptions() throws {
          let data = Data(#"{"accountPeerId":7,"toggles":{"jerkgram.Glass.Enabled":false,"unused":true},"stringValues":{},"integerValues":{"legacy":5},"globalToggles":{"jerkgram.Glass.Enabled":true}}"#.utf8)
          for incorrect in [0, 1, 3, 5] {
-@@ -555,6 +1079,44 @@ final class PersonalSettingsArchiveTests: XCTestCase {
+@@ -555,6 +1079,50 @@ final class PersonalSettingsArchiveTests: XCTestCase {
          XCTAssertEqual(try original.pending(), intent)
          try original.finish(intent)
          XCTAssertNil(try original.settingsScratch().phase)
@@ -13178,7 +13476,13 @@ index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..a631f94b8b769a57c649e24d1672e271
 +        let foreign = Journal.Owner(recordId: id.recordId, peerId: 99, isTesting: false)
 +        XCTAssertThrowsError(try Journal.pendingClear(owner: foreign, base: base))
 +        XCTAssertThrowsError(try Journal.beginClear(owner: foreign, base: base, selecting: ["profiles"], replacing: nil, allowed: { true }))
-+        let (last, completed) = try Journal.beginClear(owner: id, base: base, selecting: ["media"],
++        let empty = JerkgramLocalStorageMeasurement()
++        var interrupted = empty
++        interrupted.incomplete = true
++        XCTAssertTrue(interrupted.reviewedEmpty(in: remaining.pendingCategories).isEmpty)
++        let retryCategories = empty.reviewedEmpty(in: remaining.pendingCategories)
++        XCTAssertEqual(retryCategories, ["media"])
++        let (last, completed) = try Journal.beginClear(owner: id, base: base, selecting: retryCategories,
 +                                                       replacing: remaining, allowed: { true })
 +        try last.finishClear(completed, allowed: { true })
 +        XCTAssertTrue(Journal.canTransfer(owner: id, base: base))
@@ -13958,10 +14262,10 @@ index 905349906f86120f15611b038a0e7d0fa9dd9fed..e8d59df22da68d9fcbd1d4b26842ae5e
      }
  }
 diff --git a/submodules/TelegramCore/Sources/Authorization.swift b/submodules/TelegramCore/Sources/Authorization.swift
-index 96c133604ea828395cc9d1ff4c6aa8fe07605a3e..c8dd0547d72eaf2cdf272adb4958e58c29b2f96b 100644
+index 96c133604ea828395cc9d1ff4c6aa8fe07605a3e..6e8a1fd81ee7a26675fa166f60e7af7e5bfe3999 100644
 --- a/submodules/TelegramCore/Sources/Authorization.swift
 +++ b/submodules/TelegramCore/Sources/Authorization.swift
-@@ -1321,6 +1321,212 @@ public func authorizeWithPasskey(accountManager: AccountManager<TelegramAccountM
+@@ -1321,6 +1321,218 @@ public func authorizeWithPasskey(accountManager: AccountManager<TelegramAccountM
      }
  }
  
@@ -14043,6 +14347,12 @@ index 96c133604ea828395cc9d1ff4c6aa8fe07605a3e..c8dd0547d72eaf2cdf272adb4958e58c
 +        guard let (current, values) = transaction.getCurrent(), current == id else { return false }
 +        attributes = values
 +    }
++    return jerkgramBotRecordAllowed(attributes, testing: testing)
++}
++
++// Historical sync also runs on non-primary accounts. Only the login path
++// needs current/pending selection, both paths require a live matching record.
++func jerkgramBotRecordAllowed(_ attributes: [TelegramAccountRecordAttribute], testing: Bool) -> Bool {
 +    var environment: AccountEnvironment?
 +    for attribute in attributes {
 +        switch attribute {
@@ -14176,10 +14486,10 @@ index 96c133604ea828395cc9d1ff4c6aa8fe07605a3e..c8dd0547d72eaf2cdf272adb4958e58c
      case limitExceeded
 diff --git a/submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift b/submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..b13e3f8242475f0299fc166a6cb2355accd2ab02
+index 0000000000000000000000000000000000000000..99bd5f53efb4c96943a948483562f1d11bff7578
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift
-@@ -0,0 +1,427 @@
+@@ -0,0 +1,458 @@
 +import Foundation
 +
 +public enum JerkgramGhostFlag: String, CaseIterable {
@@ -14418,6 +14728,37 @@ index 0000000000000000000000000000000000000000..b13e3f8242475f0299fc166a6cb2355a
 +    // Build203 wrote eight strings, but only these three matched the settings
 +    // consumed by the account. Install them before the first presence update.
 +    // The master is written last. A retry can complete a partial set of flags.
++    private static let loginFlags: [JerkgramGhostFlag] = [.readMessages, .typingActions, .presence]
++
++    /// A signed-in owner changes the current profile, never a pending login or another account.
++    public func toggleForNumberChange(accountPeerId: Int64) {
++        lock.lock()
++        defer { lock.unlock() }
++        guard accountPeerId != 0, registrations[accountPeerId] != nil else { return }
++        let stored = readStored(accountPeerId)
++        guard stored.valid else {
++            cache(stored, for: accountPeerId)
++            return
++        }
++        if !stored.masterEnabled && stored.flags.isEmpty && stored.overrides.isEmpty {
++            for flag in Self.loginFlags {
++                defaults.set(true, forKey: key(accountPeerId, flag.rawValue))
++            }
++            let actual = readStored(accountPeerId)
++            guard actual.valid, Self.loginFlags.allSatisfy({ actual.flags[$0] == true }) else {
++                // No child values existed on entry. A failed initialization
++                // must not make a subsequent retry look like a saved preset.
++                for flag in Self.loginFlags where actual.flags[flag] == true {
++                    defaults.removeObject(forKey: key(accountPeerId, flag.rawValue))
++                }
++                cache(readStored(accountPeerId), for: accountPeerId)
++                return
++            }
++        }
++        defaults.set(!stored.masterEnabled, forKey: key(accountPeerId, "jerkgram.GhostMode.Enabled"))
++        cache(readStored(accountPeerId), for: accountPeerId)
++    }
++
 +    private func applyLoginSelection(_ login: Login, to accountPeerId: Int64, stored: Configuration) -> Configuration {
 +        guard accountPeerId != 0, pendingSelection(login) == true else { return stored }
 +        // Once the account is known, bind retries to the actual peer before
@@ -14428,7 +14769,7 @@ index 0000000000000000000000000000000000000000..b13e3f8242475f0299fc166a6cb2355a
 +        let resuming = pending == applying
 +        guard resuming || pending == login.identifier else { return stored }
 +        let master = key(accountPeerId, "jerkgram.GhostMode.Enabled")
-+        let flags: [JerkgramGhostFlag] = [.readMessages, .typingActions, .presence]
++        let flags = Self.loginFlags
 +        guard stored.valid, defaults.object(forKey: master) == nil,
 +              defaults.object(forKey: key(accountPeerId, JerkgramGhostExceptionsSnapshot.key)) == nil,
 +              stored.flags.isEmpty || (resuming && stored.flags.allSatisfy({ flags.contains($0.key) && $0.value })) else {
@@ -19684,10 +20025,10 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..2724a9d3098b21ed09cf2c3e8be86897
                  for id in box.untagged where !box.answerIds.contains(id) && transaction.messageExists(id: id) {
 diff --git a/submodules/TelegramCore/Sources/State/JerkgramBotHistory.swift b/submodules/TelegramCore/Sources/State/JerkgramBotHistory.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..2c1c1c05dba266e3c0221c61142e1f3dac70167a
+index 0000000000000000000000000000000000000000..413e024c7e793e1b91796568adc77ac50f158c28
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/State/JerkgramBotHistory.swift
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,264 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -19719,11 +20060,15 @@ index 0000000000000000000000000000000000000000..2c1c1c05dba266e3c0221c61142e1f3d
 +
 +    func read(_ tx: Transaction, initialize: Bool = false) -> Checkpoint? {
 +        guard authorized(tx) else { return nil }
-+        guard let entry = tx.getPreferencesEntry(key: Self.key) else {
++        switch tx.checkedPreferencesEntry(key: Self.key) {
++        case .failed:
++            return nil
++        case .missing:
 +            return initialize ? Checkpoint(owner: record, peer: peer.toInt64(), testing: testing) : nil
++        case let .entry(entry):
++            guard let saved = entry.get(Checkpoint.self), matches(saved) else { return nil }
++            return saved
 +        }
-+        guard let saved = entry.get(Checkpoint.self), matches(saved) else { return nil }
-+        return saved
 +    }
 +
 +    @discardableResult
@@ -19771,13 +20116,11 @@ index 0000000000000000000000000000000000000000..2c1c1c05dba266e3c0221c61142e1f3d
 +
 +    func start(_ manager: AccountManager<TelegramAccountManagerTypes>) {
 +        let record = self.owner.record
++        let testing = self.owner.testing
 +        self.records.set((manager.accountRecords()
 +        |> map { view -> Bool in
 +            guard let current = view.records.first(where: { $0.id.int64 == record }) else { return false }
-+            for attribute in current.attributes {
-+                if case .loggedOut = attribute { return false }
-+            }
-+            return true
++            return jerkgramBotRecordAllowed(current.attributes, testing: testing)
 +        }
 +        |> distinctUntilChanged).start(next: { [weak self] active in
 +            if !active { self?.cancel(.loggedOut); return }
@@ -23228,7 +23571,7 @@ index 1974dcae7435c84b4b46af140be9bcb3b8c56cb6..9e1914f1b55b9ef9a923416cf17204bd
          return account.postbox.transaction { transaction -> Api.InputPeer? in
              return transaction.getPeer(peerId).flatMap(apiInputPeer)
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
-index b31e2dde1b1b3c724b8d8d9d2a00c2bff89ff9ff..9711fbc5738b7ac564c05fd50322b846b8e0abec 100644
+index b31e2dde1b1b3c724b8d8d9d2a00c2bff89ff9ff..d65727ec30c49b2270f8687f83f9ca671347686c 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
 @@ -589,9 +589,9 @@ public extension TelegramEngine {
@@ -23291,6 +23634,50 @@ index b31e2dde1b1b3c724b8d8d9d2a00c2bff89ff9ff..9711fbc5738b7ac564c05fd50322b846
          }
          
          public func togglePeerMessagesTranslationHidden(peerId: EnginePeer.Id, hidden: Bool) -> Signal<Never, NoError> {
+@@ -1142,7 +1148,7 @@ public extension TelegramEngine {
+                 
+         public func localAudioTranscriptionWriter(for message: EngineMessage) -> LocalAudioTranscriptionWriter {
+             let original = message.attributes.first(where: { $0 is AudioTranscriptionMessageAttribute }) as? AudioTranscriptionMessageAttribute
+-            return LocalAudioTranscriptionWriter(postbox: self.account.postbox, messageId: message.id, original: original)
++            return LocalAudioTranscriptionWriter(postbox: self.account.postbox, messageId: message.id, stableId: message.stableId, original: original)
+         }
+         
+         /// Sets one key of the message's local derived data, keeping its other keys; nil removes the key. (The variant
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift
+index 01828fa210efc174035cf7dc412a0c006b198e4c..95d0685867dbb9740f5c299611b590ec1086ed5b 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Transcription.swift
+@@ -16,12 +16,14 @@ public enum EngineAudioTranscriptionResult {
+ public final class LocalAudioTranscriptionWriter {
+     private let postbox: Postbox
+     private let messageId: MessageId
++    private let stableId: UInt32
+     private let original: AudioTranscriptionMessageAttribute?
+     private var finished = false
+ 
+-    init(postbox: Postbox, messageId: MessageId, original: AudioTranscriptionMessageAttribute?) {
++    init(postbox: Postbox, messageId: MessageId, stableId: UInt32, original: AudioTranscriptionMessageAttribute?) {
+         self.postbox = postbox
+         self.messageId = messageId
++        self.stableId = stableId
+         self.original = original
+     }
+ 
+@@ -54,7 +56,14 @@ public final class LocalAudioTranscriptionWriter {
+             guard !self.finished, let mark = LocalAudioTranscriptionMetadata.deviceMark else { return }
+             self.finished = true
+             transaction.updateMessage(self.messageId, update: { currentMessage in
++                // Deletion followed by reinsertion can reuse the same MessageId
++                // with the same (often empty) transcript but a different owner.
++                guard currentMessage.stableId == self.stableId else { return .skip }
+                 var attributes = currentMessage.attributes
++                if let first = attributes.firstIndex(where: { $0 is AudioTranscriptionMessageAttribute }),
++                   attributes[(first + 1)...].contains(where: { $0 is AudioTranscriptionMessageAttribute }) {
++                    return .skip
++                }
+                 // The device mark can change independently of the audio
+                 // attribute. Recheck it inside the same transaction before
+                 // replacing a fragment persisted by an earlier client.
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Translate.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Translate.swift
 index 70fdea12f3ab17bde380f35874f38362badb8f0e..a1b2cce93bdf5d0d44d0ee812b2ad771abe1ef61 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Translate.swift
@@ -25040,10 +25427,10 @@ index ad2431997bceefaf60688748f0aa5954ab1f2de3..2f97dc7eef3d46b40911fe9595f9d81a
  }
 diff --git a/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..88202ad002c1b54219282057395e79411cbe9b21
+index 0000000000000000000000000000000000000000..d9e4edb4000d9b690623e7feef9e5a8e4fe67a7c
 --- /dev/null
 +++ b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
-@@ -0,0 +1,1119 @@
+@@ -0,0 +1,1133 @@
 +import Foundation
 +import Postbox
 +import XCTest
@@ -25360,6 +25747,11 @@ index 0000000000000000000000000000000000000000..88202ad002c1b54219282057395e7941
 +            accessChallenge: AccountManagerAccessChallenge(prepare: { _ in }, resolve: { current, _ in current }, finishInitialization: {}))
 +        let production = TelegramAccountRecordAttribute.environment(AccountEnvironmentAttribute(environment: .production))
 +        let test = TelegramAccountRecordAttribute.environment(AccountEnvironmentAttribute(environment: .test))
++        XCTAssertTrue(jerkgramBotRecordAllowed([test], testing: true))
++        XCTAssertTrue(jerkgramBotRecordAllowed([], testing: false))
++        XCTAssertFalse(jerkgramBotRecordAllowed([test], testing: false))
++        XCTAssertFalse(jerkgramBotRecordAllowed([production, test], testing: true))
++        XCTAssertFalse(jerkgramBotRecordAllowed([test, production], testing: false))
 +        let id = try self.firstFoundationValue(manager.transaction { transaction -> AccountRecordId in
 +            let id = transaction.createRecord([])
 +            transaction.setCurrentId(id)
@@ -25490,6 +25882,15 @@ index 0000000000000000000000000000000000000000..88202ad002c1b54219282057395e7941
 +                _ = tx.addMessages([entry(second)], location: .Random)
 +                XCTAssertEqual(actions, 1)
 +            })
++            #if JERKGRAM_PERF_AUDIT
++            // Do not mistake a failed read for an empty checkpoint, even
++            // while the preferences cache holds the most recent write.
++            box.interruptHistoryReadForTesting(.body)
++            try self.firstFoundationValue(box.transaction { tx -> Void in
++                XCTAssertNil(owner.read(tx, initialize: true))
++                XCTAssertEqual(owner.read(tx)?.reservedPages, 1)
++            })
++            #endif
 +        }, reopen: [{ box in
 +            try self.firstFoundationValue(box.transaction { tx -> Void in
 +                guard let restored = owner.read(tx) else { return XCTFail() }
@@ -26165,10 +26566,10 @@ index 0000000000000000000000000000000000000000..88202ad002c1b54219282057395e7941
 +}
 diff --git a/submodules/TelegramCore/Tests/JerkgramLoginSelectionTests.swift b/submodules/TelegramCore/Tests/JerkgramLoginSelectionTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..c9b577b33d08e9c260db3c1491ce4d57cb5b49ec
+index 0000000000000000000000000000000000000000..873c80be411806b4ab7a6dc6bbff34526bd17f2f
 --- /dev/null
 +++ b/submodules/TelegramCore/Tests/JerkgramLoginSelectionTests.swift
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,226 @@
 +import Foundation
 +import XCTest
 +@testable import TelegramCore
@@ -26215,6 +26616,37 @@ index 0000000000000000000000000000000000000000..c9b577b33d08e9c260db3c1491ce4d57
 +        XCTAssertEqual(SignIn.rejection("SERVER_ERROR"), .rpc("SERVER_ERROR"))
 +        XCTAssertEqual(SignIn.rejection("42:synthetic"), .unavailable)
 +        XCTAssertEqual(SignIn.rejection("untrusted response"), .unavailable)
++    }
++
++    func testChangeNumberOnlyUpdatesRegisteredOwnerAndPreservesSavedFlags() {
++        policy.selectBeforeLogin(main, enabled: true)
++        let active = policy.retain(accountPeerId: 81)
++        let testAccount = policy.retain(accountPeerId: -81)
++        withExtendedLifetime((active, testAccount)) {
++            defaults.droppedKey = prefix + JerkgramGhostFlag.presence.rawValue
++            policy.toggleForNumberChange(accountPeerId: 81)
++            XCTAssertTrue(policy.selection(accountPeerId: 81).flags.isEmpty)
++            XCTAssertFalse(policy.masterEnabled(accountPeerId: 81))
++            defaults.droppedKey = nil
++            policy.toggleForNumberChange(accountPeerId: 81)
++            XCTAssertTrue(policy.shouldSuppress(accountPeerId: 81, flag: .readMessages))
++            XCTAssertTrue(policy.shouldSuppress(accountPeerId: 81, flag: .typingActions))
++            XCTAssertTrue(policy.shouldSuppress(accountPeerId: 81, flag: .presence))
++            XCTAssertFalse(policy.masterEnabled(accountPeerId: -81))
++            policy.update(accountPeerId: 81, flags: [.presence: false, .recordingActions: true])
++            policy.toggleForNumberChange(accountPeerId: 81)
++            XCTAssertFalse(policy.masterEnabled(accountPeerId: 81))
++            policy.toggleForNumberChange(accountPeerId: 81)
++            XCTAssertTrue(policy.shouldSuppress(accountPeerId: 81, flag: .recordingActions))
++            XCTAssertFalse(policy.shouldSuppress(accountPeerId: 81, flag: .presence))
++            XCTAssertEqual(policy.selectedBeforeLogin(main), true)
++            defaults.set("unsupported", forKey: prefix + JerkgramGhostFlag.presence.rawValue)
++            policy.toggleForNumberChange(accountPeerId: 81)
++            XCTAssertFalse(policy.isReady(accountPeerId: 81))
++            XCTAssertEqual(defaults.string(forKey: prefix + JerkgramGhostFlag.presence.rawValue), "unsupported")
++        }
++        policy.toggleForNumberChange(accountPeerId: 90)
++        XCTAssertNil(defaults.object(forKey: "jerkgram.account.90.setting.jerkgram.GhostMode.Enabled"))
 +    }
 +
 +    func testOpeningAndCancellationDoNotConfigureAnAccount() {
@@ -28173,6 +28605,67 @@ index b6af73d81a5be5d1fdf7170cc15b2ac0d4064fa7..6f980422ca61b6f5449ed530a6722826
                          text = attribute.text
                          messageEntities = attribute.entities
                          break
+diff --git a/submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriptionScheduler.swift b/submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriptionScheduler.swift
+index 513096614c05e0fea687c0b8ff92df6c0c385c60..187b356397a799de7df12969395eb05a806e2b62 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriptionScheduler.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriptionScheduler.swift
+@@ -5,10 +5,12 @@ import Foundation
+ public struct MessageTranscriptionJobKey<AccountId: Hashable, MessageId: Hashable>: Hashable {
+     public let accountId: AccountId
+     public let messageId: MessageId
++    public let stableId: UInt32
+ 
+-    public init(accountId: AccountId, messageId: MessageId) {
++    public init(accountId: AccountId, messageId: MessageId, stableId: UInt32) {
+         self.accountId = accountId
+         self.messageId = messageId
++        self.stableId = stableId
+     }
+ }
+ 
+diff --git a/submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/MessageTranscriptionSchedulerTests.swift b/submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/MessageTranscriptionSchedulerTests.swift
+index 4424b93b3af17daebb3621ebf0f63a36836a1f05..419a42709e4f94e2fdf97181dd9397f43d8575ba 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/MessageTranscriptionSchedulerTests.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/MessageTranscriptionSchedulerTests.swift
+@@ -150,8 +150,9 @@ final class MessageTranscriptionSchedulerTests: XCTestCase {
+ 
+     func testEqualMessageIdsJoinOnlyWithinOneAccount() {
+         typealias Key = MessageTranscriptionJobKey<Int64, String>
+-        let first = Key(accountId: 7, messageId: "channel:101")
+-        let second = Key(accountId: 8, messageId: first.messageId)
++        let first = Key(accountId: 7, messageId: "channel:101", stableId: 1)
++        let second = Key(accountId: 8, messageId: first.messageId, stableId: 1)
++        let replacement = Key(accountId: 7, messageId: first.messageId, stableId: 2)
+         var started: [Key] = []
+         var stored: [Key: String] = [:]
+         var completions: [Key: (MessageTranscriber.Outcome) -> Void] = [:]
+@@ -166,11 +167,11 @@ final class MessageTranscriptionSchedulerTests: XCTestCase {
+             XCTFail("unexpected failure")
+         })
+         self.queue.sync {
+-            for key in [first, second, first] {
++            for key in [first, second, first, replacement] {
+                 scheduler.request(key, outcome: { _ in notified.append(key) })
+             }
+             XCTAssertEqual(started, [first])
+-            XCTAssertEqual(scheduler.queuedKeys, [second])
++            XCTAssertEqual(scheduler.queuedKeys, [second, replacement])
+             completions[first]?(.transcribed(language: "en", text: "one", words: []))
+         }
+         self.queue.sync {
+@@ -183,6 +184,12 @@ final class MessageTranscriptionSchedulerTests: XCTestCase {
+         self.queue.sync {
+             XCTAssertEqual(stored, [first: "one", second: "two"])
+             XCTAssertEqual(notified, [first, first, second])
++            XCTAssertEqual(scheduler.runningKey, replacement)
++            completions[replacement]?(.transcribed(language: "en", text: "new", words: []))
++        }
++        self.queue.sync {
++            XCTAssertEqual(stored[replacement], "new")
++            XCTAssertEqual(notified, [first, first, second, replacement])
+             XCTAssertNil(scheduler.runningKey)
+         }
+     }
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
 index 6b2da6e4eda69150b73db60765c814f45abffb9d..274789b04924257e02fb78582cdcf0473a13555d 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
@@ -28248,10 +28741,58 @@ index 6013f52575888b23cd4854b22a2275c8dd945021..b1f9d833ce97eda88d4c6b3e2431b545
          // 5.9, 6.9). Round videos, torn strips and cards lift without their header.
          var bubblelessLift: ChatMessageBubblelessLift?
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
-index 2451d2d408485a9e54d38907dff1d767ee750b10..96d541859778b40044479697e2a5a720d85281a6 100644
+index 2451d2d408485a9e54d38907dff1d767ee750b10..a4abd827f54eccfd694c0ebebd93cbe7df0d7a1b 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
-@@ -937,7 +937,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+@@ -465,7 +465,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+             return
+         }
+         
+-        let transcriptionText = transcribedText(message: EngineMessage(message), preview: self.transcriptionPreview?.textIfCurrent(context: context, messageId: message.id))
++        let transcriptionText = transcribedText(message: EngineMessage(message), preview: self.transcriptionPreview?.textIfCurrent(context: context, messageId: message.id, stableId: message.stableId))
+         let opening = self.audioTranscriptionState != .expanded
+         let local = opening && LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId)
+         let shouldExpandNow = !opening || transcriptionText != nil
+@@ -499,7 +499,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                     // write keeps why, which the bubble says. The job outlives this node.
+                     request.set((LocalMessageTranscription.shared.transcribe(context: context, message: EngineMessage(message), preview: { [weak self, weak request] preview in
+                         guard let self, let request, self.transcribeDisposable === request, let arguments = self.arguments,
+-                              self.transcriptionPreview != preview, preview?.matches(context: arguments.context, messageId: arguments.message.id) != false else { return }
++                              self.transcriptionPreview != preview, preview?.matches(context: arguments.context, messageId: arguments.message.id, stableId: arguments.message.stableId) != false else { return }
+                         self.transcriptionPreview = preview
+                         self.requestUpdateLayout(true)
+                     }) |> deliverOnMainQueue).startStrict(next: { [weak self, weak request] outcome in
+@@ -555,7 +555,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                     |> map { $0?.text }
+                     request.set(LocalMessageTranscription.shared.observingSpeech(context: context, result: final).startStrict(next: { [weak self, weak request] result in
+                         guard let strongSelf = self, let request, strongSelf.transcribeDisposable === request, let arguments = strongSelf.arguments,
+-                              arguments.context.account.id == context.account.id, arguments.message.id == message.id else {
++                              arguments.context.account.id == context.account.id, arguments.message.id == message.id, arguments.message.stableId == message.stableId else {
+                             return
+                         }
+ 
+@@ -583,9 +583,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                         
+                         if let arguments = strongSelf.arguments, !arguments.associatedData.isPremium && !arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
+                             let id = arguments.message.id
++                            let stableId = arguments.message.stableId
+                             let accountId = arguments.context.account.id
+                             Queue.mainQueue().after(0.1, { [weak strongSelf] in
+-                                guard let strongSelf, strongSelf.arguments?.message.id == id, strongSelf.arguments?.context.account.id == accountId else { return }
++                                guard let strongSelf, strongSelf.arguments?.message.id == id, strongSelf.arguments?.message.stableId == stableId, strongSelf.arguments?.context.account.id == accountId else { return }
+                                 let _ = strongSelf.presentAudioTranscriptionTooltip(finished: true)
+                             })
+                         }
+@@ -902,7 +903,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                     }
+                 }
+                 
+-                let transcribedText = transcribedText(message: EngineMessage(arguments.message), preview: transcriptionPreview?.textIfCurrent(context: arguments.context, messageId: arguments.message.id))
++                let transcribedText = transcribedText(message: EngineMessage(arguments.message), preview: transcriptionPreview?.textIfCurrent(context: arguments.context, messageId: arguments.message.id, stableId: arguments.message.stableId))
+                 
+                 switch audioTranscriptionState {
+                 case .inProgress:
+@@ -937,7 +938,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                              if let translateToLanguage = arguments.associatedData.translateToLanguage, !text.isEmpty && arguments.incoming {
                                  isTranslating = true
                                  for attribute in arguments.message.attributes {
@@ -28260,11 +28801,199 @@ index 2451d2d408485a9e54d38907dff1d767ee750b10..96d541859778b40044479697e2a5a720
                                          textString = NSAttributedString(string: attribute.text, font: textFont, textColor: messageTheme.primaryTextColor)
                                          isTranslating = false
                                          break
+@@ -982,7 +983,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                         textString = NSAttributedString(string: errorText, font: errorTextFont, textColor: messageTheme.secondaryTextColor)
+                     }
+                 } else if transcribedText == nil, case .inProgress = effectiveAudioTranscriptionState, let progress = transcriptionDownloadProgress,
+-                          transcriptionDownloadKey == LocalMessageTranscription.JobKey(accountId: arguments.context.account.id, messageId: arguments.message.id) {
++                          transcriptionDownloadKey == LocalMessageTranscription.JobKey(accountId: arguments.context.account.id, messageId: arguments.message.id, stableId: arguments.message.stableId) {
+                     // The speech models download first (spec 2026-11-16): said where the text will be.
+                     textString = NSAttributedString(string: LocalMessageTranscription.downloadText(progress: progress, format: { arguments.presentationData.strings.Chat_Dictation_Downloading($0).string }), font: textFont, textColor: messageTheme.secondaryTextColor)
+                 } else {
+@@ -1229,7 +1230,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                     return (fittedLayoutSize, { [weak self] synchronousLoads, animation, info in
+                         if let strongSelf = self {
+                             if let active = strongSelf.transcribeDisposable, let old = strongSelf.arguments,
+-                               old.message.id != arguments.message.id || old.context.account.id != arguments.context.account.id {
++                               old.message.id != arguments.message.id || old.message.stableId != arguments.message.stableId || old.context.account.id != arguments.context.account.id {
+                                 strongSelf.transcribeDisposable = nil
+                                 strongSelf.transcriptionPreview = nil
+                                 active.dispose()
+@@ -1240,7 +1241,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                             strongSelf.arguments = arguments
+                             if transcribedText == nil, case .inProgress = effectiveAudioTranscriptionState,
+                                LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId) {
+-                                strongSelf.observeTranscriptionDownload(for: LocalMessageTranscription.JobKey(accountId: arguments.context.account.id, messageId: arguments.message.id))
++                                strongSelf.observeTranscriptionDownload(for: LocalMessageTranscription.JobKey(accountId: arguments.context.account.id, messageId: arguments.message.id, stableId: arguments.message.stableId))
+                             } else if strongSelf.transcriptionDownloadKey != nil {
+                                 strongSelf.observeTranscriptionDownload(for: nil)
+                             }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+index 8f8524491da6c1875df8ae606f45fa11e39128fd..b4a02d543b449c5c2ddbd9e48c141f899dfa160e 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift
+@@ -640,7 +640,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+             let result = ChatMessageInstantVideoItemLayoutResult(contentSize: contentSize, overflowLeft: 0.0, overflowRight: dateAndStatusOverflow ? 0.0 : (max(0.0, floorToScreenPixels(videoFrame.midX) + 55.0 + dateAndStatusSize.width - videoFrame.width)))
+             
+             var updatedAudioTranscriptionState: AudioTranscriptionButtonComponent.TranscriptionState?
+-            let transcribedText = transcribedText(message: EngineMessage(item.message), preview: transcriptionPreview?.textIfCurrent(context: item.context, messageId: item.message.id))
++            let transcribedText = transcribedText(message: EngineMessage(item.message), preview: transcriptionPreview?.textIfCurrent(context: item.context, messageId: item.message.id, stableId: item.message.stableId))
+             
+             switch audioTranscriptionState {
+             case .inProgress:
+@@ -664,7 +664,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+             return (result, { [weak self] layoutData, animation in
+                 if let strongSelf = self {
+                     if let active = strongSelf.transcribeDisposable, let old = strongSelf.item,
+-                       old.message.id != item.message.id || old.context.account.id != item.context.account.id {
++                       old.message.id != item.message.id || old.message.stableId != item.message.stableId || old.context.account.id != item.context.account.id {
+                         strongSelf.transcribeDisposable = nil
+                         strongSelf.transcriptionPreview = nil
+                         strongSelf.updateTranscriptionPreview?(nil)
+@@ -1931,7 +1931,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+             return
+         }
+         
+-        let transcriptionText = transcribedText(message: EngineMessage(item.message), preview: self.transcriptionPreview?.textIfCurrent(context: item.context, messageId: item.message.id))
++        let transcriptionText = transcribedText(message: EngineMessage(item.message), preview: self.transcriptionPreview?.textIfCurrent(context: item.context, messageId: item.message.id, stableId: item.message.stableId))
+         let opening = self.audioTranscriptionState != .expanded
+         let local = opening && LocalMessageTranscription.isEnabled(context: item.context, peerId: item.message.id.peerId)
+         let shouldExpandNow = !opening || transcriptionText != nil
+@@ -1965,7 +1965,7 @@ public class ChatMessageInteractiveInstantVideoNode: ASDisplayNode {
+                     // for the same message joins it).
+                     request.set((LocalMessageTranscription.shared.transcribe(context: item.context, message: EngineMessage(item.message), preview: { [weak self, weak request] preview in
+                         guard let self, let request, self.transcribeDisposable === request, let item = self.item,
+-                              self.transcriptionPreview != preview, preview?.matches(context: item.context, messageId: item.message.id) != false else { return }
++                              self.transcriptionPreview != preview, preview?.matches(context: item.context, messageId: item.message.id, stableId: item.message.stableId) != false else { return }
+                         self.transcriptionPreview = preview
+                         self.updateTranscriptionPreview?(preview)
+                         self.requestUpdateLayout(true)
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Tests/LocalTranscriptionPostboxTests.swift b/submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Tests/LocalTranscriptionPostboxTests.swift
-index c9f4c24affd557a606d8dc32c2c7d3c8620c5dfb..63e26e8fff8e00fac93c2f46c219057857e88abe 100644
+index c9f4c24affd557a606d8dc32c2c7d3c8620c5dfb..56499124c928386a5228eb03620f4793b914c511 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Tests/LocalTranscriptionPostboxTests.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageItemCommon/Tests/LocalTranscriptionPostboxTests.swift
-@@ -586,7 +586,7 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+@@ -76,13 +76,27 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+         return try XCTUnwrap(messages.first)
+     }
+ 
++    func testLateDeviceWriteRejectsReinsertedMessage() throws {
++        let id = MessageId(peerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(1)), namespace: Namespaces.Message.Cloud, id: 401)
++        try insert([id])
++        let first = try read(id)
++        let writer = LocalAudioTranscriptionWriter(postbox: postbox, messageId: id, stableId: first.stableId, original: nil)
++        let _ = try value(postbox.transaction { transaction in
++            transaction.deleteMessages([id], forEachMedia: nil)
++        })
++        try insert([id])
++        XCTAssertNotEqual(try read(id).stableId, first.stableId)
++        writer.store(text: "old audio", error: nil)
++        XCTAssertFalse(try read(id).attributes.contains { $0 is AudioTranscriptionMessageAttribute })
++    }
++
+     func testAppleSpeechIsRemovedOnlyFromTheRequestedPeerAndOnlyOnce() throws {
+         let peers = [Int64(1), 2].map { PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value($0)) }
+         let ids = peers.map { MessageId(peerId: $0, namespace: Namespaces.Message.Cloud, id: 41) }
+         let other = CodableEntry(data: Data([17]))
+         try insert(ids, data: ["other": other])
+         for id in ids {
+-            LocalAudioTranscriptionWriter(postbox: postbox, messageId: id, original: nil).store(text: "speech", error: nil)
++            LocalAudioTranscriptionWriter(postbox: postbox, messageId: id, stableId: try read(id).stableId, original: nil).store(text: "speech", error: nil)
+         }
+         let counts = try value(postbox.transaction { transaction -> [Int] in
+             return (0 ..< 2).map { _ in
+@@ -115,8 +129,8 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+             self?.writer.store(text: text, error: nil, wordTimings: CodableEntry(TranscriptionWordTimings(words: words)))
+         }, failed: { _, _ in XCTFail("Unexpected recognizer failure") })
+ 
+-        init(postbox: Postbox, id: MessageId, original: AudioTranscriptionMessageAttribute? = nil) {
+-            self.writer = LocalAudioTranscriptionWriter(postbox: postbox, messageId: id, original: original)
++        init(postbox: Postbox, id: MessageId, stableId: UInt32, original: AudioTranscriptionMessageAttribute? = nil) {
++            self.writer = LocalAudioTranscriptionWriter(postbox: postbox, messageId: id, stableId: stableId, original: original)
+             self.queue.sync {
+                 self.scheduler.request(id) { [weak self] result in
+                     self?.completed.append(result)
+@@ -143,13 +157,13 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+     func testCancelAfterPreviewLeavesNoPendingResultAndRetryCanFinish() throws {
+         let id = MessageId(peerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(1)), namespace: Namespaces.Message.Cloud, id: 42)
+         try insert([id])
+-        let first = Run(postbox: postbox, id: id)
++        let first = Run(postbox: postbox, id: id, stableId: try read(id).stableId)
+         let current = try read(id)
+         XCTAssertFalse(current.attributes.contains { $0 is AudioTranscriptionMessageAttribute })
+         XCTAssertEqual(transcribedText(message: EngineMessage(current), preview: first.preview), .success(text: "first", isPending: true))
+         first.end(cancel: true)
+         XCTAssertFalse(try read(id).attributes.contains { $0 is AudioTranscriptionMessageAttribute })
+-        let retry = Run(postbox: postbox, id: id)
++        let retry = Run(postbox: postbox, id: id, stableId: try read(id).stableId)
+         retry.end(cancel: false)
+         let stored = try read(id)
+         XCTAssertEqual(transcribedText(message: EngineMessage(stored)), .success(text: "done", isPending: false))
+@@ -161,7 +175,7 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+     func testServerFinalWinsDuringPreviewAndSurvivesClear() throws {
+         let id = MessageId(peerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(1)), namespace: Namespaces.Message.Cloud, id: 43)
+         try insert([id])
+-        let run = Run(postbox: postbox, id: id)
++        let run = Run(postbox: postbox, id: id, stableId: try read(id).stableId)
+         let _ = try value(postbox.transaction { transaction in
+             transaction.updateMessage(id, update: { current in
+                 var attributes = current.attributes
+@@ -193,16 +207,16 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+         let original = try read(id)
+         XCTAssertEqual(transcribedText(message: EngineMessage(original)), .interrupted(text: "часть"))
+         let stored = try XCTUnwrap(original.attributes.compactMap { $0 as? AudioTranscriptionMessageAttribute }.first)
+-        let abandoned = Run(postbox: postbox, id: id, original: stored)
++        let abandoned = Run(postbox: postbox, id: id, stableId: try read(id).stableId, original: stored)
+         XCTAssertEqual(transcribedText(message: EngineMessage(original), preview: abandoned.preview), .success(text: "first", isPending: true))
+         abandoned.end(cancel: true)
+         XCTAssertEqual(transcribedText(message: EngineMessage(try read(id)), preview: abandoned.preview), .interrupted(text: "часть"))
+-        LocalAudioTranscriptionWriter(postbox: postbox, messageId: id, original: stored).store(text: "", error: .generic)
++        LocalAudioTranscriptionWriter(postbox: postbox, messageId: id, stableId: try read(id).stableId, original: stored).store(text: "", error: .generic)
+         let afterFailure = try read(id)
+         XCTAssertEqual(transcribedText(message: EngineMessage(afterFailure)), .interrupted(text: "часть"))
+         XCTAssertEqual(afterFailure.attributes.compactMap { $0 as? AudioTranscriptionMessageAttribute }.first, old)
+         XCTAssertEqual(afterFailure.attributes.compactMap { $0 as? DerivedDataMessageAttribute }.first?.data, data)
+-        let retry = Run(postbox: postbox, id: id, original: stored)
++        let retry = Run(postbox: postbox, id: id, stableId: try read(id).stableId, original: stored)
+         retry.end(cancel: false)
+         let final = try read(id)
+         XCTAssertEqual(transcribedText(message: EngineMessage(final)), .success(text: "done", isPending: false))
+@@ -357,7 +371,7 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+         let controlPeer = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(91))
+         let untouched = MessageId(peerId: controlPeer, namespace: Namespaces.Message.Cloud, id: 91)
+         try insert([untouched], data: ["other": other])
+-        Run(postbox: postbox, id: untouched).end(cancel: false)
++        Run(postbox: postbox, id: untouched, stableId: try read(untouched).stableId).end(cancel: false)
+         let untouchedVersion = try read(untouched).stableVersion
+ 
+         for video in [false, true] {
+@@ -368,7 +382,7 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+                 : .Audio(isVoice: true, duration: 1, title: nil, performer: nil, waveform: nil)
+             let media = TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.CloudFile, id: mediaId), partialReference: nil, resource: LocalFileMediaResource(fileId: mediaId), previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: video ? "video/mp4" : "audio/ogg", size: 1024, attributes: [kind], alternativeRepresentations: [])
+             try insert([id], data: ["other": other], media: [media])
+-            Run(postbox: postbox, id: id).end(cancel: false)
++            Run(postbox: postbox, id: id, stableId: try read(id).stableId).end(cancel: false)
+ 
+             func deviceResult() throws -> Result {
+                 let message = try read(id)
+@@ -437,7 +451,7 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+         let id = MessageId(peerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(91)), namespace: Namespaces.Message.Cloud, id: 42)
+         let other = CodableEntry(data: Data([55]))
+         try insert([id], data: ["other": other])
+-        Run(postbox: postbox, id: id).end(cancel: false)
++        Run(postbox: postbox, id: id, stableId: try read(id).stableId).end(cancel: false)
+         let original = try XCTUnwrap(read(id).attributes.compactMap { $0 as? AudioTranscriptionMessageAttribute }.first)
+         let pending = AudioTranscriptionMessageAttribute(id: 42, text: "", isPending: true, didRate: false, error: nil)
+         XCTAssertTrue(try value(postbox.transaction { transaction in
+@@ -451,7 +465,7 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
+         XCTAssertFalse(try value(postbox.transaction { transaction in
+             AudioTranscriptionUpdate.reply(final, replacing: waiting).apply(transaction: transaction, messageId: id)
+         }))
+-        LocalAudioTranscriptionWriter(postbox: postbox, messageId: id, original: original).store(text: "late local", error: nil)
++        LocalAudioTranscriptionWriter(postbox: postbox, messageId: id, stableId: try read(id).stableId, original: original).store(text: "late local", error: nil)
+         let cleared = try read(id)
+         XCTAssertNil(transcribedText(message: EngineMessage(cleared)))
+         XCTAssertEqual(cleared.attributes.compactMap { $0 as? DerivedDataMessageAttribute }.first?.data, ["other": other])
+@@ -586,7 +600,7 @@ final class LocalAudioTranscriptionPostboxTests: XCTestCase {
                  let count = LocalAudioTranscriptionWriter.clear(transaction: transaction, peerId: peerId, namespace: namespace)
                  let elapsed = DispatchTime.now().uptimeNanoseconds - deleting
                  XCTAssertEqual(count, marked.count)
@@ -28334,6 +29063,63 @@ index c445d7a114b94e7bb6db5daebd070e90076509f4..fbfbf4a00d4e49d94d42b589caa2aca5
                  var replyLabel: String
                  if replyMessage.flags.contains(.Incoming) {
                      if let author = replyMessage.author {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift b/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift
+index 31d9bfc2bc41e052208c60f4391cae1f2b370b1e..428f72d93782f6daade126e58a63fce6ab9ece39 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift
+@@ -66,12 +66,12 @@ public final class LocalMessageTranscription {
+         public let key: JobKey
+         public let text: String
+ 
+-        public func textIfCurrent(context: AccountContext, messageId: EngineMessage.Id) -> String? {
+-            return self.matches(context: context, messageId: messageId) ? self.text : nil
++        public func textIfCurrent(context: AccountContext, messageId: EngineMessage.Id, stableId: UInt32) -> String? {
++            return self.matches(context: context, messageId: messageId, stableId: stableId) ? self.text : nil
+         }
+ 
+-        public func matches(context: AccountContext, messageId: EngineMessage.Id) -> Bool {
+-            return self.key.accountId == context.account.id && self.key.messageId == messageId
++        public func matches(context: AccountContext, messageId: EngineMessage.Id, stableId: UInt32) -> Bool {
++            return self.key.accountId == context.account.id && self.key.messageId == messageId && self.key.stableId == stableId
+         }
+     }
+ 
+@@ -138,7 +138,7 @@ public final class LocalMessageTranscription {
+         let switchSaysDevice = ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium)
+             || message.id.peerId.namespace == Namespaces.Peer.SecretChat
+             || context.sharedContext.immediateExperimentalUISettings.localTranscription
+-        let failedBefore = LocalMessageTranscription.shared.failedRemakes[context.account.id]?.contains(FailedRemakeId(message.id)) == true
++        let failedBefore = LocalMessageTranscription.shared.failedRemakes[context.account.id]?[FailedRemakeId(message.id)] == message.stableId
+         // Use the same gate result the caller will use to route this tap.
+         return LocalTranscriptionWay.remakes(madeOnDevice: LocalMessageTranscription.isMadeOnDevice(message), switchSaysDevice: switchSaysDevice, deviceRuns: deviceRuns, fitsOnDevice: LocalMessageTranscription.fitsOnDevice(message), failedOnDeviceBefore: failedBefore, serverAllowed: serverAllowed())
+     }
+@@ -286,7 +286,7 @@ public final class LocalMessageTranscription {
+     private var scheduler: MessageTranscriptionScheduler<JobKey>?
+     /// Only ids, never the job or its context. Evicting a failed id while
+     /// the account stays active would retry the same remake on every open.
+-    private var failedRemakes: [AccountRecordId: Set<FailedRemakeId>] = [:]
++    private var failedRemakes: [AccountRecordId: [FailedRemakeId: UInt32]] = [:]
+     private var clearing = Set<AccountRecordId>()
+     private var jobs: [JobKey: Job] = [:]
+     private var dictationDisposable: Disposable?
+@@ -313,7 +313,7 @@ public final class LocalMessageTranscription {
+             // A remake that failed leaves the other way's finished text as it was.
+             guard job.replacesOnFailure else {
+                 transcriptionLog("\(key.messageId.id): not made anew on the device (\(reason)); the other way's text stays")
+-                self?.failedRemakes[key.accountId, default: []].insert(FailedRemakeId(key.messageId))
++                self?.failedRemakes[key.accountId, default: [:]][FailedRemakeId(key.messageId)] = key.stableId
+                 return
+             }
+             LocalMessageTranscription.storeFailure(LocalTranscriptionFailure(reason: reason), writer: job.writer)
+@@ -384,7 +384,7 @@ public final class LocalMessageTranscription {
+                 return EmptyDisposable
+             }
+             transcriptionLog("\(message.id.id): \(file.isInstantVideo ? "video" : "voice") message, \(LocalMessageTranscription.duration(file).map { String(format: "%.0f s", $0) } ?? "duration unknown"), on the device")
+-            let key = JobKey(accountId: context.account.id, messageId: message.id)
++            let key = JobKey(accountId: context.account.id, messageId: message.id, stableId: message.stableId)
+             let startsJob = self.jobs[key] == nil
+             let wasIdle = self.jobs.isEmpty
+             if startsJob {
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessagePollBubbleContentNode/Sources/ChatMessagePollBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessagePollBubbleContentNode/Sources/ChatMessagePollBubbleContentNode.swift
 index c12a0e7cd9b3b0d98e8df2d6bae832bca2083248..52b3cd9cd92d2ff5a9b23f7b55337066371f2755 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessagePollBubbleContentNode/Sources/ChatMessagePollBubbleContentNode.swift
@@ -33846,7 +34632,7 @@ index 0bddb60703bf32f05aa26bc526e0595de4eca205..d477ab08e769770b37665a2ad7a08c9f
              if let cachedData = data.cachedData as? CachedUserData, let birthday = cachedData.birthday {
                  let presentationData = context.sharedContext.currentPresentationData.with { $0 }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
-index 45aa4079e27edb53df0e5640b021ef56b288d684..d6abc0ed0bb0ed509ad470effa0f3dc64e58f02d 100644
+index 45aa4079e27edb53df0e5640b021ef56b288d684..412a36725d3b6aa4b20b5abbd820e4059c514779 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
 @@ -43,11 +43,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
@@ -33904,7 +34690,7 @@ index 45aa4079e27edb53df0e5640b021ef56b288d684..d6abc0ed0bb0ed509ad470effa0f3dc6
      }
      if let starsState = data.starsState {
 -        if !isPremiumDisabled || abs(starsState.balance.value) > 0 {
-+        if !isPremiumDisabled || starsState.native.value != 0 {
++        if !isPremiumDisabled || starsState.displayed.value != 0 {
              let balanceText: NSAttributedString
 -            if abs(starsState.balance.value) > 0 {
 -                let formattedLabel = formatStarsAmountText(starsState.balance, dateTimeFormat: presentationData.dateTimeFormat)
@@ -33918,7 +34704,7 @@ index 45aa4079e27edb53df0e5640b021ef56b288d684..d6abc0ed0bb0ed509ad470effa0f3dc6
      }
      if let starsState = data.starsState {
 -        if !isPremiumDisabled || starsState.balance > StarsAmount.zero {
-+        if !isPremiumDisabled || starsState.native > StarsAmount.zero {
++        if !isPremiumDisabled || starsState.displayed > StarsAmount.zero {
              items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 105, label: .text(""), text: presentationData.strings.Settings_SendGift, icon: PresentationResourcesSettings.premiumGift, action: {
                  interaction.openSettings(.premiumGift)
              }))
@@ -34871,7 +35657,7 @@ index 2c4d06b53eadf6a55d6b42884430aa720f3b3982..9e022cef32eb5cf3df2ec6ae7260578f
 +    }
 +}
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
-index 944bd0857bc3ca11116a290bd4dc5feb2e870f7c..50c740980f942e4aca038e0f05be5e02e794c5c8 100644
+index 944bd0857bc3ca11116a290bd4dc5feb2e870f7c..cd51a9201601450d50f0de39da3f83256f7df931 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
 @@ -229,7 +229,7 @@ enum SettingsRowBuilder {
@@ -34895,15 +35681,14 @@ index 944bd0857bc3ca11116a290bd4dc5feb2e870f7c..50c740980f942e4aca038e0f05be5e02
          }
          let project = ProfileSectionStackView.Section(id: "settings.jerkgram", header: nil, rows: projectRows, footer: nil)
          let insertion = projectIndex ?? sections.count
-@@ -334,8 +335,9 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
+@@ -334,8 +335,8 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
      f.premiumDisabled = PremiumConfiguration.with(appConfiguration: appConfiguration).isPremiumDisabled
      f.contextIsPremium = context.isPremium
      if let starsState = data.starsState {
 -        f.starsValue = starsState.balance.value
 -        f.starsIsPositive = starsState.balance > StarsAmount.zero
-+        f.starsValue = starsState.native.value
-+        f.starsDisplayValue = starsState.displayed.value
-+        f.starsIsPositive = starsState.native > StarsAmount.zero
++        f.starsValue = starsState.displayed.value
++        f.starsIsPositive = starsState.displayed > StarsAmount.zero
      }
      if let tonState = data.tonState {
          f.tonValue = tonState.balance.value
@@ -35715,49 +36500,39 @@ index d9788643a28557b932cdfcc7c93686865816ba9d..a984321e9e1d39d707bda2cf42169440
 +    return item
 +}
 diff --git a/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift b/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
-index a1e5ad4eed7cca40c994408c1788b436a4c4cafa..f6d4aa1e033a7fd2604c77647bb3b7d0410d04c0 100644
+index a1e5ad4eed7cca40c994408c1788b436a4c4cafa..cc63c90471434a13ce556130274b1b8ecf4da5b1 100644
 --- a/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
 +++ b/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
-@@ -161,6 +161,8 @@ public struct SettingsFacts: Equatable {
-     /// The stars balance's whole stars (nil without a stars state) and whether the balance is above zero.
+@@ -158,7 +158,7 @@ public struct SettingsFacts: Equatable {
+     public var premiumDisabled: Bool = false
+     /// `context.isPremium`: the payment rows' Premium test.
+     public var contextIsPremium: Bool = false
+-    /// The stars balance's whole stars (nil without a stars state) and whether the balance is above zero.
++    /// Displayed whole Stars (nil without an account state) and positivity including nanos.
      public var starsValue: Int64?
      public var starsIsPositive: Bool = false
-+    /// Optional display amount. Row availability always uses the account balance.
-+    public var starsDisplayValue: Int64?
      /// The TON balance's value (nil without a TON state).
-     public var tonValue: Int64?
-     public var hasPassport: Bool = false
-@@ -219,7 +221,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection,
-         payment.append(.premium)
-     }
-     if let starsValue = f.starsValue, !f.premiumDisabled || starsValue != 0 {
--        payment.append(.stars(showsBalance: starsValue != 0))
-+        payment.append(.stars(showsBalance: (f.starsDisplayValue ?? starsValue) != 0))
-     }
-     if let tonValue = f.tonValue, tonValue != 0 {
-         payment.append(.ton)
 diff --git a/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift b/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift
-index 06ae9389a77c8a65b3218a26f06ae6281d096dab..11a12e813d660960c03db59f0b4cfba0ca3b2253 100644
+index 06ae9389a77c8a65b3218a26f06ae6281d096dab..b18634daac53cc2570c4840f75ca6c39a6a40439 100644
 --- a/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift
 +++ b/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift
-@@ -100,6 +100,22 @@ final class SettingsModelTests: XCTestCase {
+@@ -100,6 +100,21 @@ final class SettingsModelTests: XCTestCase {
          XCTAssertFalse(self.rows(f, in: .payment).contains(.ton))
      }
  
 +    func testDisplayedStarsChangeTheLabelWithoutChangingEntitlements() {
 +        var f = self.facts()
-+        f.starsDisplayValue = 50
-+        XCTAssertEqual(self.rows(f, in: .payment), [.premium, .business])
-+        f.starsValue = 0
-+        XCTAssertEqual(self.rows(f, in: .payment), [.premium, .stars(showsBalance: true), .business, .sendGift])
 +        f.premiumDisabled = true
 +        XCTAssertTrue(self.rows(f, in: .payment).isEmpty)
-+        f.starsValue = 2
++        // The Stars row uses whole units. Gift navigation counts fractions too.
++        f.starsValue = 0
 +        f.starsIsPositive = true
-+        f.starsDisplayValue = 0
-+        XCTAssertEqual(self.rows(f, in: .payment), [.stars(showsBalance: false), .sendGift])
-+        f.starsDisplayValue = nil
++        XCTAssertEqual(self.rows(f, in: .payment), [.sendGift])
++        f.starsValue = 50
 +        XCTAssertEqual(self.rows(f, in: .payment), [.stars(showsBalance: true), .sendGift])
++        f.starsValue = 0
++        f.starsIsPositive = false
++        XCTAssertTrue(self.rows(f, in: .payment).isEmpty)
 +    }
 +
      func testPassportOnlyWithValues() {
@@ -37409,7 +38184,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..f5285c937115b24b020a074372ec2767
                  self.node.stopRecording.invoke(Void())
              } else {
 diff --git a/submodules/TelegramUI/Components/Wallet/WalletScreen/Sources/WalletScreen.swift b/submodules/TelegramUI/Components/Wallet/WalletScreen/Sources/WalletScreen.swift
-index 8b318830f3266cfbd74715f45dcab11a3490b5aa..8c0e23d8199c152e8c345e6db6bb229fbfceade1 100644
+index 8b318830f3266cfbd74715f45dcab11a3490b5aa..7f750c1bf6e4cb63be7b40eea72a1234644d9328 100644
 --- a/submodules/TelegramUI/Components/Wallet/WalletScreen/Sources/WalletScreen.swift
 +++ b/submodules/TelegramUI/Components/Wallet/WalletScreen/Sources/WalletScreen.swift
 @@ -817,11 +817,14 @@ private final class WalletScreenComponent: Component {
@@ -37447,16 +38222,20 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..8c0e23d8199c152e8c345e6db6bb229f
              self.transferDisplayLink?.invalidate()
              self.transferForegroundDisposable.dispose()
              if let observer = self.transferMotionObserver { NotificationCenter.default.removeObserver(observer) }
-@@ -1659,7 +1668,7 @@ private final class WalletScreenComponent: Component {
+@@ -1659,8 +1668,10 @@ private final class WalletScreenComponent: Component {
                  subtitleColor = theme.list.itemDisclosureActions.constructive.fillColor
  
                  // The whole position's yield once the rest of the balance is in it.
 -                let remaining = max(0, (self.displayBalance ?? 0) - WalletContext.stakingDepositReserve)
-+                let remaining = max(0, (self.nativeDisplayBalance ?? 0) - WalletContext.stakingDepositReserve)
-                 let remainingReward = WalletContext.stakingYearlyReward(amount: info.staked + remaining, apr: info.apr)
+-                let remainingReward = WalletContext.stakingYearlyReward(amount: info.staked + remaining, apr: info.apr)
++                // This is the displayed estimate only. openStakingAmount reads the wallet's actual limits.
++                let remaining = max(0, max(0, self.displayBalance ?? 0) - WalletContext.stakingDepositReserve)
++                let (total, overflow) = info.staked.addingReportingOverflow(remaining)
++                let remainingReward = WalletContext.stakingYearlyReward(amount: overflow ? Int64.max : total, apr: info.apr)
                  if info.canStake, remaining >= 1_000_000_000, remainingReward > 0 {
                      let textColor = theme.list.freeTextColor
-@@ -1967,7 +1976,31 @@ private final class WalletScreenComponent: Component {
+                     footer = AnyComponent(MultilineTextComponent(
+@@ -1967,7 +1978,31 @@ private final class WalletScreenComponent: Component {
              })
          }
  
@@ -37488,7 +38267,7 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..8c0e23d8199c152e8c345e6db6bb229f
              guard let balance = self.walletState?.balance.currentValue else {
                  return nil
              }
-@@ -3705,7 +3738,11 @@ private final class WalletScreenComponent: Component {
+@@ -3705,7 +3740,11 @@ private final class WalletScreenComponent: Component {
              if self.component == nil && component.opensCollectibles {
                  self.pendingCollectiblesSection = true
              }
@@ -37500,7 +38279,7 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..8c0e23d8199c152e8c345e6db6bb229f
              self.environment = environment
              self.componentState = state
              let previousContentOffset = self.scrollView.contentOffset
-@@ -3902,6 +3939,11 @@ private final class WalletScreenComponent: Component {
+@@ -3902,6 +3941,11 @@ private final class WalletScreenComponent: Component {
                  self.selectedSection = .transactions
              }
              let hasEmptyTransactions = self.selectedSection == .transactions && transactions.isEmpty
@@ -37512,7 +38291,7 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..8c0e23d8199c152e8c345e6db6bb229f
  
              let headerLayout = self.updateHeader(
                  component: component,
-@@ -4360,9 +4402,9 @@ private final class WalletScreenComponent: Component {
+@@ -4360,9 +4404,9 @@ private final class WalletScreenComponent: Component {
                  }
                  self.hideSection(self.transactionsSection, transition: transition)
  
@@ -37525,7 +38304,7 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..8c0e23d8199c152e8c345e6db6bb229f
                  let emptyItems: [AnyComponentWithIdentity<Empty>] = [
                      AnyComponentWithIdentity(
                          id: "instantTransfers",
-@@ -4464,7 +4506,7 @@ private final class WalletScreenComponent: Component {
+@@ -4464,7 +4508,7 @@ private final class WalletScreenComponent: Component {
                          }
                      )),
                      environment: {},
@@ -37534,7 +38313,7 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..8c0e23d8199c152e8c345e6db6bb229f
                  )
                  let emptyTransactionsFooterOriginY = max(
                      contentHeight + 24.0,
-@@ -4495,6 +4537,28 @@ private final class WalletScreenComponent: Component {
+@@ -4495,6 +4539,28 @@ private final class WalletScreenComponent: Component {
                      )
                  }
                  contentHeight = emptyTransactionsFooterOriginY + emptyTransactionsFooterSize.height

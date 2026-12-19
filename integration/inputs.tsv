@@ -102,6 +102,7 @@ swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/So
 swift	//submodules/AvatarNode:AvatarNode	submodules/AvatarNode/Sources/PeerAvatar.swift
 swift	//submodules/BotPaymentsUI:BotPaymentsUI	submodules/BotPaymentsUI/Sources/BotCardTokenizationTransport.swift
 swift	//submodules/BotPaymentsUI:BotPaymentsUI	submodules/BotPaymentsUI/Sources/BotCheckoutNativeCardEntryControllerNode.swift
+graph	-	submodules/BuildConfig/BUILD
 header	//submodules/BuildConfig:BuildConfig	submodules/BuildConfig/PublicHeaders/BuildConfig/BuildConfig.h
 objc	//submodules/BuildConfig:BuildConfig	submodules/BuildConfig/Sources/BuildConfig.m
 swift	//submodules/Camera/CameraNeo:CameraNeo	submodules/Camera/CameraNeo/Sources/CameraAudioEncoding.swift
@@ -183,6 +184,7 @@ objc	//submodules/RMIntro:RMIntro	submodules/RMIntro/Sources/platform/ios/RMIntr
 swift	//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit	submodules/SSignalKit/SwiftSignalKit/Source/Disposable.swift
 swift	//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit	submodules/SSignalKit/SwiftSignalKit/Source/Signal_Dispatch.swift
 graph	-	submodules/SettingsUI/BUILD
+swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/ChangePhoneNumberController.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Data and Storage/ProxyListSettingsController.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/AppIconSelection.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveInspection.swift

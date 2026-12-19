@@ -28,11 +28,11 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
 # Pin the exact source bindings as well as the ordered owner list.
 if sha(here.parent/'campaign02/compact.py') != 'cf3b42433a98f1ffa7aaa97a5f153c3b55f2a8a28e9f8c814ec50bc7179fff8c':
     raise ValueError('unreviewed compact decoder')
-if sha(here/'inputs.tsv') != '501795c0c80d61462a36febc20337621f83d5a4baa3379154eec959a46bf8309':
+if sha(here/'inputs.tsv') != '35a448d211401c98a14ba8b35ded6c07fb154574b308ee6f3100fa194db725b1':
     raise ValueError('unreviewed compiler paths')
 if sha(here/'support.tsv') != '76032c4026ecc15f5337c522447b67d984078e068ab889e0b865588482778e2f':
     raise ValueError('unreviewed test support')
-if sha(here/'methods.tsv') != 'e2c6c71b814e67c76ca136f5499c0bc73412bbd49d0c8e42a75ca9909ed51989':
+if sha(here/'methods.tsv') != '8e92a4e6fa75e024c52a05e0bdf626db89ecc23af4afe99cee261640138df4d5':
     raise ValueError('unreviewed methods')
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
@@ -41,7 +41,6 @@ for name, digest in {
     'ui_bundle.py': 'cf416be2c25b800f3cd7bb5837f4e1bdc7f7d136bdea6faf223ed78c1c36b5b2',
     'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
     'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
-    'controls.py': 'bc897bc2523db2cf88186734e642805c654af75876a6c13e14a1cc18b69cc799',
 
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
@@ -52,7 +51,7 @@ for name, digest in {
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': 'e69fc1b5cc2371a897317768e286251ebaef391b822c99780370d0fcd8a490c5',
+    'model-resources.json': '5b0423304849d57f465d2802b67fd608f1490e37e3c04e977f35661876d93ce8',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': 'a18b77755b745f9178e0a1e46b1150f9fac7823aa316a075216440cbc3b001a6',
 }.items():
