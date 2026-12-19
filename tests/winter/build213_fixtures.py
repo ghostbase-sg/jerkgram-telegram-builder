@@ -56,6 +56,18 @@ for prefix in ["jerkgram-export-","jerkgram-import-"] {
   JerkgramArchiveStaging.release(path)
   precondition(!JerkgramArchiveStaging.register(path,temporaryRoot:path))
 }
+for encrypted in [true,false] {
+ let dir = JerkgramArchiveStaging.reserve(export:true)
+ precondition(!JerkgramArchiveStaging.register(dir,temporaryRoot:tmp))
+ try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)
+ let file = dir.appendingPathComponent(encrypted ? "encrypted" : "plain")
+ try Data([1,2,3]).write(to:file)
+ _ = try JerkgramArchiveStaging.sweepOrphans(temporaryRoot:tmp,now:Date.distantFuture)
+ precondition(FileManager.default.fileExists(atPath:file.path))
+ JerkgramArchiveStaging.release(dir)
+ try FileManager.default.removeItem(at:dir)
+}
+print("PASS 214 owned staging reservation, create/write, active sweep exclusion, release in both branches")
 let lease = JerkgramLocalStorageOperations.begin(accountPeerId:1)!
 precondition(JerkgramLocalStorageOperations.begin(accountPeerId:1) == nil)
 JerkgramLocalStorageOperations.end(accountPeerId:1,lease:lease)
@@ -105,6 +117,12 @@ func assign(_ symbol: String, _ selected: [MessageId], _ toggle: Bool, stale: Bo
     _ = try result!.get()
 }
 emojiBox.begin()
+let empty214 = try etx.localSavedTagsCatalogue(selfPeerId:peer).get()
+require(empty214.tags.isEmpty,"start with empty catalogue")
+try assign("❤️",[selectedIds[0]],false)
+let first214 = try etx.localSavedTagsCatalogue(selfPeerId:peer).get()
+require(first214.tags.count == 1 && first214.totalMembershipCount == 1 && first214.revision == empty214.revision + 1,"single first publication")
+print("PASS 214 first tag single revision, no prior definition")
 try assign("❤️",selectedIds,false)
 try assign("❤️",selectedIds,false)
 try assign("👍",selectedIds,true)
@@ -138,7 +156,7 @@ print("PASS exact assignEmoji, multi-tag, rename, delete, stale generation and a
 # Execute the actual writer with small typed Telegram model stand-ins. Exercise
 # its on-disk framing directly. SSZipArchive/MediaBox/RPC require Apple tests.
 writer=read('TelegramUI/Sources/JGChatExport.swift').split('private final class JGConversationWriter {',1)[1]
-writer=writer[:writer.index('    func fetchRequests(')] + writer[writer.index('    func append('):]
+writer=writer[:writer.index('    var requests: ')] + writer[writer.index('    func append('):]
 writer=writer[:writer.index('        let zip = root.')]+'        return file\n    }\n}\n'
 (out/'writer.swift').write_text(r'''import Foundation
 struct PeerId: Equatable { let id: Int64; func toInt64() -> Int64 { id } }
@@ -149,6 +167,7 @@ struct PeerBox {
     func completedResourcePath(_ resource: MediaResource) -> String? { resource.path }
 }
 typealias AccountContext=PeerBox
+typealias MediaResourceId=String?
 struct MediaResource { var path: String?; var id: String? { path } }
 enum MediaBoxContent {
     static func export(path: String, to: String) -> Bool {
@@ -192,7 +211,10 @@ for html in [false,true] {
     try writer.append([row(9),local,expired])
     try writer.append([protected])
     try writer.append([middle,row(2),row(1)])
+    writer.download=true
+    writer.failures[nil]="Истекло время загрузки"
     let output=try writer.finish()
+    precondition(writer.report.contains("Истекло время загрузки") && writer.reducedCount == 1)
     let content=try Data(contentsOf: output)
     precondition(String(decoding:content,as:UTF8.self).contains(html ? "Уменьшенная копия" : "reduced"))
     precondition(writer.count==3 && writer.skipped==2 && writer.missing==1)
@@ -209,4 +231,102 @@ for html in [false,true] {
     do { try writer.append([row(3)]); fatalError() } catch {}
 }
 print("PASS HTML escaping, JSON chronology, date range, replies, missing media, protected rows, path safety and cancellation")
+''')
+
+search=read('TelegramUI/Sources/ChatControllerUpdateSearch.swift')
+branch=decl(search,'        if interfaceState.historyFilter?.localSavedTagId != nil {')
+(out/'filter214.swift').write_text('''enum Domain { case everything, other }
+struct Search { var domain:Domain; var query:String }
+struct Filter { var localSavedTagId:String? }
+struct State {
+ var search:Search?
+ var historyFilter:Filter?
+ func updatedHistoryFilter(_ f:Filter?) -> State { State(search:search,historyFilter:f) }
+ func updatedDisplayHistoryFilterAsList(_ value:Bool)->State { self }
+}
+class Stub { func set<T>(_ v:T?) {} }
+class Owner {
+ var searchState:Int?
+ let searching=Stub(), searchResultsCount=Stub()
+ let searchDisposable:Stub?=nil
+ func apply(_ interfaceState:State)->State? {
+''' + branch.replace('self.searchDisposable?.set(nil)','self.searchDisposable?.set(nil as Int?)') + '''
+ return nil
+ }
+}
+let owner=Owner()
+for (query,domain,keep) in [("",Domain.everything,true),("q",.everything,false),("",.other,false)] {
+ let input=State(search:Search(domain:domain,query:query),historyFilter:Filter(localSavedTagId:"id"))
+ precondition(((owner.apply(input) ?? input).historyFilter != nil) == keep)
+}
+print("PASS 214 native empty search retains local ID, query or domain supersedes")
+''')
+
+picker=read('LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift')
+square=picker.split('if round, let source = initialAdjustments {',1)[1].split('adjustments = TGVideoEditAdjustments(',1)[0].replace('source.cropRect','source')
+trim=picker.split('trimEndValue: min(source.trimEndValue, ',1)[1].split('), toolValues:',1)[0]
+(out/'round214.swift').write_text('''import Foundation
+for source in [CGRect(x:0,y:0,width:1920,height:1080), CGRect(x:39,y:17,width:720,height:1280), CGRect(x:1,y:2,width:500,height:500)] {
+'''+square+'''
+ precondition(square.width == square.height && square.midX == source.midX && square.midY == source.midY && source.contains(square))
+}
+for source in [(trimStartValue:7.0,trimEndValue:85.0),(trimStartValue:21.0,trimEndValue:24.0)] {
+ let end = min(source.trimEndValue, ''' + trim + ''')
+ precondition(end == (source.trimEndValue > 80 ? 67 : 24))
+}
+print("PASS 214 center crop landscape portrait inset square and trim limits")
+''')
+
+prepare=decl(read('TelegramUI/Sources/JGChatExport.swift'),'    private func prepare(')
+(out/'scheduler.swift').write_text(r'''import Foundation
+infix operator |>: AdditionPrecedence
+func |> (s: Transfer, f:(Transfer)->Transfer)->Transfer { f(s) }
+func take(_ n:Int)->(Transfer)->Transfer { { $0 } }
+func deliverOnMainQueue(_ s:Transfer)->Transfer { s }
+class ActionDisposable {
+ let cancel:()->Void
+ init(_ f:@escaping ()->Void){cancel=f}
+}
+class DisposableSet {
+ var d:[ActionDisposable]=[]
+ func add(_ x:ActionDisposable){d.append(x)}
+ func dispose(){let old=d; d=[];old.forEach{$0.cancel()}}
+ func set(_ x:DisposableSet){add(ActionDisposable{x.dispose()})}
+}
+var active=0, peak=0
+struct Transfer {
+ let index:Int
+ func start(next:@escaping (String)->Void)->ActionDisposable {
+  active+=1;peak=max(peak,active)
+  let work=DispatchWorkItem{active-=1;next(self.index==7 ? "timeout":"")}
+  DispatchQueue.main.asyncAfter(deadline:.now()+Double(4-index%4)*0.001,execute:work)
+  return ActionDisposable{work.cancel()}
+ }
+}
+class JGConversationWriter {
+ let cancelled=Progress(totalUnitCount:1)
+ let requests=(0..<70).map{($0,Transfer(index:$0))}
+ let plans=[Int]()
+ var failures=[Int:String]()
+ func mark(_ title:String){}
+}
+class Owner {
+ let task=DisposableSet()
+ var canExportConversation=true
+ var owner:Owner? {self}
+ var status:Owner {self}
+ var text=""
+ func fail(){fatalError()}
+ func run(){prepare(JGConversationWriter())}
+ func write(_ job:JGConversationWriter) {
+  precondition(active==0 && peak==3 && job.failures==[7:"timeout"])
+  print("PASS 214 scheduler 70 transfers, out-of-order callbacks, limit 3, single timeout")
+  exit(0)
+ }
+'''+prepare+'''
+}
+let owner=Owner()
+owner.run()
+DispatchQueue.main.asyncAfter(deadline:.now()+5){fatalError()}
+dispatchMain()
 ''')

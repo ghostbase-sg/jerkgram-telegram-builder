@@ -26662,7 +26662,7 @@ index 0a2644df7621745398f9cf8e8f88ed4891d2f97e..dac5e5b18307c6e27f1c78b414db47bd
          self.pendingAudioBuffers.removeAll()
          self.pendingFirstVideoFrame = nil
 diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
-index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b891a765999 100644
+index 044aa75575c1c99de0ccec2c298fe2c91223b199..c1df5b8a0ca1e937a214d20dc0f0a0ffae0aa8ab 100644
 --- a/submodules/ChatListUI/Sources/ChatListController.swift
 +++ b/submodules/ChatListUI/Sources/ChatListController.swift
 @@ -258,8 +258,8 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
@@ -26776,7 +26776,28 @@ index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b89
              let _ = (self.context.engine.peers.updateChatListFiltersInteractively { stateFilters in
                  var updatedFilters: [ChatListFilter] = []
                  for id in reorderedFilterIds {
-@@ -3943,28 +3969,26 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+@@ -3694,7 +3720,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+         self.dismiss()
+     }
+     
+-    public static func openMoreMenu(context: AccountContext, peerId: EnginePeer.Id, sourceController: ViewController, isViewingAsTopics: Bool, sourceView: UIView, gesture: ContextGesture?) {
++    public static func openMoreMenu(context: AccountContext, peerId: EnginePeer.Id, sourceController: ViewController, isViewingAsTopics: Bool, sourceView: UIView, gesture: ContextGesture?, exportChat: (() -> Void)? = nil) {
+         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+         |> deliverOnMainQueue).startStandalone(next: { [sourceController] peer in
+             guard case let .channel(channel) = peer else {
+@@ -3704,6 +3730,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+             let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+             
+             var items: [ContextMenuItem] = []
++            if let exportChat {
++                items.append(.action(ContextMenuActionItem(text: "Экспорт чата", icon: { _ in nil }, action: { c, _ in
++                    c?.dismiss(completion: exportChat)
++                })))
++            }
+             
+             items.append(.action(ContextMenuActionItem(text: strings.Chat_ContextViewAsTopics, icon: { theme in
+                 if !isViewingAsTopics {
+@@ -3943,28 +3974,26 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
      
      private var initializedFilters = false
      private func reloadFilters(firstUpdate: (() -> Void)? = nil) {
@@ -26813,7 +26834,7 @@ index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b89
                              filterItems.insert(.all(unreadCount: 0), at: 0)
                          } else {
                              filterItems.append(.all(unreadCount: 0))
-@@ -3980,7 +4004,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+@@ -3980,7 +4009,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                  resolvedItems = []
              }
              
@@ -26822,7 +26843,7 @@ index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b89
              let firstItemEntryId: ChatListFilterTabEntryId
              switch firstItem {
                  case .allChats:
-@@ -3991,12 +4015,18 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+@@ -3991,12 +4020,18 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
              
              var selectedEntryId = !strongSelf.initializedFilters ? firstItemEntryId : strongSelf.chatListDisplayNode.mainContainerNode.currentItemFilter
              var resetCurrentEntry = false
@@ -26843,7 +26864,7 @@ index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b89
                              if resolvedItems.contains(where: { $0.id == tabContainerData.0[i].id }) {
                                  selectedEntryId = tabContainerData.0[i].id
                                  found = true
-@@ -4011,7 +4041,6 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+@@ -4011,7 +4046,6 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                      selectedEntryId = .all
                  }
              }
@@ -26851,7 +26872,7 @@ index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b89
              strongSelf.tabContainerData = (resolvedItems, false, filtersLimit)
              var availableFilters: [ChatListContainerNodeFilter] = []
              var hasAllChats = false
-@@ -4019,7 +4048,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+@@ -4019,7 +4053,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                  switch item.0 {
                      case .allChats:
                          hasAllChats = true
@@ -26860,7 +26881,7 @@ index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b89
                              availableFilters.insert(.all, at: 0)
                          } else {
                              availableFilters.append(.all)
-@@ -4035,7 +4064,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+@@ -4035,7 +4069,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
              
              if isPremium == nil && items.isEmpty {
                  strongSelf.mainReady.set(strongSelf.chatListDisplayNode.mainContainerNode.currentItemNode.ready)
@@ -26869,7 +26890,7 @@ index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b89
                  if selectedEntryId != strongSelf.chatListDisplayNode.mainContainerNode.currentItemFilter {
                      strongSelf.chatListDisplayNode.mainContainerNode.switchToFilter(id: selectedEntryId, animated: false, completion: { [weak self] in
                          if let strongSelf = self {
-@@ -6746,7 +6775,7 @@ public func presentChatListTabBarMenu(
+@@ -6746,7 +6780,7 @@ public func presentChatListTabBarMenu(
                  let filterType = chatListFilterType(data)
                  var badge: ContextMenuActionBadge?
                  var isDisabled = false
@@ -26878,7 +26899,7 @@ index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b89
                      isDisabled = true
                  }
                  
-@@ -6804,7 +6833,7 @@ public func presentChatListTabBarMenu(
+@@ -6804,7 +6838,7 @@ public func presentChatListTabBarMenu(
                      }
                  })))
                  
@@ -26887,7 +26908,7 @@ index 044aa75575c1c99de0ccec2c298fe2c91223b199..a4a4159882989ca3b8dcfb122d254b89
              }
          }
          
-@@ -7250,8 +7279,9 @@ private final class ChatListLocationContext {
+@@ -7250,8 +7284,9 @@ private final class ChatListLocationContext {
          let peerStatus: Signal<NetworkStatusTitle.Status?, NoError>
          switch self.location {
          case .chatList(.root):
@@ -27903,10 +27924,10 @@ index e0fe537ca1e81a4c4de4b77d7dbe47d2410e4b26..3af2c708141a63802d453bed667a9a08
 +    }
 +}
 diff --git a/submodules/ChatPresentationInterfaceState/Sources/ChatPresentationInterfaceState.swift b/submodules/ChatPresentationInterfaceState/Sources/ChatPresentationInterfaceState.swift
-index acc31af176f75f7a3683acd0b98ebd12441f318b..1c6243a6841ad1be67b72ca4a0d5dbf1995f49db 100644
+index acc31af176f75f7a3683acd0b98ebd12441f318b..ef6d48a4e3ee839830cf49daac30d7a3b8168c06 100644
 --- a/submodules/ChatPresentationInterfaceState/Sources/ChatPresentationInterfaceState.swift
 +++ b/submodules/ChatPresentationInterfaceState/Sources/ChatPresentationInterfaceState.swift
-@@ -410,15 +410,43 @@ public final class ChatPresentationInterfaceState: Equatable {
+@@ -410,15 +410,44 @@ public final class ChatPresentationInterfaceState: Equatable {
      }
      
      public struct HistoryFilter: Equatable {
@@ -27943,6 +27964,7 @@ index acc31af176f75f7a3683acd0b98ebd12441f318b..1c6243a6841ad1be67b72ca4a0d5dbf1
 +    }
 +
 +    public var hasLocalSavedTags: Bool {
++        guard !self.isPremium else { return false }
 +        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: self.accountPeerId.toInt64()) else { return false }
 +        guard self.chatLocation.peerId == self.accountPeerId, self.chatLocation.threadId == nil else { return false }
 +        switch self.subject {
@@ -27954,7 +27976,7 @@ index acc31af176f75f7a3683acd0b98ebd12441f318b..1c6243a6841ad1be67b72ca4a0d5dbf1
      public final class ReportReasonData: Equatable {
          public let title: String
          public let option: Data
-@@ -1614,6 +1642,7 @@ public func canBypassRestrictions(chatPresentationInterfaceState: ChatPresentati
+@@ -1614,6 +1643,7 @@ public func canBypassRestrictions(chatPresentationInterfaceState: ChatPresentati
  }
  
  public func canSendMessagesToChat(_ state: ChatPresentationInterfaceState) -> Bool {
@@ -27962,7 +27984,7 @@ index acc31af176f75f7a3683acd0b98ebd12441f318b..1c6243a6841ad1be67b72ca4a0d5dbf1
      if let peer = state.renderedPeer?.peer {
          let canBypassRestrictions = canBypassRestrictions(chatPresentationInterfaceState: state)
          if canSendMessagesToPeer(EnginePeer(peer), ignoreDefault: canBypassRestrictions) {
-@@ -1637,6 +1666,7 @@ public func canSendMessagesToChat(_ state: ChatPresentationInterfaceState) -> Bo
+@@ -1637,6 +1667,7 @@ public func canSendMessagesToChat(_ state: ChatPresentationInterfaceState) -> Bo
  }
  
  public func canSendReactionsToChat(_ state: ChatPresentationInterfaceState) -> Bool {
@@ -30017,10 +30039,10 @@ index 0000000000000000000000000000000000000000..ff5f8ae00162a74ae9e5e612cd818b10
 +)
 diff --git a/submodules/JerkgramCore/Sources/JerkgramArchiveContinuity.swift b/submodules/JerkgramCore/Sources/JerkgramArchiveContinuity.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..a495d05853ef4e069e9ec96e421d9e58131017da
+index 0000000000000000000000000000000000000000..96197a1dd75a5a1d3e72714a5d17c2a00c61fc1c
 --- /dev/null
 +++ b/submodules/JerkgramCore/Sources/JerkgramArchiveContinuity.swift
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,285 @@
 +import Foundation
 +
 +/// Crash-continuity metadata only: never store imported messages, keys, settings,
@@ -30163,6 +30185,18 @@ index 0000000000000000000000000000000000000000..a495d05853ef4e069e9ec96e421d9e58
 +            }
 +        }
 +        return false
++    }
++
++    // Construct the only allowed child ourselves and claim it before worker I/O.
++    public static func reserve(export: Bool) -> URL {
++        let root = FileManager.default.temporaryDirectory.standardizedFileURL
++        let prefix = export ? "jerkgram-export-" : "jerkgram-import-"
++        lock.lock()
++        defer { lock.unlock() }
++        while true {
++            let url = root.appendingPathComponent(prefix + UUID().uuidString, isDirectory: true)
++            if active.insert(url.standardizedFileURL.path).inserted { return url }
++        }
 +    }
 +
 +    public static func register(_ directory: URL, temporaryRoot: URL) -> Bool {
@@ -34202,6 +34236,244 @@ index 0000000000000000000000000000000000000000..b9015b205392123c26c47abda8d1bf99
 +        return result
 +    }
 +}
+diff --git a/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h b/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h
+index 1e10d6303cbdc31fe9de67cb37792ceb5653b426..697902f9d54a62313d00c20c8d695a2fb3dc4f96 100644
+--- a/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h
++++ b/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h
+@@ -52,6 +52,7 @@ typedef NS_ENUM(NSUInteger, TGMediaLivePhotoMode)
+ 
+ 
+ @interface TGMediaEditingContext : NSObject
++@property (nonatomic) BOOL jgRoundVideoAllowed;
+ 
+ @property (nonatomic, readonly) bool inhibitEditing;
+ 
+diff --git a/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaPickerGalleryVideoItemView.h b/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaPickerGalleryVideoItemView.h
+index 003a9a418cc7c262b50568612ddc8474aa1294b9..b4affd1fa5fc59996e6b82f76c784714dfcd97b7 100644
+--- a/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaPickerGalleryVideoItemView.h
++++ b/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaPickerGalleryVideoItemView.h
+@@ -22,6 +22,8 @@
+ - (void)playIfAvailable;
+ 
+ - (void)setPlayButtonHidden:(bool)hidden animated:(bool)animated;
++- (bool)itemIsLivePhoto;
++- (void)jgToggleRound;
+ - (void)toggleSendAsGif:(bool)showTooltip;
+ 
+ - (void)setScrubbingPanelApperanceLocked:(bool)locked;
+diff --git a/submodules/LegacyComponents/Sources/TGMediaPickerGalleryInterfaceView.m b/submodules/LegacyComponents/Sources/TGMediaPickerGalleryInterfaceView.m
+index c017e4dbea7689149b04452664c45ab6d890181d..7166a40740523fcff1247489651b47670e95a8c8 100644
+--- a/submodules/LegacyComponents/Sources/TGMediaPickerGalleryInterfaceView.m
++++ b/submodules/LegacyComponents/Sources/TGMediaPickerGalleryInterfaceView.m
+@@ -123,6 +123,7 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+     TGPhotoCaptionInputMixin *_captionMixin;
+     
+     TGModernButton *_muteButton;
++    TGModernButton *_roundButton;
+     TGCheckButtonView *_checkButton;
+     bool _ignoreSetSelected;
+     TGMediaPickerPhotoCounterButton *_photoCounterButton;
+@@ -257,6 +258,17 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+         [_muteButton setImage:[TGPhotoEditorInterfaceAssets muteActiveIcon]  forState:UIControlStateSelected | UIControlStateHighlighted];
+         [_muteButton addTarget:self action:@selector(toggleSendAsGif) forControlEvents:UIControlEventTouchUpInside];
+         [_wrapperView addSubview:_muteButton];
++        if (_editingContext.jgRoundVideoAllowed) {
++            _roundButton = [[TGModernButton alloc] initWithFrame:_muteButton.bounds];
++            _roundButton.hidden = true;
++            _roundButton.accessibilityLabel = [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"ru"] ? @"Видеосообщение, до 60 секунд" : @"Video message, up to 60 seconds";
++            [_roundButton setBackgroundImage:[TGPhotoEditorInterfaceAssets gifBackgroundImage] forState:UIControlStateNormal];
++            UIImage *icon = [UIImage systemImageNamed:@"video.circle"];
++            [_roundButton setImage:[icon imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
++            [_roundButton setImage:[icon imageWithTintColor:UIColor.systemYellowColor renderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateSelected];
++            [_roundButton addTarget:self action:@selector(jgToggleRound) forControlEvents:UIControlEventTouchUpInside];
++            [_wrapperView addSubview:_roundButton];
++        }
+         
+         if (recipientName.length > 0)
+         {
+@@ -772,6 +784,7 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+                 }
+             }
+             strongSelf->_muteButton.hidden = !sendableAsGif;
++            strongSelf->_roundButton.hidden = !sendableAsGif || !available || [(TGMediaPickerGalleryVideoItemView *)strongItemView itemIsLivePhoto];
+             
+             bool canHaveCover = false;
+             if ([strongItemView isKindOfClass:[TGMediaPickerGalleryVideoItemView class]]) {
+@@ -1213,6 +1226,9 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+     TGPhotoEditorTab disabledButtons = TGPhotoEditorNoneTab;
+     
+     _muteButton.selected = adjustments.sendAsGif;
++    _roundButton.selected = [adjustments isKindOfClass:[TGVideoEditAdjustments class]] && ((TGVideoEditAdjustments *)adjustments).preset == TGMediaVideoConversionPresetVideoMessage;
++    _roundButton.enabled = !adjustments.sendAsGif;
++    _muteButton.enabled = !_roundButton.selected;
+     
+     UIView *qualityButton = [_portraitToolbarView viewForTab:TGPhotoEditorQualityTab];
+     if (qualityButton != nil)
+@@ -1423,6 +1439,7 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+         {
+             _checkButton.alpha = alpha;
+             _muteButton.alpha = alpha;
++            _roundButton.alpha = alpha;
+             _coverButton.alpha = alpha;
+             _arrowView.alpha = alpha * 0.6f;
+             _recipientLabel.alpha = alpha * 0.6;
+@@ -1433,6 +1450,7 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+             {
+                 _checkButton.userInteractionEnabled = !hidden;
+                 _muteButton.userInteractionEnabled = !hidden;
++                _roundButton.userInteractionEnabled = !hidden;
+                 _coverButton.userInteractionEnabled = !hidden;
+                 _captionMixin.livePhotoButtonView.userInteractionEnabled = !hidden;
+             }
+@@ -1456,7 +1474,9 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+         _checkButton.userInteractionEnabled = !hidden;
+         
+         _muteButton.alpha = alpha;
++        _roundButton.alpha = alpha;
+         _muteButton.userInteractionEnabled = !hidden;
++        _roundButton.userInteractionEnabled = !hidden;
+         
+         _coverButton.alpha = alpha;
+         _coverButton.userInteractionEnabled = !hidden;
+@@ -1493,6 +1513,7 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+         {
+             _checkButton.alpha = alpha;
+             _muteButton.alpha = alpha;
++            _roundButton.alpha = alpha;
+             _coverButton.alpha = alpha;
+             _arrowView.alpha = alpha * 0.6;
+             _recipientLabel.alpha = alpha * 0.6;
+@@ -1506,6 +1527,7 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+             {
+                 _checkButton.userInteractionEnabled = !hidden;
+                 _muteButton.userInteractionEnabled = !hidden;
++                _roundButton.userInteractionEnabled = !hidden;
+                 _coverButton.userInteractionEnabled = !hidden;
+                 _portraitToolbarView.userInteractionEnabled = !hidden;
+                 _landscapeToolbarView.userInteractionEnabled = !hidden;
+@@ -1532,7 +1554,9 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+         _checkButton.userInteractionEnabled = !hidden;
+         
+         _muteButton.alpha = alpha;
++        _roundButton.alpha = alpha;
+         _muteButton.userInteractionEnabled = !hidden;
++        _roundButton.userInteractionEnabled = !hidden;
+         
+         _coverButton.alpha = alpha;
+         _coverButton.userInteractionEnabled = !hidden;
+@@ -1614,6 +1638,13 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+         [(TGMediaPickerGalleryVideoItemView *)currentItemView toggleSendAsGif:false];
+     
+     [_muteButton removeFromSuperview];
++    [_roundButton removeFromSuperview];
++}
++
++- (void)jgToggleRound
++{
++    if ([_currentItemView isKindOfClass:[TGMediaPickerGalleryVideoItemView class]])
++        [(TGMediaPickerGalleryVideoItemView *)_currentItemView jgToggleRound];
+ }
+ 
+ - (void)toggleSendAsGif
+@@ -1804,7 +1835,7 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+     if (!editingCover) {
+         if (view == _photoCounterButton
+             || view == _checkButton
+-            || view == _muteButton
++            || view == _muteButton || view == _roundButton
+             || view == _groupButton
+             || view == _cameraButton
+             || view == _coverButton
+@@ -2202,6 +2233,7 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
+     }
+     
+     _muteButton.frame = [self _muteButtonFrameForOrientation:orientation screenEdges:screenEdges hasHeaderView:true];
++    _roundButton.frame = CGRectOffset(_muteButton.frame, CGRectGetMidX(_muteButton.frame) > CGRectGetMidX(_wrapperView.bounds) ? -46 : 46, 0);
+     _checkButton.frame = [self _checkButtonFrameForOrientation:orientation screenEdges:screenEdges hasHeaderView:hasHeaderView];
+     _groupButton.frame = [self _groupButtonFrameForOrientation:orientation screenEdges:screenEdges hasHeaderView:hasHeaderView];
+     _coverButton.frame = [self _coverButtonFrameForOrientation:orientation screenEdges:screenEdges hasHeaderView:hasHeaderView];
+diff --git a/submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m b/submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m
+index 5ab3eb4e4a14ffa76cc028f2d5b773f345f7281e..b366950031ab39ca33ad574bcd652c8bbaba8e33 100644
+--- a/submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m
++++ b/submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m
+@@ -1,5 +1,6 @@
+ #import <LegacyComponents/LegacyComponents.h>
+ #import <LegacyComponents/TGMediaPickerGalleryVideoItemView.h>
++#import <LegacyComponents/TGMediaEditingContext.h>
+ 
+ #import "LegacyComponentsInternal.h"
+ #import <LegacyComponents/TGFont.h>
+@@ -508,6 +509,7 @@
+             if (strongSelf == nil)
+                 return;
+             
++            strongSelf->_scrubberView.maximumLength = [adjustments isKindOfClass:[TGVideoEditAdjustments class]] && ((TGVideoEditAdjustments *)adjustments).preset == TGMediaVideoConversionPresetVideoMessage ? 60.0 : 0;
+             [strongSelf _layoutPlayerView];
+             strongSelf->_paintingImageView.image = adjustments.paintingData.image;
+             
+@@ -860,6 +862,16 @@
+     _playerWrapperView.frame = CGRectMake((_containerView.frame.size.width - fittedVideoSize.width) / 2, (_containerView.frame.size.height - fittedVideoSize.height) / 2, fittedVideoSize.width, fittedVideoSize.height);
+     _playerView.frame = _playerWrapperView.bounds;
+     _playerContainerView.frame = _playerView.bounds;
++    if (adjustments.preset == TGMediaVideoConversionPresetVideoMessage) {
++        CGRect bounds = _playerWrapperView.bounds;
++        CGFloat side = MIN(bounds.size.width, bounds.size.height);
++        CAShapeLayer *mask = [CAShapeLayer layer];
++        mask.frame = bounds;
++        mask.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake((bounds.size.width - side) / 2, (bounds.size.height - side) / 2, side, side)].CGPath;
++        _playerWrapperView.layer.mask = mask;
++    } else {
++        _playerWrapperView.layer.mask = nil;
++    }
+     
+     CGFloat ratio = fittedVideoSize.width / videoFrameSize.width;
+     _imageView.frame = CGRectMake(-cropRect.origin.x * ratio, -cropRect.origin.y * ratio, _videoDimensions.width * ratio, _videoDimensions.height * ratio);
+@@ -1540,6 +1552,32 @@
+     }
+ }
+ 
++- (void)jgToggleRound
++{
++    if (!self.item.editingContext.jgRoundVideoAllowed || [self itemIsLivePhoto] || _videoDuration <= 0 || MIN(_videoDimensions.width, _videoDimensions.height) <= 0)
++        return;
++    TGVideoEditAdjustments *current = (TGVideoEditAdjustments *)[self.item.editingContext adjustmentsForItem:self.item.editableMediaItem];
++    if (current.sendAsGif)
++        return;
++    bool enabled = current.preset != TGMediaVideoConversionPresetVideoMessage;
++    CGRect rect = current.cropRect;
++    if (CGRectIsEmpty(rect))
++        rect = (CGRect){CGPointZero, _videoDimensions};
++    NSTimeInterval start = current.trimStartValue;
++    NSTimeInterval end = current.trimEndValue > start ? current.trimEndValue : _videoDuration;
++    if (enabled)
++        end = MIN(end, start + 60.0);
++    TGVideoEditAdjustments *next = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:_videoDimensions cropRect:rect cropOrientation:current.cropOrientation cropRotation:current.cropRotation cropLockedAspectRatio:current.cropLockedAspectRatio cropMirrored:current.cropMirrored trimStartValue:start trimEndValue:end toolValues:current.toolValues paintingData:current.paintingData sendAsGif:false preset:(enabled ? TGMediaVideoConversionPresetVideoMessage : TGMediaVideoConversionPresetCompressedDefault)];
++    _scrubberView.maximumLength = enabled ? 60.0 : 0;
++    [self updatePlayerRange:end];
++    _scrubberView.trimEndValue = end;
++    [_scrubberView _layoutTrimCurtainViews];
++    _coverScrubberView.trimEndValue = end;
++    [self.item.editingContext setAdjustments:next forItem:self.item.editableMediaItem];
++    [_editableItemVariable set:[SSignal single:[self editableMediaItem]]];
++    [self _layoutPlayerView];
++}
++
+ - (void)toggleSendAsGif:(bool)showTooltip
+ {
+     TGVideoEditAdjustments *adjustments = (TGVideoEditAdjustments *)[self.item.editingContext adjustmentsForItem:self.item.editableMediaItem];
+diff --git a/submodules/LegacyComponents/Sources/TGVideoEditAdjustments.m b/submodules/LegacyComponents/Sources/TGVideoEditAdjustments.m
+index 0fb42d60120585cdd6bec4dc687c487e2c1aedf7..396b3ba9dc7c38856cad94dc74d0dbc5bc12a8fe 100644
+--- a/submodules/LegacyComponents/Sources/TGVideoEditAdjustments.m
++++ b/submodules/LegacyComponents/Sources/TGVideoEditAdjustments.m
+@@ -486,7 +486,7 @@ const NSTimeInterval TGVideoEditMaximumGifDuration = 30.5;
+     if ((self.paintingData != nil && ![self.paintingData isEqual:adjustments.paintingData]) || (self.paintingData == nil && adjustments.paintingData != nil))
+         return false;
+     
+-    if (self.sendAsGif != adjustments.sendAsGif)
++    if (self.sendAsGif != adjustments.sendAsGif || (self.preset == TGMediaVideoConversionPresetVideoMessage) != (adjustments.preset == TGMediaVideoConversionPresetVideoMessage))
+         return false;
+     
+     return true;
 diff --git a/submodules/LegacyMediaPickerUI/Sources/DocumentExportLifetime.swift b/submodules/LegacyMediaPickerUI/Sources/DocumentExportLifetime.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..78da4cff363c38c0f4697e368f811a49cf4ab99a
@@ -34388,6 +34660,65 @@ index 091f98eaa5d11e9166588f202a96ee163b60736c..2546f08a958752898327ba449920588f
      }
      legacyController.bindHost(DocumentPickerHostViewController())
      return legacyController
+diff --git a/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift b/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift
+index 88add5fd1ceb34a4695ecd86a56c7dce6a8c971c..a0181168b02639e6873e369c648121fff3d4c139 100644
+--- a/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift
++++ b/submodules/LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift
+@@ -812,7 +812,15 @@ public func legacyAssetPickerEnqueueMessages(
+                                 default:
+                                     break
+                             }
+-                        case let .video(data, thumbnail, cover, adjustments, caption, asFile, asAnimation, stickers):
++                        case let .video(data, thumbnail, cover, initialAdjustments, caption, asFile, asAnimation, stickers):
++                            var adjustments = initialAdjustments
++                            let round = !asFile && !asAnimation && initialAdjustments?.preset == TGMediaVideoConversionPresetVideoMessage
++                            if round, let source = initialAdjustments {
++                                let rect = source.cropRect
++                                let side = min(rect.width, rect.height)
++                                let square = CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
++                                adjustments = TGVideoEditAdjustments(originalSize: source.originalSize, cropRect: square, cropOrientation: source.cropOrientation, cropRotation: source.cropRotation, cropLockedAspectRatio: 1.0, cropMirrored: source.cropMirrored, trimStartValue: source.trimStartValue, trimEndValue: min(source.trimEndValue, source.trimStartValue + 60.0), toolValues: source.toolValues, paintingData: source.paintingData, sendAsGif: false, preset: TGMediaVideoConversionPresetVideoMessage)
++                            }
+                             var finalDimensions: CGSize
+                             var finalDuration: Double
+                             switch data {
+@@ -848,7 +856,18 @@ public func legacyAssetPickerEnqueueMessages(
+                             if let thumbnail = thumbnail {
+                                 let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
+                                 let thumbnailSize = finalDimensions.aspectFitted(CGSize(width: 320.0, height: 320.0))
+-                                let thumbnailImage = TGScaleImageToPixelSize(thumbnail, thumbnailSize)!
++                                let thumbnailImage: UIImage
++                                if round {
++                                    let scale = max(thumbnailSize.width / thumbnail.size.width, thumbnailSize.height / thumbnail.size.height)
++                                    let drawSize = CGSize(width: thumbnail.size.width * scale, height: thumbnail.size.height * scale)
++                                    let format = UIGraphicsImageRendererFormat()
++                                    format.scale = 1
++                                    thumbnailImage = UIGraphicsImageRenderer(size: thumbnailSize, format: format).image { _ in
++                                        thumbnail.draw(in: CGRect(x: (thumbnailSize.width - drawSize.width) / 2, y: (thumbnailSize.height - drawSize.height) / 2, width: drawSize.width, height: drawSize.height))
++                                    }
++                                } else {
++                                    thumbnailImage = TGScaleImageToPixelSize(thumbnail, thumbnailSize)!
++                                }
+                                 if let thumbnailData = thumbnailImage.jpegData(compressionQuality: 0.4) {
+                                     TelegramEngine(account: account).resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: thumbnailData)
+                                     previewRepresentations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(thumbnailSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
+@@ -887,7 +906,7 @@ public func legacyAssetPickerEnqueueMessages(
+                                 preset = TGMediaVideoConversionPresetAnimation
+                             }
+                             if !asAnimation {
+-                                finalDimensions = TGMediaVideoConverter.dimensions(for: finalDimensions, adjustments: adjustments, preset: TGMediaVideoConversionPresetCompressedMedium)
++                                finalDimensions = TGMediaVideoConverter.dimensions(for: finalDimensions, adjustments: adjustments, preset: round ? TGMediaVideoConversionPresetVideoMessage : TGMediaVideoConversionPresetCompressedMedium)
+                             }
+                             
+                             var resourceAdjustments: VideoMediaResourceAdjustments?
+@@ -938,7 +957,7 @@ public func legacyAssetPickerEnqueueMessages(
+                                 fileAttributes.append(.Animated)
+                             }
+                             if !asFile {
+-                                let flags: TelegramMediaVideoFlags = [.supportsStreaming]
++                                let flags: TelegramMediaVideoFlags = round ? [.instantRoundVideo] : [.supportsStreaming]
+                                 fileAttributes.append(.Video(duration: finalDuration, size: PixelDimensions(finalDimensions), flags: flags, preloadSize: nil, coverTime: nil, videoCodec: nil))
+                                 if let adjustments = adjustments {
+                                     if adjustments.sendAsGif {
 diff --git a/submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift b/submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift
 index 568a86dcd5cd7473559025be0aaa36fdd98bc53e..04da8bf7c4766b052f4d0725dd39d961cb4c54f4 100644
 --- a/submodules/LegacyMediaPickerUI/Tests/DocumentPickerPresentationTests.swift
@@ -34482,6 +34813,44 @@ index f1a9f37c30f56bf20ea246d74c6796279892e119..e3a5a37ec869f00b0f369f3fe2ee693f
                                          messageText = translation.text
                                          if entities.count == translation.entities.count, let index = entities.firstIndex(of: entity), index < translation.entities.count {
                                              entity = translation.entities[index]
+diff --git a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+index 9b8d11dcb768dea1dc050fa3c14afc9ab5c6f8a6..413e490c626f4502f225dde3f5e94620d943bf14 100644
+--- a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
++++ b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+@@ -325,6 +325,10 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+     private let style: Style
+     private let warpContentsOnEdges: Bool
+     
++    public var jgRoundVideoAllowed: Bool {
++        get { self.interaction?.editingState.jgRoundVideoAllowed ?? false }
++        set { self.interaction?.editingState.jgRoundVideoAllowed = newValue }
++    }
+     fileprivate var interaction: MediaPickerInteraction?
+     
+     private let peer: EnginePeer?
+@@ -1705,9 +1709,10 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             } else {
+                 reversed = false
+             }
++            let editableVideo = controller.jgRoundVideoAllowed && !controller.subjectIsFile && fetchResult[index].mediaType == .video
+             let index = reversed ? fetchResult.count - index - 1 : index
+-            
+-            if self.openChatMediaGallery(source: .fetchResult(fetchResult, index: index, reversed: reversed), immediateThumbnail: immediateThumbnail, transitionHostView: { [weak self] in
++
++            if !editableVideo && self.openChatMediaGallery(source: .fetchResult(fetchResult, index: index, reversed: reversed), immediateThumbnail: immediateThumbnail, transitionHostView: { [weak self] in
+                 return self?.gridHost.view
+             }) {
+                 return
+@@ -1763,7 +1768,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                 self.dismissInput()
+             }
+             
+-            if let uniqueId = item.uniqueIdentifier, self.openChatMediaGallery(source: .selection(focusUniqueId: uniqueId), immediateThumbnail: immediateThumbnail, transitionHostView: { [weak self] in
++            let editableVideo = controller.jgRoundVideoAllowed && !controller.subjectIsFile && (item as? TGMediaAsset)?.type == TGMediaAssetVideoType
++            if !editableVideo, let uniqueId = item.uniqueIdentifier, self.openChatMediaGallery(source: .selection(focusUniqueId: uniqueId), immediateThumbnail: immediateThumbnail, transitionHostView: { [weak self] in
+                 return self?.selectionNode?.view
+             }) {
+                 return
 diff --git a/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift b/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
 index 3d158353fa82964ab7ae4e30b2f5d3e927615b97..eb3481b088a02c895bd49106217a0456496b9320 100644
 --- a/submodules/MediaPlayer/Sources/ChunkMediaPlayerV2.swift
@@ -35117,10 +35486,10 @@ index 0000000000000000000000000000000000000000..68e141ecb1e17ac5a7f79ea293b17d25
 +}
 diff --git a/submodules/Postbox/Sources/LocalSavedTagsTable.swift b/submodules/Postbox/Sources/LocalSavedTagsTable.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..8cdfbecf7f105f13ada4f0f406f2b35abecdc582
+index 0000000000000000000000000000000000000000..511ad0e6bce3f0f9564d35346ffe0c8f5541f359
 --- /dev/null
 +++ b/submodules/Postbox/Sources/LocalSavedTagsTable.swift
-@@ -0,0 +1,674 @@
+@@ -0,0 +1,688 @@
 +import Foundation
 +
 +// The existing Settings owner persists these values. This is a bounded runtime
@@ -35571,9 +35940,23 @@ index 0000000000000000000000000000000000000000..8cdfbecf7f105f13ada4f0f406f2b35a
 +        remove(messageKey(message.id.id)); remove(timeKey(message)); remove(threadKey(message))
 +        if let k = threadTimeKey(message) { remove(k) }
 +    }
-+    func set(selfPeerId: PeerId, tagId: String, messages: [LocalSavedTagMessage], assigned: Bool) throws -> Int64 {
++    func set(selfPeerId: PeerId, tagId: String, messages: [LocalSavedTagMessage], assigned: Bool, creating: String? = nil) throws -> Int64 {
 +        guard messages.count <= 1000 else { throw LocalSavedTagsError.batchLimit }
-+        var m = try mutationMetadata(selfPeerId); let tag = try definition(tagId); let uuid = try C.uuid(tagId)
++        var m = try mutationMetadata(selfPeerId)
++        let uuid = try C.uuid(tagId)
++        let tag: LocalSavedTag
++        if let creating {
++            // Validate all messages and limits before publishing the definition.
++            guard assigned, !messages.isEmpty else { throw LocalSavedTagsError.invalidMessage }
++            let name = try C.name(creating)
++            let tags = try definitions()
++            guard tags.count < 256, m.nextOrder < Int32.max else { throw LocalSavedTagsError.tagLimit }
++            guard !tags.contains(where: { $0.id == tagId || $0.name == name }) else { throw LocalSavedTagsError.duplicateName }
++            tag = LocalSavedTag(id: tagId, name: name, order: m.nextOrder, count: 0)
++            m.nextOrder += 1
++        } else {
++            tag = try definition(tagId)
++        }
 +        // Preflight the ENTIRE selection before writing, including its last ID.
 +        var unique: [Int32: LocalSavedTagMessage] = [:]
 +        for message in messages {
@@ -35934,7 +36317,7 @@ index 8ea5bc2e27516fd27df78afde180b7a154be26e1..4e04cfdbf8e45114dd68523491e76249
                      continue
                  }
 diff --git a/submodules/Postbox/Sources/Postbox.swift b/submodules/Postbox/Sources/Postbox.swift
-index f16f009289878dce2e2262035e70349a32e2fa4b..cdd68cd34e095096d933659c22aaee4f854c7d5a 100644
+index f16f009289878dce2e2262035e70349a32e2fa4b..42095b994a6d51e90ac80e26c73c62c410627638 100644
 --- a/submodules/Postbox/Sources/Postbox.swift
 +++ b/submodules/Postbox/Sources/Postbox.swift
 @@ -31,6 +31,13 @@ public final class Transaction {
@@ -36018,9 +36401,9 @@ index f16f009289878dce2e2262035e70349a32e2fa4b..cdd68cd34e095096d933659c22aaee4f
 +        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
 +        return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.delete(selfPeerId: selfPeerId, tagId: tagId) }
 +    }
-+    public func setLocalSavedTag(selfPeerId: PeerId, tagId: String, messages: [LocalSavedTagMessage], assigned: Bool) -> Result<Int64, LocalSavedTagsError> {
++    public func setLocalSavedTag(selfPeerId: PeerId, tagId: String, messages: [LocalSavedTagMessage], assigned: Bool, creating: String? = nil) -> Result<Int64, LocalSavedTagsError> {
 +        guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: selfPeerId.toInt64()) else { return .failure(.unavailable) }
-+        return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.set(selfPeerId: selfPeerId, tagId: tagId, messages: messages, assigned: assigned) }
++        return localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.set(selfPeerId: selfPeerId, tagId: tagId, messages: messages, assigned: assigned, creating: creating) }
 +    }
 +    public func updateLocalSavedTagsMetadata(selfPeerId: PeerId, messages: [LocalSavedTagMessage]) -> Result<Int64, LocalSavedTagsError> {
 +        localSavedTagsWrite(selfPeerId: selfPeerId) { try $0.updateMetadata(selfPeerId: selfPeerId, messages: messages) }
@@ -41496,10 +41879,10 @@ index 0000000000000000000000000000000000000000..46803f9783aeb0c036bbabe2363a56eb
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..c224fc802b34300892142a5c516b7afd98d4271e
+index 0000000000000000000000000000000000000000..0dc0b9bb295770badfd487e8b254de485c0f68c2
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramArchiveFlowController.swift
-@@ -0,0 +1,1583 @@
+@@ -0,0 +1,1577 @@
 +import Foundation
 +import UIKit
 +import CoreFoundation
@@ -41897,45 +42280,41 @@ index 0000000000000000000000000000000000000000..c224fc802b34300892142a5c516b7afd
 +public func jerkgramPresentArchiveExport(context: AccountContext, controller: ViewController) {
 +    let presentation = context.sharedContext.currentPresentationData.with { $0 }
 +    let ru = presentation.strings.jerkgram.languageCode.hasPrefix("ru")
-+    weak var presented: ViewController?
++    let sheet = ActionSheetController(presentationData: presentation)
 +    var submitted = false
-+    func afterDialog(_ body: @escaping () -> Void) {
-+        guard !submitted else { return }
++    func select(_ sheet: ActionSheetController?, _ encrypted: Bool) {
++        guard let sheet, !submitted else { return }
 +        submitted = true
-+        jerkgramAfterArchiveDialog(presented, owner: controller, body: body)
++        sheet.dismissAnimated()
++        jerkgramAfterArchiveDialog(sheet, owner: controller) {
++            if encrypted {
++                jerkgramPresentArchiveRecoveryConfirmation(context: context, controller: controller, code: jerkgramNewArchiveRecoveryCode())
++            } else {
++                jerkgramPresentConfirmedArchiveExport(context: context, controller: controller, recoveryCode: nil)
++            }
++        }
 +    }
-+    let alert = textAlertController(context: context, title: presentation.strings.jerkgram.exportArchive,
-+        text: ru ? "Рекомендуется зашифрованная копия с отдельным кодом восстановления. Совместимый архив без шифрования может содержать личную историю и медиа. Очистка внутри приложения не удаляет экспортированные копии." : "An encrypted copy with a separate recovery code is recommended. A compatible unencrypted archive may contain private history and media. Clearing in the app does not remove exported copies.",
-+        actions: [TextAlertAction(type: .genericAction, title: presentation.strings.Common_Cancel, action: {}),
-+                  TextAlertAction(type: .defaultAction, title: ru ? "Зашифрованный архив" : "Encrypted archive", action: {
-+                      afterDialog { jerkgramPresentArchiveRecoveryConfirmation(context: context, controller: controller, code: jerkgramNewArchiveRecoveryCode()) }
-+                  }),
-+                  TextAlertAction(type: .defaultAction, title: ru ? "Без шифрования" : "Unencrypted", action: {
-+                      afterDialog { jerkgramPresentConfirmedArchiveExport(context: context, controller: controller, recoveryCode: nil) }
-+                  })], actionLayout: .vertical)
-+    presented = alert
-+    controller.present(alert, in: .window(.root), with: nil)
++    sheet.setItemGroups([ActionSheetItemGroup(items: [
++        ActionSheetTextItem(title: ru ? "Зашифрованный архив защищён кодом восстановления. Без шифрования историю и медиа сможет открыть любой, у кого есть файл." : "An encrypted archive requires a recovery code. Anyone with an unencrypted file can read its history and media."),
++        ActionSheetButtonItem(title: ru ? "Зашифрованный архив" : "Encrypted archive", action: { [weak sheet] in select(sheet, true) }),
++        ActionSheetButtonItem(title: ru ? "Без шифрования" : "Unencrypted", action: { [weak sheet] in select(sheet, false) })
++    ]), ActionSheetItemGroup(items: [
++        ActionSheetButtonItem(title: presentation.strings.Common_Cancel, action: { [weak sheet] in sheet?.dismissAnimated() })
++    ])])
++    controller.present(sheet, in: .window(.root))
 +}
 +
 +private func jerkgramPresentConfirmedArchiveExport(context: AccountContext, controller: ViewController, recoveryCode: String?, remaining: Int = 24) {
 +    let accountPeerId = context.account.peerId.toInt64()
-+    let operationURL = FileManager.default.temporaryDirectory
-+        .appendingPathComponent("jerkgram-export-\(UUID().uuidString)", isDirectory: true)
-+    let workURL = operationURL.appendingPathComponent("payload", isDirectory: true)
 +    guard controller.viewIfLoaded?.window != nil, context.account.jerkgramArchiveAccessAllowed() else { return }
 +    // A previous Files lease or a maintenance pass may still be winding down.
 +    var busy = false
-+    guard let operation = JerkgramArchiveOperation(accountPeerId: accountPeerId, directory: operationURL, onBusy: { busy = true }) else {
++    guard let operation = JerkgramArchiveOperation(accountPeerId: accountPeerId, export: true, onBusy: { busy = true }) else {
 +        if busy, remaining > 0 {
 +            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak controller] in
 +                guard let controller else { return }
 +                jerkgramPresentConfirmedArchiveExport(context: context, controller: controller, recoveryCode: recoveryCode, remaining: remaining - 1)
 +            }
-+            return
-+        }
-+        if !busy {
-+            jerkgramPresentArchiveExportError(context: context, controller: controller,
-+                text: context.sharedContext.currentPresentationData.with { $0.strings.jerkgram.languageCode.hasPrefix("ru") ? "Не удалось зарегистрировать временную папку экспорта." : "Could not register the export staging directory." })
 +            return
 +        }
 +        let ru = context.sharedContext.currentPresentationData.with { $0.strings.jerkgram.languageCode.hasPrefix("ru") }
@@ -41944,6 +42323,8 @@ index 0000000000000000000000000000000000000000..c224fc802b34300892142a5c516b7afd
 +        return
 +    }
 +
++    let operationURL = operation.directory
++    let workURL = operationURL.appendingPathComponent("payload", isDirectory: true)
 +    // Full event snapshotting, JSON encoding and ZIP creation are intentionally
 +    // kept off the UI thread. Flush the recorder on this worker first so the
 +    // archive does not race the 250 ms capture buffer and silently miss the
@@ -42314,8 +42695,7 @@ index 0000000000000000000000000000000000000000..c224fc802b34300892142a5c516b7afd
 +    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
 +    guard let picker = jerkgramArchiveImportFilePicker(presentationData: presentationData, controller: controller, completion: { urls in
 +        guard let sourceURL = urls.first else { return }
-+        let operationURL = FileManager.default.temporaryDirectory.appendingPathComponent("jerkgram-import-\(UUID().uuidString)", isDirectory: true)
-+        guard let operation = JerkgramArchiveOperation(accountPeerId: context.account.peerId.toInt64(), directory: operationURL) else { return }
++        guard let operation = JerkgramArchiveOperation(accountPeerId: context.account.peerId.toInt64(), export: false) else { return }
 +        Queue.concurrentDefaultQueue().async {
 +            let staged: URL
 +            do {
@@ -42594,12 +42974,9 @@ index 0000000000000000000000000000000000000000..c224fc802b34300892142a5c516b7afd
 +    private let lock = NSLock()
 +    private var finished = false
 +
-+    init?(accountPeerId: Int64, directory: URL, onBusy: () -> Void = {}) {
++    init?(accountPeerId: Int64, export: Bool, onBusy: () -> Void = {}) {
 +        guard let lease = JerkgramLocalStorageOperations.begin(accountPeerId: accountPeerId) else { onBusy(); return nil }
-+        guard JerkgramArchiveStaging.register(directory, temporaryRoot: FileManager.default.temporaryDirectory) else {
-+            JerkgramLocalStorageOperations.end(accountPeerId: accountPeerId, lease: lease)
-+            return nil
-+        }
++        let directory = JerkgramArchiveStaging.reserve(export: export)
 +        self.accountPeerId = accountPeerId
 +        self.lease = lease
 +        self.directory = directory
@@ -43085,10 +43462,10 @@ index 0000000000000000000000000000000000000000..c224fc802b34300892142a5c516b7afd
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..297a77bfe796f90b1a6909ff40ec523c7b04c075
+index 0000000000000000000000000000000000000000..2d1fb5dd71908d2f48e808662ac1d5ba6ff55149
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
-@@ -0,0 +1,637 @@
+@@ -0,0 +1,635 @@
 +import Foundation
 +import UIKit
 +import StorageUsageScreen
@@ -43406,17 +43783,13 @@ index 0000000000000000000000000000000000000000..297a77bfe796f90b1a6909ff40ec523c
 +        controller.view.addSubview(overlay)
 +        overlay.updateLayout(size: controller.view.bounds.size, bottomInset: controller.view.safeAreaInsets.bottom)
 +        clearProgress = overlay
-+        // Count completed owners, not bytes or time. The native sweep has
-+        // no up-front row count, so report its committed pages separately.
-+        let stages = 3 + selected.count
-+        var completedStages = 0
-+        func advance() {
++        func phase(_ ru: String, _ en: String) {
 +            DispatchQueue.main.async { [weak overlay] in
 +                guard let overlay, overlay === clearProgress else { return }
-+                completedStages += 1
-+                overlay.setProgress(Float(completedStages) / Float(stages))
++                overlay.setClearPhase(presentationData.strings.jerkgram.languageCode.hasPrefix("ru") ? ru : en)
 +            }
 +        }
++        phase("Подготовка…", "Preparing…")
 +        let pageCommitted: () -> Void = { [weak overlay] in
 +            DispatchQueue.main.async { [weak overlay] in
 +                guard let overlay, overlay === clearProgress else { return }
@@ -43426,6 +43799,7 @@ index 0000000000000000000000000000000000000000..297a77bfe796f90b1a6909ff40ec523c
 +        let finished = Atomic<Bool>(value: false)
 +        func finish(_ failed: Bool, journal: JerkgramMultiOwnerClearJournal? = nil, intent: JerkgramMultiOwnerClearIntent? = nil) {
 +            guard !finished.swap(true) else { return }
++            phase("Завершение…", "Finishing…")
 +            Queue.concurrentDefaultQueue().async {
 +                var didFail = failed
 +                if !didFail, let journal, let intent {
@@ -43433,7 +43807,7 @@ index 0000000000000000000000000000000000000000..297a77bfe796f90b1a6909ff40ec523c
 +                }
 +                let resultFailed = didFail
 +                Queue.mainQueue().async {
-+                    if !resultFailed { clearProgress?.setProgress(1.0) }
++                    clearProgress?.isHidden = true
 +                    clearProgress?.removeFromSuperview()
 +                    clearProgress = nil
 +                    JerkgramLocalStorageOperations.end(accountPeerId: accountPeerId, lease: lease)
@@ -43454,8 +43828,8 @@ index 0000000000000000000000000000000000000000..297a77bfe796f90b1a6909ff40ec523c
 +                journal = try jerkgramMultiOwnerClearJournal()
 +                intent = try journal.beginConfirmed(owner: jerkgramArchiveJournalOwner(context.account), categories: Set(selected.map(\.rawValue)))
 +            } catch { finish(true); return }
-+            advance() // journal
 +            let clearOtherStores = {
++                phase("История…", "History…")
 +                Queue.concurrentDefaultQueue().async {
 +                    do {
 +                        var messageGeneration: String?
@@ -43466,8 +43840,8 @@ index 0000000000000000000000000000000000000000..297a77bfe796f90b1a6909ff40ec523c
 +                                store: store, rootURL: jerkgramDataCoreRootURL(), didPublish: {
 +                                    messageGeneration = JerkgramCaptureRecorder.markClearCommitted(accountPeerId: accountPeerId, categories: selected)
 +                                })
-+                            advance() // canonical history
 +                            if selected.contains(.media) {
++                                phase("Медиа…", "Media…")
 +                                try jerkgramWithRetainedMediaExclusiveAccess {
 +                                    guard context.account.jerkgramArchiveAccessAllowed() else { throw JerkgramCoreError.archiveOwnerUnavailable }
 +                                    let root = URL(fileURLWithPath: context.engine.resources.mediaBasePath, isDirectory: true)
@@ -43475,15 +43849,15 @@ index 0000000000000000000000000000000000000000..297a77bfe796f90b1a6909ff40ec523c
 +                                    try JerkgramSelectiveCleanup.removeFiles(in: root,
 +                                        ownedRoot: URL(fileURLWithPath: context.engine.resources.mediaBasePath, isDirectory: true))
 +                                }
-+                                advance()
 +                            }
 +                        }
 +                        if selected.contains(.messages) {
 +                            guard let messageGeneration else { finish(true, journal: journal, intent: intent); return }
++                            phase("Сообщения…", "Messages…")
 +                            let didFinish = Atomic<Bool>(value: false)
 +                            let _ = jerkgramClearNativeMessageHistory(account: context.account, generation: messageGeneration, pageCommitted: pageCommitted)
 +                                .startStandalone(next: { success in
-+                                    if !didFinish.swap(true) { if success { advance() }; finish(!success, journal: journal, intent: intent) }
++                                    if !didFinish.swap(true) { finish(!success, journal: journal, intent: intent) }
 +                                }, completed: {
 +                                    if !didFinish.swap(true) { finish(true, journal: journal, intent: intent) }
 +                                })
@@ -43492,9 +43866,10 @@ index 0000000000000000000000000000000000000000..297a77bfe796f90b1a6909ff40ec523c
 +                }
 +            }
 +            if selected.contains(.profiles) {
++                phase("Профили…", "Profiles…")
 +                jerkgramClearLocalProfileHistory(account: context.account, completion: { result in
 +                    switch result {
-+                    case .success: advance(); clearOtherStores()
++                    case .success: clearOtherStores()
 +                    case .failure: finish(true, journal: journal, intent: intent)
 +                    }
 +                })
@@ -60015,7 +60390,7 @@ index 0000000000000000000000000000000000000000..ca7971a1f96fcb90b03642e9f7511f96
 +}
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsOperations.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsOperations.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..2d0b42f7d78019242f86f7bb607615e1735ed12d
+index 0000000000000000000000000000000000000000..dc156c9baf3ce0b25b7d1e8bb81353bfd01eb4ac
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsOperations.swift
 @@ -0,0 +1,42 @@
@@ -60038,7 +60413,7 @@ index 0000000000000000000000000000000000000000..2d0b42f7d78019242f86f7bb607615e1
 +    }
 +    return .success(LocalSavedTagsSelectionSummary(selectedCount: unique.count, assignedCounts: counts))
 +}
-+func _internal_setLocalSavedTag(transaction: Transaction, selfPeerId: PeerId, tagId: String, messageIds: [MessageId], assigned: Bool) -> Result<Int64, LocalSavedTagsError> {
++func _internal_setLocalSavedTag(transaction: Transaction, selfPeerId: PeerId, tagId: String, messageIds: [MessageId], assigned: Bool, creating: String? = nil) -> Result<Int64, LocalSavedTagsError> {
 +    guard messageIds.count <= 1000 else { return .failure(.batchLimit) }
 +    guard messageIds.allSatisfy({ _internal_localSavedTagsEligible($0, selfPeerId: selfPeerId) }) else { return .failure(.invalidMessage) }
 +    var messages: [LocalSavedTagMessage] = []
@@ -60046,7 +60421,7 @@ index 0000000000000000000000000000000000000000..2d0b42f7d78019242f86f7bb607615e1
 +        guard let message = transaction.getMessage(id) else { return .failure(.unavailable) }
 +        messages.append(LocalSavedTagMessage(id: id, timestamp: message.timestamp, threadId: message.threadId))
 +    }
-+    return transaction.setLocalSavedTag(selfPeerId: selfPeerId, tagId: tagId, messages: messages, assigned: assigned)
++    return transaction.setLocalSavedTag(selfPeerId: selfPeerId, tagId: tagId, messages: messages, assigned: assigned, creating: creating)
 +}
 +func _internal_removeLocalSavedTag(transaction: Transaction, selfPeerId: PeerId, tagId: String, entries: [LocalSavedTagMessage]) -> Result<Int64, LocalSavedTagsError> {
 +    guard entries.count <= 1000 else { return .failure(.batchLimit) }
@@ -60116,10 +60491,10 @@ index 0000000000000000000000000000000000000000..8a1243f792abc8cf28d752f4e320c210
 +}
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsService.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsService.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..8b8d09fa49d01220edd0d7e946bad96c52498a02
+index 0000000000000000000000000000000000000000..60569e65f191e505294ff5be5e5ffc9c61e26bcd
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsService.swift
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,398 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -60229,7 +60604,7 @@ index 0000000000000000000000000000000000000000..8b8d09fa49d01220edd0d7e946bad96c
 +    fileprivate func transaction<T>(_ body: @escaping (Transaction) -> Result<T, LocalSavedTagsError>) -> Signal<Result<T, LocalSavedTagsError>, NoError> {
 +        return self.bind(self.account.postbox.transaction { transaction in
 +            let active = self.delivery.sync { !self.disposed }
-+            guard active, JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: self.selfPeerId.toInt64()) else { return .failure(.unavailable) }
++            guard active, transaction.getPeer(self.selfPeerId)?.isPremium == false, JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: self.selfPeerId.toInt64()) else { return .failure(.unavailable) }
 +            guard let state = transaction.getState() as? AuthorizedAccountState,
 +                  state.peerId == self.selfPeerId, state.isTestingEnvironment == self.testingEnvironment else { return .failure(.wrongAccount) }
 +            return body(transaction)
@@ -60238,6 +60613,11 @@ index 0000000000000000000000000000000000000000..8b8d09fa49d01220edd0d7e946bad96c
 +    public func catalogue() -> Signal<Result<LocalSavedTagsCatalogue, LocalSavedTagsError>, NoError> {
 +        return self.transaction { $0.localSavedTagsCatalogue(selfPeerId: self.selfPeerId) }
 +    }
++    private var localAccount: Signal<Bool, NoError> {
++        return self.account.postbox.peerView(id: self.selfPeerId)
++        |> map { view in view.peers[view.peerId]?.isPremium == false }
++        |> distinctUntilChanged
++    }
 +    public func catalogueUpdates() -> Signal<Result<LocalSavedTagsCatalogue, LocalSavedTagsError>, NoError> {
 +        // Existing scalar preferences view is subscribed only by this cold signal.
 +        let policy: Signal<UInt64, NoError> = Signal { subscriber in
@@ -60245,12 +60625,12 @@ index 0000000000000000000000000000000000000000..8b8d09fa49d01220edd0d7e946bad96c
 +            let observer = NotificationCenter.default.addObserver(forName: JerkgramLocalPremiumPolicy.changed, object: nil, queue: nil) { _ in subscriber.putNext(JerkgramLocalPremiumPolicy.generation) }
 +            return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
 +        }
-+        return combineLatest(policy, self.account.postbox.preferencesView(keys: [localSavedTagsRevisionKey()])
++        return combineLatest(self.localAccount, policy, self.account.postbox.preferencesView(keys: [localSavedTagsRevisionKey()])
 +        |> map { view -> Int64 in
 +            return view.values[localSavedTagsRevisionKey()]?.get(LocalSavedTagsRevision.self)?.revision ?? 0
 +        }
 +        |> distinctUntilChanged)
-+        |> mapToSignal { _ in self.catalogue() }
++        |> mapToSignal { enabled, _, _ in enabled ? self.catalogue() : .single(.failure(.unavailable)) }
 +    }
 +    public func tags(messageId: MessageId) -> Signal<Result<[String], LocalSavedTagsError>, NoError> {
 +        return self.transaction { $0.localSavedTagsForMessage(selfPeerId: self.selfPeerId, messageId: messageId) }
@@ -60268,10 +60648,10 @@ index 0000000000000000000000000000000000000000..8b8d09fa49d01220edd0d7e946bad96c
 +        let revision = self.account.postbox.preferencesView(keys: [localSavedTagsRevisionKey()])
 +        |> map { $0.values[localSavedTagsRevisionKey()]?.get(LocalSavedTagsRevision.self)?.revision ?? 0 }
 +        |> distinctUntilChanged
-+        return combineLatest(policy, revision) |> mapToSignal { generation, _ -> Signal<SavedMessageTags?, NoError> in
-+            guard JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: self.selfPeerId.toInt64()) else { return .single(nil) }
++        return combineLatest(self.localAccount, policy, revision) |> mapToSignal { enabled, generation, _ -> Signal<SavedMessageTags?, NoError> in
++            guard enabled, JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: self.selfPeerId.toInt64()) else { return .single(nil) }
 +            return self.account.postbox.transaction { tx -> SavedMessageTags? in
-+                guard let state = tx.getState() as? AuthorizedAccountState, state.peerId == self.selfPeerId,
++                guard tx.getPeer(self.selfPeerId)?.isPremium == false, let state = tx.getState() as? AuthorizedAccountState, state.peerId == self.selfPeerId,
 +                      state.isTestingEnvironment == self.testingEnvironment, generation == JerkgramLocalPremiumPolicy.generation,
 +                      case let .success(catalogue) = tx.localSavedTagsCatalogue(selfPeerId: self.selfPeerId) else { return nil }
 +                var byId: [String: MessageReaction.Reaction] = [:]
@@ -60336,17 +60716,10 @@ index 0000000000000000000000000000000000000000..8b8d09fa49d01220edd0d7e946bad96c
 +                    } else {
 +                        existing = matches.first
 +                    }
-+                    let definition: Result<LocalSavedTag, LocalSavedTagsError>
-+                    if let existing { definition = .success(existing) }
-+                    else { definition = tx.createLocalSavedTag(selfPeerId: self.selfPeerId, name: emoji) }
-+                    return definition.flatMap { tag in
-+                        let remove = toggle && summary.assignedCounts[tag.id] == summary.selectedCount
-+                        let result = _internal_setLocalSavedTag(transaction: tx, selfPeerId: self.selfPeerId, tagId: tag.id, messageIds: messageIds, assigned: !remove)
-+                        if existing == nil, case .failure = result {
-+                            _ = tx.deleteLocalSavedTag(selfPeerId: self.selfPeerId, tagId: tag.id)
-+                        }
-+                        return result
-+                    }
++                    let remove = existing.map { toggle && summary.assignedCounts[$0.id] == summary.selectedCount } ?? false
++                    return _internal_setLocalSavedTag(transaction: tx, selfPeerId: self.selfPeerId,
++                        tagId: existing?.id ?? UUID().uuidString.lowercased(), messageIds: messageIds,
++                        assigned: !remove, creating: existing == nil ? emoji : nil)
 +                }
 +            }
 +        }
@@ -67633,7 +68006,7 @@ index a01f2ab8aa690eabdabe74dbc17b49e2ad897f28..d4f3ff39e70dd05416c1abd3e5b028f1
  
          var enableOtherActions = true
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
-index a0baaec7ab7e769842ff37344b710c832ab65164..d06c5fff6f3d9fa7d3c4ec66a0fc543429ec4eec 100644
+index a0baaec7ab7e769842ff37344b710c832ab65164..972d80dda564a00c33028d0822a437b9973b8a0a 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
 +++ b/submodules/TelegramUI/Components/Chat/ChatMessageSelectionInputPanelNode/Sources/ChatMessageSelectionInputPanelNode.swift
 @@ -187,10 +187,12 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
@@ -67741,9 +68114,12 @@ index a0baaec7ab7e769842ff37344b710c832ab65164..d06c5fff6f3d9fa7d3c4ec66a0fc5434
              self.interfaceInteraction?.displayCopyProtectionTip(self.shareButton, true)
          } else if !self.shareButton.isImplicitlyDisabled {
              self.interfaceInteraction?.shareSelectedMessages()
-@@ -343,22 +382,29 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+@@ -341,24 +380,31 @@ public final class ChatMessageSelectionInputPanelNode: ChatInputPanelNode {
+             return
+         }
          
-         let reactionItems: Signal<[ReactionItem], NoError> = tagMessageReactions(context: context, subPeerId: self.presentationInterfaceState?.chatLocation.threadId.flatMap(EnginePeer.Id.init))
+-        let reactionItems: Signal<[ReactionItem], NoError> = tagMessageReactions(context: context, subPeerId: self.presentationInterfaceState?.chatLocation.threadId.flatMap(EnginePeer.Id.init))
++        let reactionItems: Signal<[ReactionItem], NoError> = tagMessageReactions(context: context, subPeerId: self.presentationInterfaceState?.chatLocation.threadId.flatMap(EnginePeer.Id.init), local: self.presentationInterfaceState?.usesLocalSavedTagPicker == true)
          
 -        let _ = (reactionItems
 +        let local = self.presentationInterfaceState?.usesLocalSavedTagPicker == true
@@ -68488,6 +68864,38 @@ index 3b8e70aecec3361003e33408574567f33be431a5..0aabe1de2c213cf6105c8d938f12d8f1
                      characterLimit: characterLimit,
                      isInitiallyFocused: true,
                      externalState: inputState,
+diff --git a/submodules/TelegramUI/Components/Chat/TopMessageReactions/Sources/TopMessageReactions.swift b/submodules/TelegramUI/Components/Chat/TopMessageReactions/Sources/TopMessageReactions.swift
+index 5e99e3648491c7211429188b5c1820a253a42aef..693fa2facc7921e1b3d28ac846ddb118a36c8c0c 100644
+--- a/submodules/TelegramUI/Components/Chat/TopMessageReactions/Sources/TopMessageReactions.swift
++++ b/submodules/TelegramUI/Components/Chat/TopMessageReactions/Sources/TopMessageReactions.swift
+@@ -78,7 +78,7 @@ public func peerMessageAllowedReactions(context: AccountContext, message: Engine
+     }
+ }
+ 
+-public func tagMessageReactions(context: AccountContext, subPeerId: EnginePeer.Id?) -> Signal<[ReactionItem], NoError> {
++public func tagMessageReactions(context: AccountContext, subPeerId: EnginePeer.Id?, local: Bool = false) -> Signal<[ReactionItem], NoError> {
+     let topTags: Signal<([MessageReaction.Reaction], [Int64: TelegramMediaFile]), NoError> = context.engine.data.get(TelegramEngine.EngineData.Item.Messages.SavedMessageTagStats(peerId: context.account.peerId, threadId: subPeerId?.toInt64()))
+     |> mapToSignal { tagStats -> Signal<([MessageReaction.Reaction], [Int64: TelegramMediaFile]), NoError> in
+         let reactions = tagStats.sorted(by: { lhs, rhs in
+@@ -113,6 +113,18 @@ public func tagMessageReactions(context: AccountContext, subPeerId: EnginePeer.I
+         var result: [ReactionItem] = []
+         var existingIds = Set<MessageReaction.Reaction>()
+         
++        if local {
++            // Local tags never depend on cloud tag rankings or a populated default list.
++            for reaction in availableReactions?.reactions ?? [] {
++                guard case .builtin = reaction.value, let centerAnimation = reaction.centerAnimation,
++                      let aroundAnimation = reaction.aroundAnimation, existingIds.insert(reaction.value).inserted else { continue }
++                result.append(ReactionItem(reaction: ReactionItem.Reaction(rawValue: reaction.value),
++                    appearAnimation: reaction.appearAnimation, stillAnimation: reaction.selectAnimation,
++                    listAnimation: centerAnimation, largeListAnimation: reaction.activateAnimation,
++                    applicationAnimation: aroundAnimation, largeApplicationAnimation: reaction.effectAnimation, isCustom: false))
++            }
++            return result
++        }
+         for reactionValue in topTags.0 {
+             switch reactionValue {
+             case let .builtin(value):
 diff --git a/submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift b/submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift
 index 8ebe8b4a4b2f7ee59200a200010de76400b17915..26bfcf213af2461eac29cf682f3a1d81062f3273 100644
 --- a/submodules/TelegramUI/Components/ChatControllerInteraction/Sources/ChatControllerInteraction.swift
@@ -69525,6 +69933,31 @@ index 6525c6aa9ea648b74ff28f81cb7d2542e13deb50..f63473a72ddd9b96214b9daa728a9048
                              sliderView.backColor = item.theme.list.itemSecondaryTextColor
                              sliderView.trackColor = item.theme.list.itemAccentColor.withAlphaComponent(0.45)
                              sliderView.knobImage = PresentationResourcesItemList.knobImage(item.theme)
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/PeerInfoChatMenus.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/PeerInfoChatMenus.swift
+index edf90662385bee474a5db584d947c424c2338927..2f88fd7f9ecb9a062495c2613e4b0a9e76fa2858 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/PeerInfoChatMenus.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon/Sources/PeerInfoChatMenus.swift
+@@ -106,7 +106,7 @@ public enum PeerInfoChatMenus {
+         })
+     }
+ 
+-    public static func openSavedMessagesMoreMenu(context: AccountContext, sourceController: ViewController, isViewingAsTopics: Bool, sourceView: UIView, gesture: ContextGesture?) {
++    public static func openSavedMessagesMoreMenu(context: AccountContext, sourceController: ViewController, isViewingAsTopics: Bool, sourceView: UIView, gesture: ContextGesture?, exportChat: (() -> Void)? = nil) {
+         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+         |> deliverOnMainQueue).startStandalone(next: { [sourceController] peer in
+             guard let peer else {
+@@ -116,6 +116,11 @@ public enum PeerInfoChatMenus {
+             let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+             
+             var items: [ContextMenuItem] = []
++            if let exportChat {
++                items.append(.action(ContextMenuActionItem(text: "Экспорт чата", icon: { _ in nil }, action: { c, _ in
++                    c?.dismiss(completion: exportChat)
++                })))
++            }
+             
+             items.append(.action(ContextMenuActionItem(text: strings.Chat_SavedMessagesModeMenu_ViewAsChats, icon: { theme in
+                 if !isViewingAsTopics {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
 index ca78432470a9003d3e646a583598cfb6e9a2b93c..6888847146927efa7ed3f301959a40b867bca239 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
@@ -81500,7 +81933,7 @@ index b00c9b9835e2f030de92c8fdbd36977e4fed1174..f55498247dd10f923ea848f3247a275c
                                  guard let self else {
                                      return
 diff --git a/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift b/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift
-index 85259ebb70a3835b0d09ca74cb9349712ad285c4..c270366f1562ebc646690c0a5de935eaee317aba 100644
+index 85259ebb70a3835b0d09ca74cb9349712ad285c4..26f36b76760684af6268ee08f705e69bbdf6d1ed 100644
 --- a/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift
 +++ b/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift
 @@ -70,7 +70,7 @@ private final class SignpostContextImpl: SignpostContext {
@@ -81527,24 +81960,25 @@ index 85259ebb70a3835b0d09ca74cb9349712ad285c4..c270366f1562ebc646690c0a5de935ea
      
      init(presentationData: PresentationData) {
          self.presentationData = presentationData
-@@ -3661,6 +3669,7 @@ private class StorageUsageClearProgressOverlayNode: ASDisplayNode {
+@@ -3661,6 +3669,8 @@ private class StorageUsageClearProgressOverlayNode: ASDisplayNode {
          }))
      }
      
++    var clearPhase: String?
 +    var clearPages: Int?
      private var progress: Float = 0.0
      func setProgress(_ progress: Float) {
          self.progress = progress
-@@ -3698,7 +3707,7 @@ private class StorageUsageClearProgressOverlayNode: ASDisplayNode {
+@@ -3698,7 +3708,7 @@ private class StorageUsageClearProgressOverlayNode: ASDisplayNode {
          let progressTextSize = self.progressText.update(
              transition: .immediate,
              component: AnyComponent(MultilineTextComponent(
 -                text: .plain(NSAttributedString(string: "\(max(1, Int(self.progress * 100.0)))%", font: Font.with(size: 24.0, design: .regular, weight: .semibold, traits: [.monospacedNumbers]), textColor: self.presentationData.theme.actionSheet.primaryTextColor)),
-+                text: .plain(NSAttributedString(string: self.clearPages.map { "\(Int(self.progress * 100))%" + ($0 > 0 ? " · " + (self.presentationData.strings.jerkgram.languageCode.hasPrefix("ru") ? "стр. " : "p. ") + String($0) : "") } ?? "\(max(1, Int(self.progress * 100.0)))%", font: Font.with(size: 24.0, design: .regular, weight: .semibold, traits: [.monospacedNumbers]), textColor: self.presentationData.theme.actionSheet.primaryTextColor)),
++                text: .plain(NSAttributedString(string: self.clearPages.map { (self.clearPhase ?? "…") + ($0 > 0 ? " · " + (self.presentationData.strings.jerkgram.languageCode.hasPrefix("ru") ? "стр. " : "p. ") + String($0) : "") } ?? "\(max(1, Int(self.progress * 100.0)))%", font: Font.with(size: 24.0, design: .regular, weight: .semibold, traits: [.monospacedNumbers]), textColor: self.presentationData.theme.actionSheet.primaryTextColor)),
                  horizontalAlignment: .center
              )),
              environment: {},
-@@ -3717,6 +3726,7 @@ private class StorageUsageClearProgressOverlayNode: ASDisplayNode {
+@@ -3717,6 +3727,7 @@ private class StorageUsageClearProgressOverlayNode: ASDisplayNode {
          self.animationNode.frame = animationFrame
          self.animationNode.updateLayout(size: imageSize)
          self.animationNode.alpha = displayAnimation ? 1.0 : 0.0
@@ -81552,7 +81986,16 @@ index 85259ebb70a3835b0d09ca74cb9349712ad285c4..c270366f1562ebc646690c0a5de935ea
  
          let progressTextFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - progressTextSize.width) / 2.0), y: contentOriginY + (displayAnimation ? imageSize.height + spacing : 0.0)), size: progressTextSize)
          if let progressTextView = self.progressText.view {
-@@ -3799,3 +3809,59 @@ private final class StorageUsageListContextExtractedContentSource: ContextExtrac
+@@ -3727,6 +3738,8 @@ private class StorageUsageClearProgressOverlayNode: ASDisplayNode {
+         }
+ 
+         let progressFrame = CGRect(x: inset, y: progressTextFrame.maxY + spacing, width: contentWidth, height: progressHeight)
++        self.progressBackgroundNode.isHidden = self.clearPages != nil
++        self.progressForegroundNode.isHidden = self.clearPages != nil
+         self.progressBackgroundNode.frame = progressFrame
+         let progressForegroundFrame = CGRect(origin: progressFrame.origin, size: CGSize(width: floorToScreenPixels(progressFrame.width * CGFloat(self.progress)), height: progressHeight))
+         if !self.progressForegroundNode.frame.origin.x.isZero {
+@@ -3799,3 +3812,65 @@ private final class StorageUsageListContextExtractedContentSource: ContextExtrac
          return ContextControllerPutBackViewInfo(contentAreaInScreenSpace: mainWindowScreenBounds)
      }
  }
@@ -81588,10 +82031,16 @@ index 85259ebb70a3835b0d09ca74cb9349712ad285c4..c270366f1562ebc646690c0a5de935ea
 +        self.overlay.setAnimationVisible(self.window != nil && !self.isHidden)
 +    }
 +
++    public func setClearPhase(_ phase: String) {
++        self.overlay.clearPhase = phase
++        self.overlay.clearPages = 0
++        self.setNeedsLayout()
++    }
++
 +    public func recordClearPage() {
 +        let pages = (self.overlay.clearPages ?? 0) + 1
 +        self.overlay.clearPages = pages
-+        if pages == 1 || pages % 8 == 0 { self.setNeedsLayout() }
++        self.setNeedsLayout()
 +    }
 +
 +    public func setProgress(_ progress: Float) {
@@ -117450,7 +117899,7 @@ index 6444271d57e366de89bc3974befc5873eccec2cc..d91cd63ca81f0da3f8fce7681eedadcb
  }
  
 diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
-index bacb57f896e28794fef4e58b8f6855cb38784717..725bb1c92ca88019d4327179bd805dfed11a2a8b 100644
+index bacb57f896e28794fef4e58b8f6855cb38784717..eb6ae39d84412ac2cde4a54ed0cedc187562c2db 100644
 --- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
 +++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
 @@ -132,6 +132,12 @@ import UIKitRuntimeUtils
@@ -117521,7 +117970,7 @@ index bacb57f896e28794fef4e58b8f6855cb38784717..725bb1c92ca88019d4327179bd805dfe
                      var state = state.updatedHistoryFilter(updatedFilter)
 -                    if let updatedFilter, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: updatedFilter.customTag) {
 +                    if updatedFilter?.localSavedTagId != nil {
-+                        state = state.updatedSearch(nil).updatedDisplayHistoryFilterAsList(false)
++                        state = state.updatedSearch(ChatSearchData()).updatedDisplayHistoryFilterAsList(false)
 +                    }
 +                    if let updatedFilter, let cloudTag = updatedFilter.customTag, let reaction = ReactionsMessageAttribute.reactionFromMessageTag(tag: cloudTag) {
                          if let search = state.search, search.domain != .tag(reaction) {
@@ -117755,7 +118204,7 @@ index c3c6b5f7e980118baaefd3679a0563caf0430644..da80c102db34b91001a7484c7679ff9e
          case let .tonAddress(address):
              self.openTonAddressContextMenu(address: address, params: params)
 diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenMessageContextMenu.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenMessageContextMenu.swift
-index fe873b27d659376f4d24fec316805f714ea34d7f..2e1af30196d803cfa8dae4688cfcc97a5f58b68b 100644
+index fe873b27d659376f4d24fec316805f714ea34d7f..4d81524886c4d517d07848072a6ea7484da89ad9 100644
 --- a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenMessageContextMenu.swift
 +++ b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenMessageContextMenu.swift
 @@ -1,4 +1,5 @@
@@ -117764,7 +118213,7 @@ index fe873b27d659376f4d24fec316805f714ea34d7f..2e1af30196d803cfa8dae4688cfcc97a
  import UIKit
  import SwiftSignalKit
  import TelegramCore
-@@ -47,13 +48,24 @@ extension ChatControllerImpl {
+@@ -47,14 +48,25 @@ extension ChatControllerImpl {
                  return
              }
  
@@ -117786,10 +118235,12 @@ index fe873b27d659376f4d24fec316805f714ea34d7f..2e1af30196d803cfa8dae4688cfcc97a
                  contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState: self.presentationInterfaceState, context: self.context, messages: updatedMessages, controllerInteraction: self.controllerInteraction, selectAll: selectAll, interfaceInteraction: self.interfaceInteraction, messageNode: node as? ChatMessageItemView),
                  peerMessageAllowedReactions(context: self.context, message: topMessage, ignoreDefault: canBypassReactionRestrictions),
 -                peerMessageSelectedReactions(context: self.context, message: EngineMessage(topMessage)),
+-                topMessageReactions(context: self.context, message: topMessage, subPeerId: self.chatLocation.threadId.flatMap(EnginePeer.Id.init), ignoreDefault: canBypassReactionRestrictions),
 +                selection,
-                 topMessageReactions(context: self.context, message: topMessage, subPeerId: self.chatLocation.threadId.flatMap(EnginePeer.Id.init), ignoreDefault: canBypassReactionRestrictions),
++                local ? tagMessageReactions(context: self.context, subPeerId: nil, local: true) : topMessageReactions(context: self.context, message: topMessage, subPeerId: self.chatLocation.threadId.flatMap(EnginePeer.Id.init), ignoreDefault: canBypassReactionRestrictions),
                  ApplicationSpecificNotice.getChatTextSelectionTips(accountManager: self.context.sharedContext.accountManager)
              ).startStandalone(next: { [weak self] peer, actions, allowedReactionsAndStars, selectedReactions, topReactions, chatTextSelectionTips in
+                 guard let self else {
 @@ -63,6 +75,8 @@ extension ChatControllerImpl {
                  
                  var (allowedReactions, _) = allowedReactionsAndStars
@@ -117823,23 +118274,15 @@ index fe873b27d659376f4d24fec316805f714ea34d7f..2e1af30196d803cfa8dae4688cfcc97a
                                      chatPeerId: self.chatLocation.peerId,
                                      selectedItems: selectedReactions.files
                                  )
-@@ -342,6 +358,15 @@ extension ChatControllerImpl {
+@@ -342,6 +358,7 @@ extension ChatControllerImpl {
                          return
                      }
                      
-+                    if self.presentationInterfaceState.usesLocalSavedTagPicker {
-+                        let ids = self.presentationInterfaceState.interfaceState.selectionState.map { Array($0.selectedIds) }
-+                            ?? (selectAll ? messages.map { $0.id } : [message.id])
-+                        controller?.dismiss(completion: { [weak self] in
-+                            guard let self, self.presentationInterfaceState.usesLocalSavedTagPicker else { return }
-+                            jerkgramPresentSavedTagsController(context: self.context, selectedMessageIds: ids)
-+                        })
-+                        return
-+                    }
++                    if self.presentationInterfaceState.usesLocalSavedTagPicker { return }
                      controller?.dismissWithoutContent()
                      guard !self.presentAccountFrozenInfoIfNeeded(delay: true) else {
                          return
-@@ -354,6 +379,13 @@ extension ChatControllerImpl {
+@@ -354,6 +371,13 @@ extension ChatControllerImpl {
                          return
                      }
                      
@@ -117853,6 +118296,31 @@ index fe873b27d659376f4d24fec316805f714ea34d7f..2e1af30196d803cfa8dae4688cfcc97a
                      guard !self.presentAccountFrozenInfoIfNeeded(delay: true) else {
                          controller?.dismiss(completion: {})
                          return
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift
+index e3588408dbe896d13d26a72a70196f038476665b..f071d5fdefb8341bd580c43b7871dac76d921f6b 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenPeer.swift
+@@ -341,7 +341,7 @@ extension ChatControllerImpl {
+         })
+     }
+     
+-    func openBotForumMoreMenu(sourceView: UIView, gesture: ContextGesture?) {
++    func openBotForumMoreMenu(sourceView: UIView, gesture: ContextGesture?, exportChat: (() -> Void)? = nil) {
+         guard let peerId = self.chatLocation.peerId else {
+             return
+         }
+@@ -349,6 +349,11 @@ extension ChatControllerImpl {
+         let strings = self.presentationData.strings
+         
+         var items: [ContextMenuItem] = []
++        if let exportChat {
++            items.append(.action(ContextMenuActionItem(text: "Экспорт чата", icon: { _ in nil }, action: { c, _ in
++                c?.dismiss(completion: exportChat)
++            })))
++        }
+         
+         if let _ = self.chatLocation.threadId {
+         } else {
 diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenTranslateScreen.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerOpenTranslateScreen.swift
 index be54d4dc800e675e6fae160272d1600ec36a503e..6cdb79238beb17e0e3d4333e582a6a504935c9c5 100644
 --- a/submodules/TelegramUI/Sources/Chat/ChatControllerOpenTranslateScreen.swift
@@ -117924,10 +118392,29 @@ index 33ae49c27ed8ecdfc9fa2aa66d42e581e10a6929..857f1ae767893a794d4282c58a314d61
                                  content: .forward(forward: StandaloneSendEnqueueMessage.Forward(
                                      sourceId: id,
 diff --git a/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift b/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift
-index ce8fcaf0624dd2c3b0664531a0320af57791b78e..7fe1f7ab5f0ca3334948d4fb2a0a6ad9477d7579 100644
+index ce8fcaf0624dd2c3b0664531a0320af57791b78e..3aa923605244f33bb0c0c60ce0ce966263239d35 100644
 --- a/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift
 +++ b/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift
-@@ -488,6 +488,9 @@ func updateChatPresentationInterfaceStateImpl(
+@@ -53,12 +53,17 @@ extension ChatControllerImpl {
+         }
+ 
+         // The sidebar button stays outermost, with Saved Messages' search before it.
+-        let rightBarButtons: [UIBarButtonItem]
++        var rightBarButtons: [UIBarButtonItem]
+         if self.rightNavigationButton?.action == .toggleSideList {
+             rightBarButtons = [self.secondaryRightNavigationButton, self.rightNavigationButton].compactMap { $0?.buttonItem }
+         } else {
+             rightBarButtons = [self.rightNavigationButton, self.secondaryRightNavigationButton].compactMap { $0?.buttonItem }
+         }
++        if case .standard(.default) = presentationInterfaceState.mode,
++           presentationInterfaceState.interfaceState.selectionState == nil, self.canExportConversation,
++           let item = self.moreInfoNavigationButton?.buttonItem, !rightBarButtons.contains(where: { $0 === item }) {
++            rightBarButtons.insert(item, at: 0)
++        }
+         var rightBarButtonsUpdated = false
+         let currentRightBarButtons = self.navigationItem.rightBarButtonItems ?? []
+         if rightBarButtons.count != currentRightBarButtons.count {
+@@ -488,6 +493,9 @@ func updateChatPresentationInterfaceStateImpl(
          selfController.updateNextChannelToReadVisibility()
      }
      
@@ -117937,7 +118424,7 @@ index ce8fcaf0624dd2c3b0664531a0320af57791b78e..7fe1f7ab5f0ca3334948d4fb2a0a6ad9
      if updatedChatPresentationInterfaceState.displayHistoryFilterAsList {
          var canDisplayAsList = false
          if updatedChatPresentationInterfaceState.search != nil {
-@@ -665,13 +668,25 @@ func updateChatPresentationInterfaceStateImpl(
+@@ -665,13 +673,25 @@ func updateChatPresentationInterfaceStateImpl(
      
      if case .tag = selfController.chatDisplayNode.historyNode.tag {
      } else {
@@ -117966,7 +118453,7 @@ index ce8fcaf0624dd2c3b0664531a0320af57791b78e..7fe1f7ab5f0ca3334948d4fb2a0a6ad9
      
      if selfController.presentationInterfaceState.hasBirthdayToday {
 diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
-index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4a87676b2 100644
+index 51ea8df48173b5d055124954a6daafd2b450f026..d105c8fe695705a93b665bbe2100dc8c79a51f54 100644
 --- a/submodules/TelegramUI/Sources/ChatController.swift
 +++ b/submodules/TelegramUI/Sources/ChatController.swift
 @@ -158,6 +158,7 @@ import ChatMediaEditorScreen
@@ -118090,24 +118577,39 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
  
              guard strongSelf.presentationInterfaceState.subject != .scheduledMessages else {
                  strongSelf.present(textAlertController(context: strongSelf.context, updatedPresentationData: strongSelf.updatedPresentationData, title: nil, text: strongSelf.presentationData.strings.ScheduledMessages_PollUnavailable, actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
-@@ -6129,6 +6165,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
-                             self?.interfaceInteraction?.beginMessageSearch(.everything, "")
-                         })))
-                                                 
-+                        if strongSelf.canExportConversation {
-+                            items.append(.action(ContextMenuActionItem(text: "Экспорт чата", icon: { _ in nil }, action: { [weak self] c, _ in
-+                                c?.dismiss(completion: { self?.exportConversation() })
-+                            })))
-+                        }
-+                        if strongSelf.canConvertRound {
-+                            items.append(.action(ContextMenuActionItem(text: "Видео в кружок", icon: { _ in nil }, action: { [weak self] c, _ in
-+                                c?.dismiss(completion: { self?.openRoundEditor() })
-+                            })))
-+                        }
-                         return items
-                     }
-                 case let .replyThread(message):
-@@ -6964,6 +7010,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -6443,12 +6479,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                 return
+             }
+             
++            let exportChat: (() -> Void)? = self.canExportConversation ? { [weak self] in self?.exportConversation() } : nil
++            let forum = (self.presentationInterfaceState.renderedPeer?.peer as? TelegramChannel)?.isForumOrMonoForum == true
+             if peerId == self.context.account.peerId {
+-                PeerInfoChatMenus.openSavedMessagesMoreMenu(context: self.context, sourceController: self, isViewingAsTopics: false, sourceView: self.navigationBar?.navigationButtonContextContainer(sourceView: sourceNode.view) ?? sourceNode.view, gesture: gesture)
+-            } else if peerId.namespace == Namespaces.Peer.CloudUser {
+-                self.openBotForumMoreMenu(sourceView: self.navigationBar?.navigationButtonContextContainer(sourceView: sourceNode.view) ?? sourceNode.view, gesture: gesture)
++                PeerInfoChatMenus.openSavedMessagesMoreMenu(context: self.context, sourceController: self, isViewingAsTopics: false, sourceView: self.navigationBar?.navigationButtonContextContainer(sourceView: sourceNode.view) ?? sourceNode.view, gesture: gesture, exportChat: exportChat)
++            } else if !forum {
++                self.openBotForumMoreMenu(sourceView: self.navigationBar?.navigationButtonContextContainer(sourceView: sourceNode.view) ?? sourceNode.view, gesture: gesture, exportChat: exportChat)
+             } else {
+-                ChatListControllerImpl.openMoreMenu(context: self.context, peerId: peerId, sourceController: self, isViewingAsTopics: false, sourceView: self.navigationBar?.navigationButtonContextContainer(sourceView: sourceNode.view) ?? sourceNode.view, gesture: gesture)
++                ChatListControllerImpl.openMoreMenu(context: self.context, peerId: peerId, sourceController: self, isViewingAsTopics: false, sourceView: self.navigationBar?.navigationButtonContextContainer(sourceView: sourceNode.view) ?? sourceNode.view, gesture: gesture, exportChat: exportChat)
+             }
+         }
+         self.moreBarButton.addTarget(self, action: #selector(self.moreButtonPressed), forControlEvents: .touchUpInside)
+@@ -6472,7 +6510,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+             if let strongSelf = self {
+                 let isPremium = peerView.peers[peerView.peerId]?.isPremium ?? false
+                 strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: false, { state in
+-                    return state.updatedIsPremium(isPremium)
++                    let updated = state.updatedIsPremium(isPremium)
++                    if isPremium && updated.historyFilter?.localSavedTagId != nil {
++                        return updated.updatedHistoryFilter(nil)
++                    }
++                    return updated
+                 })
+             }
+         })
+@@ -6964,6 +7006,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
  
      deinit {
          self.isOnScreenPromise.set(false)
@@ -118115,7 +118617,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          let _ = ChatControllerCount.modify { value in
              return value - 1
          }
-@@ -7574,6 +7621,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7574,6 +7617,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      override public func loadDisplayNode() {
@@ -118124,7 +118626,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          self.loadDisplayNodeImpl()
          self.galleryPresentationContext.view = self.view
          self.galleryPresentationContext.controllersUpdated = { [weak self] _ in
-@@ -7584,7 +7633,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7584,7 +7629,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
      }
      
@@ -118136,7 +118638,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          super.viewWillAppear(animated)
          self.forwardSideListAppearance(.willAppear, animated: animated)
  
-@@ -7594,6 +7647,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7594,6 +7643,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          self.chatDisplayNode.historyNode.forEachVisibleMessageItemNode { itemNode in
              itemNode.unreadMessageRangeUpdated()
          }
@@ -118144,7 +118646,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
                  
          if self.willAppear {
              self.chatDisplayNode.historyNode.refreshPollActionsForVisibleMessages()
-@@ -7761,10 +7815,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -7761,10 +7811,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
  
      override public func viewDidAppear(_ animated: Bool) {
          super.viewDidAppear(animated)
@@ -118158,7 +118660,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          
          self.didAppear = true
          
-@@ -8221,8 +8278,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8221,8 +8274,14 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      override public func viewWillDisappear(_ animated: Bool) {
          super.viewWillDisappear(animated)
          self.forwardSideListAppearance(.willDisappear, animated: animated)
@@ -118173,7 +118675,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          
          if #available(iOS 18.0, *) {
          } else {
-@@ -8230,10 +8293,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8230,10 +8289,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
          // Before endEditing, which can relayout the history with the keyboard's inset gone.
          self.chatDisplayNode.historyNode.readVisibleMessagesBeforeLeaving()
@@ -118189,7 +118691,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          self.chatDisplayNode.historyNode.canReadHistory.set(.single(false))
          self.isAppeared = false
          self.historyReadsSuspendedWhileCovered = false
-@@ -8308,7 +8373,22 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8308,7 +8369,22 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          self.context.engine.peers.setPerstistentChatInterfaceState(peerId: peerId, state: CodableEntry(self.presentationInterfaceState.persistentData))
      }
          
@@ -118212,7 +118714,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          self.chatDisplayNode.willNavigateAway()
      }
      
-@@ -8442,6 +8522,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8442,6 +8518,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
  
      private func chatContainerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
@@ -118226,7 +118728,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          self.suspendNavigationBarLayout = true
          super.containerLayoutUpdated(layout, transition: transition)
          
-@@ -8518,6 +8605,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -8518,6 +8601,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      func updateChatPresentationInterfaceState(transition: ContainedViewLayoutTransition, interactive: Bool, force: Bool = false, saveInterfaceState: Bool = false, _ f: (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState, completion: @escaping (ContainedViewLayoutTransition) -> Void = { _ in }) {
@@ -118235,7 +118737,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          updateChatPresentationInterfaceStateImpl(
              selfController: self,
              transition: transition,
-@@ -9072,6 +9161,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9072,6 +9157,18 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
          
      func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
@@ -118254,7 +118756,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          var defaultThreadId: Int64?
          var defaultSubChatThreadId: Int64?
          var defaultReplyMessageSubject: EngineMessageReplySubject?
-@@ -9133,8 +9234,116 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9133,8 +9230,116 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  }
              }
              
@@ -118371,7 +118873,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
                  
                  if let sendPaidMessageStars = self.presentationInterfaceState.sendPaidMessageStars {
                      var effectivePostpone = postpone
-@@ -9147,19 +9356,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9147,19 +9352,19 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                      attributes.append(PaidStarsMessageAttribute(stars: sendPaidMessageStars, postponeSending: effectivePostpone))
                  }
                  
@@ -118395,7 +118897,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
                      }
                  }
                  
-@@ -9202,6 +9411,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9202,6 +9407,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
      }
      
      func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false) {
@@ -118405,7 +118907,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
          if case let .customChatContents(customChatContents) = self.subject {
              customChatContents.enqueueMessages(messages: messages)
              return
-@@ -9214,6 +9426,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9214,6 +9422,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
  
          let _ = (self.shouldDivertMessagesToScheduled(messages: messages)
          |> deliverOnMainQueue).startStandalone(next: { [weak self] shouldDivert in
@@ -118414,7 +118916,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
              guard let self else {
                  return
              }
-@@ -9355,7 +9569,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9355,7 +9565,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                  
                  var skipAddingTransitions = false
                  
@@ -118425,7 +118927,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
                      skipAddingTransitions = true
                  }
                  if !animateTransition {
-@@ -9374,7 +9590,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9374,7 +9586,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                      
                      if let uniqueId = item.uniqueId, !item.isFile && !skipAddingTransitions {
                          let correlationId: Int64
@@ -118434,7 +118936,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
                          if let groupingKey = message.groupingKey {
                              if let existing = groupedCorrelationIds[groupingKey] {
                                  correlationId = existing
-@@ -9575,10 +9791,27 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9575,10 +9787,27 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
              guard let self else {
                  return
              }
@@ -118463,7 +118965,7 @@ index 51ea8df48173b5d055124954a6daafd2b450f026..88009b9dbb1e31158b28b3d148df1dc4
                  self.chatDisplayNode.setupSendActionOnViewUpdate({ [weak self] in
                      if let strongSelf = self {
                          strongSelf.chatDisplayNode.collapseInput()
-@@ -9714,12 +9947,38 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+@@ -9714,12 +9943,38 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
          }
      }
      
@@ -118552,7 +119054,7 @@ index bbfbf59cd0f34ccaaaee7db2bc31c28be2dde973..3f73203553081cf50c302e0abf6059f1
                              |> map { translationState -> ChatPresentationTranslationState? in
                                  if let translationState, !translationState.fromLang.isEmpty && (translationState.fromLang != baseLanguageCode || translationState.isEnabled) {
 diff --git a/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift b/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
-index 6494d2ea93fbf9998116bed7b1888c71b657b1a3..4141f71d2e86540b48fbd2ea6e304b742b124977 100644
+index 6494d2ea93fbf9998116bed7b1888c71b657b1a3..1028f1a6d68692cee656f85ff4efb956e24b54b6 100644
 --- a/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
 +++ b/submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift
 @@ -1,4 +1,5 @@
@@ -118604,6 +119106,15 @@ index 6494d2ea93fbf9998116bed7b1888c71b657b1a3..4141f71d2e86540b48fbd2ea6e304b74
                                      if let maybeAmount = sendPaidMessageStars[peer.id], let amount = maybeAmount {
                                          peerMessages = peerMessages.map { message -> EnqueueMessage in
                                              return message.withUpdatedAttributes { attributes in
+@@ -280,7 +308,7 @@ extension ChatControllerImpl {
+                                 
+                                 let reactionItems: Signal<[ReactionItem], NoError>
+                                 if savedMessages && messages.count > 0 {
+-                                    reactionItems = tagMessageReactions(context: strongSelf.context, subPeerId: nil)
++                                    reactionItems = tagMessageReactions(context: strongSelf.context, subPeerId: nil, local: !strongSelf.context.isPremium && !strongSelf.presentationInterfaceState.isPremium && JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: strongSelf.context.account.peerId.toInt64()))
+                                 } else {
+                                     reactionItems = .single([])
+                                 }
 @@ -378,7 +406,7 @@ extension ChatControllerImpl {
                  }
                  
@@ -118613,6 +119124,15 @@ index 6494d2ea93fbf9998116bed7b1888c71b657b1a3..4141f71d2e86540b48fbd2ea6e304b74
                      strongSelf.updateItemNodesSearchTextHighlightStates()
                      strongSelf.searchResultsController = nil
                      strongController.dismiss()
+@@ -389,7 +417,7 @@ extension ChatControllerImpl {
+                     
+                     let reactionItems: Signal<[ReactionItem], NoError>
+                     if messages.count > 0 {
+-                        reactionItems = tagMessageReactions(context: strongSelf.context, subPeerId: nil)
++                        reactionItems = tagMessageReactions(context: strongSelf.context, subPeerId: nil, local: !strongSelf.context.isPremium && !strongSelf.presentationInterfaceState.isPremium && JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: strongSelf.context.account.peerId.toInt64()))
+                     } else {
+                         reactionItems = .single([])
+                     }
 @@ -398,7 +426,18 @@ extension ChatControllerImpl {
                      let mappedMessages = messages.map { message -> EnqueueMessage in
                          let correlationId = Int64.random(in: Int64.min ... Int64.max)
@@ -118675,18 +119195,10 @@ index 6494d2ea93fbf9998116bed7b1888c71b657b1a3..4141f71d2e86540b48fbd2ea6e304b74
                      |> deliverOnMainQueue).startStandalone(completed: {
                          if let strongSelf = self {
 diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
-index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c98b8fcc8 100644
+index ea9b3ab668867a02f2bade8296db21b88cdae45c..bf48ac1dc12a6baf91aaaf9d3a4e885f0eac0867 100644
 --- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
 +++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
-@@ -303,6 +303,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
-     }
-     
-     private let titleAccessoryPanelContainer: ChatControllerTitlePanelNodeContainer
-+    private var localSavedTagsPanel: ChatSearchTitleAccessoryPanelNode?
-     private var currentTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode?
-     private var currentManagingBotTitlePanelNode: ChatManagingBotTitlePanelNode?
-     
-@@ -1534,6 +1535,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -1534,6 +1534,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
      }
      
      func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition protoTransition: ContainedViewLayoutTransition, listViewTransaction: (ListViewUpdateSizeAndInsets, CGFloat, Bool, @escaping () -> Void) -> Void, updateExtraNavigationBarBackgroundHeight: (CGFloat, CGFloat, ContainedViewLayoutTransition) -> Void) {
@@ -118695,7 +119207,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
          let transition: ContainedViewLayoutTransition
          if let _ = self.scheduledAnimateInAsOverlayFromNode {
              transition = .immediate
-@@ -1571,7 +1574,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -1571,7 +1573,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              }
          }
          
@@ -118705,7 +119217,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
          if self.historyNodeContainer.isSecret != isSecret {
              #if DEBUG
              self.historyNodeContainer.isSecret = false
-@@ -1697,6 +1701,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -1697,6 +1700,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                      containerNode.addSubnode(self.backgroundNode)
                  }
                  containerNode.addSubnode(self.historyNodeContainer)
@@ -118713,7 +119225,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                  self.contentContainerNode.isHidden = true
                  if let restrictedNode = self.restrictedNode {
                      containerNode.addSubnode(restrictedNode)
-@@ -1737,8 +1742,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -1737,8 +1741,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                  if self.ownsBackgroundNode {
                      self.contentContainerNode.contentNode.insertSubnode(self.backgroundNode, at: 0)
                      self.contentContainerNode.contentNode.insertSubnode(self.historyNodeContainer, aboveSubnode: self.backgroundNode)
@@ -118724,31 +119236,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                  }
                  if let restrictedNode = self.restrictedNode {
                      self.contentContainerNode.contentNode.insertSubnode(restrictedNode, aboveSubnode: self.historyNodeContainer)
-@@ -2004,6 +2011,23 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
-             self.currentTitleAccessoryPanelNode = nil
-         }
-         
-+        // A persistent local catalogue is a separate row below the pinned bar.
-+        // Leave the single search accessory in charge while searching.
-+        let stateForTags = self.chatPresentationInterfaceState
-+        if !hideTopPanels, stateForTags.hasLocalSavedTags, stateForTags.search == nil,
-+           stateForTags.interfaceState.selectionState == nil,
-+           stateForTags.renderedPeer?.peer?.restrictionText(platform: "ios", contentSettings: self.context.currentContentSettings.with { $0 }) == nil,
-+           case .standard(.default) = stateForTags.mode {
-+            let tags = self.localSavedTagsPanel ?? ChatSearchTitleAccessoryPanelNode(context: self.context, chatLocation: stateForTags.chatLocation)
-+            tags.interfaceInteraction = self.interfaceInteraction
-+            self.localSavedTagsPanel = tags
-+            headerPanels.append(HeaderPanelContainerComponent.Panel(
-+                key: "localSavedTags", orderIndex: 3,
-+                component: AnyComponent(LegacyChatHeaderPanelComponent(panelNode: tags, interfaceState: stateForTags))))
-+        } else {
-+            self.localSavedTagsPanel = nil
-+        }
-+
-         var displayFeePanel: (value: Int64, peer: EnginePeer)?
-         if !hideTopPanels, let chatHistoryState = self.chatPresentationInterfaceState.chatHistoryState, case .loaded(false, _) = chatHistoryState {
-             if let user = self.chatPresentationInterfaceState.renderedPeer?.peer as? TelegramUser, user.botInfo == nil {
-@@ -3624,6 +3648,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -3624,6 +3630,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              }
          }
          
@@ -118756,7 +119244,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
          var showNavigateButtons = true
          if let _ = self.chatPresentationInterfaceState.inputTextPanelState.mediaRecordingState {
              showNavigateButtons = false
-@@ -3661,8 +3686,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -3661,8 +3668,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              let mappedContents: ChatInlineSearchResultsListComponent.Contents
              if let _ = self.chatPresentationInterfaceState.search?.resultsState {
                  mappedContents = .search(query: self.chatPresentationInterfaceState.search?.query ?? "", includeSavedPeers: self.alwaysShowSearchResultsAsList && self.includeSavedPeersInSearchResults)
@@ -118767,7 +119255,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
              } else if let search = self.chatPresentationInterfaceState.search, self.alwaysShowSearchResultsAsList {
                  if !search.query.isEmpty {
                      mappedContents = .search(query: search.query, includeSavedPeers: self.alwaysShowSearchResultsAsList && self.includeSavedPeersInSearchResults)
-@@ -3718,7 +3743,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -3718,7 +3725,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                  forceNew: true,
                                  animated: true
                              )
@@ -118776,7 +119264,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                              let _ = (self.context.engine.messages.searchMessages(
                                  location: .peer(peerId: peerId, fromId: nil, tags: nil, reactions: [reaction], threadId: self.chatLocation.threadId, minDate: nil, maxDate: nil),
                                  query: "",
-@@ -3741,7 +3766,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -3741,7 +3748,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                  }
                                  
                                  self.controller?.updateChatPresentationInterfaceState(animated: false, interactive: false, { state in
@@ -118785,7 +119273,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                                          return state
                                      }
                                      filter.isActive = false
-@@ -4340,7 +4365,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4340,7 +4347,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              if let _ = self.chatPresentationInterfaceState.search, let interfaceInteraction = self.interfaceInteraction {
                  var activate = false
                  if self.searchNavigationNode == nil {
@@ -118794,7 +119282,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                          activate = true
                      }
                      self.searchNavigationNode = ChatSearchNavigationContentNode(context: self.context, theme: self.chatPresentationInterfaceState.theme, strings: self.chatPresentationInterfaceState.strings, chatLocation: self.chatPresentationInterfaceState.chatLocation, interaction: interfaceInteraction, presentationInterfaceState: self.chatPresentationInterfaceState)
-@@ -4400,7 +4425,13 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4400,7 +4407,13 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                      self.scheduleLayoutTransitionRequest(layoutTransition)
                  }
                  
@@ -118809,7 +119297,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                      if let customTextView {
                          customTextView.activateInput()
                      } else {
-@@ -4475,6 +4506,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4475,6 +4488,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
      }
      
      @discardableResult func ensureInputViewFocused() -> Bool {
@@ -118819,7 +119307,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
          if let inputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode {
              inputPanelNode.ensureFocused()
              return true
-@@ -4482,6 +4516,13 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4482,6 +4498,13 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
              return false
          }
      }
@@ -118833,7 +119321,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
      
      @objc func tapGesture(_ recognizer: UITapGestureRecognizer) {
          if recognizer.state == .ended {
-@@ -4523,15 +4564,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4523,15 +4546,12 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
          }
          self.searchNavigationNode?.deactivate()
          
@@ -118852,7 +119340,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
      }
      
      func collapseInput() {
-@@ -4892,6 +4930,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -4892,6 +4912,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
      }
      
      func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -118861,7 +119349,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
          if let scrollContainerNode = self.scrollContainerNode, scrollView === scrollContainerNode.view {
              let dismissStatus = abs(scrollView.contentOffset.y) > 50.0
              if dismissStatus != self.scrollViewDismissStatus {
-@@ -5410,6 +5450,25 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5410,6 +5432,25 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                  composedInputText = .rich(instantPage: instantPage(from: effectiveInputContent))
              }
              
@@ -118887,7 +119375,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
              self.controller?.push(await TextProcessingScreen(
                  context: self.context,
                  mode: .edit(
-@@ -5482,6 +5541,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5482,6 +5523,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                      }
                  ),
                  inputText: composedInputText,
@@ -118895,7 +119383,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                  copyResult: { [weak self] text in
                      guard let self, let controller = self.controller else {
                          return
-@@ -5544,6 +5604,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5544,6 +5586,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
      }
  
      func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, completion: @escaping () -> Void = {}) {
@@ -118904,7 +119392,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
          guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
              return
          }
-@@ -5567,7 +5629,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5567,7 +5611,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                  isScheduledMessages = true
              }
              
@@ -118915,7 +119403,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                  if let rect = self.frameForInputActionButton() {
                      self.interfaceInteraction?.displaySlowmodeTooltip(self.view, rect)
                  }
-@@ -5936,7 +6000,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5936,7 +5982,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                          messages[messages.count - 1] = messages[messages.count - 1].withUpdatedCorrelationId(correlationId)
                          
                          var replyPanel: ChatInputAccessoryPanelView?
@@ -118924,7 +119412,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                              replyPanel = inputPanelNode.accessoryPanelView
                              
                              usedCorrelationId = correlationId
-@@ -5985,7 +6049,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5985,7 +6031,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                      completion()
  
                      let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode
@@ -118933,7 +119421,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                      // Dictation tells a send that went (the field empties on the history's next update) from one the chat
                      // refused (the text stays) by this.
                      if isAccepted {
-@@ -5997,6 +6061,38 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -5997,6 +6043,38 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                          self.historyNode.layoutActionOnViewTransition = nil
                          self.controller?.layoutActionOnViewTransitionAction = nil
                      }
@@ -118972,7 +119460,7 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
                  }
                  
                  var targetThreadId: Int64?
-@@ -6517,3 +6613,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+@@ -6517,3 +6595,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
          }
      }
  }
@@ -118982,42 +119470,112 @@ index ea9b3ab668867a02f2bade8296db21b88cdae45c..8ccabb1b01f636ef5d413aeda809dd3c
 +        return .below(historyNodeContainer.view)
 +    }
 +}
+diff --git a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+index 594020846426cc870a3713947cd68fd6683aeb99..20cf4f3b622c91bbe5fb1157a0d09f65d77c05f8 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift
+@@ -1631,6 +1631,7 @@ extension ChatControllerImpl {
+         controller.legacyCompletion = { fromGallery, signals, silently, scheduleTime, parameters, getAnimatedTransitionSource, sendCompletion in
+             completion(fromGallery, signals, silently, scheduleTime, parameters, getAnimatedTransitionSource, sendCompletion)
+         }
++        controller.jgRoundVideoAllowed = self.canConvertRound && !isEditingMessage && bannedSendVideos == nil && mainButton == nil
+         controller.preparedCompletion = preparedCompletion
+         controller.editCover = { [weak self] dimensions, completion in
+             self?.presentAttachmentCoverEditor(dimensions: dimensions, inOverlay: false, completion: completion)
 diff --git a/submodules/TelegramUI/Sources/ChatControllerOpenMessageReactionContextMenu.swift b/submodules/TelegramUI/Sources/ChatControllerOpenMessageReactionContextMenu.swift
-index c96e12b9628f1a64725950c7ac7a3d1e3ed9ce48..f9c73173bbada350fb3ec1708e2365815db1b70d 100644
+index c96e12b9628f1a64725950c7ac7a3d1e3ed9ce48..d4da528760a3de85b320b8d491a52fe1f223c36c 100644
 --- a/submodules/TelegramUI/Sources/ChatControllerOpenMessageReactionContextMenu.swift
 +++ b/submodules/TelegramUI/Sources/ChatControllerOpenMessageReactionContextMenu.swift
-@@ -36,6 +36,10 @@ extension ChatControllerImpl {
+@@ -1,3 +1,4 @@
++import Postbox
+ import Foundation
+ import TelegramPresentationData
+ import AccountContext
+@@ -36,6 +37,61 @@ extension ChatControllerImpl {
      }
      
      func openMessageReactionContextMenu(message: EngineMessage, sourceView: ContextExtractedContentContainingView, gesture: ContextGesture?, value: MessageReaction.Reaction) {
 +        if self.presentationInterfaceState.usesLocalSavedTagPicker {
-+            jerkgramPresentSavedTagsController(context: self.context, selectedMessageIds: [message.id])
++            guard case let .builtin(emoji) = value else { return }
++            let generation = JerkgramLocalPremiumPolicy.generation
++            self.chooseLocalTag(emoji, ids: [message.id], generation: generation, filtering: true) { [weak self] id in
++                guard let self, let id else { return }
++                let service = LocalSavedTagsService(account: self.context.account)
++                let _ = (combineLatest(service.catalogue(), self.context.engine.stickers.availableReactions())
++                |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak self] result, reactions in
++                    guard let self, self.presentationInterfaceState.usesLocalSavedTagPicker,
++                          generation == JerkgramLocalPremiumPolicy.generation,
++                          case let .success(list) = result, let tag = list.tags.first(where: { $0.id == id }) else { return }
++                    let strings = self.presentationData.strings
++                    var items: [ContextMenuItem] = []
++                    if let file = reactions?.reactions.first(where: { $0.value == value })?.selectAnimation._parse() {
++                        let name = String(tag.name.dropFirst()).trimmingCharacters(in: .whitespaces)
++                        let title = name.isEmpty ? strings.Chat_EditTagTitle_TitleSet : strings.Chat_EditTagTitle_TitleEdit
++                        items.append(.action(ContextMenuActionItem(text: title, icon: { _ in nil }, action: { [weak self] c, _ in
++                            c?.dismiss(completion: { [weak self] in
++                                guard let self else { return }
++                                let prompt = savedTagNameAlertController(context: self.context, updatedPresentationData: nil, text: title, subtext: strings.Chat_EditTagTitle_Text, value: name, reaction: value, file: file, characterLimit: 12, apply: { text in
++                                    guard let text, generation == JerkgramLocalPremiumPolicy.generation else { return }
++                                    let _ = service.rename(tagId: id, name: text.isEmpty ? emoji : emoji + " " + text).startStandalone()
++                                })
++                                self.interfaceInteraction?.presentController(prompt, nil)
++                            })
++                        })))
++                    }
++                    items.append(.action(ContextMenuActionItem(text: strings.Chat_ReactionContextMenu_FilterByTag, icon: { _ in nil }, action: { [weak self] _, done in
++                        done(.default)
++                        guard let self, self.presentationInterfaceState.usesLocalSavedTagPicker, generation == JerkgramLocalPremiumPolicy.generation else { return }
++                        self.interfaceInteraction?.updateHistoryFilter { _ in .init(localSavedTagId: id) }
++                    })))
++                    items.append(.action(ContextMenuActionItem(text: strings.Chat_ReactionContextMenu_RemoveTag, textColor: .destructive, icon: { _ in nil }, action: { _, done in
++                        done(.dismissWithoutContent)
++                        guard generation == JerkgramLocalPremiumPolicy.generation else { return }
++                        let _ = service.set(tagId: id, messageIds: [message.id], assigned: false).startStandalone()
++                    })))
++                    self.canReadHistory.set(false)
++
++                    let controller = makeContextController(presentationData: self.presentationData, source: .extracted(ChatMessageReactionContextExtractedContentSource(chatNode: self.chatDisplayNode, engine: self.context.engine, message: message, contentView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
++                    controller.dismissed = { [weak self] in
++                        self?.canReadHistory.set(true)
++                    }
++
++                    self.forEachController({ controller in
++                        if let controller = controller as? TooltipScreen {
++                            controller.dismiss()
++                        }
++                        return true
++                    })
++                    self.window?.presentInGlobalOverlay(controller)
++                })
++            }
 +            return
 +        }
          if message.areReactionsTags(accountPeerId: self.context.account.peerId) {
              if !self.presentationInterfaceState.isPremium {
                  self.presentTagPremiumPaywall()
 diff --git a/submodules/TelegramUI/Sources/ChatControllerOpenMessageShareMenu.swift b/submodules/TelegramUI/Sources/ChatControllerOpenMessageShareMenu.swift
-index 14cb5292bcef9f02dbf74ef635b7eaef8db2e466..c4adba469d49c8fb79f05c92856f4feb4ceec850 100644
+index 14cb5292bcef9f02dbf74ef635b7eaef8db2e466..630bf0a42ada9b5f10aacfa65182409ce459504c 100644
 --- a/submodules/TelegramUI/Sources/ChatControllerOpenMessageShareMenu.swift
 +++ b/submodules/TelegramUI/Sources/ChatControllerOpenMessageShareMenu.swift
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,6 @@
++import PresentationDataUtils
++import AlertComponent
 +import Postbox
  import Foundation
  import TelegramPresentationData
  import AccountContext
-@@ -13,7 +14,9 @@ import ReactionSelectionNode
+@@ -13,7 +16,9 @@ import ReactionSelectionNode
  import TopMessageReactions
  
  func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl, reactionItems: [ReactionItem], correlationIds: [Int64]) -> (() -> UndoOverlayControllerAdditionalView?)? {
 -    if !chatController.presentationInterfaceState.isPremium {
-+    let local = !chatController.presentationInterfaceState.isPremium
++    let local = !chatController.presentationInterfaceState.isPremium && !chatController.context.isPremium
 +    let generation = JerkgramLocalPremiumPolicy.generation
 +    if local && !JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: chatController.context.account.peerId.toInt64()) {
          return nil
      }
      if correlationIds.count < 1 {
-@@ -23,7 +26,7 @@ func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl
+@@ -23,7 +28,7 @@ func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl
          guard let chatController else {
              return nil
          }
@@ -119026,7 +119584,7 @@ index 14cb5292bcef9f02dbf74ef635b7eaef8db2e466..c4adba469d49c8fb79f05c92856f4feb
              guard let chatController else {
                  return
              }
-@@ -33,6 +36,14 @@ func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl
+@@ -33,6 +38,14 @@ func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl
                  let messageIds = correlationIds.compactMap { correlationId in
                      return chatController.context.engine.messages.synchronouslyLookupCorrelationId(correlationId: correlationId)
                  }
@@ -119041,7 +119599,7 @@ index 14cb5292bcef9f02dbf74ef635b7eaef8db2e466..c4adba469d49c8fb79f05c92856f4feb
                  if messageIds.isEmpty {
                      return []
                  }
-@@ -52,14 +63,13 @@ func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl
+@@ -52,14 +65,13 @@ func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl
              }
              |> filter { !$0.isEmpty }
              |> take(1)
@@ -119054,16 +119612,22 @@ index 14cb5292bcef9f02dbf74ef635b7eaef8db2e466..c4adba469d49c8fb79f05c92856f4feb
 -                if !messageIds.isEmpty {
 -                    let _ = chatController.context.engine.messages.setMessageReactions(ids: messageIds, reactions: [updateReaction])
 -                    
-+                guard local == !chatController.presentationInterfaceState.isPremium else { return }
++                guard local == (!chatController.presentationInterfaceState.isPremium && !chatController.context.isPremium) else { return }
 +                func showConfirmation() {
                      var isBuiltinReaction = false
                      if case .builtin = updateReaction {
                          isBuiltinReaction = true
-@@ -85,6 +95,12 @@ func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl
+@@ -85,6 +97,18 @@ func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl
                          return false
                      }), in: .current)
                  }
 +                if local {
++                    guard !messageIds.isEmpty else {
++                        let strings = JerkgramSavedTagsStrings(chatController.presentationData.strings)
++                        chatController.present(textAlertController(context: chatController.context, title: strings.title, text: strings.error(.unavailable),
++                            actions: [TextAlertAction(type: .defaultAction, title: chatController.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
++                        return
++                    }
 +                    chatController.applyLocalReactionTag(updateReaction.reaction, ids: messageIds, toggle: false, generation: generation, success: showConfirmation)
 +                } else if !messageIds.isEmpty {
 +                    let _ = chatController.context.engine.messages.setMessageReactions(ids: messageIds, reactions: [updateReaction])
@@ -119072,17 +119636,31 @@ index 14cb5292bcef9f02dbf74ef635b7eaef8db2e466..c4adba469d49c8fb79f05c92856f4feb
              })
          })
      }
+@@ -190,7 +214,7 @@ extension ChatControllerImpl {
+ 
+                 let reactionItems: Signal<[ReactionItem], NoError>
+                 if savedMessages {
+-                    reactionItems = tagMessageReactions(context: self.context, subPeerId: self.chatLocation.threadId.flatMap(EnginePeer.Id.init))
++                    reactionItems = tagMessageReactions(context: self.context, subPeerId: self.chatLocation.threadId.flatMap(EnginePeer.Id.init), local: !self.context.isPremium && !self.presentationInterfaceState.isPremium && JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: self.context.account.peerId.toInt64()))
+                 } else {
+                     reactionItems = .single([])
+                 }
 diff --git a/submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift b/submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift
-index 925b489de3de092e06fc6c5e977bc3f1a0ddb228..bcefdd097fd4702b5d96471b6cffae4444246e9c 100644
+index 925b489de3de092e06fc6c5e977bc3f1a0ddb228..e91b1d3a129f5eda8796c01c600c86fafca0937b 100644
 --- a/submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift
 +++ b/submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift
-@@ -11,6 +11,16 @@ extension ChatControllerImpl {
+@@ -11,6 +11,21 @@ extension ChatControllerImpl {
              return nil
          }
          
 +        if interfaceState.historyFilter?.localSavedTagId != nil {
-+            if interfaceState.search != nil {
-+                return interfaceState.updatedHistoryFilter(nil).updatedDisplayHistoryFilterAsList(false)
++            // The empty Saved Messages search hosts the native tag strip.
++            // Only a text/domain search supersedes the local history source.
++            if let search = interfaceState.search {
++                if case .everything = search.domain, search.query.isEmpty {
++                } else {
++                    return interfaceState.updatedHistoryFilter(nil).updatedDisplayHistoryFilterAsList(false)
++                }
 +            }
 +            self.searchState = nil
 +            self.searching.set(false)
@@ -119093,7 +119671,7 @@ index 925b489de3de092e06fc6c5e977bc3f1a0ddb228..bcefdd097fd4702b5d96471b6cffae44
          let limit: Int32 = 100
          
          var derivedSearchState: ChatSearchState?
-@@ -37,8 +47,8 @@ extension ChatControllerImpl {
+@@ -37,8 +52,8 @@ extension ChatControllerImpl {
              }
              
              var reactions: [MessageReaction.Reaction]?
@@ -120468,7 +121046,7 @@ index 697bc72501b1758b17044050e54ae8e8ef79727a..7b49c0a1ee8c6d01b68869ed725e01d7
                          messageEntities = attribute.entities
                          break
 diff --git a/submodules/TelegramUI/Sources/ChatSearchTitleAccessoryPanelNode.swift b/submodules/TelegramUI/Sources/ChatSearchTitleAccessoryPanelNode.swift
-index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654c32a315e 100644
+index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..5f741ab4361f7acd608470f765aae2e6fe4cda1e 100644
 --- a/submodules/TelegramUI/Sources/ChatSearchTitleAccessoryPanelNode.swift
 +++ b/submodules/TelegramUI/Sources/ChatSearchTitleAccessoryPanelNode.swift
 @@ -3,6 +3,8 @@ import UIKit
@@ -120571,28 +121149,10 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
              let counterSize = self.counter.update(
                  transition: .immediate,
                  component: AnyComponent(MultilineTextComponent(
-@@ -443,12 +478,46 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
+@@ -443,12 +478,25 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
      private var itemViews: [MessageReaction.Reaction: ItemView] = [:]
      private var promoView: PromoView?
      
-+    private final class LocalButton: UIButton {
-+        var action: (() -> Void)?
-+        var longAction: (() -> Void)?
-+        override init(frame: CGRect) {
-+            super.init(frame: frame)
-+            self.addTarget(self, action: #selector(self.pressed), for: .touchUpInside)
-+            self.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(self.held(_:))))
-+            self.titleLabel?.font = Font.medium(14.0)
-+            self.layer.cornerRadius = 14.0
-+        }
-+        required init?(coder: NSCoder) { preconditionFailure() }
-+        override func sizeThatFits(_ size: CGSize) -> CGSize {
-+            let fitted = super.sizeThatFits(size)
-+            return CGSize(width: fitted.width + 20.0, height: fitted.height + 8.0)
-+        }
-+        @objc private func pressed() { self.action?() }
-+        @objc private func held(_ gesture: UILongPressGestureRecognizer) { if gesture.state == .began { self.longAction?() } }
-+    }
 +    private let localEligible: Bool
 +    private var localService: LocalSavedTagsService?
 +    private let localCatalogue = MetaDisposable()
@@ -120600,13 +121160,10 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
 +    private var localTags: [(id: String, name: String, count: Int32)] = []
 +    private var localRevision: Int64?
 +    private var localRenderGate = JerkgramLocalSavedTagsRenderGate()
-+    private var localButtons: [LocalButton] = []
 +    private var localItemViews: [String: ItemView] = [:]
 +    private var localReactionFiles: [(MessageReaction.Reaction, TelegramMediaFile)] = []
 +    private let localMutation = MetaDisposable()
 +    private weak var localNamePrompt: AlertScreen?
-+    private var showingCloudTags = false
-+    private var lastPremium: Bool?
 +
      private var itemsDisposable: Disposable?
      
@@ -120618,7 +121175,7 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
          
          self.scrollView = ScrollView(frame: CGRect())
          
-@@ -472,6 +541,34 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
+@@ -472,6 +520,34 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
          
          self.scrollView.disablesInteractiveTransitionGestureRecognizer = true
          
@@ -120653,7 +121210,7 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
          let tagsAndFiles: Signal<([MessageReaction.Reaction: Int], [Int64: TelegramMediaFile]), NoError> = context.engine.data.subscribe(
              TelegramEngine.EngineData.Item.Messages.SavedMessageTagStats(peerId: context.account.peerId, threadId: chatLocation.threadId)
          )
-@@ -506,6 +603,8 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
+@@ -506,6 +582,8 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
                  return
              }
              self.items.removeAll()
@@ -120662,7 +121219,7 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
              
              let (tags, files) = tagsAndFiles
              for (reaction, count) in tags {
-@@ -541,7 +640,10 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
+@@ -541,7 +619,10 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
      }
      
      deinit {
@@ -120673,7 +121230,7 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
      }
      
      private func update(transition: ContainedViewLayoutTransition) {
-@@ -566,7 +668,129 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
+@@ -566,7 +647,110 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
          return self.updateLayout(width: width, leftInset: leftInset, rightInset: rightInset, transition: transition, interfaceState: (chatController as! ChatControllerImpl).presentationInterfaceState)
      }
      
@@ -120720,7 +121277,6 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
 +        guard self.localRenderGate.update(key) else { return }
 +        self.promoView?.removeFromSuperview(); self.promoView = nil
 +        for view in self.itemViews.values { view.isHidden = true }
-+        for button in self.localButtons { button.removeFromSuperview() }; self.localButtons.removeAll()
 +        var valid: Set<String> = []
 +        var x = params.leftInset + 16.0
 +        let selected = params.interfaceState.historyFilter?.localSavedTagId
@@ -120731,7 +121287,7 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
 +            else {
 +                view = ItemView(context: self.context, action: action, contextGesture: { [weak self] gesture, source in
 +                    guard let self, let interaction = self.interfaceInteraction,
-+                        let controller = interaction.chatController(), id != "+", id != "cloud" else { gesture.cancel(); return }
++                        let controller = interaction.chatController(), self.params?.interfaceState.usesLocalSavedTagPicker == true else { gesture.cancel(); return }
 +                    let presentation = self.context.sharedContext.currentPresentationData.with { $0 }
 +                    let items: [ContextMenuItem] = [
 +                        .action(ContextMenuActionItem(text: presentation.strings.Chat_ReactionContextMenu_EditTagLabel, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/TagEditName"), color: theme.contextMenu.primaryColor) }, action: { [weak self] c, done in
@@ -120755,7 +121311,6 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
 +            view.frame = CGRect(origin: CGPoint(x: x, y: 0.0), size: size)
 +            x += size.width + 24.0
 +        }
-+        let strings = JerkgramSavedTagsStrings(params.interfaceState.strings)
 +        for tag in self.localTags {
 +            let emoji = String(tag.name.first ?? "🏷")
 +            let reaction = MessageReaction.Reaction.builtin(emoji)
@@ -120769,59 +121324,31 @@ index 5d8243fe0b3666e024cc2892f1d50a3d8bf52c51..f5f8700fcc3edf77464d605f8d907654
 +                }
 +            })
 +        }
-+        if params.interfaceState.isPremium {
-+            add(id: "cloud", item: Item(reaction: .builtin("☁"), count: -1, title: strings.text("Telegram tags", "Теги Telegram"), file: nil), action: { [weak self] in
-+                guard let self else { return }
-+                self.showingCloudTags = true
-+                self.interfaceInteraction?.updateHistoryFilter { _ in nil }
-+                self.update(transition: .immediate)
-+            })
-+        }
 +        for id in Array(self.localItemViews.keys) where !valid.contains(id) { self.localItemViews.removeValue(forKey: id)?.removeFromSuperview() }
 +        self.scrollView.frame = CGRect(x: 0, y: 0, width: params.width, height: 40)
 +        self.scrollView.contentSize = CGSize(width: x + params.rightInset, height: 40)
 +    }
 +
      private func update(params: Params, transition: ContainedViewLayoutTransition) {
-+        if self.lastPremium != params.interfaceState.isPremium {
-+            self.lastPremium = params.interfaceState.isPremium
-+            self.showingCloudTags = params.interfaceState.isPremium && params.interfaceState.historyFilter?.localSavedTagId == nil
-+        }
-+        if params.interfaceState.historyFilter?.customTag != nil && params.interfaceState.isPremium {
-+            self.showingCloudTags = true
-+        }
-+        if self.localEligible && params.interfaceState.hasLocalSavedTags && !self.showingCloudTags {
++        if self.localEligible && params.interfaceState.usesLocalSavedTagPicker && !self.context.isPremium {
 +            self.updateLocalSavedTags(params: params)
 +            return
 +        }
 +        self.localRenderGate.invalidate()
 +        for view in self.localItemViews.values { view.isHidden = true }
-+        for button in self.localButtons { button.removeFromSuperview() }
-+        self.localButtons.removeAll()
 +        for view in self.itemViews.values { view.isHidden = false }
 +
          let panelHeight: CGFloat = 40.0
          
          let containerInsets = UIEdgeInsets(top: 0.0, left: params.leftInset + 16.0, bottom: 0.0, right: params.rightInset + 16.0)
-@@ -574,6 +798,18 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
+@@ -574,7 +758,6 @@ final class ChatSearchTitleAccessoryPanelNode: ChatTitleAccessoryPanelNode, Chat
          
          var contentSize = CGSize(width: 0.0, height: panelHeight)
          contentSize.width += containerInsets.left
-+        if self.localEligible && params.interfaceState.hasLocalSavedTags {
-+            let button = LocalButton(frame: CGRect(x: contentSize.width, y: 5.0, width: 86.0, height: 30.0))
-+            button.setTitle(JerkgramSavedTagsStrings(params.interfaceState.strings).title, for: .normal)
-+            button.setTitleColor(params.interfaceState.theme.list.itemAccentColor, for: .normal)
-+            button.action = { [weak self] in
-+                guard let self else { return }
-+                self.interfaceInteraction?.updateHistoryFilter { _ in nil }
-+                self.showingCloudTags = false; self.update(transition: .immediate)
-+            }
-+            self.scrollView.addSubview(button); self.localButtons.append(button)
-+            contentSize.width += 98.0
-+        }
-         
+-        
          var validIds: [MessageReaction.Reaction] = []
          
+         let hadItemViews = !self.itemViews.isEmpty
 diff --git a/submodules/TelegramUI/Sources/ChatTagSearchInputPanelNode.swift b/submodules/TelegramUI/Sources/ChatTagSearchInputPanelNode.swift
 index 816e4eee01950d01ecef2e89de2fcde046000b93..c63402f2c437c81980ec2c1e8c1a9f1d1cc08738 100644
 --- a/submodules/TelegramUI/Sources/ChatTagSearchInputPanelNode.swift
@@ -120932,10 +121459,10 @@ index 0000000000000000000000000000000000000000..be764e4ec7aeea0ea0e0f1147a506024
 +}
 diff --git a/submodules/TelegramUI/Sources/JGChatExport.swift b/submodules/TelegramUI/Sources/JGChatExport.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..e4ce4559ba7e9d6b2d8bce2cc0089223ee20f26f
+index 0000000000000000000000000000000000000000..2fcfe1d77ba3449c998393122c464c1a4516a69c
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/JGChatExport.swift
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,430 @@
 +import UIKit
 +import TelegramCore
 +import AccountContext
@@ -121048,45 +121575,97 @@ index 0000000000000000000000000000000000000000..e4ce4559ba7e9d6b2d8bce2cc0089223
 +        |> deliverOnMainQueue).start(next: { [weak self] page in
 +            guard let self, !job.cancelled.isCancelled else { return }
 +            guard let (messages, next) = page else { self.fail(); return }
-+            let requests = self.download.isOn ? job.fetchRequests(messages) : []
-+            self.prepare(job, requests, index: 0) { [weak self] in
-+                guard let self else { return }
-+                self.queue.async { [weak self] in
-+                    do {
-+                        try job.append(messages)
-+                        let summary = "Сообщений \(job.count) · Пропущено \(job.skipped) · Нет файлов \(job.missing)"
-+                        if next != 0 && !messages.contains(where: { $0.timestamp < job.lower }) {
-+                            DispatchQueue.main.async { self?.page(job, cursor: next, text: summary) }
-+                            return
++            let download = self.download.isOn
++            self.queue.async { [weak self] in
++                do {
++                    try job.append(messages)
++                    if download { job.fetchRequests(messages) }
++                    let more = next != 0 && !messages.contains(where: { $0.timestamp < job.lower })
++                    DispatchQueue.main.async {
++                        guard let self, !job.cancelled.isCancelled else { return }
++                        if more {
++                            self.page(job, cursor: next, text: "История · \(job.count) сообщений · \(job.plans.count) вложений")
++                        } else {
++                            job.mark("История и план")
++                            job.download = download
++                            self.prepare(job)
 +                        }
-+                        DispatchQueue.main.async { self?.status.text = summary + "\nУпаковка…" }
-+                        let url = try job.finish()
-+                        DispatchQueue.main.async {
-+                            guard let self, !job.cancelled.isCancelled, let owner = self.owner, owner.canExportConversation else { self?.fail(); return }
-+                            self.writer = nil // Provider release now owns the completed staging directory.
-+                            self.dismiss(animated: true) {
-+                                if !presentNativeFileExport(from: owner, url: url, forceDarkTheme: false, releaseSource: { withExtendedLifetime(job) {} }) {
-+                                    let alert = UIAlertController(title: "Не удалось открыть «Файлы»", message: nil, preferredStyle: .alert)
-+                                    alert.addAction(UIAlertAction(title: "OK", style: .default))
-+                                    owner.view.window?.rootViewController?.present(alert, animated: true)
-+                                }
-+                            }
-+                        }
-+                    } catch { DispatchQueue.main.async { self?.fail() } }
-+                }
++                    }
++                } catch { DispatchQueue.main.async { self?.fail() } }
 +            }
 +        }))
 +    }
 +
-+    private func prepare(_ job: JGConversationWriter, _ requests: [Signal<Never, NoError>], index: Int, ready: @escaping () -> Void) {
-+        guard !job.cancelled.isCancelled, self.owner?.canExportConversation == true else { fail(); return }
-+        guard index < requests.count else { ready(); return }
-+        status.text = "Вложения на странице · \(index + 1) / \(requests.count)"
-+        task.set((requests[index] |> deliverOnMainQueue).start(completed: { [weak self] in
-+            DispatchQueue.main.async {
-+                self?.prepare(job, requests, index: index + 1, ready: ready)
++    private func prepare(_ job: JGConversationWriter) {
++        let pool = DisposableSet()
++        task.set(pool)
++        let total = job.requests.count
++        var next = 0, finished = 0
++        weak var controller = self
++        let started = ProcessInfo.processInfo.systemUptime
++        let clock = DispatchSource.makeTimerSource(queue: .main)
++        clock.schedule(deadline: .now() + 1, repeating: 1)
++        clock.setEventHandler {
++            guard !job.cancelled.isCancelled, finished < total else { return }
++            let elapsed = Int(ProcessInfo.processInfo.systemUptime - started)
++            controller?.status.text = "Загрузка · \(finished) из \(total) файлов · \(elapsed) с\nВ работе · \(next - finished) · до 180 с на файл"
++        }
++        clock.resume()
++        pool.add(ActionDisposable { clock.cancel() })
++        func schedule() {
++            guard let self = controller, !job.cancelled.isCancelled else { pool.dispose(); return }
++            guard self.owner?.canExportConversation == true else { job.cancelled.cancel(); pool.dispose(); self.fail(); return }
++            if finished == total {
++                pool.dispose()
++                job.mark("Загрузка")
++                self.write(job)
++                return
 +            }
-+        }))
++            self.status.text = "Загрузка · \(finished) из \(total) файлов\nВыбрано вложений · \(job.plans.count)"
++            guard next < total else { return }
++            let (id, signal) = job.requests[next]
++            next += 1
++            pool.add((signal |> take(1) |> deliverOnMainQueue).start(next: { reason in
++                DispatchQueue.main.async {
++                    guard !job.cancelled.isCancelled else { return }
++                    if !reason.isEmpty { job.failures[id] = reason }
++                    finished += 1
++                    schedule()
++                }
++            }))
++        }
++        for _ in 0 ..< max(1, min(3, total)) { schedule() }
++    }
++
++    private func write(_ job: JGConversationWriter) {
++        job.requests.removeAll()
++        job.phase = { [weak self] text in
++            DispatchQueue.main.async { self?.status.text = text }
++        }
++        queue.async { [weak self] in
++            do {
++                job.phase("Запись сообщений и вложений…")
++                let url = try job.finish()
++                let result = job.report
++                DispatchQueue.main.async {
++                    guard let self, !job.cancelled.isCancelled, let owner = self.owner, owner.canExportConversation else { self?.fail(); return }
++                    self.writer = nil
++                    let summary = UIAlertController(title: job.missing + job.reducedCount + job.skipped > 0 ? "Экспорт с пропусками или заменами" : "Архив проверен", message: result, preferredStyle: .alert)
++                    summary.addAction(UIAlertAction(title: "Сохранить в Файлы", style: .default) { [weak self] _ in
++                        guard let self, owner.canExportConversation else { return }
++                        self.dismiss(animated: true) {
++                            if !presentNativeFileExport(from: owner, url: url, forceDarkTheme: false, releaseSource: { withExtendedLifetime(job) {} }) {
++                                let alert = UIAlertController(title: "Не удалось открыть «Файлы»", message: nil, preferredStyle: .alert)
++                                alert.addAction(UIAlertAction(title: "OK", style: .default))
++                                owner.view.window?.rootViewController?.present(alert, animated: true)
++                            }
++                        }
++                    })
++                    summary.addAction(UIAlertAction(title: "Отмена", style: .cancel) { [weak self] _ in self?.stop() })
++                    self.present(summary, animated: true)
++                }
++            } catch { DispatchQueue.main.async { self?.fail() } }
++        }
 +    }
 +}
 +
@@ -121120,9 +121699,32 @@ index 0000000000000000000000000000000000000000..e4ce4559ba7e9d6b2d8bce2cc0089223
 +        file.isVideo || file.isInstantVideo ? 1 : (file.isVoice || file.isMusic ? 2 : 3)
 +    }
 +
-+    func fetchRequests(_ messages: [Message]) -> [Signal<Never, NoError>] {
++    var download = false
++    var failures: [MediaResourceId: String] = [:]
++    var phase: (String) -> Void = { _ in }
++    private var start = ProcessInfo.processInfo.systemUptime
++    private var timings: [String] = []
++    private var reasons: [String: Int] = [:]
++    private(set) var reducedCount = 0
++    var report: String {
++        let detail = reasons.keys.sorted().map { "\($0) · \(reasons[$0] ?? 0)" }
++        return (["Сообщений \(count) · исключено \(skipped)", "Нет файлов \(missing) · уменьшенных копий \(reducedCount)"] + detail + timings).joined(separator: "\n")
++    }
++    func mark(_ title: String) {
++        let now = ProcessInfo.processInfo.systemUptime
++        timings.append(title + String(format: " %.2f с", now - start))
++        start = now
++    }
++    struct Plan {
++        let resources: [MediaResource]
++        let relative: String
++        let filename: String
++    }
++    var plans: [Plan] = []
++    var requests: [(MediaResourceId, Signal<String, NoError>)] = []
++    private var seen = Set<MediaResourceId>()
++    func fetchRequests(_ messages: [Message]) {
 +        let box = context.account.postbox.mediaBox
-+        var requests: [Signal<Never, NoError>] = []
 +        for message in messages where message.timestamp >= lower && message.timestamp < upper && eligible(message) {
 +            for media in message.media {
 +                let resource: MediaResource
@@ -121134,21 +121736,22 @@ index 0000000000000000000000000000000000000000..e4ce4559ba7e9d6b2d8bce2cc0089223
 +                    resource = file.resource
 +                    content = MediaResourceUserContentType(file: file)
 +                } else { continue }
-+                guard box.completedResourcePath(resource) == nil else { continue }
++                guard !cancelled.isCancelled, seen.insert(resource.id).inserted, box.completedResourcePath(resource) == nil else { continue }
 +                let reference = AnyMediaReference.message(message: MessageReference(message), media: media)
-+                let transfer: Signal<Never, NoError> = fetchedMediaResource(mediaBox: box, userLocation: .other, userContentType: content, reference: reference.resourceReference(resource))
-+                |> ignoreValues
-+                |> `catch` { _ -> Signal<Never, NoError> in .complete() }
-+                |> timeout(180, queue: .mainQueue(), alternate: .complete())
-+                requests.append(transfer)
++                let transfer: Signal<String, NoError> = fetchedMediaResource(mediaBox: box, userLocation: .other, userContentType: content, reference: reference.resourceReference(resource))
++                |> filter { _ in false }
++                |> map { _ in "" }
++                |> `catch` { _ -> Signal<String, NoError> in .single("Ошибка загрузки") }
++                |> then(.single(""))
++                |> timeout(180, queue: .mainQueue(), alternate: .single("Истекло время загрузки"))
++                requests.append((resource.id, transfer))
 +            }
 +        }
-+        return requests
 +    }
 +
 +    func append(_ messages: [Message]) throws {
 +        if pages.isEmpty { try FileManager.default.createDirectory(at: output.appendingPathComponent("media"), withIntermediateDirectories: true) }
-+        var rows: [Data] = []
++        var rows: [[String: Any]] = []
 +        for message in messages.reversed() where message.timestamp >= lower && message.timestamp < upper {
 +            guard !cancelled.isCancelled else { throw CocoaError(.userCancelled) }
 +            guard eligible(message) else { skipped += 1; continue }
@@ -121169,52 +121772,77 @@ index 0000000000000000000000000000000000000000..e4ce4559ba7e9d6b2d8bce2cc0089223
 +                if reply.messageId.peerId == peer { body += " <a href=\"#message\(reply.messageId.id)\">↩ \(reply.messageId.id)</a>" }
 +            }
 +            body += "<p>\(escape(message.text))</p>"
-+            var attachments: [[String: String]] = []
++            let firstPlan = plans.count
 +            for (index, media) in message.media.enumerated() {
-+                let resource: MediaResource
-+                let kind: Int
-+                var reduced = false
++                let resources: [MediaResource]
 +                let filename: String
-+                if let image = media as? TelegramMediaImage, let best = image.representations.reversed().first(where: { context.account.postbox.mediaBox.completedResourcePath($0.resource) != nil }) ?? image.representations.last {
-+                    reduced = best.resource.id != image.representations.last?.resource.id
-+                    resource = best.resource; kind = 0; filename = "photo.jpg"
-+                } else if let file = media as? TelegramMediaFile {
-+                    resource = file.resource; kind = self.kind(file)
-+                    filename = file.fileName ?? (kind == 1 ? "video.mp4" : "file")
++                if selection[0], let image = media as? TelegramMediaImage {
++                    resources = image.representations.reversed().map { $0.resource }
++                    filename = "photo.jpg"
++                } else if let file = media as? TelegramMediaFile, selection[kind(file)] {
++                    resources = [file.resource]
++                    filename = file.fileName ?? (kind(file) == 1 ? "video.mp4" : "file")
 +                } else { continue }
-+                guard selection[kind] else { continue }
-+                var item = ["file_name": filename]
 +                let ext = (filename as NSString).pathExtension.lowercased()
 +                let suffix = ["mp4","mov","jpg","jpeg","png","pdf","mp3","ogg","m4a","webp"].contains(ext) ? ext : "bin"
 +                let relative = "media/\(id)_\(index).\(suffix)"
-+                if let path = context.account.postbox.mediaBox.completedResourcePath(resource) {
-+                    guard !cancelled.isCancelled, MediaBoxContent.export(path: path, to: output.appendingPathComponent(relative).path) else {
-+                        throw CocoaError(.fileWriteUnknown)
-+                    }
-+                    if reduced {
++                plans.append(Plan(resources: resources, relative: relative, filename: filename))
++            }
++            row["_start"] = firstPlan
++            row["_end"] = plans.count
++            if html { row["_body"] = body }
++            rows.append(row)
++            count += 1
++        }
++        let part = root.appendingPathComponent("part-\(pages.count)")
++        try JSONSerialization.data(withJSONObject: rows).write(to: part)
++        pages.append(part)
++    }
++    private func render(_ part: URL) throws {
++        guard let rows = try JSONSerialization.jsonObject(with: Data(contentsOf: part)) as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
++        var encoded: [Data] = []
++        let box = context.account.postbox.mediaBox
++        for var row in rows {
++            guard let start = row.removeValue(forKey: "_start") as? Int, let end = row.removeValue(forKey: "_end") as? Int,
++                  start >= 0, start <= end, end <= plans.count else { throw CocoaError(.fileReadCorruptFile) }
++            var body = row.removeValue(forKey: "_body") as? String ?? ""
++            var attachments: [[String: String]] = []
++            for plan in plans[start ..< end] {
++                guard !cancelled.isCancelled else { throw CocoaError(.userCancelled) }
++                var item = ["file_name": plan.filename]
++                if let resource = plan.resources.first(where: { box.completedResourcePath($0) != nil }),
++                   let path = box.completedResourcePath(resource) {
++                    guard MediaBoxContent.export(path: path, to: output.appendingPathComponent(plan.relative).path) else { throw CocoaError(.fileWriteUnknown) }
++                    if resource.id != plan.resources.first?.id {
++                        reducedCount += 1
 +                        item["quality"] = "reduced"
 +                        body += "<span>Уменьшенная копия</span> "
 +                    }
-+                    item["file"] = relative
-+                    body += "<a href=\"\(relative)\">\(escape(filename))</a> "
++                    item["file"] = plan.relative
++                    body += "<a href=\"\(plan.relative)\">\(escape(plan.filename))</a> "
 +                } else {
-+                    missing += 1; item["unavailable"] = "not_cached"
-+                    body += "<span>\(escape(filename)) (нет в кэше)</span>"
++                    let reason = plan.resources.first.map { failures[$0.id] ?? (download ? "Нет файла после загрузки" : "Не в кэше, загрузка выключена") } ?? "Нет ресурса"
++                    missing += 1
++                    reasons[reason, default: 0] += 1
++                    item["unavailable"] = reason
++                    body += "<span>\(escape(plan.filename)) (\(reason))</span>"
 +                }
 +                attachments.append(item)
 +            }
 +            row["attachments"] = attachments
-+            rows.append(html ? Data((body + "</article>\n").utf8) : try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]))
-+            count += 1
++            encoded.append(html ? Data((body + "</article>\n").utf8) : try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]))
 +        }
-+        let part = root.appendingPathComponent("part-\(pages.count)")
-+        try Data(rows.joined(separator: html ? Data() : Data([44]))).write(to: part)
-+        pages.append(part)
++        try Data(encoded.joined(separator: html ? Data() : Data([44]))).write(to: part)
 +    }
 +    private func escape(_ value: String) -> String {
 +        value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
 +    }
 +    func finish() throws -> URL {
++        for (index, part) in pages.enumerated() {
++            guard !cancelled.isCancelled else { throw CocoaError(.userCancelled) }
++            phase("Запись · \(index + 1) из \(pages.count) страниц")
++            try render(part)
++        }
 +        let file = output.appendingPathComponent(html ? "messages.html" : "result.json")
 +        var header = Data("<!doctype html><meta charset=utf-8><title>Локальный архив</title><style>article{border-bottom:1px solid #ccc}p{white-space:pre-wrap}</style><h1>\(escape(name))</h1><p>Локальная копия · Пропущено \(skipped) · Нет файлов \(missing)</p>".utf8)
 +        if !html {
@@ -121240,11 +121868,16 @@ index 0000000000000000000000000000000000000000..e4ce4559ba7e9d6b2d8bce2cc0089223
 +        try handle.synchronize()
 +        try handle.close()
 +        closed = true
++        mark("Запись")
++        try Data(report.utf8).write(to: output.appendingPathComponent("report.txt"))
++        phase("Упаковка…")
 +        let zip = root.appendingPathComponent("Chat-\(peer.toInt64()).zip")
 +        guard !cancelled.isCancelled else { throw CocoaError(.userCancelled) }
 +        cancelled.becomeCurrent(withPendingUnitCount: 1)
-+        let created = SSZipArchive.createZipFile(atPath: zip.path, withContentsOfDirectory: output.path)
++        let created = SSZipArchive.jgChatArchive(zip.path, directory: output.path)
 +        cancelled.resignCurrent()
++        mark("Упаковка")
++        phase("Проверка содержимого ZIP…")
 +        guard created, !cancelled.isCancelled, zip.path.withCString({ archive in
 +            output.path.withCString { source in
 +                JerkgramVerifyZip(archive, source, { pointer in
@@ -121256,15 +121889,16 @@ index 0000000000000000000000000000000000000000..e4ce4559ba7e9d6b2d8bce2cc0089223
 +            try? FileManager.default.removeItem(at: zip)
 +            throw CocoaError(cancelled.isCancelled ? .userCancelled : .fileWriteUnknown)
 +        }
++        mark("Проверка")
 +        return zip
 +    }
 +}
 diff --git a/submodules/TelegramUI/Sources/JGRoundEditor.swift b/submodules/TelegramUI/Sources/JGRoundEditor.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..ad063697e1220218b79aa6078a3309bf60bba799
+index 0000000000000000000000000000000000000000..6877c3c8f17e3e83ae08f02eeb09dbd8b47d4531
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/JGRoundEditor.swift
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,23 @@
 +import UIKit
 +import Foundation
 +import PhotosUI
@@ -121286,225 +121920,6 @@ index 0000000000000000000000000000000000000000..ad063697e1220218b79aa6078a3309bf
 +        if let group = peer as? TelegramGroup { return !group.hasBannedPermission(.banSendInstantVideos) }
 +        if let channel = peer as? TelegramChannel { return channel.hasBannedPermission(.banSendInstantVideos) == nil }
 +        return peer is TelegramUser
-+    }
-+
-+    func openRoundEditor() {
-+        guard canConvertRound, let root = self.view.window?.rootViewController, root.presentedViewController == nil else { return }
-+        let editor = JGRoundEditor()
-+        editor.modalPresentationStyle = .fullScreen
-+        editor.owner = self
-+        root.present(editor, animated: true)
-+    }
-+
-+    func sendRoundFile(_ data: Data, thumbnail: Data?, duration: Double) {
-+        guard canConvertRound, self.view.window != nil else { return }
-+        func store(_ bytes: Data) -> LocalFileMediaResource? {
-+            guard !bytes.isEmpty else { return nil }
-+            let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
-+            self.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: bytes, synchronous: true)
-+            guard let path = self.context.account.postbox.mediaBox.completedResourceStoragePath(resource),
-+                  MediaBoxContent.read(path: path) == bytes else { return nil }
-+            return resource
-+        }
-+        guard let thumbnail, let preview = store(thumbnail), let video = store(data) else {
-+            let alert = UIAlertController(title: "Не удалось сохранить кружок", message: "Проверьте свободное место и повторите попытку.", preferredStyle: .alert)
-+            alert.addAction(UIAlertAction(title: "OK", style: .default))
-+            self.view.window?.rootViewController?.present(alert, animated: true)
-+            return
-+        }
-+        let size = PixelDimensions(width: 384, height: 384)
-+        let thumbs = [TelegramMediaImageRepresentation(dimensions: size, resource: preview, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)]
-+        let media = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: video, previewRepresentations: thumbs, videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: Int64(data.count), attributes: [.FileName(fileName: "video.mp4"), .Video(duration: duration, size: size, flags: [.instantRoundVideo], preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: [])
-+        let item = LegacyAssetPickerEnqueueMessage(message: .message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: media), threadId: self.chatLocation.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: []), uniqueId: nil, isFile: false)
-+        self.enqueuePreparedMediaMessages(.single([item]), count: 1, silentPosting: false, scheduleTime: nil, replyToSubject: self.presentationInterfaceState.interfaceState.replyMessageSubject, parameters: nil)
-+    }
-+}
-+
-+private final class JGRoundEditor: UIViewController, PHPickerViewControllerDelegate {
-+    weak var owner: ChatControllerImpl?
-+    private let preview = UIView()
-+    private let player = AVPlayer()
-+    private lazy var video = AVPlayerLayer(player: player)
-+    private let offset = UISlider(), length = UISlider(), crop = UISlider()
-+    private let status = UILabel(), progress = UIProgressView(progressViewStyle: .default)
-+    private let send = UIButton(type: .system), play = UIButton(type: .system)
-+    private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-+    private var exporter: AVAssetExportSession?
-+    private var loading: Progress?
-+    private var timer: Foundation.Timer?
-+    private var picked = false
-+    private var cancelled = false
-+    private var composition: AVMutableVideoComposition?
-+    private var clip: CMTimeRange {
-+        CMTimeRange(start: CMTime(seconds: Double(offset.value), preferredTimescale: 600),
-+                    duration: CMTime(seconds: Double(length.value), preferredTimescale: 600))
-+    }
-+
-+    override func viewDidLoad() {
-+        super.viewDidLoad()
-+        view.backgroundColor = .systemBackground
-+        preview.layer.addSublayer(video)
-+        preview.clipsToBounds = true
-+        video.videoGravity = .resizeAspectFill
-+        status.textAlignment = .center
-+        status.numberOfLines = 0
-+        let cancel = UIButton(type: .system)
-+        cancel.setTitle("Отмена", for: .normal)
-+        cancel.addTarget(self, action: #selector(stop), for: .touchUpInside)
-+        send.setTitle("Отправить кружок", for: .normal)
-+        send.addTarget(self, action: #selector(convert), for: .touchUpInside)
-+        play.setTitle("Воспроизвести", for: .normal)
-+        play.addTarget(self, action: #selector(replay), for: .touchUpInside)
-+        crop.value = 0.5
-+        for slider in [offset, length, crop] { slider.addTarget(self, action: #selector(update), for: .valueChanged) }
-+        for (slider, text) in zip([offset, length, crop], ["Начало", "Длительность", "Кадрирование"]) { slider.accessibilityLabel = text }
-+        let stack = UIStackView(arrangedSubviews: [preview, status, offset, length, crop, progress, play, send, cancel])
-+        stack.axis = .vertical
-+        stack.spacing = 6
-+        stack.translatesAutoresizingMaskIntoConstraints = false
-+        view.addSubview(stack)
-+        let guide = view.safeAreaLayoutGuide
-+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: guide.centerXAnchor), stack.centerYAnchor.constraint(equalTo: guide.centerYAnchor), stack.widthAnchor.constraint(lessThanOrEqualTo: guide.widthAnchor, constant: -32), stack.heightAnchor.constraint(lessThanOrEqualTo: guide.heightAnchor), preview.widthAnchor.constraint(equalTo: preview.heightAnchor)])
-+        let width = stack.widthAnchor.constraint(equalToConstant: 320)
-+        width.priority = .defaultHigh
-+        width.isActive = true
-+        setBusy(true)
-+    }
-+
-+    override func viewDidLayoutSubviews() {
-+        super.viewDidLayoutSubviews()
-+        preview.layer.cornerRadius = preview.bounds.width / 2
-+        video.frame = preview.bounds
-+    }
-+
-+    override func viewDidAppear(_ animated: Bool) {
-+        super.viewDidAppear(animated)
-+        guard !picked else { return }
-+        picked = true
-+        var config = PHPickerConfiguration()
-+        config.filter = .videos
-+        config.selectionLimit = 1
-+        config.preferredAssetRepresentationMode = .current
-+        let picker = PHPickerViewController(configuration: config)
-+        picker.delegate = self
-+        present(picker, animated: true)
-+    }
-+
-+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-+        picker.dismiss(animated: true) { [weak self] in
-+            guard let self else { return }
-+            guard let provider = results.first?.itemProvider else { self.stop(); return }
-+            self.status.text = "Загрузка видео…"
-+            let directory = self.directory
-+            self.loading = provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { [weak self] url, _ in
-+                guard let url else { DispatchQueue.main.async { self?.fail() }; return }
-+                let dest = directory.appendingPathComponent("source." + url.pathExtension)
-+                do {
-+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-+                    try FileManager.default.copyItem(at: url, to: dest)
-+                } catch { DispatchQueue.main.async { self?.fail() }; return }
-+                let asset = AVURLAsset(url: dest)
-+                let seconds = asset.duration.seconds
-+                let track = asset.tracks(withMediaType: .video).first
-+                DispatchQueue.main.async {
-+                    guard let self, !self.cancelled else { try? FileManager.default.removeItem(at: directory); return }
-+                    guard track != nil, seconds.isFinite, seconds >= 1 else { self.fail(); return }
-+                    self.loading = nil
-+                    self.offset.maximumValue = Float(seconds - 1)
-+                    self.length.minimumValue = 1
-+                    self.length.maximumValue = Float(min(seconds, 60))
-+                    self.length.value = self.length.maximumValue
-+                    self.player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
-+                    self.setBusy(false)
-+                    self.update()
-+                }
-+            }
-+            self.progress.observedProgress = self.loading
-+        }
-+    }
-+
-+    private func setBusy(_ busy: Bool) {
-+        for control: UIControl in [play, send, crop, offset, length] { control.isEnabled = !busy }
-+        progress.observedProgress = nil
-+        progress.isHidden = !busy
-+    }
-+    private func fail() {
-+        timer?.invalidate()
-+        exporter = nil
-+        status.text = "Не удалось подготовить видео. Выберите ролик длиной от одной секунды."
-+        setBusy(composition == nil)
-+    }
-+    @objc private func stop() {
-+        cancelled = true
-+        player.pause()
-+        timer?.invalidate()
-+        loading?.cancel()
-+        exporter?.cancelExport()
-+        dismiss(animated: true)
-+    }
-+    deinit {
-+        timer?.invalidate()
-+        try? FileManager.default.removeItem(at: directory)
-+    }
-+    @objc private func update() {
-+        guard let item = player.currentItem, let track = item.asset.tracks(withMediaType: .video).first else { return }
-+        player.pause()
-+        length.maximumValue = min(60, Float(item.asset.duration.seconds) - offset.value)
-+        let rect = CGRect(origin: .zero, size: track.naturalSize).applying(track.preferredTransform)
-+        let side = min(rect.width, rect.height)
-+        guard side > 0 else { fail(); return }
-+        let x = rect.minX + (rect.width - side) * CGFloat(crop.value)
-+        let y = rect.minY + (rect.height - side) * CGFloat(crop.value)
-+        let transform = track.preferredTransform.concatenating(CGAffineTransform(translationX: -x, y: -y)).concatenating(CGAffineTransform(scaleX: 384 / side, y: 384 / side))
-+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
-+        layer.setTransform(transform, at: .zero)
-+        let instruction = AVMutableVideoCompositionInstruction()
-+        instruction.timeRange = CMTimeRange(start: .zero, duration: item.asset.duration)
-+        instruction.layerInstructions = [layer]
-+        let composition = AVMutableVideoComposition()
-+        composition.instructions = [instruction]
-+        composition.renderSize = CGSize(width: 384, height: 384)
-+        composition.frameDuration = CMTime(value: 1, timescale: 30)
-+        self.composition = composition
-+        item.videoComposition = composition
-+        item.forwardPlaybackEndTime = clip.end
-+        player.seek(to: clip.start, toleranceBefore: .zero, toleranceAfter: .zero)
-+        status.text = String(format: "Начало %.1f с · Длина %.1f с\nКадрирование %.0f%%", offset.value, length.value, crop.value * 100)
-+    }
-+    @objc private func replay() {
-+        player.seek(to: clip.start)
-+        player.play()
-+    }
-+    @objc private func convert() {
-+        player.pause()
-+        guard let asset = player.currentItem?.asset, let composition, let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { fail(); return }
-+        setBusy(true)
-+        exporter = session
-+        let url = directory.appendingPathComponent(UUID().uuidString + ".mp4")
-+        session.outputURL = url
-+        session.outputFileType = .mp4
-+        session.shouldOptimizeForNetworkUse = true
-+        session.timeRange = clip
-+        session.videoComposition = composition
-+        timer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in self?.progress.progress = session.progress }
-+        session.exportAsynchronously { [weak self] in
-+            let output = AVURLAsset(url: url)
-+            guard session.status == .completed, let bytes = try? Data(contentsOf: url, options: .mappedIfSafe), !bytes.isEmpty,
-+                  let track = output.tracks(withMediaType: .video).first, track.naturalSize == composition.renderSize,
-+                  asset.tracks(withMediaType: .audio).isEmpty || !output.tracks(withMediaType: .audio).isEmpty,
-+                  output.duration.seconds > 0, output.duration.seconds <= 60.05 else {
-+                DispatchQueue.main.async { self?.fail() }
-+                return
-+            }
-+            let frame = try? AVAssetImageGenerator(asset: output).copyCGImage(at: .zero, actualTime: nil)
-+            let thumb = frame.flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.6) }
-+            let duration = output.duration.seconds
-+            DispatchQueue.main.async {
-+                guard let self, !self.cancelled, let owner = self.owner, owner.canConvertRound else { self?.fail(); return }
-+                self.timer?.invalidate()
-+                self.dismiss(animated: true) { [weak owner] in owner?.sendRoundFile(bytes, thumbnail: thumb, duration: duration) }
-+            }
-+        }
 +    }
 +}
 diff --git a/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift b/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift
@@ -123224,10 +123639,10 @@ index 0000000000000000000000000000000000000000..cddadad016b16ce899ebbd355f55eb3e
 +// Local Premium is configured in SettingsUI. Appearance uses native PeerInfo controls.
 diff --git a/submodules/TelegramUI/Sources/JerkgramSavedTagsController.swift b/submodules/TelegramUI/Sources/JerkgramSavedTagsController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..691b553c19b2807a3f7de067ec45462f48da2cbd
+index 0000000000000000000000000000000000000000..b6d5438ab68ab931b8550c84b55633ec6e80a69c
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/JerkgramSavedTagsController.swift
-@@ -0,0 +1,666 @@
+@@ -0,0 +1,667 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -123264,7 +123679,8 @@ index 0000000000000000000000000000000000000000..691b553c19b2807a3f7de067ec45462f
 +        case .invalidMessage: return self.text("Some selected messages are unavailable or are not current Saved cloud messages. The entire assignment was rejected.", "Часть выбранных сообщений недоступна или не является текущими облачными сообщениями Избранного. Всё назначение отклонено.")
 +        case .wrongAccount: return self.text("This account is no longer active. Reopen Local tags in the current account.", "Этот аккаунт больше не активен. Откройте локальные теги в текущем аккаунте.")
 +        case .invalidPage: return self.text("Tags changed while loading. Retry to restart the local filter.", "Теги изменились во время загрузки. Повторите, чтобы начать фильтр заново.")
-+        case .invalidTag, .tagNotFound: return self.text("This tag no longer exists. Choose another tag.", "Этот тег больше не существует. Выберите другой.")
++        case .invalidTag: return self.text("Choose a standard emoji for a local tag.", "Для локального тега выберите обычный эмодзи.")
++        case .tagNotFound: return self.text("This tag no longer exists. Choose another tag.", "Этот тег больше не существует. Выберите другой.")
 +        case .corruptStore: return self.text("Local tags could not be read safely. No changes were applied.", "Не удалось безопасно прочитать локальные теги. Изменения не внесены.")
 +        case .unavailable: return self.text("Local tags are unavailable. Retry or reopen this screen.", "Локальные теги недоступны. Повторите или откройте этот экран заново.")
 +        }
@@ -123843,12 +124259,12 @@ index 0000000000000000000000000000000000000000..691b553c19b2807a3f7de067ec45462f
 +            self.present(textAlertController(context: self.context, title: strings.title, text: strings.error(error),
 +                actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
 +        }
-+        guard !self.presentationInterfaceState.isPremium, generation == JerkgramLocalPremiumPolicy.generation,
++        guard !self.context.isPremium, !self.presentationInterfaceState.isPremium, generation == JerkgramLocalPremiumPolicy.generation,
 +              JerkgramLocalPremiumPolicy.savedTagsEnabled(accountPeerId: self.context.account.peerId.toInt64()) else { return }
 +        guard case let .builtin(emoji) = reaction else { report(.invalidTag); return }
 +        let service = LocalSavedTagsService(account: self.context.account)
 +        self.chooseLocalTag(emoji, ids: ids, generation: generation, filtering: false) { [weak self] tagId in
-+            guard let self, !self.presentationInterfaceState.isPremium else { return }
++            guard let self, !self.context.isPremium, !self.presentationInterfaceState.isPremium else { return }
 +            let _ = (service.assignEmoji(emoji, messageIds: ids, toggle: toggle, generation: generation, tagId: tagId)
 +            |> deliverOnMainQueue).startStandalone(next: { result in
 +                switch result {
@@ -123863,7 +124279,7 @@ index 0000000000000000000000000000000000000000..691b553c19b2807a3f7de067ec45462f
 +        let service = LocalSavedTagsService(account: context.account)
 +        let _ = (combineLatest(service.catalogue(), service.selectionSummary(messageIds: ids))
 +        |> deliverOnMainQueue).startStandalone(next: { [weak self] catalogue, summary in
-+            guard let self, !self.presentationInterfaceState.isPremium,
++            guard let self, !self.context.isPremium, !self.presentationInterfaceState.isPremium,
 +                  generation == JerkgramLocalPremiumPolicy.generation else { return }
 +            guard case let .success(list) = catalogue, case let .success(counts) = summary else {
 +                let strings = JerkgramSavedTagsStrings(self.presentationData.strings)
@@ -123882,7 +124298,7 @@ index 0000000000000000000000000000000000000000..691b553c19b2807a3f7de067ec45462f
 +                let checked = counts.assignedCounts[tag.id] == counts.selectedCount
 +                return ActionSheetButtonItem(title: (checked ? "✓ " : "") + tag.name, color: .accent, action: { [weak sheet, weak self] in
 +                    sheet?.dismissAnimated()
-+                    guard let self, !self.presentationInterfaceState.isPremium,
++                    guard let self, !self.context.isPremium, !self.presentationInterfaceState.isPremium,
 +                          generation == JerkgramLocalPremiumPolicy.generation else { return }
 +                    completion(tag.id)
 +                })
@@ -126172,7 +126588,7 @@ index 0000000000000000000000000000000000000000..6b027896560860817f421fa4ed5ee640
 +#endif
 +#endif
 diff --git a/third-party/ZipArchive/PublicHeaders/ZipArchive/ZipArchive.h b/third-party/ZipArchive/PublicHeaders/ZipArchive/ZipArchive.h
-index 58d0fece59c5dfe64061c83b9068e33a8dda48e1..753a0a768baf29d749c912e63a02b98d96d4ab86 100644
+index 58d0fece59c5dfe64061c83b9068e33a8dda48e1..3df27f1a7cbd910d65799450097504f2e654dc6a 100644
 --- a/third-party/ZipArchive/PublicHeaders/ZipArchive/ZipArchive.h
 +++ b/third-party/ZipArchive/PublicHeaders/ZipArchive/ZipArchive.h
 @@ -9,6 +9,9 @@
@@ -126185,6 +126601,14 @@ index 58d0fece59c5dfe64061c83b9068e33a8dda48e1..753a0a768baf29d749c912e63a02b98d
  #import <Foundation/Foundation.h>
  
  #if COCOAPODS
+@@ -106,6 +109,7 @@ typedef NS_ENUM(NSInteger, SSZipArchiveErrorCode) {
+ 
+ // without password
+ + (BOOL)createZipFileAtPath:(NSString *)path withFilesAtPaths:(NSArray<NSString *> *)paths;
+++ (BOOL)jgChatArchive:(NSString *)path directory:(NSString *)directory NS_SWIFT_NAME(jgChatArchive(_:directory:));
+ + (BOOL)createZipFileAtPath:(NSString *)path withContentsOfDirectory:(NSString *)directoryPath;
+ 
+ + (BOOL)createZipFileAtPath:(NSString *)path withContentsOfDirectory:(NSString *)directoryPath keepParentDirectory:(BOOL)keepParentDirectory;
 diff --git a/third-party/ZipArchive/Sources/JerkgramBoundedZip.m b/third-party/ZipArchive/Sources/JerkgramBoundedZip.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..c795a9afae887894ebc331bf9019c9cf123083a5
@@ -126637,10 +127061,22 @@ index 0000000000000000000000000000000000000000..d2ef0f232343d73c069a4243dc331a98
 +#endif
 +}
 diff --git a/third-party/ZipArchive/Sources/SSZipArchive.m b/third-party/ZipArchive/Sources/SSZipArchive.m
-index 9669fd7268555f1a8f60e9bc55d01b8e0e99ead1..9b2d384d359ebd3043ab3a682d7b79e62bdbe59c 100644
+index 9669fd7268555f1a8f60e9bc55d01b8e0e99ead1..e2610546b13b388951efc1ee35a428af52aa7369 100644
 --- a/third-party/ZipArchive/Sources/SSZipArchive.m
 +++ b/third-party/ZipArchive/Sources/SSZipArchive.m
-@@ -1151,7 +1151,7 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
+@@ -1076,6 +1076,11 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
+ {
+     return [SSZipArchive createZipFileAtPath:path withFilesAtPaths:paths withPassword:nil];
+ }
+++ (BOOL)jgChatArchive:(NSString *)path directory:(NSString *)directory {
++    // Compressed media dominate chat exports. Keep metadata compressed.
++    return [self createZipFileAtPath:path withContentsOfDirectory:directory keepParentDirectory:NO compressionLevel:-214 password:nil AES:NO progressHandler:nil];
++}
++
+ + (BOOL)createZipFileAtPath:(NSString *)path withContentsOfDirectory:(NSString *)directoryPath {
+     return [SSZipArchive createZipFileAtPath:path withContentsOfDirectory:directoryPath withPassword:nil];
+ }
+@@ -1151,10 +1156,10 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
              }
              
              BOOL isDir;
@@ -126648,8 +127084,12 @@ index 9669fd7268555f1a8f60e9bc55d01b8e0e99ead1..9b2d384d359ebd3043ab3a682d7b79e6
 +            if (!success || ![fileManager fileExistsAtPath:fullFilePath isDirectory:&isDir]) { success = NO; break; }
              if (!isDir) {
                  // file
-                 success &= [zipArchive writeFileAtPath:fullFilePath withFileName:fileName compressionLevel:compressionLevel password:password AES:aes];
-@@ -1201,9 +1201,9 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
+-                success &= [zipArchive writeFileAtPath:fullFilePath withFileName:fileName compressionLevel:compressionLevel password:password AES:aes];
++                success &= [zipArchive writeFileAtPath:fullFilePath withFileName:fileName compressionLevel:(compressionLevel == -214 ? ([fileName hasPrefix:@"media/"] ? 0 : 1) : compressionLevel) password:password AES:aes];
+             } else {
+                 // directory
+                 if (![fileManager enumeratorAtPath:fullFilePath].nextObject) {
+@@ -1201,9 +1206,9 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
      [SSZipArchive zipInfo:&zipInfo setAttributesOfItemAtPath:path];
      
      int error = _zipOpenEntry(_zip, [folderName stringByAppendingString:@"/"], &zipInfo, Z_NO_COMPRESSION, password, NO);
@@ -126662,7 +127102,7 @@ index 9669fd7268555f1a8f60e9bc55d01b8e0e99ead1..9b2d384d359ebd3043ab3a682d7b79e6
      return error == ZIP_OK;
  }
  
-@@ -1244,17 +1244,26 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
+@@ -1244,17 +1249,26 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
          return NO;
      }
      
@@ -126696,7 +127136,7 @@ index 9669fd7268555f1a8f60e9bc55d01b8e0e99ead1..9b2d384d359ebd3043ab3a682d7b79e6
      return error == ZIP_OK;
  }
  
-@@ -1276,9 +1285,14 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
+@@ -1276,9 +1290,14 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
      
      int error = _zipOpenEntry(_zip, filename, &zipInfo, compressionLevel, password, aes);
      
@@ -126714,7 +127154,7 @@ index 9669fd7268555f1a8f60e9bc55d01b8e0e99ead1..9b2d384d359ebd3043ab3a682d7b79e6
      return error == ZIP_OK;
  }
  
-@@ -1381,8 +1395,9 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
+@@ -1381,8 +1400,9 @@ BOOL _fileIsSymbolicLink(const unz_file_info *fileInfo);
              // Get the short value for the permissions
              short permissionsShort = permissionsValue.shortValue;
              

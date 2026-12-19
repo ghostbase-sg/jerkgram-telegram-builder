@@ -40,7 +40,7 @@ for premium in [false,true] {
                 for thread in [nil, Int64(1)] {
                     for subject: Subject? in [nil,.message,.scheduledMessages] {
                         let state = State(accountPeerId: account, chatLocation: Location(peerId: peer, threadId: thread), isPremium: premium, subject: subject)
-                        let allowed = local && setting && peer == account && thread == nil && subject != .scheduledMessages
+                        let allowed = !premium && local && setting && peer == account && thread == nil && subject != .scheduledMessages
                         precondition(state.hasLocalSavedTags == allowed)
                         precondition(state.usesLocalSavedTagPicker == (allowed && !premium))
                         checks += 1

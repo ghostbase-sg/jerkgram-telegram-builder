@@ -17,9 +17,9 @@ def prepare(env, free, protected, eligible, discard):
     if (env.get('GITHUB_ACTIONS') != 'true' or env.get('RUNNER_ENVIRONMENT') != 'github-hosted'
             or env.get('RUNNER_OS') != 'macOS' or env.get('GITHUB_JOB') != 'compile'
             or env.get('GITHUB_REPOSITORY') != 'ghostbase-sg/jerkgram-telegram-builder'
-            or env.get('GITHUB_REF') != 'refs/heads/codex/winter-213'
+            or env.get('GITHUB_REF') != 'refs/heads/codex/winter-214'
             or env.get('DEVELOPER_DIR') != str(DEVELOPER)):
-        raise RuntimeError('Expected the dedicated hosted Build 213 compile job')
+        raise RuntimeError('Expected the dedicated hosted Build 214 compile job')
     print('Free bytes before full cache restore:', free(), flush=True)
     for name in UNUSED:
         if free() >= TARGET:
