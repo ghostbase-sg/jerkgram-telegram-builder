@@ -119,6 +119,7 @@ swift	//submodules/ChatPresentationInterfaceState:ChatPresentationInterfaceState
 graph	-	submodules/Components/ReactionListContextMenuContent/BUILD
 swift	//submodules/Components/ReactionListContextMenuContent:ReactionListContextMenuContent	submodules/Components/ReactionListContextMenuContent/Sources/ReactionListContextMenuContent.swift
 swift	//submodules/Components/SheetComponent:SheetComponent	submodules/Components/SheetComponent/Sources/SheetComponent.swift
+swift	//submodules/Components/ViewControllerComponent:ViewControllerComponent	submodules/Components/ViewControllerComponent/Sources/ViewControllerComponent.swift
 swift	//submodules/DebugSettingsUI:DebugSettingsUI	submodules/DebugSettingsUI/Sources/DebugController.swift
 graph	-	submodules/Display/BUILD
 swift	//submodules/Display:Display	submodules/Display/Source/Navigation/NavigationContainer.swift

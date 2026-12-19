@@ -15,6 +15,7 @@
 //submodules/ChatPresentationInterfaceState:ChatPresentationInterfaceState
 //submodules/Components/ReactionListContextMenuContent:ReactionListContextMenuContent
 //submodules/Components/SheetComponent:SheetComponent
+//submodules/Components/ViewControllerComponent:ViewControllerComponent
 //submodules/DebugSettingsUI:DebugSettingsUI
 //submodules/Display:Display
 //submodules/GalleryUI:GalleryUI

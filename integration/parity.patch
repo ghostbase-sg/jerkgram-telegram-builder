@@ -1614,6 +1614,46 @@ index e003430a3a50e38de657ef017543b6c74edf5320..cb2a8805fc87bb5e7252f1bbe2c1f767
                  self.backgroundView.isHidden = true
                  if self.effectView == nil {
                      let effectView = SheetBackgroundBlurView()
+diff --git a/submodules/Components/ViewControllerComponent/Sources/ViewControllerComponent.swift b/submodules/Components/ViewControllerComponent/Sources/ViewControllerComponent.swift
+index 34f66f6222f9e68b8d57e0b977ba57c1b9331e57..ff2b00eaeb71c4495320ad242997a432a5c7c869 100644
+--- a/submodules/Components/ViewControllerComponent/Sources/ViewControllerComponent.swift
++++ b/submodules/Components/ViewControllerComponent/Sources/ViewControllerComponent.swift
+@@ -203,6 +203,17 @@ open class ViewControllerComponentContainer: ViewController {
+             var safeInsets = self.safeInsets
+             safeInsets.left = left
+             safeInsets.right = right
++            return self.updated(safeInsets: safeInsets, sideColumnNavigationButtonFrame: nil, theme: self.theme)
++        }
++
++        public func withTheme(_ theme: PresentationTheme) -> Environment {
++            if self.theme === theme {
++                return self
++            }
++            return self.updated(safeInsets: self.safeInsets, sideColumnNavigationButtonFrame: self.sideColumnNavigationButtonFrame, theme: theme)
++        }
++
++        private func updated(safeInsets: UIEdgeInsets, sideColumnNavigationButtonFrame: CGRect?, theme: PresentationTheme) -> Environment {
+             return Environment(
+                 statusBarHeight: self.statusBarHeight,
+                 fullStatusBarHeight: self.fullStatusBarHeight,
+@@ -210,7 +221,7 @@ open class ViewControllerComponentContainer: ViewController {
+                 safeInsets: safeInsets,
+                 reservedCorners: self.reservedCorners,
+                 navigationBarTrailingButtonsInset: self.navigationBarTrailingButtonsInset,
+-                sideColumnNavigationButtonFrame: nil,
++                sideColumnNavigationButtonFrame: sideColumnNavigationButtonFrame,
+                 additionalInsets: self.additionalInsets,
+                 inputHeight: self.inputHeight,
+                 metrics: self.metrics,
+@@ -218,7 +229,7 @@ open class ViewControllerComponentContainer: ViewController {
+                 screenCornerRadii: self.screenCornerRadii,
+                 orientation: self.orientation,
+                 isVisible: self.isVisible,
+-                theme: self.theme,
++                theme: theme,
+                 strings: self.strings,
+                 dateTimeFormat: self.dateTimeFormat,
+                 controller: self.controller
 diff --git a/submodules/Display/BUILD b/submodules/Display/BUILD
 index 79405e35791ecca84d058278bd810a083f87945f..f9744b0f91dc0dc59f27f21ad5fdd4d3e964e8db 100644
 --- a/submodules/Display/BUILD
@@ -17225,10 +17265,10 @@ index a42ce0fb5ea02497f9937e9c6c0d28c7e2a577b8..a37a3f317e376b2d890155ce9ecd9423
          "//submodules/Display:Display",
 diff --git a/submodules/TelegramPresentationData/Sources/JerkgramSettingsNodeSurface.swift b/submodules/TelegramPresentationData/Sources/JerkgramSettingsNodeSurface.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..6a187a7688d2552930d5e62a96cda047389e8ced
+index 0000000000000000000000000000000000000000..5866b2de9d01aefe3514633351eac5905b62e484
 --- /dev/null
 +++ b/submodules/TelegramPresentationData/Sources/JerkgramSettingsNodeSurface.swift
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,87 @@
 +import UIKit
 +import Display
 +
@@ -17271,13 +17311,31 @@ index 0000000000000000000000000000000000000000..6a187a7688d2552930d5e62a96cda047
 +            self.background = view
 +            self.themeUpdated = themeUpdated
 +        }
++        if self.background == nil { self.projection = nil }
 +        if wasMounted != (self.background != nil) { self.updateContent() }
 +    }
 +
 +    public func themeChanged() { self.themeUpdated?() }
 +
 +    private var original: PresentationData?
-+    private var projectedTheme: PresentationTheme?
++    private var projection: (source: PresentationTheme, value: PresentationTheme)?
++
++    /// Component screens already have a resolved theme. Do not fetch a second
++    /// presentation feed or rebuild PresentationData on every layout.
++    public func mountedTheme(for source: PresentationTheme) -> PresentationTheme? {
++        if let projection = self.projection, projection.source !== source { self.themeChanged() }
++        return self.project(source)
++    }
++
++    private func project(_ source: PresentationTheme) -> PresentationTheme? {
++        guard self.background != nil else { return nil }
++        if let projection = self.projection, projection.source === source {
++            return projection.value
++        }
++        let theme = source.jerkgramSettingsSurfaceTheme()
++        self.projection = (source, theme)
++        return theme
++    }
 +
 +    public func received(_ data: PresentationData) -> PresentationData {
 +        if let original = self.original, original.theme !== data.theme { self.themeChanged() }
@@ -17290,17 +17348,9 @@ index 0000000000000000000000000000000000000000..6a187a7688d2552930d5e62a96cda047
 +    }
 +
 +    public func updated(_ data: PresentationData) -> PresentationData {
-+        guard self.background != nil else {
++        guard let theme = self.project(data.theme) else {
 +            self.original = nil
-+            self.projectedTheme = nil
 +            return data
-+        }
-+        let theme: PresentationTheme
-+        if let original = self.original, original.theme === data.theme, let projectedTheme = self.projectedTheme {
-+            theme = projectedTheme
-+        } else {
-+            theme = data.theme.jerkgramSettingsSurfaceTheme()
-+            self.projectedTheme = theme
 +        }
 +        self.original = data
 +        return data.withUpdated(theme: theme)
@@ -27775,10 +27825,16 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..f5285c937115b24b020a074372ec2767
                  self.node.stopRecording.invoke(Void())
              } else {
 diff --git a/submodules/TelegramUI/Components/Wallet/WalletScreen/Sources/WalletScreen.swift b/submodules/TelegramUI/Components/Wallet/WalletScreen/Sources/WalletScreen.swift
-index 8b318830f3266cfbd74715f45dcab11a3490b5aa..aaab5760c1e3d7d4f3ad20756c02ec5409d20c46 100644
+index 8b318830f3266cfbd74715f45dcab11a3490b5aa..f8484d6963bc46dd2de66f17a99e54ae00933b13 100644
 --- a/submodules/TelegramUI/Components/Wallet/WalletScreen/Sources/WalletScreen.swift
 +++ b/submodules/TelegramUI/Components/Wallet/WalletScreen/Sources/WalletScreen.swift
-@@ -822,6 +822,8 @@ private final class WalletScreenComponent: Component {
+@@ -817,11 +817,14 @@ private final class WalletScreenComponent: Component {
+         private lazy var giftStickers = WalletGiftStickerCoordinator(host: self, scrollView: self.scrollView, grid: self.collectiblesSection)
+         private let emptyTransactionsInfo = ComponentView<Empty>()
+         private let emptyTransactionsFooter = ComponentView<Empty>()
++        private var emptyTransactionsBackground: UIView?
+         private let accountProtectionIcon = renderSettingsIcon(
+             name: "Item List/Icons/Warning",
              backgroundColors: [UIColor(rgb: 0xff453a)]
          )
  
@@ -27787,7 +27843,7 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..aaab5760c1e3d7d4f3ad20756c02ec54
          private var component: WalletScreenComponent?
          private var environment: EnvironmentType?
          private var componentState: EmptyComponentState?
-@@ -976,6 +978,11 @@ private final class WalletScreenComponent: Component {
+@@ -976,6 +979,11 @@ private final class WalletScreenComponent: Component {
              self.transferMotionObserver = NotificationCenter.default.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
                  self?.updatePendingTransferAnimations()
              }
@@ -27799,7 +27855,7 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..aaab5760c1e3d7d4f3ad20756c02ec54
              self.collectiblesSection.layer.anchorPoint = CGPoint(x: 0.5, y: 0.0)
          }
  
-@@ -1018,6 +1025,7 @@ private final class WalletScreenComponent: Component {
+@@ -1018,6 +1026,7 @@ private final class WalletScreenComponent: Component {
              self.stakingUpdatesDisposable.dispose()
              self.stakingConfigurationDisposable.dispose()
              self.stakingCountdownTimer?.invalidate()
@@ -27807,7 +27863,7 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..aaab5760c1e3d7d4f3ad20756c02ec54
              self.transferDisplayLink?.invalidate()
              self.transferForegroundDisposable.dispose()
              if let observer = self.transferMotionObserver { NotificationCenter.default.removeObserver(observer) }
-@@ -1659,7 +1667,7 @@ private final class WalletScreenComponent: Component {
+@@ -1659,7 +1668,7 @@ private final class WalletScreenComponent: Component {
                  subtitleColor = theme.list.itemDisclosureActions.constructive.fillColor
  
                  // The whole position's yield once the rest of the balance is in it.
@@ -27816,7 +27872,7 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..aaab5760c1e3d7d4f3ad20756c02ec54
                  let remainingReward = WalletContext.stakingYearlyReward(amount: info.staked + remaining, apr: info.apr)
                  if info.canStake, remaining >= 1_000_000_000, remainingReward > 0 {
                      let textColor = theme.list.freeTextColor
-@@ -1967,7 +1975,31 @@ private final class WalletScreenComponent: Component {
+@@ -1967,7 +1976,31 @@ private final class WalletScreenComponent: Component {
              })
          }
  
@@ -27848,7 +27904,19 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..aaab5760c1e3d7d4f3ad20756c02ec54
              guard let balance = self.walletState?.balance.currentValue else {
                  return nil
              }
-@@ -3705,7 +3737,11 @@ private final class WalletScreenComponent: Component {
+@@ -3694,7 +3727,10 @@ private final class WalletScreenComponent: Component {
+                 self.isUpdating = false
+             }
+ 
+-            let environment = environment[EnvironmentType.self].value
++            let baseEnvironment = environment[EnvironmentType.self].value
++            let settingsNode = (baseEnvironment.controller() as? WalletScreen)?.settingsNode
++            let mountedTheme = settingsNode?.mountedTheme(for: baseEnvironment.theme)
++            let environment = mountedTheme.map { baseEnvironment.withTheme($0) } ?? baseEnvironment
+             if self.component?.context !== component.context || self.walletContext !== component.walletContext {
+                 self.dismissGramTooltip(animated: false)
+                 self.gramTooltipWalletAddress = nil
+@@ -3705,7 +3741,11 @@ private final class WalletScreenComponent: Component {
              if self.component == nil && component.opensCollectibles {
                  self.pendingCollectiblesSection = true
              }
@@ -27860,6 +27928,105 @@ index 8b318830f3266cfbd74715f45dcab11a3490b5aa..aaab5760c1e3d7d4f3ad20756c02ec54
              self.environment = environment
              self.componentState = state
              let previousContentOffset = self.scrollView.contentOffset
+@@ -3902,6 +3942,11 @@ private final class WalletScreenComponent: Component {
+                 self.selectedSection = .transactions
+             }
+             let hasEmptyTransactions = self.selectedSection == .transactions && transactions.isEmpty
++            let showsEmptyCard = hasEmptyTransactions && mountedTheme != nil
++            if !showsEmptyCard, let background = self.emptyTransactionsBackground {
++                background.removeFromSuperview()
++                self.emptyTransactionsBackground = nil
++            }
+ 
+             let headerLayout = self.updateHeader(
+                 component: component,
+@@ -4360,9 +4405,9 @@ private final class WalletScreenComponent: Component {
+                 }
+                 self.hideSection(self.transactionsSection, transition: transition)
+ 
+-                let titleColor = environment.theme.actionSheet.primaryTextColor
+-                let textColor = environment.theme.actionSheet.secondaryTextColor
+-                let accentColor = environment.theme.list.itemAccentColor
++                let titleColor = showsEmptyCard ? UIColor(rgb: 0xffffff) : environment.theme.actionSheet.primaryTextColor
++                let textColor = showsEmptyCard ? UIColor(rgb: 0xd1d1d6) : environment.theme.actionSheet.secondaryTextColor
++                let accentColor = showsEmptyCard ? UIColor(rgb: 0x64b5ff) : environment.theme.list.itemAccentColor
+                 let emptyItems: [AnyComponentWithIdentity<Empty>] = [
+                     AnyComponentWithIdentity(
+                         id: "instantTransfers",
+@@ -4464,7 +4509,7 @@ private final class WalletScreenComponent: Component {
+                         }
+                     )),
+                     environment: {},
+-                    containerSize: CGSize(width: cardWidth, height: 10000.0)
++                    containerSize: CGSize(width: showsEmptyCard ? max(0.0, cardWidth - 32.0) : cardWidth, height: 10000.0)
+                 )
+                 let emptyTransactionsFooterOriginY = max(
+                     contentHeight + 24.0,
+@@ -4495,6 +4540,28 @@ private final class WalletScreenComponent: Component {
+                     )
+                 }
+                 contentHeight = emptyTransactionsFooterOriginY + emptyTransactionsFooterSize.height
++                if showsEmptyCard {
++                    let background: UIView
++                    let cardTransition: ComponentTransition
++                    if let current = self.emptyTransactionsBackground {
++                        background = current
++                        cardTransition = contentLayoutTransition
++                    } else {
++                        background = UIView()
++                        background.isUserInteractionEnabled = false
++                        background.layer.cornerRadius = 24.0
++                        background.backgroundColor = UIColor(rgb: 0x1c1c1e).withAlphaComponent(0.45)
++                        self.scrollView.insertSubview(background, at: 0)
++                        self.emptyTransactionsBackground = background
++                        cardTransition = .immediate
++                    }
++                    let cardFrame = CGRect(
++                        x: environment.safeInsets.left + sideInset, y: emptyTransactionsOriginY - 20.0,
++                        width: cardWidth, height: contentHeight - emptyTransactionsOriginY + 36.0
++                    )
++                    cardTransition.setFrame(view: background, frame: cardFrame)
++                    contentHeight += 16.0
++                }
+                 
+                 transition.setBackgroundColor(view: self, color: environment.theme.list.plainBackgroundColor)
+             }
+@@ -4638,6 +4705,19 @@ private final class WalletScreenComponent: Component {
+ }
+ 
+ public final class WalletScreen: ViewControllerComponentContainer {
++    fileprivate var settingsNode: JerkgramSettingsNodeSurface?
++
++    public override var jerkgramSettingsSurface: JerkgramSettingsSurface? {
++        if let settingsNode = self.settingsNode { return settingsNode }
++        let surface = JerkgramSettingsNodeSurface(container: { [weak self] in
++            self?.viewIfLoaded
++        }, updateContent: { [weak self] in
++            self?.requestLayout(forceUpdate: true, transition: ComponentTransition.immediate)
++        })
++        self.settingsNode = surface
++        return surface
++    }
++
+     private let walletContext: WalletContext
+     /// iPhone Duo: whether back is the side strip's circle (drawn by the navigation bar's side column button,
+     /// docs/iphone-duo-layout.md) rather than the header's own.
+@@ -4749,6 +4829,7 @@ public final class WalletScreen: ViewControllerComponentContainer {
+ 
+     override public func viewWillAppear(_ animated: Bool) {
+         super.viewWillAppear(animated)
++        self.settingsNode?.willAppear()
+ 
+         self.didAppear = true
+         if self.walletScreenUpdatesDisposable == nil {
+@@ -4775,6 +4856,7 @@ public final class WalletScreen: ViewControllerComponentContainer {
+ 
+     override public func viewDidDisappear(_ animated: Bool) {
+         super.viewDidDisappear(animated)
++        self.settingsNode?.didDisappear()
+ 
+         if self.navigationController?.viewControllers.contains(where: { $0 === self }) != true {
+             (self.node.hostView.componentView as? WalletScreenComponent.View)?.abandonRestoration()
 diff --git a/submodules/TelegramUI/Sources/AccountContext.swift b/submodules/TelegramUI/Sources/AccountContext.swift
 index 39bbf35c6b1603026bfa118e31a37573d9a03383..695cded3fa408cb05bfc661cf9e3a0c33be670cd 100644
 --- a/submodules/TelegramUI/Sources/AccountContext.swift

@@ -28,7 +28,7 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
 # Pin the exact source bindings as well as the ordered owner list.
 if sha(here.parent/'campaign02/compact.py') != 'cf3b42433a98f1ffa7aaa97a5f153c3b55f2a8a28e9f8c814ec50bc7179fff8c':
     raise ValueError('unreviewed compact decoder')
-if sha(here/'inputs.tsv') != 'a97fe6e071a8c9a18323f1a07129ee2049ea4af69f1624824f087bd85ed49bb4':
+if sha(here/'inputs.tsv') != '02fb35a0c8eb634c7d6064bd246780672f2dd3563714a7482f68f5f6d6137556':
     raise ValueError('unreviewed compiler paths')
 if sha(here/'support.tsv') != '76032c4026ecc15f5337c522447b67d984078e068ab889e0b865588482778e2f':
     raise ValueError('unreviewed test support')
@@ -41,9 +41,7 @@ for name, digest in {
     'ui_bundle.py': 'cf416be2c25b800f3cd7bb5837f4e1bdc7f7d136bdea6faf223ed78c1c36b5b2',
     'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
     'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
-    'controls.py': '6135289ccfe28c92c3c26f2e2097ed270cf2f7e95af33441f466e88a20dc8adc',
-    'native_carry.py': '03e059855e27566a4b280b08658bfccae5c1bcd5037f1a8d8bf08143d5c8e86f',
-    'prerequisite.py': '71cc5c273064e295af4ff5d8df27dc348e5b02502ca26e7eacba4707c49b89d6',
+    'controls.py': '6dd4013844fa9ac959971061f179d4ae445d344ee5c874db49eb528cb07f437b',
 
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
@@ -54,9 +52,9 @@ for name, digest in {
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '8c7d43f05731e08b8a1b223541520139092e803e83a01ee5769101aa06d87bc9',
+    'model-resources.json': '6ea011be539f587499328cb622ae512c48b047ed4e666dcf4490f3205e97cdc4',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
-    'acceptance.py': 'e7906f0fd4960e16a87cf8988f3f90e540ee6483f709a73013e6ecda51095041',
+    'acceptance.py': '672aa21d1e74d7d60b2a8ab9af20ea395b2434c0ff80a94d36cfe689e12b4146',
 }.items():
     if sha(here/name) != digest:
         raise ValueError('unreviewed evidence validator ' + name)
