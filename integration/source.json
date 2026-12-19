@@ -1,8 +1,8 @@
 {
   "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
-  "head": "093e2229730f6a861efcb4a6a917bf7d42655e32",
-  "tree": "d3aaad231d84ce6fbdcb0e168b55d41639925c6c",
-  "patch": "ae6714c1e3769075b34ad37b881ddf6b58e7bb1e504bd2afaa23bc3434681b91",
+  "head": "d4f2a910fdc4edaca23345a4b6e82249374e0727",
+  "tree": "dcd60cd8b00b05e9218156c9bc5443796c049c44",
+  "patch": "857449d11f84357dddebe97ad90c38a7b3c03072972445b2ed7af7a755c36cfd",
   "layers": {
     "source.patch": "77b0532b7aea7fa9ecef5946be9545a09bfb53044fffa6f8ff3aaed4a71e1f42",
     "application.patch": "25cb815b42c190931a454de8c55bfd209c9ee1748cbacecc8dd9851691f2c021"
@@ -541,7 +541,7 @@
     "submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift": "3eb562ce0b85c9aaca68817c6f2cfae62833eb9f3a40f06a9f93303956d1df4d",
     "submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift": "e53b7ac3f64e1b4d0430b7bbe5c93551a7ba5b344db1e19404d5d1563f3a9bb8",
     "submodules/TelegramUI/Sources/ChatHistoryListNode.swift": "c6a65b93603e7f3e28cde84136d90b9a7ffd058c753d6517d5fafe1d7b4f398e",
-    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "89719742e5900e807df7c0727f1b723d29d2bbdd1bb0848d7e2cd6e2cb2419d4",
+    "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift": "51b6bfa3b020aa87f277d4cabb1a31b098922c6947abce6490fa6ee92858dd1b",
     "submodules/TelegramUI/Sources/ChatInterfaceStateInputPanels.swift": "c1f4be62c56a13410e8e7470c3dd0a173238fa5f009e6dbb9e291c1f7a617841",
     "submodules/TelegramUI/Sources/ChatInterfaceTitlePanelNodes.swift": "5d1fad10dd8f8ea876df3de905747fb3885dcb7ac7a159baec64256e8126ef88",
     "submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift": "7cbe018a89558f125afcb22288b004756362fe679fe8250d3c664b5ddd3917c2",
