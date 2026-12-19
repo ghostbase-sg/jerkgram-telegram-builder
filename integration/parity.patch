@@ -380,34 +380,409 @@ index 51a2637a5b181ca28c4fc7025c34498ab6006b30..70af344ffb86b8922cbcd185eb007e57
                          transaction.removeAuth()
                      }).startStandalone()
                  } else {
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryController.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryController.swift
+index 913678b1a1ab9bf455c34a533ec27f8da40396c7..33e96eab798135d6034f0067a8469762aacfea92 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryController.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryController.swift
+@@ -7,7 +7,13 @@ import PresentationDataUtils
+ import ProgressNavigationButtonNode
+ import AccountContext
+ 
++enum AuthorizationCredentialKind {
++    case password
++    case bot
++}
++
+ final class AuthorizationSequencePasswordEntryController: ViewController {
++    private let kind: AuthorizationCredentialKind
+     private var controllerNode: AuthorizationSequencePasswordEntryControllerNode {
+         return self.displayNode as! AuthorizationSequencePasswordEntryControllerNode
+     }
+@@ -43,7 +49,8 @@ final class AuthorizationSequencePasswordEntryController: ViewController {
+         }
+     }
+     
+-    init(sharedContext: SharedAccountContext, presentationData: PresentationData, back: @escaping () -> Void) {
++    init(sharedContext: SharedAccountContext, presentationData: PresentationData, kind: AuthorizationCredentialKind = .password, back: @escaping () -> Void) {
++        self.kind = kind
+         self.sharedContext = sharedContext
+         self.presentationData = presentationData
+         
+@@ -68,7 +75,7 @@ final class AuthorizationSequencePasswordEntryController: ViewController {
+     }
+     
+     override public func loadDisplayNode() {
+-        self.displayNode = AuthorizationSequencePasswordEntryControllerNode(strings: self.presentationData.strings, theme: self.presentationData.theme)
++        self.displayNode = AuthorizationSequencePasswordEntryControllerNode(strings: self.presentationData.strings, theme: self.presentationData.theme, kind: self.kind)
+         self.displayNodeDidLoad()
+         
+         self.controllerNode.view.disableAutomaticKeyboardHandling = [.forward, .backward]
+@@ -148,15 +155,24 @@ final class AuthorizationSequencePasswordEntryController: ViewController {
+     }
+     
+     @objc func nextPressed() {
+-        if self.controllerNode.currentPassword.isEmpty {
++        guard self.kind != .bot || !self.inProgress else { return }
++        let value = self.controllerNode.currentPassword
++        if value.isEmpty {
+             self.hapticFeedback.error()
+             self.controllerNode.animateError()
+         } else {
+-            self.loginWithPassword?(self.controllerNode.currentPassword)
++            if self.kind == .bot { self.controllerNode.clearInput() }
++            self.loginWithPassword?(value)
+         }
+     }
+     
++    override func viewDidDisappear(_ animated: Bool) {
++        super.viewDidDisappear(animated)
++        if self.kind == .bot { self.controllerNode.clearInput() }
++    }
++
+     func forgotPressed() {
++        guard self.kind == .password else { return }
+         if self.didForgotWithNoRecovery {
+             self.present(textAlertController(sharedContext: self.sharedContext, title: nil, text: self.presentationData.strings.TwoStepAuth_RecoveryUnavailable, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+         } else {
+@@ -165,6 +181,7 @@ final class AuthorizationSequencePasswordEntryController: ViewController {
+     }
+     
+     func resetPressed() {
++        guard self.kind == .password else { return }
+         self.reset?()
+     }
+ }
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
+index cd206f4feb4a3f38cefba5d70567eac6e6ea4100..f2c89d74a365226be23d14895f109a430f3c9626 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
+@@ -12,6 +12,7 @@ import SolidRoundedButtonNode
+ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UITextFieldDelegate {
+     private let strings: PresentationStrings
+     private let theme: PresentationTheme
++    private let kind: AuthorizationCredentialKind
+     
+     private let animationNode: AnimatedStickerNode
+     private let titleNode: ASTextNode
+@@ -58,7 +59,8 @@ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UIT
+     
+     private let appearanceTimestamp = CACurrentMediaTime()
+     
+-    init(strings: PresentationStrings, theme: PresentationTheme) {
++    init(strings: PresentationStrings, theme: PresentationTheme, kind: AuthorizationCredentialKind = .password) {
++        self.kind = kind
+         self.strings = strings
+         self.theme = theme
+         
+@@ -68,7 +70,7 @@ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UIT
+         self.titleNode = ASTextNode()
+         self.titleNode.isUserInteractionEnabled = false
+         self.titleNode.displaysAsynchronously = false
+-        self.titleNode.attributedText = NSAttributedString(string: strings.LoginPassword_Title, font: Font.semibold(28.0), textColor: self.theme.list.itemPrimaryTextColor)
++        self.titleNode.attributedText = NSAttributedString(string: kind == .bot ? strings.jerkgram.botLoginTitle : strings.LoginPassword_Title, font: Font.semibold(28.0), textColor: self.theme.list.itemPrimaryTextColor)
+         
+         self.titleActivateAreaNode = AccessibilityAreaNode()
+         self.titleActivateAreaNode.accessibilityTraits = [.staticText, .header]
+@@ -77,7 +79,7 @@ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UIT
+         self.noticeNode.isUserInteractionEnabled = false
+         self.noticeNode.displaysAsynchronously = false
+         self.noticeNode.lineSpacing = 0.1
+-        self.noticeNode.attributedText = NSAttributedString(string: strings.TwoStepAuth_EnterPasswordHelp, font: Font.regular(17.0), textColor: self.theme.list.itemPrimaryTextColor, paragraphAlignment: .center)
++        self.noticeNode.attributedText = NSAttributedString(string: kind == .bot ? strings.jerkgram.botTokenNotice : strings.TwoStepAuth_EnterPasswordHelp, font: Font.regular(17.0), textColor: self.theme.list.itemPrimaryTextColor, paragraphAlignment: .center)
+         
+         self.noticeActivateAreaNode = AccessibilityAreaNode()
+         self.noticeActivateAreaNode.accessibilityTraits = .staticText
+@@ -109,6 +111,16 @@ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UIT
+         self.codeField.textField.tintColor = self.theme.list.itemAccentColor
+         // The field shows only the password hint as its placeholder: VoiceOver names it.
+         self.codeField.textField.accessibilityLabel = self.strings.Login_VoiceOver_Password
++        if kind == .bot {
++            let input = self.codeField.textField
++            input.attributedPlaceholder = NSAttributedString(string: "123456789:AA…", font: Font.regular(20.0), textColor: theme.list.itemPlaceholderTextColor)
++            input.textContentType = nil
++            input.autocorrectionType = .no
++            input.autocapitalizationType = .none
++            input.spellCheckingType = .no
++            input.smartQuotesType = .no
++            input.smartDashesType = .no
++        }
+         
+         self.proceedNode = SolidRoundedButtonNode(title: self.strings.Login_Continue, theme: SolidRoundedButtonTheme(theme: self.theme), glass: false, height: 50.0, cornerRadius: 50.0 * 0.5)
+         self.proceedNode.progressType = .embedded
+@@ -155,7 +167,13 @@ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UIT
+         self.timer?.invalidate()
+     }
+     
++    func clearInput() {
++        self.codeField.textField.text = ""
++        self.proceedNode.isEnabled = false
++    }
++
+     func updateData(hint: String, didForgotWithNoRecovery: Bool, suggestReset: Bool) {
++        guard self.kind == .password else { return }
+         self.didForgotWithNoRecovery = didForgotWithNoRecovery
+         self.suggestReset = suggestReset
+         self.codeField.textField.attributedPlaceholder = NSAttributedString(string: hint, font: Font.regular(20.0), textColor: self.theme.list.itemPlaceholderTextColor)
+@@ -197,7 +215,7 @@ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UIT
+         let titleInset: CGFloat = layout.size.width > 320.0 ? 18.0 : 0.0
+         let additionalBottomInset: CGFloat = layout.size.width > 320.0 ? 110.0 : 20.0
+         
+-        self.titleNode.attributedText = NSAttributedString(string: self.strings.LoginPassword_Title, font: Font.semibold(28.0), textColor: self.theme.list.itemPrimaryTextColor)
++        self.titleNode.attributedText = NSAttributedString(string: self.kind == .bot ? self.strings.jerkgram.botLoginTitle : self.strings.LoginPassword_Title, font: Font.semibold(28.0), textColor: self.theme.list.itemPrimaryTextColor)
+         
+         let animationSize = CGSize(width: 100.0, height: 100.0)
+         let titleSize = self.titleNode.measure(CGSize(width: maximumWidth, height: CGFloat.greatestFiniteMagnitude))
+@@ -215,9 +233,12 @@ final class AuthorizationSequencePasswordEntryControllerNode: ASDisplayNode, UIT
+         items.append(AuthorizationLayoutItem(node: self.codeField, size: CGSize(width: maximumWidth - 80.0, height: 44.0), spacingBefore: AuthorizationLayoutItemSpacing(weight: 32.0, maxValue: 60.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
+         items.append(AuthorizationLayoutItem(node: self.codeSeparatorNode, size: CGSize(width: maximumWidth - 48.0, height: UIScreenPixel), spacingBefore: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
+         
+-        items.append(AuthorizationLayoutItem(node: self.forgotNode, size: forgotSize, spacingBefore: AuthorizationLayoutItemSpacing(weight: 48.0, maxValue: 100.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
++        self.forgotNode.isHidden = self.kind != .password
++        if self.kind == .password {
++            items.append(AuthorizationLayoutItem(node: self.forgotNode, size: forgotSize, spacingBefore: AuthorizationLayoutItemSpacing(weight: 48.0, maxValue: 100.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
++        }
+         
+-        if self.didForgotWithNoRecovery || self.suggestReset {
++        if self.kind == .password && (self.didForgotWithNoRecovery || self.suggestReset) {
+             self.resetNode.isHidden = false
+             items.append(AuthorizationLayoutItem(node: self.resetNode, size: resetSize, spacingBefore: AuthorizationLayoutItemSpacing(weight: 10.0, maxValue: 10.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
+         } else {
 diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
-index 9f9d88664935d82c8e3683a2cb64c26974388699..27bc10f428d8474a26a8c08ae26e19eab4cb6500 100644
+index 9f9d88664935d82c8e3683a2cb64c26974388699..d86724f4c02727c02b87542ec9ab2b6f3b5418d6 100644
 --- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
 +++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
-@@ -326,7 +326,8 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+@@ -49,6 +49,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+     
+     public var inProgress: Bool = false {
+         didSet {
++            if self.inProgress { self.cancelPendingPasskey() }
+             self.updateNavigationItems()
+             self.controllerNode.inProgress = self.inProgress
+             self.confirmationController?.inProgress = self.inProgress
+@@ -61,6 +62,10 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+     weak var confirmationController: PhoneConfirmationController?
+     
+     private let termsDisposable = MetaDisposable()
++    private let botRequest = MetaDisposable()
++    private var botEntry: UUID?
++    private let passkeyRequest = MetaDisposable()
++    private var passkeyController: ASAuthorizationController?
+     
+     private let hapticFeedback = HapticFeedback()
+     
+@@ -105,6 +110,8 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+     
+     deinit {
+         self.termsDisposable.dispose()
++        self.botRequest.dispose()
++        self.passkeyRequest.dispose()
+     }
+     
+     @objc private func cancelPressed() {
+@@ -150,10 +157,12 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+             strongSelf.view.endEditing(true)
+             self?.present(debugController(sharedContext: strongSelf.sharedContext, context: nil, modal: true), in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
+         }, hasOtherAccounts: self.otherAccountPhoneNumbers.0 != nil)
++        self.controllerNode.loginAsBot = { [weak self] in self?.openBotEntry() }
+         self.controllerNode.accountUpdated = { [weak self] account in
+             guard let strongSelf = self else {
+                 return
+             }
++            strongSelf.cancelPendingPasskey()
+             strongSelf.account = account
+             strongSelf.accountUpdated?(account)
+         }
+@@ -203,13 +212,98 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+         self.loadAndPresentPasskey(force: false)
+     }
+     
++    private func openBotEntry() {
++        guard let account = self.account, self.botEntry == nil, !self.inProgress else { return }
++        let ticket = UUID()
++        self.botEntry = ticket
++        self.cancelPendingPasskey()
++        self.view.endEditing(true)
++        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
++            guard let self, self.botEntry == ticket else { return }
++            guard self.account === account, !self.inProgress, self.viewIfLoaded?.window != nil,
++                  (self.navigationController as? NavigationController)?.topViewController === self else {
++                self.botEntry = nil
++                return
++            }
++            let entry = AuthorizationSequencePasswordEntryController(sharedContext: self.sharedContext,
++                presentationData: self.presentationData, kind: .bot, back: { [weak self] in
++                    guard let self, self.botEntry == ticket else { return }
++                    self.botEntry = nil
++                    self.botRequest.set(nil)
++                    self.navigationController?.popViewController(animated: true)
++                })
++            entry.loginWithPassword = { [weak self, weak entry] input in
++                guard let self, let entry, !entry.inProgress, self.botEntry == ticket,
++                      let account = self.account else { return }
++                let token = input.trimmingCharacters(in: .whitespacesAndNewlines)
++                guard !token.isEmpty else { entry.passwordIsInvalid(); return }
++                entry.inProgress = true
++                let active = self.sharedContext.activeAccountContexts
++                |> map { value -> Set<Int64> in
++                    Set(value.accounts.compactMap { _, context, _ -> Int64? in
++                        guard context.account.testingEnvironment == account.testingEnvironment else { return nil }
++                        return context.account.peerId.id._internalGetInt64Value()
++                    })
++                }
++                let request = jerkgramSignInBot(accountManager: self.sharedContext.accountManager, account: account,
++                    apiId: self.apiId, apiHash: self.apiHash, token: token, active: active,
++                    accountUpdated: { [weak self, weak account] next in
++                        guard let self, let account, self.account === account else { return }
++                        self.controllerNode.replaceLoginAccount(next)
++                    })
++                self.botRequest.set((request |> deliverOnMainQueue).start(error: { [weak self, weak entry] error in
++                    guard let self, self.botEntry == ticket, let entry else { return }
++                    entry.inProgress = false
++                    let strings = self.presentationData.strings
++                    let text: String
++                    switch error {
++                    case .invalidToken:
++                        entry.passwordIsInvalid()
++                        text = strings.jerkgram.botInvalidToken
++                    case .alreadyAdded: text = strings.jerkgram.botAlreadyAdded
++                    case .floodWait: text = strings.jerkgram.botFloodWait
++                    case .apiIdInvalid: text = strings.jerkgram.botApiIdInvalid
++                    case .botMethodInvalid: text = strings.jerkgram.botMethodInvalid
++                    case .signUpRequired: text = strings.jerkgram.botSignUpRequired
++                    case let .rpc(code): text = strings.jerkgram.botRpcRejected(code)
++                    case .unavailable: text = strings.jerkgram.botGenericLoginError
++                    }
++                    entry.present(textAlertController(sharedContext: self.sharedContext, title: strings.jerkgram.botLoginTitle,
++                        text: text, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), in: .window(.root))
++                }, completed: { [weak entry] in
++                    entry?.inProgress = false
++                }))
++            }
++            self.push(entry)
++        }
++    }
++
++    // A round trip through another form can leave us with the same account
++    // and no active bot entry. Cancel the challenge and reject late callbacks
++    // from the previous system sheet even in that case.
++    private func cancelPendingPasskey() {
++        self.passkeyRequest.set(nil)
++        let controller = self.passkeyController
++        self.passkeyController = nil
++        if #available(iOS 16.0, *) {
++            controller?.cancel()
++        }
++    }
++
+     private func loadAndPresentPasskey(force: Bool) {
++        guard self.botEntry == nil, !self.inProgress, let account = self.account else { return }
+         if #available(iOS 16.0, *) {
+-            Task { @MainActor [weak self] in
+-                guard let self, let account = self.account else {
+-                    return
+-                }
+-                
++            self.cancelPendingPasskey()
++            let pending = MetaDisposable()
++            self.passkeyRequest.set(pending)
++            let engine = TelegramEngineUnauthorized(account: account)
++            let request = engine.auth.requestPasskeyLoginData(apiId: self.apiId, apiHash: self.apiHash)
++            |> take(1)
++            |> deliverOnMainQueue
++            pending.set(request.start(next: { [weak self, weak account] passkeyDataString in
++                guard let self, let account, self.account === account, self.botEntry == nil, !self.inProgress,
++                      let passkeyDataString, let passkeyData = passkeyDataString.data(using: .utf8) else { return }
++
+                 let decodeBase64: (String) -> Data? = { string in
+                     var string = string.replacingOccurrences(of: "-", with: "+")
+                         .replacingOccurrences(of: "_", with: "/")
+@@ -219,11 +313,6 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+                     return Data(base64Encoded: string)
+                 }
+                 
+-                let engine = TelegramEngineUnauthorized(account: account)
+-                let passkeyDataString = await engine.auth.requestPasskeyLoginData(apiId: self.apiId, apiHash: self.apiHash).get()
+-                guard let passkeyDataString, let passkeyData = passkeyDataString.data(using: .utf8) else {
+-                    return
+-                }
+                 guard let params = try? JSONSerialization.jsonObject(with: passkeyData) as? [String: Any] else {
+                     return
+                 }
+@@ -243,6 +332,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+                 let platformProvider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: relyingPartyIdentifier)
+                 let platformKeyRequest = platformProvider.createCredentialAssertionRequest(challenge: challengeData)
+                 let authController = ASAuthorizationController(authorizationRequests: [platformKeyRequest])
++                self.passkeyController = authController
+                 authController.delegate = self
+                 authController.presentationContextProvider = self
+                 if force {
+@@ -250,15 +340,15 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+                 } else {
+                     authController.performRequests(options: [.preferImmediatelyAvailableCredentials])
+                 }
+-            }
++            }))
+         }
+     }
+     
+     public func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+         Task { @MainActor [weak self] in
+-            guard let self, let account = self.account else {
+-                return
+-            }
++            guard let self, self.passkeyController === controller else { return }
++            self.passkeyController = nil
++            guard self.botEntry == nil, !self.inProgress, let account = self.account else { return }
+             
+             let encodeBase64URL: (Data) -> String = { data in
+                 var string = data.base64EncodedString()
+@@ -304,6 +394,9 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+     }
+ 
+     public func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: any Error) {
++        guard self.passkeyController === controller else { return }
++        self.passkeyController = nil
++        guard self.botEntry == nil else { return }
+         if (error as NSError).domain == "com.apple.AuthenticationServices.AuthorizationError" && (error as NSError).code == 1001 {
+             self.controllerNode.updateDisplayPasskeyLoginOption()
+             if let validLayout = self.validLayout {
+@@ -326,7 +419,10 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
      private var animatingIn = false
      override public func viewWillAppear(_ animated: Bool) {
          super.viewWillAppear(animated)
 -        
++        self.botEntry = nil
++        self.botRequest.set(nil)
 +        self.controllerNode.refreshGhostButton()
 +
          if self.shouldAnimateIn {
              self.animatingIn = true
              if let (buttonFrame, buttonTitle, animationSnapshot, textSnapshot) = self.transitionInArguments {
 diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
-index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45fc49285cb 100644
+index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..f87dc5526f43af3b0e2205b7b99340e64d3094a2 100644
 --- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
 +++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
-@@ -321,6 +321,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -321,6 +321,10 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
      private let phoneAndCountryNode: PhoneAndCountryNode
      private let contactSyncNode: ContactSyncNode
      private let proceedNode: SolidRoundedButtonNode
 +    private let ghostButton: SolidRoundedButtonNode?
 +    private let ghostHint: ImmediateTextNode?
++    private let botLoginButton: HighlightableButtonNode?
++    var loginAsBot: (() -> Void)?
      
      private var qrNode: ASImageNode?
      private let exportTokenDisposable = MetaDisposable()
-@@ -430,6 +432,19 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -365,6 +369,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+             self.phoneAndCountryNode.phoneInputNode.enableEditing = !self.inProgress
+             self.phoneAndCountryNode.phoneInputNode.alpha = self.inProgress ? 0.6 : 1.0
+             self.phoneAndCountryNode.countryButton.isEnabled = !self.inProgress
++            self.botLoginButton?.isEnabled = !self.inProgress
++            self.botLoginButton?.alpha = self.inProgress ? 0.5 : 1.0
+             
+             if self.inProgress != oldValue {
+                 if self.inProgress {
+@@ -430,6 +436,26 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          self.proceedNode.progressType = .embedded
          self.proceedNode.isEnabled = false
          self.proceedNode.accessibilityIdentifier = "Auth.PhoneEntry.ContinueButton"
@@ -420,20 +795,31 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45f
 +            let button = SolidRoundedButtonNode(title: nil, theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 25.0)
 +            button.accessibilityIdentifier = "Auth.PhoneEntry.GhostModeButton"
 +            self.ghostButton = button
++            let bot = HighlightableButtonNode()
++            bot.setAttributedTitle(NSAttributedString(string: strings.jerkgram.botLoginButton, font: Font.regular(16.0),
++                textColor: theme.list.itemAccentColor, paragraphAlignment: .center), for: [])
++            bot.accessibilityLabel = strings.jerkgram.botLoginAccessibility
++            bot.accessibilityTraits = [.button]
++            self.botLoginButton = bot
 +        } else {
 +            self.ghostHint = nil
 +            self.ghostButton = nil
++            self.botLoginButton = nil
 +        }
  
          super.init()
          
-@@ -446,6 +461,18 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -446,6 +472,22 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          self.addSubnode(self.phoneAndCountryNode)
          self.addSubnode(self.contactSyncNode)
          self.addSubnode(self.proceedNode)
 +        if let ghostHint = self.ghostHint, let ghostButton = self.ghostButton {
 +            self.addSubnode(ghostHint)
 +            self.addSubnode(ghostButton)
++            if let bot = self.botLoginButton {
++                self.addSubnode(bot)
++                bot.addTarget(self, action: #selector(self.botPressed), forControlEvents: .touchUpInside)
++            }
 +            self.refreshGhostButton()
 +            ghostButton.pressed = { [weak self] in
 +                guard let self, let login = self.account?.jerkgramGhostLogin else { return }
@@ -446,7 +832,19 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45f
          self.addSubnode(self.animationNode)
          self.addSubnode(self.managedAnimationNode)
          self.contactSyncNode.isHidden = true
-@@ -494,8 +521,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -483,10 +525,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         }
+         
+         if let account = account {
+-            self.tokenEventsDisposable.set((account.updateLoginTokenEvents
+-            |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+-                self?.refreshQrToken()
+-            }))
++            self.observeLoginEvents(account)
+         }
+         
+         self.proceedNode.pressed = { [weak self] in
+@@ -494,8 +533,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          }
          
          self.animationNode.completed = { [weak self] _ in
@@ -458,10 +856,15 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45f
          }
      }
      
-@@ -515,6 +543,13 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -515,6 +555,18 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
      
      private var animationSnapshotView: UIView?
      private var textSnapshotView: UIView?
++    @objc private func botPressed() {
++        guard !self.inProgress else { return }
++        self.loginAsBot?()
++    }
++
 +    func refreshGhostButton() {
 +        guard let login = self.account?.jerkgramGhostLogin, let button = self.ghostButton else { return }
 +        let selected = JerkgramGhostModePolicy.shared.selectedBeforeLogin(login)
@@ -472,7 +875,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45f
      private var forcedButtonFrame: CGRect?
      
      func willAnimateIn(buttonFrame: CGRect, buttonTitle: String, animationSnapshot: UIView, textSnapshot: UIView) {
-@@ -608,6 +643,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -608,6 +660,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          }
          
          let titleInset: CGFloat = layout.size.width > 320.0 ? 18.0 : 0.0
@@ -480,7 +883,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45f
          let additionalBottomInset: CGFloat = layout.size.width > 320.0 ? 80.0 : 10.0
          
          self.titleNode.attributedText = NSAttributedString(string: self.account == nil ? self.strings.Login_NewNumber : self.strings.Login_PhoneTitle, font: Font.bold(28.0), textColor: self.theme.list.itemPrimaryTextColor)
-@@ -642,7 +678,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -642,7 +695,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          ]
          
          if layout.size.width > 320.0 {
@@ -491,7 +894,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45f
              self.proceedNode.isHidden = false
          } else {
              insets.top = navigationBarHeight
-@@ -650,14 +688,14 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -650,14 +705,14 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
          }
  
          let contactSyncSize = self.contactSyncNode.updateLayout(width: maximumWidth)
@@ -508,7 +911,7 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45f
              items.removeFirst()
              insets.top = navigationBarHeight
          }
-@@ -668,21 +706,38 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+@@ -668,21 +723,44 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
              self.managedAnimationNode.isHidden = self.animationNode.supernode != nil
          } else {
              self.animationNode.isHidden = true
@@ -527,6 +930,12 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45f
          }
          
          transition.updateFrame(node: self.proceedNode, frame: buttonFrame)
++        if let bot = self.botLoginButton {
++            let size = bot.measure(CGSize(width: maximumWidth - inset * 2.0, height: 44.0))
++            bot.isHidden = keyboardVisible
++            transition.updateFrame(node: bot, frame: CGRect(x: floorToScreenPixels((layout.size.width - size.width) / 2.0),
++                y: buttonFrame.maxY + 4.0, width: size.width, height: 36.0))
++        }
 +        var contentBottom = layout.size.height - insets.bottom - additionalBottomInset
 +        if let ghostButton = self.ghostButton, let ghostHint = self.ghostHint {
 +            let hintSize = ghostHint.updateLayout(CGSize(width: proceedSize.width, height: CGFloat.greatestFiniteMagnitude))
@@ -549,6 +958,42 @@ index 47bf5e3cff258a00c071f7f255140fd790ec9d8a..0f654465c1a62f47ce316b7219d5d45f
          
          transition.updateFrame(node: self.managedAnimationNode, frame: self.animationNode.frame)
          
+@@ -736,6 +814,20 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         }
+     }
+     
++    private func observeLoginEvents(_ account: UnauthorizedAccount) {
++        self.tokenEventsDisposable.set((account.updateLoginTokenEvents
++        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
++            self?.refreshQrToken()
++        }))
++    }
++
++    func replaceLoginAccount(_ account: UnauthorizedAccount) {
++        self.exportTokenDisposable.set(nil)
++        self.account = account
++        self.observeLoginEvents(account)
++        self.accountUpdated?(account)
++    }
++
+     private func refreshQrToken() {
+         guard let account = self.account else {
+             return
+@@ -789,13 +881,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+                     strongSelf.refreshQrToken()
+                 }))
+             case let .changeAccountAndRetry(account):
+-                strongSelf.exportTokenDisposable.set(nil)
+-                strongSelf.account = account
+-                strongSelf.accountUpdated?(account)
+-                strongSelf.tokenEventsDisposable.set((account.updateLoginTokenEvents
+-                |> deliverOnMainQueue).startStrict(next: { _ in
+-                    self?.refreshQrToken()
+-                }))
++                strongSelf.replaceLoginAccount(account)
+                 strongSelf.refreshQrToken()
+             case .loggedIn, .passwordRequested:
+                 strongSelf.exportTokenDisposable.set(nil)
 diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
 index c4332216d02c5db78f5a0bd38efb97b596c1451f..ce56cec385eaa5c1b7222c93c6a29b2f8f590d0a 100644
 --- a/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
@@ -4215,7 +4660,7 @@ index e42e4d60e1b9a9531a25e9903d64f9835b985ec2..18d1d2503b0ca7e8dff681b24207b643
                  }, infoAction: {
                      arguments.editServer(settings)
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveInspection.swift b/submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveInspection.swift
-index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..5b006491817a6c6061b3c1fa41aa36e4ce8b2c46 100644
+index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..29c88304217e61558e46170b1f75ae0cf3d74720 100644
 --- a/submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveInspection.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveInspection.swift
 @@ -9,10 +9,74 @@ import ZipArchive
@@ -4315,21 +4760,25 @@ index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..5b006491817a6c6061b3c1fa41aa36e4
      private var manifest = Data()
      private var files: [String: Fingerprint] = [:]
      private var currentName: String?
-@@ -90,11 +160,27 @@ final class DocumentArchiveReader {
+@@ -90,11 +160,32 @@ final class DocumentArchiveReader {
      private let settingsAccount: Int64?
      private let settingsPath: String?
      private var payload = Data()
 +    private var retentionPayload = Data()
 +    private var observerPage = Data()
++    private let eventsPath: String?
++    private var eventBytes = Data()
++    private(set) var history: DocumentMessageHistory?
 +    private var observer: DocumentProfileHistory?
 +    struct Contents {
 +        let settings: PersonalSettingsArchive
 +        let profiles: JerkgramPortableProfiles?
++        let history: DocumentMessageHistory?
 +        let skippedHistory: Bool
 +    }
 +    private(set) var profiles: JerkgramPortableProfiles?
 +    var contents: Contents? {
-+        return self.settings.map { Contents(settings: $0, profiles: self.profiles, skippedHistory: self.skippedHistory) }
++        return self.settings.map { Contents(settings: $0, profiles: self.profiles, history: self.history, skippedHistory: self.skippedHistory) }
 +    }
 +    private(set) var skippedHistory = false
 +    private let retentionPath: String?
@@ -4337,26 +4786,30 @@ index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..5b006491817a6c6061b3c1fa41aa36e4
  
      init(settingsAccount: Int64? = nil, cancelled: @escaping () -> Bool) {
          self.settingsAccount = settingsAccount
++        self.eventsPath = settingsAccount.map { "accounts/\($0)/events.json" }
 +        self.observer = settingsAccount.map { DocumentProfileHistory(account: $0) }
          self.settingsPath = settingsAccount.map(PersonalSettingsArchive.path)
 +        self.retentionPath = settingsAccount.map(PersonalSettingsArchive.retentionPath)
          self.cancelled = cancelled
      }
  
-@@ -120,6 +206,12 @@ final class DocumentArchiveReader {
+@@ -120,6 +211,15 @@ final class DocumentArchiveReader {
                  // Includes base64 expansion of the bounded folder (8 MiB) and tag (4 MiB) fields.
                  guard buffer.count <= 18 * 1024 * 1024 - self.payload.count else { return false }
                  self.payload.append(contentsOf: buffer.bindMemory(to: UInt8.self))
 +            } else if let prefix = self.observer?.prefix, name.hasPrefix(prefix) {
 +                guard buffer.count <= 4 * 1024 * 1024 - self.observerPage.count else { return false }
 +                self.observerPage.append(contentsOf: buffer.bindMemory(to: UInt8.self))
++            } else if name == self.eventsPath {
++                guard buffer.count <= DocumentMessageHistory.limit - self.eventBytes.count else { return false }
++                self.eventBytes.append(contentsOf: buffer.bindMemory(to: UInt8.self))
 +            } else if name == self.retentionPath {
 +                guard buffer.count <= 18 * 1024 * 1024 - self.retentionPayload.count else { return false }
 +                self.retentionPayload.append(contentsOf: buffer.bindMemory(to: UInt8.self))
              }
              self.currentDigest.update(bufferPointer: buffer)
          }
-@@ -134,6 +226,12 @@ final class DocumentArchiveReader {
+@@ -134,6 +234,12 @@ final class DocumentArchiveReader {
          if name == Self.manifestName {
              return !self.manifest.isEmpty
          }
@@ -4369,16 +4822,17 @@ index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..5b006491817a6c6061b3c1fa41aa36e4
          let hash = self.currentDigest.finalize()
          self.files[name] = Fingerprint(bytes: self.currentSize, sha256: hash)
          self.currentDigest = CryptoKit.SHA256()
-@@ -142,6 +240,8 @@ final class DocumentArchiveReader {
+@@ -142,6 +248,9 @@ final class DocumentArchiveReader {
  
      func result() -> DocumentArchiveInspection {
          self.settings = nil
 +        self.profiles = nil
++        self.history = nil
 +        self.skippedHistory = false
          let decoder = JSONDecoder()
          guard !self.cancelled(), self.currentName == nil,
                let header = try? decoder.decode(Header.self, from: self.manifest) else { return .failed }
-@@ -149,6 +249,7 @@ final class DocumentArchiveReader {
+@@ -149,6 +258,7 @@ final class DocumentArchiveReader {
              guard !self.cancelled(), let actual = self.files[path] else { return false }
              return bytes == actual.bytes && actual.matches(hash)
          }
@@ -4386,7 +4840,7 @@ index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..5b006491817a6c6061b3c1fa41aa36e4
          let groups: [Manifest.Group]
          switch header.schemaVersion {
          case 2:
-@@ -161,7 +262,20 @@ final class DocumentArchiveReader {
+@@ -161,7 +271,20 @@ final class DocumentArchiveReader {
              guard let metadata = try? decoder.decode(ExpandedManifest.self, from: self.manifest),
                    metadata.files.count == self.files.count else { return .failed }
              if let id = self.settingsAccount {
@@ -4408,7 +4862,7 @@ index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..5b006491817a6c6061b3c1fa41aa36e4
              }
              var declared = Set<String>()
              for entry in metadata.files {
-@@ -186,16 +300,55 @@ final class DocumentArchiveReader {
+@@ -186,16 +309,64 @@ final class DocumentArchiveReader {
              guard header.environment == nil || header.environment == "production" else { return .failed }
              let matching = groups.filter { $0.accountPeerId == id }
              guard matching.count == 1, let group = matching.first else { return .failed }
@@ -4423,10 +4877,18 @@ index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..5b006491817a6c6061b3c1fa41aa36e4
 -                  let values = PersonalSettingsArchive.admitted(self.payload, account: id, recordCount: descriptor.recordCount),
 +                  let values = PersonalSettingsArchive.admitted(self.payload, account: id, recordCount: descriptor.recordCount, retention: retention),
                    !self.cancelled() else { return .failed }
++            let eventDescriptors = group.payloads.filter { $0.component == "canonicalEvents" }
++            if let path = self.eventsPath, self.files[path] != nil {
++                guard eventDescriptors.count == 1, let descriptor = eventDescriptors.first, descriptor.relativePath == path else { return .failed }
++                let events = DocumentMessageHistory(owner: id)
++                guard let supported = try? events.merge(self.eventBytes, declared: descriptor.recordCount,
++                    allowed: { !self.cancelled() }) else { return .failed }
++                self.eventBytes = Data()
++                if !supported { self.skippedHistory = true }
++                self.history = events
++            } else if !eventDescriptors.isEmpty { return .failed }
 +            if group.payloads.contains(where: { item in
-+                item.component != "settingsSnapshot" && item.component != "retentionPolicies"
-+                    && !(item.component == "canonicalEvents" && item.recordCount == 0 && item.uncompressedBytes == 2 &&
-+                         self.files[item.relativePath]?.sha256.elementsEqual(SHA256.hash(data: Data("[]".utf8))) == true)
++                item.component != "settingsSnapshot" && item.component != "retentionPolicies" && item.component != "canonicalEvents"
 +            }) { self.skippedHistory = true }
 +            self.profiles = importedProfiles
              self.settings = values
@@ -4449,6 +4911,7 @@ index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..5b006491817a6c6061b3c1fa41aa36e4
 +    func inspectProtected(_ archive: URL, code: DocumentRecoveryCode, scratchDirectory root: URL) -> DocumentArchiveInspection {
 +        self.settings = nil
 +        self.profiles = nil
++        self.history = nil
 +        guard !self.cancelled() else { return .failed }
 +        let inner = root.appendingPathComponent("inner.zip")
 +        do { try DocumentImportJournal.protectScratch(root) } catch { return .failed }
@@ -4465,16 +4928,17 @@ index 4cfa3acaf03e1ee7d24f18f013aed508c54fbd30..5b006491817a6c6061b3c1fa41aa36e4
      // Only an already admitted, immutable, local picker copy. Neither the
      // selected input nor any account data is modified, published or retained.
      func inspect(_ copy: URL) -> DocumentArchiveInspection {
-@@ -209,6 +362,8 @@ final class DocumentArchiveReader {
+@@ -209,6 +380,9 @@ final class DocumentArchiveReader {
      // One fresh, private collision-probe directory per inspection. Never
      // use the parent of an imported file. Its lifetime belongs to the caller.
      func inspect(_ copy: URL, scratchDirectory directory: URL) -> DocumentArchiveInspection {
 +        self.settings = nil
 +        self.profiles = nil
++        self.history = nil
          guard !self.cancelled(), copy.isFileURL, (copy.host ?? "").isEmpty,
                !copy.path.utf8.contains(0) else { return .failed }
          let scratch = open(directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
-@@ -247,25 +402,54 @@ func inspectDocumentArchiveCopy(_ copy: URL) -> Signal<DocumentArchiveInspection
+@@ -247,25 +421,54 @@ func inspectDocumentArchiveCopy(_ copy: URL) -> Signal<DocumentArchiveInspection
      return readDocumentArchiveCopy(copy, settingsAccount: nil) |> map { $0.0 }
  }
  
@@ -4555,12 +5019,524 @@ index 3cb5f1b31050bc72fc9b56d576f7bbca0b55e0e8..36a724404709f2568f74d09773086f22
      }
  
      // Only the delegate closure holds a presentation. If UIKit releases the
+diff --git a/submodules/SettingsUI/Sources/Jerkgram/DocumentHistoryStore.swift b/submodules/SettingsUI/Sources/Jerkgram/DocumentHistoryStore.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..6630aab09013a2e2562c8ea9137489f7b863b1ed
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/DocumentHistoryStore.swift
+@@ -0,0 +1,232 @@
++import Foundation
++import CryptoKit
++import Darwin
++
++/// Imported events are account-local backup data. The live message index is
++/// exclusively owned by Postbox. Do not copy imported ids into that index.
++struct DocumentHistoryStore {
++    struct Review: Equatable {
++        fileprivate let owner: DocumentImportJournal.Owner
++        fileprivate let digest: Data
++        let bytes: Int64
++        fileprivate let device: UInt64
++        fileprivate let inode: UInt64
++        fileprivate let seconds: Int64
++        fileprivate let nanos: Int64
++
++        fileprivate init(owner: DocumentImportJournal.Owner, data: Data, info: stat) {
++            self.owner = owner
++            self.digest = Data(SHA256.hash(data: data))
++            self.bytes = Int64(data.count)
++            self.device = UInt64(truncatingIfNeeded: info.st_dev)
++            self.inode = UInt64(info.st_ino)
++            self.seconds = Int64(info.st_ctimespec.tv_sec)
++            self.nanos = Int64(info.st_ctimespec.tv_nsec)
++        }
++
++        fileprivate func matches(_ info: stat) -> Bool {
++            return self.device == UInt64(truncatingIfNeeded: info.st_dev) && self.inode == UInt64(info.st_ino)
++                && self.bytes == info.st_size && self.seconds == info.st_ctimespec.tv_sec && self.nanos == info.st_ctimespec.tv_nsec
++                && info.st_nlink == 1 && (info.st_mode & S_IFMT) == S_IFREG
++        }
++    }
++
++    private let owner: DocumentImportJournal.Owner
++    private let directory: URL
++    private let filename = "events.json"
++    private typealias Failure = DocumentMessageHistory.Failure
++
++    init(base: URL, owner: DocumentImportJournal.Owner) {
++        self.owner = owner
++        self.directory = base.appendingPathComponent("jerkgram-history-\(UInt64(bitPattern: owner.recordId))-\(owner.peerId)", isDirectory: true)
++    }
++
++    // An absent archive is a valid, empty source. An unreadable one is not.
++    private func read(allowed: () -> Bool) throws -> (data: Data, info: stat)? {
++        guard allowed(), !self.owner.isTesting, self.owner.peerId > 0 else { throw Failure.unavailable }
++        let directory = open(self.directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
++        guard directory >= 0 else {
++            if errno == ENOENT { return nil }
++            throw Failure.unavailable
++        }
++        defer { _ = close(directory) }
++        let file = openat(directory, self.filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
++        guard file >= 0 else {
++            if errno == ENOENT { return nil }
++            throw Failure.unavailable
++        }
++        defer { _ = close(file) }
++        var data = Data()
++        let info = try Self.pages(file, allowed: allowed) { data.append($0) }
++        return (data, info)
++    }
++
++    private static func pages(_ file: Int32, allowed: () -> Bool, consume: (Data) throws -> Void) throws -> stat {
++        var info = stat()
++        guard fstat(file, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_nlink == 1,
++              info.st_size >= 0, info.st_size <= DocumentMessageHistory.limit else { throw Failure.invalid }
++        let handle = FileHandle(fileDescriptor: file, closeOnDealloc: false)
++        var remaining = Int(info.st_size)
++        while remaining > 0 {
++            guard allowed(), let page = try handle.read(upToCount: min(262144, remaining)),
++                  !page.isEmpty else { throw Failure.unavailable }
++            try consume(page)
++            remaining -= page.count
++        }
++        var end = stat()
++        guard fstat(file, &end) == 0, end.st_size == info.st_size, end.st_nlink == 1,
++              end.st_ctimespec.tv_sec == info.st_ctimespec.tv_sec, end.st_ctimespec.tv_nsec == info.st_ctimespec.tv_nsec,
++              allowed() else { throw Failure.unavailable }
++        return end
++    }
++
++    private static func verify(_ file: Int32, equals data: Data, allowed: () -> Bool) throws {
++        var offset = 0
++        _ = try self.pages(file, allowed: allowed) { page in
++            guard page.count <= data.count - offset,
++                  data[offset..<(offset + page.count)].elementsEqual(page) else { throw Failure.invalid }
++            offset += page.count
++        }
++        guard offset == data.count else { throw Failure.invalid }
++    }
++
++    private func load(allowed: () -> Bool) throws -> (DocumentMessageHistory, Review?) {
++        let history = DocumentMessageHistory(owner: self.owner.peerId)
++        guard let (data, info) = try self.read(allowed: allowed) else { return (history, nil) }
++        guard try history.merge(data, declared: nil, allowed: allowed), history.encoded == data else { throw Failure.invalid }
++        let review = Review(owner: self.owner, data: data, info: info)
++        return (history, review)
++    }
++
++    func review(allowed: () -> Bool) throws -> Review? {
++        return try self.load(allowed: allowed).1
++    }
++
++    /// Build203 used an account JSONL log with its own index. Consume only
++    /// complete ordinary records. Never rewrite, remove or reindex its files.
++    func export(legacyRoot: URL?, allowed: () -> Bool) throws -> DocumentMessageHistory {
++        let (history, _) = try self.load(allowed: allowed)
++        guard let root = legacyRoot else { throw Failure.unavailable }
++        // A missing log is fine. A symlink (even a broken intermediate
++        // directory) must not be mistaken for an empty account or followed.
++        var directory = open(root.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
++        guard directory >= 0 else { throw Failure.unavailable }
++        defer { _ = close(directory) }
++        for part in ["Jerkgram", "accounts", String(self.owner.peerId)] {
++            let child = openat(directory, part, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
++            guard child >= 0 else {
++                if errno == ENOENT { return history }
++                throw Failure.unavailable
++            }
++            _ = close(directory)
++            directory = child
++        }
++        let file = openat(directory, "events.jsonl", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
++        guard file >= 0 else {
++            if errno == ENOENT { return history }
++            throw Failure.unavailable
++        }
++        defer { _ = close(file) }
++
++        // Frame the next object for JSONDecoder without retaining a second
++        // full log. A split UTF-8 scalar is decoded only after its newline.
++        var record = Data([91])
++        _ = try Self.pages(file, allowed: allowed) { page in
++            var start = page.startIndex
++            while let end = page[start...].firstIndex(of: 10) {
++                guard allowed() else { throw Failure.unavailable }
++                record.append(page[start..<end])
++                record.append(93)
++                guard try history.merge(record, declared: 1, allowed: allowed) else { throw Failure.invalid }
++                record = Data([91])
++                start = end + 1
++            }
++            record.append(page[start...])
++        }
++        guard record.count == 1 else { throw Failure.invalid }
++        return history
++    }
++
++    /// Callers hold the same write lease as settings imports and storage
++    /// cleanup. Stage and verify the replacement before changing the old file.
++    func install(_ addition: DocumentMessageHistory, allowed: () -> Bool) throws {
++        guard self.owner.peerId == addition.owner, allowed() else { throw Failure.invalid }
++        let (history, previous) = try self.load(allowed: allowed)
++        guard addition.count > 0 else { return }
++        let bytes: Data
++        if previous != nil {
++            let count = history.count
++            guard try history.merge(addition.encoded, declared: addition.count, allowed: allowed) else { throw Failure.invalid }
++            if count == history.count { return }
++            bytes = history.encoded
++        } else {
++            bytes = addition.encoded
++        }
++        let manager = FileManager.default
++        if previous == nil {
++            do {
++                try manager.createDirectory(at: self.directory, withIntermediateDirectories: false,
++                                            attributes: [.protectionKey: FileProtectionType.complete])
++            } catch let error as CocoaError where error.code == .fileWriteFileExists {}
++        }
++        try DocumentImportJournal.protectScratch(self.directory)
++        guard let directory = DocumentImportJournal.DirectoryLease(self.directory) else { throw Failure.unavailable }
++        let name = UUID().uuidString + ".tmp"
++        guard allowed(), directory.matches(self.directory) else { throw Failure.unavailable }
++        let fd = openat(directory.fd, name, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_CLOEXEC, mode_t(0o600))
++        guard fd >= 0 else { throw Failure.unavailable }
++        defer { _ = close(fd) }
++        var before = stat()
++        guard fstat(fd, &before) == 0 else { throw Failure.unavailable }
++        func originalStage() -> Bool {
++            var current = stat()
++            return fstatat(directory.fd, name, &current, AT_SYMLINK_NOFOLLOW) == 0 && current.st_ino == before.st_ino &&
++                current.st_dev == before.st_dev && current.st_nlink == 1 && (current.st_mode & S_IFMT) == S_IFREG
++        }
++        var installed = false
++        defer { if !installed && originalStage() { _ = unlinkat(directory.fd, name, 0) } }
++        guard originalStage(), directory.matches(self.directory) else { throw Failure.unavailable }
++        #if os(iOS)
++        let path = self.directory.appendingPathComponent(name).path
++        try manager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: path)
++        #if !targetEnvironment(simulator)
++        guard try manager.attributesOfItem(atPath: path)[.protectionKey] as? FileProtectionType == .complete else {
++            throw Failure.unavailable
++        }
++        #endif
++        #endif
++        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
++        for start in stride(from: 0, to: bytes.count, by: 262144) {
++            guard allowed() else { throw Failure.unavailable }
++            try handle.write(contentsOf: bytes[start..<min(bytes.count, start + 262144)])
++        }
++        guard fsync(fd) == 0, lseek(fd, 0, SEEK_SET) == 0 else { throw Failure.unavailable }
++        try Self.verify(fd, equals: bytes, allowed: allowed)
++        guard allowed(), originalStage(), self.matches(previous, in: directory),
++              renameat(directory.fd, name, directory.fd, self.filename) == 0 else { throw Failure.unavailable }
++        installed = true
++        guard directory.matches(self.directory) else { throw Failure.unavailable }
++        let check = openat(directory.fd, self.filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
++        guard check >= 0 else { throw Failure.unavailable }
++        defer { _ = close(check) }
++        var actual = stat()
++        guard fstat(check, &actual) == 0, actual.st_dev == before.st_dev, actual.st_ino == before.st_ino else { throw Failure.unavailable }
++        try Self.verify(check, equals: bytes, allowed: allowed)
++    }
++
++    private func matches(_ expected: Review?, in directory: DocumentImportJournal.DirectoryLease) -> Bool {
++        guard directory.matches(self.directory) else { return false }
++        var actual = stat()
++        guard fstatat(directory.fd, self.filename, &actual, AT_SYMLINK_NOFOLLOW) == 0 else {
++            return expected == nil && errno == ENOENT
++        }
++        return expected?.matches(actual) == true
++    }
++
++    func remove(_ review: Review, allowed: () -> Bool) throws {
++        guard allowed(), self.owner == review.owner,
++              let directory = DocumentImportJournal.DirectoryLease(self.directory),
++              try self.review(allowed: allowed) == review, allowed(), self.matches(review, in: directory),
++              unlinkat(directory.fd, self.filename, 0) == 0, self.matches(nil, in: directory) else { throw Failure.unavailable }
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift b/submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift
+index b54f61916094bab90d533e605381c38fa066adf8..d51105987db2f9527c744d48807ba4c6ac9cce26 100644
+--- a/submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift
++++ b/submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift
+@@ -35,7 +35,7 @@ struct DocumentImportJournal {
+ 
+     // Keep the original directory alive across confirmation and both
+     // transactions. A replacement at the same path must not inherit a lease.
+-    fileprivate final class DirectoryLease {
++    final class DirectoryLease {
+         let fd: Int32
+ 
+         init?(_ url: URL) {
+diff --git a/submodules/SettingsUI/Sources/Jerkgram/DocumentMessageHistory.swift b/submodules/SettingsUI/Sources/Jerkgram/DocumentMessageHistory.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe5da7e52a11d64201dd611cf20afab41e45e147
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Jerkgram/DocumentMessageHistory.swift
+@@ -0,0 +1,255 @@
++import Foundation
++import CryptoKit
++import TelegramCore
++
++/// A portable event is never a Telegram Message. In particular it cannot grant
++/// access to a peer, recreate a media reference, or take the place of a live row.
++final class DocumentMessageHistory {
++    struct Event: Codable {
++        struct Payload: Codable {
++            let text: String?
++            let previousText: String?
++            var mediaKind: String?
++            var mediaByteCount: Int64?
++            let metadata: [String: String]
++        }
++        let schemaVersion: Int
++        let accountPeerId: Int64
++        let chatPeerId: Int64
++        let eventId: String
++        let sequence: Int64
++        let kind: String
++        let senderPeerId: Int64?
++        let messageNamespace: Int32?
++        let messageId: Int32?
++        let observedAtMs: Int64
++        let payload: Payload
++    }
++
++    private struct Identity: Encodable {
++        let owner: Int64
++        let chat: Int64
++        let namespace: Int32
++        let message: Int32
++        let sender: Int64?
++        let kind: String
++        let role: String
++        let observed: Int64
++        let first: String?
++        let second: String?
++        let legacyDate: String?
++        let entities: String?
++        var occurrence: Int = 0
++    }
++
++    struct Version {
++        let text: String
++        let observed: Int64?
++        let date: String?
++        let entities: String?
++    }
++
++    enum Failure: Error { case invalid, conflict, unavailable }
++    static let limit = 64 * 1024 * 1024
++    let owner: Int64
++    private struct MessageKey: Hashable {
++        let chat: Int64
++        let namespace: Int32
++        let message: Int32
++    }
++
++    private let encoder = JSONEncoder()
++    // Index only canonical records that could match a native observation.
++    // Keep byte ranges, not a second copy of message bodies.
++    private var canonical = [MessageKey: [Range<Int>]]()
++    private var identities = [Data: Range<Int>]()
++    // Keep the complete JSON array. Snapshot and verification can share its
++    // storage. Appending only replaces the closing bracket, so byte ranges
++    // for the previously admitted records remain valid.
++    private var body = Data([91, 93])
++    var count: Int { self.identities.count }
++    var encoded: Data { self.body }
++
++    init(owner: Int64) {
++        self.owner = owner
++        self.encoder.outputFormatting = [.sortedKeys]
++    }
++
++    func matches(_ other: DocumentMessageHistory?) -> Bool {
++        guard let other else { return self.count == 0 }
++        return self.owner == other.owner && self.body == other.body
++    }
++
++    private func append(_ item: Event) throws {
++        guard item.schemaVersion == 1, self.owner > 0, item.accountPeerId == self.owner,
++              item.chatPeerId != 0, !item.eventId.isEmpty else { throw Failure.invalid }
++        let key = Data(item.eventId.utf8)
++        let bytes = try self.encoder.encode(item)
++        if let prior = self.identities[key] {
++            guard self.body[prior].elementsEqual(bytes) else { throw Failure.conflict }
++            return
++        }
++        guard bytes.count + 1 <= Self.limit - self.body.count else { throw Failure.invalid }
++        self.body.removeLast()
++        if !self.identities.isEmpty { self.body.append(44) }
++        let start = self.body.count
++        self.body.append(bytes)
++        let range = start..<self.body.count
++        self.body.append(93)
++        self.identities[key] = range
++        if item.kind == "editedMessage" || item.kind == "deletedMessage",
++           let message = item.messageId, let namespace = item.messageNamespace, item.observedAtMs > 0,
++           item.payload.metadata["portableNativeHistory"] == nil {
++            self.canonical[MessageKey(chat: item.chatPeerId, namespace: namespace, message: message), default: []].append(range)
++        }
++    }
++
++    // Reject a foreign owner even when this version cannot interpret the row.
++    // Unknown fields must never disappear in a read/modify/write cycle.
++    @discardableResult
++    func merge(_ data: Data, declared: Int?, allowed: () -> Bool) throws -> Bool {
++        guard allowed(), data.count <= Self.limit else { throw Failure.unavailable }
++        var allSupported = true
++        var rows = 0
++        try withoutActuallyEscaping(allowed) { permission in
++            let decoder = JSONDecoder()
++            decoder.userInfo[Records.key] = Visitor { item, known in
++                guard permission() else { throw Failure.unavailable }
++                rows += 1
++                guard item.accountPeerId == self.owner, self.owner > 0 else { throw Failure.invalid }
++                // All eight 203 canonical kinds can be standalone records.
++                // A reference requiring an external file is not standalone.
++                // Never accept it by dropping the path or its integrity proof.
++                guard known, item.schemaVersion == 1, Self.kinds.contains(item.kind),
++                      item.payload.metadata["portableNativeMedia"] == nil,
++                      item.payload.metadata["nativeMediaPath"] == nil,
++                      item.payload.metadata["nativeMediaSHA256"] == nil else {
++                    allSupported = false
++                    return
++                }
++                if let size = item.payload.mediaByteCount, size < 0 { throw Failure.invalid }
++                try self.append(item)
++            }
++            defer { decoder.userInfo.removeAll() }
++            _ = try decoder.decode(Records.self, from: data)
++        }
++        guard allowed(), declared == nil || declared == rows else { throw Failure.invalid }
++        return allSupported
++    }
++
++    private static let fields: Set<String> = ["schemaVersion", "accountPeerId", "chatPeerId", "eventId", "sequence",
++        "kind", "senderPeerId", "messageNamespace", "messageId", "observedAtMs", "payload"]
++    private static let kinds: Set<String> = ["deletedMessage", "editedMessage", "deletedReply", "recoveredMedia",
++        "profileSnapshot", "presence", "gift", "personalChannel"]
++    private static let payloadFields: Set<String> = ["text", "previousText", "mediaKind", "mediaByteCount", "metadata"]
++
++    // Decode one object at a time. Strings, nested values, escaping and number
++    // formats belong to Foundation's JSON parser, never to delimiter splitting.
++    private final class Visitor {
++        let receive: (Event, Bool) throws -> Void
++        init(_ receive: @escaping (Event, Bool) throws -> Void) { self.receive = receive }
++    }
++
++    private struct Records: Decodable {
++        static let key = CodingUserInfoKey(rawValue: "portable.history")!
++        init(from decoder: Decoder) throws {
++            guard let visitor = decoder.userInfo[Self.key] as? Visitor else { throw Failure.invalid }
++            var entries = try decoder.unkeyedContainer()
++            while !entries.isAtEnd {
++                let row = try entries.superDecoder()
++                let keys = try row.container(keyedBy: Field.self)
++                let payload = try keys.nestedContainer(keyedBy: Field.self, forKey: Field(stringValue: "payload")!)
++                let known = keys.allKeys.allSatisfy { fields.contains($0.stringValue) }
++                    && payload.allKeys.allSatisfy { payloadFields.contains($0.stringValue) }
++                try visitor.receive(try Event(from: row), known)
++            }
++        }
++    }
++
++    private struct Field: CodingKey {
++        let stringValue: String
++        var intValue: Int? { nil }
++        init?(intValue: Int) { return nil }
++        init?(stringValue: String) { self.stringValue = stringValue }
++    }
++
++    func collect(_ message: EngineMessage, _ attribute: GhostBaseMessageAttribute) throws {
++        func entities(_ input: [MessageTextEntity]) throws -> String? {
++            guard !input.isEmpty else { return nil }
++            return String(decoding: try self.encoder.encode(input), as: UTF8.self)
++        }
++        let count = attribute.editHistoryTexts.count
++        guard count <= 64, attribute.editObservedAtMs.isEmpty || count == attribute.editObservedAtMs.count,
++              attribute.editHistoryDates.isEmpty || count == attribute.editHistoryDates.count else { throw Failure.invalid }
++        let original = try attribute.originalText.map {
++            Version(text: $0, observed: attribute.originalObservedAtMs, date: nil, entities: try entities(attribute.originalEntities))
++        }
++        let edits = try attribute.editHistoryTexts.indices.map { index in
++            Version(text: attribute.editHistoryTexts[index],
++                    observed: attribute.editObservedAtMs.isEmpty ? nil : attribute.editObservedAtMs[index],
++                    date: attribute.editHistoryDates.isEmpty ? nil : attribute.editHistoryDates[index],
++                    entities: try entities(attribute.entitiesForEditVersion(index)))
++        }
++        let current = Version(text: message.text, observed: attribute.deletedObservedAtMs,
++                              date: attribute.deletedAt > 0 ? String(attribute.deletedAt) : nil,
++                              entities: try entities(message.textEntitiesAttribute?.entities ?? []))
++        try self.collect(chat: message.id.peerId.toInt64(), namespace: message.id.namespace, message: message.id.id,
++                         sender: message.author?.id.toInt64(), current: current, deleted: attribute.isDeleted, original: original, edits: edits)
++    }
++
++    func collect(chat: Int64, namespace: Int32, message: Int32, sender: Int64?, current: Version, deleted: Bool,
++                 original: Version?, edits: [Version]) throws {
++        guard message > 0, edits.count <= 64 else { throw Failure.invalid }
++        let key = MessageKey(chat: chat, namespace: namespace, message: message)
++        var consumed = Set<Int>()
++        var occurrences: [Data: Int] = [:]
++        func record(_ role: String, _ version: Version, next: String?) throws {
++            let kind = role == "deleted" ? "deletedMessage" : "editedMessage"
++            let previous = role == "deleted" ? nil : version.text
++            let observed = max(0, version.observed ?? 0)
++            let sequence = observed.multipliedReportingOverflow(by: 1000)
++            guard !sequence.overflow else { throw Failure.invalid }
++            var identity = Identity(owner: self.owner, chat: chat, namespace: namespace, message: message, sender: sender,
++                kind: kind, role: role, observed: observed, first: previous, second: next, legacyDate: version.date, entities: version.entities)
++            let initial = try self.encoder.encode(identity)
++            identity.occurrence = occurrences[initial, default: 0]
++            occurrences[initial] = identity.occurrence + 1
++            let bytes = identity.occurrence == 0 ? initial : try self.encoder.encode(identity)
++            let id = "native1-" + SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
++            // The reference only coalesces one observation per canonical
++            // record. Unknown dates, entity edits and originals stay distinct.
++            if self.identities[Data(id.utf8)] == nil, role != "original", observed > 0,
++               version.entities?.isEmpty != false, let candidates = self.canonical[key] {
++                for range in candidates where !consumed.contains(range.lowerBound) {
++                    let event = try JSONDecoder().decode(Event.self, from: self.body[range])
++                    if event.kind == kind && event.senderPeerId == sender && event.payload.previousText == previous
++                        && event.payload.text == next && abs(event.observedAtMs - observed) <= 1000 {
++                        consumed.insert(range.lowerBound)
++                        return
++                    }
++                }
++            }
++            var metadata = ["portableNativeHistory": "1", "nativeRole": role]
++            if let date = version.date, !date.isEmpty { metadata["legacyEventDate"] = date }
++            if let value = version.entities, !value.isEmpty {
++                metadata[role == "deleted" ? "currentEntitiesJSON" : "previousEntitiesJSON"] = value
++            }
++            if observed == 0 { metadata["observationTime"] = "unknown" }
++            try self.append(Event(schemaVersion: 1, accountPeerId: self.owner, chatPeerId: chat, eventId: id,
++                sequence: sequence.partialValue, kind: kind, senderPeerId: sender, messageNamespace: namespace,
++                messageId: message, observedAtMs: observed, payload: .init(text: next, previousText: previous, metadata: metadata)))
++        }
++        if deleted { try record("deleted", current, next: current.text) }
++        if let original, !deleted || original.text != current.text || original.entities != current.entities || !edits.isEmpty {
++            var represented = false
++            if let first = edits.first, original.text == first.text, original.entities == first.entities,
++               let a = original.observed, let b = first.observed, a > 0, b > 0 {
++                represented = abs(a - b) <= 1000
++            }
++            if !represented { try record("original", original, next: nil) }
++        }
++        for (index, edit) in edits.enumerated() {
++            try record("edit", edit, next: index + 1 < edits.count ? edits[index + 1].text : current.text)
++        }
++    }
++}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/DocumentProfileHistory.swift b/submodules/SettingsUI/Sources/Jerkgram/DocumentProfileHistory.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..7f72c2b96e931c247a6573f5e770a3d3dd5de566
+index 0000000000000000000000000000000000000000..59485465abee749cc8cfc6ac97950e16422331d8
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/DocumentProfileHistory.swift
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,176 @@
 +import Foundation
 +import CryptoKit
 +import TelegramCore
@@ -4657,7 +5633,7 @@ index 0000000000000000000000000000000000000000..7f72c2b96e931c247a6573f5e770a3d3
 +
 +    /// Reuse the exact scalar descriptors from the settings exporter.
 +    /// Additional paths are generated locally, never copied from an input.
-+    static func expandedManifest(_ base: Data, profiles: JerkgramPortableProfiles, directory: URL,
++    static func expandedManifest(_ base: Data, profiles: JerkgramPortableProfiles, history: DocumentMessageHistory? = nil, directory: URL,
 +                                 cancelled: () -> Bool) throws -> Data {
 +        guard let manifest = try JSONSerialization.jsonObject(with: base) as? [String: Any],
 +              let date = manifest["createdAtMs"], let accounts = manifest["accounts"] as? [[String: Any]],
@@ -4678,9 +5654,11 @@ index 0000000000000000000000000000000000000000..7f72c2b96e931c247a6573f5e770a3d3
 +            return checksum
 +        }
 +        let events = root + "events.json"
-+        let digest = try store(events, data: Data("[]".utf8))
++        guard history == nil || history?.owner == profiles.owner else { throw Failure.invalid }
++        let eventData = history?.encoded ?? Data("[]".utf8)
++        let digest = try store(events, data: eventData)
 +        payloads.append(["component": "canonicalEvents", "relativePath": events,
-+                         "uncompressedBytes": 2, "recordCount": 0, "sha256": digest])
++                         "uncompressedBytes": eventData.count, "recordCount": history?.count ?? 0, "sha256": digest])
 +        let inventory = try self.encode(profiles, cancelled: cancelled) { path, bytes in
 +            _ = try store(path, data: bytes)
 +        }
@@ -4801,10 +5779,10 @@ index c4b44e5a6d69e640f1d388ab0f3d87b3696bce2d..31d382f9030964671b9dd89bd9a7d012
                  self.titleNode.frame = CGRect(x: floor(center - title.size.width / 2.0), y: titleY, width: title.size.width, height: title.size.height)
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramBotAccountBadge.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramBotAccountBadge.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..e2a9639b748cb1cb07c616552043e473420cf116
+index 0000000000000000000000000000000000000000..a5e3a7b0ebb9ff0cc6683af18d417ed926bbd32e
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramBotAccountBadge.swift
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,22 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -4817,9 +5795,11 @@ index 0000000000000000000000000000000000000000..e2a9639b748cb1cb07c616552043e473
 +    public static let height: CGFloat = 18.0
 +    public static let horizontalPadding: CGFloat = 10.0
 +
-+    public static func title(peer: EnginePeer, languageCode: String) -> String? {
-+        guard case let .user(user) = peer,
-+              user.botInfo != nil || UserDefaults.standard.bool(forKey: "jerkgram.BotAccount.\(user.id.toInt64())") else {
++    public static func title(peer: EnginePeer, languageCode: String, testingEnvironment: Bool) -> String? {
++        guard case let .user(user) = peer else { return nil }
++        let id = user.id.toInt64()
++        let marker = testingEnvironment ? ~id : id
++        guard user.botInfo != nil || UserDefaults.standard.bool(forKey: "jerkgram.BotAccount.\(marker)") else {
 +            return nil
 +        }
 +        return languageCode.lowercased().hasPrefix("ru") ? "БОТ" : "BOT"
@@ -7548,7 +8528,7 @@ index 0000000000000000000000000000000000000000..dd998604c9c0d26550554cd9eba2a734
 +    }
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsArchive.swift b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsArchive.swift
-index c8541917d8ec8d48044b87ce7313bc4225265095..9a9489d515ff1ea5e15f124d367d03eeb722f3a7 100644
+index c8541917d8ec8d48044b87ce7313bc4225265095..fb6d525bd1b5a206999c24617f80092d77af0cb8 100644
 --- a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsArchive.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsArchive.swift
 @@ -2,6 +2,7 @@ import Foundation
@@ -7972,7 +8952,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..9a9489d515ff1ea5e15f124d367d03ee
      // One fresh TempBox root owns the inputs, output and verification probes.
      // Return only an archive that the production reader can import.
 -    func verifiedArchive(in root: URL, cancelled: @escaping () -> Bool) throws -> URL? {
-+    func verifiedArchive(in root: URL, profiles: JerkgramPortableProfiles? = nil, recoveryCode: DocumentRecoveryCode? = nil, cancelled: @escaping () -> Bool) throws -> URL? {
++    func verifiedArchive(in root: URL, profiles: JerkgramPortableProfiles? = nil, history: DocumentMessageHistory? = nil, recoveryCode: DocumentRecoveryCode? = nil, cancelled: @escaping () -> Bool) throws -> URL? {
          guard !cancelled(), self.count > 0 else { return nil }
          let files = try self.encoded()
          try DocumentImportJournal.protectScratch(root)
@@ -7990,7 +8970,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..9a9489d515ff1ea5e15f124d367d03ee
 +        }
 +        let manifest: Data
 +        if let profiles {
-+            manifest = try DocumentProfileHistory.expandedManifest(files.manifest, profiles: profiles, directory: input, cancelled: cancelled)
++            manifest = try DocumentProfileHistory.expandedManifest(files.manifest, profiles: profiles, history: history, directory: input, cancelled: cancelled)
 +        } else {
 +            manifest = files.manifest
 +        }
@@ -8015,17 +8995,17 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..9a9489d515ff1ea5e15f124d367d03ee
 +            try manager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: envelope.path)
 +            try manager.removeItem(at: output)
 +            guard case .inventoryMatched = reader.inspectProtected(envelope, code: recoveryCode, scratchDirectory: probes),
-+                  reader.settings == self, reader.profiles == profiles, !reader.skippedHistory, !cancelled() else { return nil }
++                  reader.settings == self, reader.profiles == profiles, reader.history?.matches(history) ?? (history == nil), !reader.skippedHistory, !cancelled() else { return nil }
 +            return envelope
 +        }
          guard case .inventoryMatched = reader.inspect(output, scratchDirectory: probes),
 -              reader.settings == self, !cancelled() else { return nil }
-+              reader.settings == self, reader.profiles == profiles, !reader.skippedHistory, !cancelled() else { return nil }
++              reader.settings == self, reader.profiles == profiles, reader.history?.matches(history) ?? (history == nil), !reader.skippedHistory, !cancelled() else { return nil }
          return output
      }
  
 -    func exportCopy(cancelled: @escaping () -> Bool = { false }) throws -> PreparedDocumentExport? {
-+    func exportCopy(profiles: JerkgramPortableProfiles? = nil, recoveryCode: DocumentRecoveryCode? = nil, cancelled: @escaping () -> Bool = { false }) throws -> PreparedDocumentExport? {
++    func exportCopy(profiles: JerkgramPortableProfiles? = nil, history: DocumentMessageHistory? = nil, recoveryCode: DocumentRecoveryCode? = nil, cancelled: @escaping () -> Bool = { false }) throws -> PreparedDocumentExport? {
          guard !cancelled(), self.count > 0 else { return nil }
          let owner = EngineTempBox.shared
          guard let scratch = owner.protectedTempDirectory() else { return nil }
@@ -8033,15 +9013,27 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..9a9489d515ff1ea5e15f124d367d03ee
          let root = URL(fileURLWithPath: scratch.path, isDirectory: true)
          let manager = FileManager.default
 -        guard let output = try self.verifiedArchive(in: root, cancelled: cancelled),
-+        guard let output = try self.verifiedArchive(in: root, profiles: profiles, recoveryCode: recoveryCode, cancelled: cancelled),
++        guard let output = try self.verifiedArchive(in: root, profiles: profiles, history: history, recoveryCode: recoveryCode, cancelled: cancelled),
                let size = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
          guard !cancelled(), let picker = owner.protectedTempDirectory() else { return nil }
          return PreparedDocumentExport(directory: URL(fileURLWithPath: picker.path, isDirectory: true), fileExtension: "jerkgram", expectedSize: Int64(size), releaseDirectory: {
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
-index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197342c0338 100644
+index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..bef6be057c64b527fc4ea160ee1814b49f89959f 100644
 --- a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
-@@ -173,7 +173,7 @@ final class PersonalSettingsTransfer {
+@@ -85,6 +85,11 @@ final class PersonalSettingsTransfer {
+     }
+ 
+     private var peer: Int64 { self.context.account.peerId.toInt64() }
++    private static func historyStore(_ account: Account) -> DocumentHistoryStore {
++        let owner = DocumentImportJournal.Owner(recordId: account.id.int64, peerId: account.peerId.toInt64(),
++                                                 isTesting: account.testingEnvironment)
++        return DocumentHistoryStore(base: URL(fileURLWithPath: account.basePath, isDirectory: true), owner: owner)
++    }
+     private var data: PresentationData { self.context.sharedContext.currentPresentationData.with { $0 } }
+     private var strings: JerkgramSettingsStrings { JerkgramSettingsStrings(language: self.data.strings.baseLanguageCode) }
+     private var ru: Bool { self.strings.russian }
+@@ -173,7 +178,7 @@ final class PersonalSettingsTransfer {
              if importing {
                  owner.pick(ticket)
              } else {
@@ -8050,7 +9042,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
              }
          }
      }
-@@ -181,6 +181,7 @@ final class PersonalSettingsTransfer {
+@@ -181,6 +186,7 @@ final class PersonalSettingsTransfer {
      struct Storage: Equatable {
          enum Verification { case matching, changed, unavailable }
          var bytes: Int64 = 0
@@ -8058,7 +9050,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          var phase: DocumentImportJournal.Intent.Phase?
          var incomplete = false
          var verification: Verification?
-@@ -233,6 +234,18 @@ final class PersonalSettingsTransfer {
+@@ -233,6 +239,19 @@ final class PersonalSettingsTransfer {
      }
  
      private let storageValue = ValuePromise(Storage(), ignoreRepeated: true)
@@ -8067,6 +9059,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
 +
 +    private struct StorageSelection {
 +        let messages: JerkgramMessageHistorySelection
++        let restored: DocumentHistoryStore.Review?
 +        let profiles: JerkgramProfileHistorySelection?
 +        let attachments: JerkgramAttachmentSelection?
 +        let legacy: JerkgramLocalStorageMeasurement
@@ -8077,7 +9070,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
      private struct Recovery {
          let receipt: PersonalImportReceipt
          let pending: DocumentImportJournal.Intent?
-@@ -269,6 +282,8 @@ final class PersonalSettingsTransfer {
+@@ -269,6 +288,8 @@ final class PersonalSettingsTransfer {
  
      private func hideStorage() {
          self.storageVisible = false
@@ -8086,7 +9079,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          self.pendingScan = false
          _ = self.scan?.swap(false)
          self.scratch = nil
-@@ -285,6 +300,9 @@ final class PersonalSettingsTransfer {
+@@ -285,6 +306,9 @@ final class PersonalSettingsTransfer {
          let owner = DocumentImportJournal.Owner(recordId: self.context.account.id.int64, peerId: self.peer, isTesting: false)
          let token = Atomic(value: true)
          self.scan = token
@@ -8096,13 +9089,20 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          Queue.concurrentDefaultQueue().async { [weak self] in
              var result = Storage()
              var pending: DocumentImportJournal.Intent?
-@@ -300,6 +318,18 @@ final class PersonalSettingsTransfer {
+@@ -300,6 +324,26 @@ final class PersonalSettingsTransfer {
              } catch {
                  result.incomplete = true
              }
 +            let attachments = jerkgramReviewAttachments(account, allowed: { token.with { $0 } })
 +            let profiles = jerkgramReviewProfileHistory(account, allowed: { token.with { $0 } })
 +            var legacy = JerkgramLocalStorageMeasurement()
++            let restored: DocumentHistoryStore.Review?
++            do {
++                restored = try Self.historyStore(account).review(allowed: { token.with { $0 } })
++            } catch {
++                restored = nil
++                result.incomplete = true
++            }
 +            if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.resolvingSymlinksInPath() {
 +                legacy = JerkgramLocalStorageMeasurement.measure(
 +                    accountDirectory: documents.appendingPathComponent("Jerkgram/accounts/\(owner.peerId)", isDirectory: true),
@@ -8112,10 +9112,11 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
 +            } else {
 +                legacy.incomplete = true
 +            }
++            if result.incomplete { legacy.incomplete = true }
              Queue.mainQueue().async { [weak self] in
                  guard let self, self.scan === token else { return }
                  guard self.storageVisible, token.with({ $0 }), !self.pendingScan else {
-@@ -307,7 +337,8 @@ final class PersonalSettingsTransfer {
+@@ -307,7 +351,8 @@ final class PersonalSettingsTransfer {
                      return
                  }
                  let status = self.context.account.personalImportStatus(allowed: { token.with { $0 } })
@@ -8125,21 +9126,21 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                      guard let self, self.scan === token else { return }
                      defer { self.completeScan(token) }
                      guard self.storageVisible, token.with({ $0 }), !self.pendingScan else { return }
-@@ -321,6 +352,13 @@ final class PersonalSettingsTransfer {
+@@ -321,6 +366,13 @@ final class PersonalSettingsTransfer {
                          result.canRecover = true
                      }
                      self.scratch = scratch
-+                    self.selection = StorageSelection(messages: messages, profiles: profiles, attachments: attachments, legacy: legacy)
++                    self.selection = StorageSelection(messages: messages, restored: restored, profiles: profiles, attachments: attachments, legacy: legacy)
 +                    var measurement = legacy
 +                    measurement.profileHistoryBytes += profiles?.bytes ?? 0
 +                    measurement.profileAuxiliaryBytes += profiles?.bytes ?? 0
-+                    measurement.messageHistoryBytes += messages.bytes
++                    measurement.messageHistoryBytes += messages.bytes + (restored?.bytes ?? 0)
 +                    if messages.incomplete || profiles?.incomplete != false { measurement.incomplete = true }
 +                    result.measurement = measurement
                      self.storageValue.set(result)
                  })
              }
-@@ -427,6 +465,84 @@ final class PersonalSettingsTransfer {
+@@ -427,6 +479,92 @@ final class PersonalSettingsTransfer {
          })
      }
  
@@ -8170,7 +9171,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
 +                owner.alert(ru ? "Не удалось подтвердить принадлежность всех файлов. Удаление не начато." : "Ownership of all selected files could not be verified. No deletion started.")
 +                return
 +            }
-+            guard !messages || selection.messages.bytes > 0,
++            guard !messages || selection.messages.bytes > 0 || selection.restored != nil,
 +                  !profiles || (selection.profiles?.bytes ?? 0) > 0 else { return }
 +            let text = (ru ? "Очистить локальные данные Jerkgram: " : "Clear local Jerkgram data: ") + names +
 +                (ru ? "? Будут очищены выбранные записи в хранилищах, охваченных этой операцией. Обычные сообщения на сервере не удаляются. Копии в других хранилищах, резервных копиях и экспортированных файлах могут остаться. Физическое стирание не гарантируется." : "? This clears selected records in the stores covered by this operation. Ordinary server messages are not deleted. Copies in other stores, backups and exported files may remain. Physical erasure is not guaranteed.")
@@ -8198,7 +9199,15 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
 +                        guard previous && allowed() && messages else { finish(previous); return }
 +                        let work = owner.context.account.jerkgramReviewMessages(removing: selection.messages, allowed: allowed)
 +                        let _ = (work |> deliverOnMainQueue).startStandalone(next: { result in
-+                            finish(!result.incomplete)
++                            guard !result.incomplete, let review = selection.restored else {
++                                finish(!result.incomplete)
++                                return
++                            }
++                            let store = Self.historyStore(owner.context.account)
++                            Queue.concurrentDefaultQueue().async {
++                                let ok = (try? store.remove(review, allowed: allowed)) != nil
++                                Queue.mainQueue().async { finish(ok) }
++                            }
 +                        })
 +                    }
 +                    func clearProfiles(_ previous: Bool) {
@@ -8224,7 +9233,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
      func confirmCleanup(from page: ViewController) {
          guard !self.busy, !Self.writing.contains(self.peer), let (journal, preview) = self.scratch else { return }
          self.page = page
-@@ -467,7 +583,40 @@ final class PersonalSettingsTransfer {
+@@ -467,7 +605,40 @@ final class PersonalSettingsTransfer {
          }
      }
  
@@ -8266,7 +9275,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          self.busy = true
          let account = self.context.account
          let work = Self.preflight(access: self.accountAccess) { allowed in
-@@ -479,9 +628,19 @@ final class PersonalSettingsTransfer {
+@@ -479,9 +650,19 @@ final class PersonalSettingsTransfer {
              self?.admitted(ticket) { owner in
                  guard let preview else { owner.failed(); return }
                  let settings = PersonalSettingsArchive.capture(owner.peer)
@@ -8287,12 +9296,12 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                  let folders = preview.folders.count > 0 ? preview.folders : nil
                  let hasTags = preview.tagCount > 0 && !preview.exceedsTagLimit
                  if let folders {
-@@ -496,19 +655,20 @@ final class PersonalSettingsTransfer {
+@@ -496,19 +677,20 @@ final class PersonalSettingsTransfer {
                  } else if preview.exportIncomplete {
                      text += ru ? "\nМетки не удалось проверить. Они не войдут в файл." : "\nTags could not be verified and will be omitted."
                  }
 -                if folders != nil || hasTags {
-+                text += ru ? "\nВ экспорт войдут поддерживаемые локальные истории профилей, каналов, присутствия и подарков. Сообщения и вложения не войдут." : "\nExport includes supported local profile, channel, presence and gift histories. Messages and attachments are excluded."
++                text += ru ? "\nВ экспорт войдут поддерживаемые локальные истории профилей, каналов, присутствия и подарков. В файл также войдут тексты доступных правок и удалённых сообщений с идентификаторами чатов и отправителей. Вложения не войдут." : "\nExport includes supported local profile, channel, presence and gift histories. Accessible edits and deleted messages include text, chat and sender IDs. Attachments are excluded."
 +                if settings.count != 0 || preview.appearanceForExport != nil {
                      actions.append(TextAlertAction(type: .genericAction, title: ru ? "Только настройки" : "Settings only", action: { [weak owner] in
 -                        owner?.admitted(ticket) { $0.export(ticket, settings: settings, preview: preview, folders: nil, includeTags: false) }
@@ -8312,7 +9321,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                      }
                  }))
                  owner.page?.present(textAlertController(context: owner.context, title: "Jerkgram", text: text, actions: actions), in: .window(.root))
-@@ -516,7 +676,7 @@ final class PersonalSettingsTransfer {
+@@ -516,7 +698,7 @@ final class PersonalSettingsTransfer {
          }))
      }
  
@@ -8321,7 +9330,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          guard settings == PersonalSettingsArchive.capture(self.peer), let lease = WriteLease(self.peer) else {
              self.failed()
              return
-@@ -535,25 +695,45 @@ final class PersonalSettingsTransfer {
+@@ -535,49 +717,126 @@ final class PersonalSettingsTransfer {
                      return
                  }
                  var captured = settings
@@ -8351,31 +9360,55 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          }
 +        let account = self.context.account
 +        let token = includeHistory ? jerkgramLegacyProfileHistoryToken(account: account) : nil
++        let allowed = { lease.access.allowed && (!includeHistory || (token != nil && token == jerkgramLegacyProfileHistoryToken(account: account))) }
          Queue.concurrentDefaultQueue().async { [weak self] in
 -            let copy = try? snapshot.exportCopy(cancelled: { !lease.access.allowed })
-+            var values = snapshot
-+            let profiles = includeHistory ? JerkgramPortableProfiles.capture(account, allowed: { lease.access.allowed }) : nil
-+            let selected = profiles?.records.isEmpty == false ? profiles : nil
-+            if selected != nil, values.retention == nil {
-+                values.includeRetentionForHistory()
-+            }
-+            let admitted = !includeHistory || (token != nil && profiles != nil)
-+            let copy = admitted ? try? values.exportCopy(profiles: selected, recoveryCode: code, cancelled: {
-+                !lease.access.allowed || (includeHistory && token != jerkgramLegacyProfileHistoryToken(account: account))
-+            }) : nil
-             Queue.mainQueue().async { [weak self] in
-                 self?.admitted(ticket) { owner in
-                     guard lease.access.allowed else { return }
+-            Queue.mainQueue().async { [weak self] in
+-                self?.admitted(ticket) { owner in
+-                    guard lease.access.allowed else { return }
 -                    guard let page = owner.page, let copy,
-+                    guard !includeHistory || token == jerkgramLegacyProfileHistoryToken(account: account),
-+                          let page = owner.page, let copy,
-                           copy.requestPresentation(from: page, dark: owner.data.theme.overallDarkAppearance) else {
-                         owner.failed()
-                         return
-@@ -563,21 +743,56 @@ final class PersonalSettingsTransfer {
-         }
-     }
- 
+-                          copy.requestPresentation(from: page, dark: owner.data.theme.overallDarkAppearance) else {
+-                        owner.failed()
+-                        return
++            let profiles = includeHistory ? JerkgramPortableProfiles.capture(account, allowed: allowed) : nil
++            let history: DocumentMessageHistory?
++            if includeHistory {
++                let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.resolvingSymlinksInPath()
++                history = try? Self.historyStore(account).export(legacyRoot: root, allowed: allowed)
++            } else {
++                history = nil
++            }
++            func prepare(_ complete: Bool) {
++                var values = snapshot
++                let selected = profiles?.records.isEmpty == false || (history?.count ?? 0) > 0 ? profiles : nil
++                if selected != nil { values.includeRetentionForHistory() }
++                let empty = complete && values.count == 0
++                let copy = complete && allowed() && !empty ? try? values.exportCopy(profiles: selected, history: selected == nil ? nil : history,
++                    recoveryCode: code, cancelled: { !allowed() }) : nil
++                Queue.mainQueue().async { [weak self] in
++                    self?.admitted(ticket) { owner in
++                        guard lease.access.allowed else { return }
++                        if empty {
++                            owner.alert(owner.ru ? "Нет сохранённых настроек и истории для экспорта." : "No saved settings or history to export.")
++                            return
++                        }
++                        guard allowed(), let page = owner.page, let copy,
++                              copy.requestPresentation(from: page, dark: owner.data.theme.overallDarkAppearance) else {
++                            owner.failed()
++                            return
++                        }
+                     }
+                 }
+             }
++            guard includeHistory else { prepare(true); return }
++            guard profiles != nil, let history, allowed() else { prepare(false); return }
++            let work = account.jerkgramExportMessages(allowed: allowed) { message, attribute in
++                do { try history.collect(message, attribute); return true } catch { return false }
++            }
++            let _ = work.startStandalone(next: prepare)
++        }
++    }
++
 +    private func requestCode(_ ticket: UUID) -> Signal<String?, NoError> {
 +        return Signal { [weak self] subscriber in
 +            guard let self, self.generation == ticket, self.visible, let page = self.page else {
@@ -8404,9 +9437,9 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
 +                    alert.dismiss(animated: false)
 +                }
 +            }
-+        }
-+    }
-+
+         }
+     }
+ 
      private func pick(_ ticket: UUID) {
 -        var decoded: PersonalSettingsArchive?
 +        var decoded: DocumentArchiveReader.Contents?
@@ -8417,6 +9450,12 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
              let account = self.context.account
 -            typealias Result = (DocumentArchiveInspection, PersonalSettingsArchive?, PersonalOrganizationPreview?)
 +            typealias Result = (DocumentArchiveInspection, DocumentArchiveReader.Contents?, PersonalOrganizationPreview?)
++            // The picker owns this read. Neither the access signal nor the
++            // pending password prompt should keep the settings page alive.
++            let requestCode = { [weak self] () -> Signal<String?, NoError> in
++                guard let self else { return .complete() }
++                return self.requestCode(ticket)
++            }
              return Self.preflight(access: self.accountAccess) { allowed -> Signal<Result, NoError> in
 -                return readDocumentArchiveCopy(url, settingsAccount: account.peerId.toInt64())
 -                |> mapToSignal { inspection, values -> Signal<Result, NoError> in
@@ -8424,9 +9463,9 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
 -                    guard values.localChatFolders != nil || values.localSavedTags != nil else { return .single((inspection, values, nil)) }
 -                    return account.personalOrganizationPreview(folders: values.localChatFolders, tags: values.localSavedTags, allowed: allowed)
 -                    |> map { (inspection, values, $0) }
-+                return readDocumentArchiveCopy(url, settingsAccount: account.peerId.toInt64(), requestCode: { [weak self] in
-+                    guard allowed(), let self else { return .complete() }
-+                    return self.requestCode(ticket)
++                return readDocumentArchiveCopy(url, settingsAccount: account.peerId.toInt64(), requestCode: {
++                    guard allowed() else { return .complete() }
++                    return requestCode()
 +                })
 +                |> mapToSignal { inspection, contents -> Signal<Result, NoError> in
 +                    guard allowed(), let contents else { return .single((inspection, nil, nil)) }
@@ -8437,7 +9476,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                  }
              }
              |> map { inspection, values, preview in
-@@ -591,12 +806,18 @@ final class PersonalSettingsTransfer {
+@@ -591,12 +850,18 @@ final class PersonalSettingsTransfer {
              self.reading = nil
              guard case let .inspected(inspection) = result else { self.busy = false; return }
              self.busy = true
@@ -8458,7 +9497,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                      owner.alert(owner.ru ? "Проверьте аккаунт, лимиты папок и совместимость меток. Изменения не внесены." : "Check the account, Telegram folder limits and tag compatibility. Nothing was changed.")
                      return
                  }
-@@ -605,14 +826,16 @@ final class PersonalSettingsTransfer {
+@@ -605,14 +870,16 @@ final class PersonalSettingsTransfer {
                      return
                  }
                  owner.busy = true
@@ -8477,12 +9516,15 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          let identity = DocumentImportJournal.Owner(recordId: self.context.account.id.int64, peerId: self.peer, isTesting: false)
          Queue.concurrentDefaultQueue().async { [weak self] in
              do {
-@@ -625,20 +848,41 @@ final class PersonalSettingsTransfer {
+@@ -625,20 +892,44 @@ final class PersonalSettingsTransfer {
                              owner.alert(owner.ru ? "Тип сохранённой настройки не поддерживается. Значения сохранены." : "A stored setting has an unsupported type. Values were kept.")
                              return
                          }
 -                        var text = owner.ru ? "Применить настройки этого аккаунта (\(values.settingsCount))? Отсутствующие настройки сохранятся." : "Apply settings for this account (\(values.settingsCount))? Missing settings will be preserved."
 +                        var text = owner.ru ? "Применить настройки этого аккаунта (\(values.settingsCount + (values.localAppearance == nil ? 0 : 1)))? Отсутствующие настройки сохранятся." : "Apply settings for this account (\(values.settingsCount + (values.localAppearance == nil ? 0 : 1)))? Missing settings will be preserved."
++                        if let history = contents.history, history.count > 0 {
++                            text += owner.ru ? "\nДобавить события истории сообщений в локальный архив (\(history.count))? Сами чаты не изменятся." : "\nAdd message history events to your local archive (\(history.count))? Chats will not change."
++                        }
 +                        if let profiles = contents.profiles, !profiles.records.isEmpty {
 +                            guard token != nil else { owner.failed(); return }
 +                            text += owner.ru ? "\nВосстановить отсутствующие записи истории профилей (\(profiles.records.count))? Существующие данные не заменяются. При прерывании выберите этот архив снова." : "\nRestore missing profile histories (\(profiles.records.count))? Existing data will not be overwritten. If interrupted, select this archive again."
@@ -8521,7 +9563,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                              text += owner.ru ? "\nНастройки применятся отдельно после папок и меток. При прерывании проверьте оба результата." : "\nSettings are applied separately after folders and tags. Check both results if interrupted."
                          }
                          text += owner.ru ? "\nПродолжайте, только если файл создан этим аккаунтом в основной сети. В старом формате окружение не указано." : "\nContinue only if this file came from this account on the production network. Older archives omit the environment."
-@@ -651,7 +895,7 @@ final class PersonalSettingsTransfer {
+@@ -651,7 +942,7 @@ final class PersonalSettingsTransfer {
                          }
                          owner.alert(text, confirm: owner.ru ? "Применить" : "Apply", action: { [weak owner] in
                              owner?.admitted(ticket) { current in
@@ -8530,7 +9572,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                              }
                          })
                      }
-@@ -662,7 +906,9 @@ final class PersonalSettingsTransfer {
+@@ -662,7 +953,9 @@ final class PersonalSettingsTransfer {
          }
      }
  
@@ -8541,7 +9583,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          let id = self.peer
          guard values.accountPeerId == id, let lease = WriteLease(id) else { self.failed(); return }
          self.busy = true
-@@ -670,11 +916,22 @@ final class PersonalSettingsTransfer {
+@@ -670,11 +963,34 @@ final class PersonalSettingsTransfer {
          // verification. A stale confirmation can only open another review.
          self.observeAccess(ticket, lease: lease) {
              guard original.current() else {
@@ -8550,22 +9592,35 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                  return
              }
              Queue.concurrentDefaultQueue().async {
-                 let marker = try? journal.beginConfirmed(inspection, replacing: previous, allowed: { lease.access.allowed })
-+                if marker != nil, let profiles = contents.profiles, !profiles.records.isEmpty {
-+                    guard let token, profiles.install(for: account, token: token, allowed: { lease.access.allowed }) else {
-+                        Queue.mainQueue().async {
-+                            self.refreshStorage()
-+                            self.admitted(ticket) { owner in
-+                                owner.alert(owner.ru ? "История изменилась или запись прервана. Проверьте данные и повторите импорт. Настройки не применены." : "History changed or writing was interrupted. Check your data and retry. Settings were not applied.")
-+                            }
-+                        }
-+                        return
+-                let marker = try? journal.beginConfirmed(inspection, replacing: previous, allowed: { lease.access.allowed })
++                let marker: DocumentImportJournal.Intent?
++                do {
++                    var installProfiles: (() -> Bool)?
++                    if let profiles = contents.profiles, !profiles.records.isEmpty {
++                        guard let token, let apply = profiles.prepareInstall(for: account, token: token,
++                            allowed: { lease.access.allowed }) else { throw DocumentImportJournal.Failure.stale }
++                        installProfiles = apply
 +                    }
++                    marker = try? journal.beginConfirmed(inspection, replacing: previous, allowed: { lease.access.allowed })
++                    if marker != nil {
++                        if let history = contents.history, history.count > 0 {
++                            try Self.historyStore(account).install(history, allowed: { lease.access.allowed })
++                        }
++                        if let installProfiles, !installProfiles() { throw DocumentImportJournal.Failure.stale }
++                    }
++                } catch {
++                    Queue.mainQueue().async {
++                        self.refreshStorage()
++                        self.admitted(ticket) { owner in
++                            owner.alert(owner.ru ? "История изменилась или запись прервана. Проверьте данные и повторите импорт. Настройки не применены." : "History changed or writing was interrupted. Check your data and retry. Settings were not applied.")
++                        }
++                    }
++                    return
 +                }
                  Queue.mainQueue().async {
                      guard self.generation == ticket else { return }
                      guard lease.access.allowed, self.visible else {
-@@ -689,7 +946,7 @@ final class PersonalSettingsTransfer {
+@@ -689,7 +1005,7 @@ final class PersonalSettingsTransfer {
                      }
                      guard original.current() else {
                          self.refreshStorage()
@@ -8574,7 +9629,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                          return
                      }
                      let commit = self.context.account.restorePersonalOrganization(preview, operation: marker.operationId,
-@@ -712,14 +969,14 @@ final class PersonalSettingsTransfer {
+@@ -712,14 +1028,14 @@ final class PersonalSettingsTransfer {
                              }
                              return
                          }
@@ -8591,7 +9646,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          let account = self.peer
          Queue.concurrentDefaultQueue().async {
              guard lease.access.allowed,
-@@ -734,7 +991,7 @@ final class PersonalSettingsTransfer {
+@@ -734,7 +1050,7 @@ final class PersonalSettingsTransfer {
                  return
              }
              guard let marker else {
@@ -8600,7 +9655,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
                  return
              }
              do {
-@@ -743,9 +1000,9 @@ final class PersonalSettingsTransfer {
+@@ -743,9 +1059,9 @@ final class PersonalSettingsTransfer {
                      ? try journal.advance(marker, to: .storesApplied, allowed: { lease.access.allowed })
                      : marker
                  try journal.finishSettings(stores, allowed: { lease.access.allowed })
@@ -8612,7 +9667,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
              }
          }
      }
-@@ -753,6 +1010,13 @@ final class PersonalSettingsTransfer {
+@@ -753,6 +1069,13 @@ final class PersonalSettingsTransfer {
      private func refreshSettings() {
          let context = self.context
          context.jerkgramGlass.refresh()
@@ -8626,7 +9681,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..85d8c21c7faac0fbcc7457c8465e8197
          (context as? JerkgramGroupVisibilityProviding)?.jerkgramGroupVisibility.refresh()
          JerkgramMemoryPreference.forContext(context).refresh()
          JerkgramMessageSecondsPreference.forContext(context).refresh()
-@@ -760,12 +1024,16 @@ final class PersonalSettingsTransfer {
+@@ -760,12 +1083,16 @@ final class PersonalSettingsTransfer {
          (context as? JerkgramSendStyleProviding)?.jerkgramSendStyle.refresh()
      }
  
@@ -9332,7 +10387,7 @@ index e2d91b998b5ef77f1194737a33c914a6bc5be735..2e96caa0e336e370307bad7b7d1380f5
          XCTAssertEqual(JerkgramSettingsStrings(language: "en").support, "Support the Project")
      }
 diff --git a/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift b/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
-index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..2953872f07ad9cc86a9abf297047049fb417f8be 100644
+index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..e202599c3ee2885acc3ad5cb1c6120be67026f6a 100644
 --- a/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
 +++ b/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
 @@ -2,6 +2,7 @@ import Foundation
@@ -9493,7 +10548,7 @@ index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..2953872f07ad9cc86a9abf297047049f
      // Independent wire fixture, not produced by PersonalSettingsArchive.encoded().
      func testBuild203MultiAccountSettingsOnlyAdmission() throws {
          let reader = DocumentArchiveReader(settingsAccount: 7, cancelled: { false })
-@@ -107,6 +244,47 @@ final class PersonalSettingsArchiveTests: XCTestCase {
+@@ -107,6 +244,71 @@ final class PersonalSettingsArchiveTests: XCTestCase {
          XCTAssertEqual(reader.settings?.count, 1)
      }
  
@@ -9513,7 +10568,18 @@ index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..2953872f07ad9cc86a9abf297047049f
 +        XCTAssertThrowsError(try profiles.admit(key: key, peer: 11, data: bytes))
 +        var settings = PersonalSettingsArchive(accountPeerId: 7, toggles: [self.master: false], stringValues: [:], integerValues: [:])
 +        settings.includeRetentionForHistory()
-+        let archive = try XCTUnwrap(settings.verifiedArchive(in: root, profiles: profiles, recoveryCode: code, cancelled: { false }))
++        let messages = DocumentMessageHistory(owner: 7)
++        let edit = DocumentMessageHistory.Version(text: "first", observed: 100, date: nil, entities: nil)
++        let last = DocumentMessageHistory.Version(text: "last", observed: nil, date: "92", entities: nil)
++        try messages.collect(chat: 8, namespace: 0, message: 9, sender: nil, current: last, deleted: true, original: edit, edits: [edit, edit, edit])
++        XCTAssertEqual(messages.count, 4)
++        let observation = DocumentMessageHistory.Event(schemaVersion: 1, accountPeerId: 7, chatPeerId: 8,
++            eventId: "profile-1", sequence: 1, kind: "profileSnapshot", senderPeerId: nil,
++            messageNamespace: nil, messageId: nil, observedAtMs: 42,
++            payload: .init(text: "Profile", previousText: nil, metadata: [:]))
++        XCTAssertTrue(try messages.merge(JSONEncoder().encode([observation]), declared: 1, allowed: { true }))
++        XCTAssertEqual(messages.count, 5)
++        let archive = try XCTUnwrap(settings.verifiedArchive(in: root, profiles: profiles, history: messages, recoveryCode: code, cancelled: { false }))
 +        for (account, entered, valid) in [(7, code, true), (8, code, false), (7, DocumentRecoveryCode(), false)] {
 +            let reader = DocumentArchiveReader(settingsAccount: Int64(account), cancelled: { false })
 +            let scratch = root.appendingPathComponent(UUID().uuidString)
@@ -9524,7 +10590,20 @@ index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..2953872f07ad9cc86a9abf297047049f
 +                guard case .inventoryMatched(3, 4, _, _) = result else { return XCTFail() }
 +                XCTAssertEqual(reader.settings, settings)
 +                XCTAssertEqual(reader.profiles, profiles)
++                XCTAssertTrue(messages.matches(reader.history))
 +                XCTAssertFalse(reader.skippedHistory)
++                let owner = DocumentImportJournal.Owner(recordId: -17, peerId: 7, isTesting: false)
++                let local = DocumentHistoryStore(base: root, owner: owner)
++                let restored = try XCTUnwrap(reader.history)
++                try local.install(restored, allowed: { true })
++                let review = try XCTUnwrap(local.review(allowed: { true }))
++                try local.install(restored, allowed: { true })
++                let reopened = DocumentHistoryStore(base: root, owner: owner)
++                XCTAssertEqual(try reopened.review(allowed: { true }), review)
++                XCTAssertTrue(try messages.matches(reopened.export(legacyRoot: root, allowed: { true })))
++                let second = DocumentHistoryStore(base: root, owner: .init(recordId: 20, peerId: 7, isTesting: false))
++                XCTAssertNil(try second.review(allowed: { true }))
++                XCTAssertThrowsError(try second.remove(review, allowed: { true }))
 +            } else {
 +                XCTAssertEqual(result, .failed)
 +                XCTAssertNil(reader.contents)
@@ -9541,7 +10620,7 @@ index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..2953872f07ad9cc86a9abf297047049f
      func testNativeZipWriterToStreamingReaderAndAccountAdmission() throws {
          let fs = FileManager.default
          let root = fs.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-@@ -505,6 +683,40 @@ final class PersonalSettingsArchiveTests: XCTestCase {
+@@ -505,6 +707,40 @@ final class PersonalSettingsArchiveTests: XCTestCase {
          XCTAssertNil(PersonalSettingsArchive.admitted(try legacy(7, testing: true), account: 7))
      }
  
@@ -9583,7 +10662,7 @@ index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..2953872f07ad9cc86a9abf297047049f
          let data = Data(#"{"accountPeerId":7,"toggles":{"jerkgram.Glass.Enabled":false,"unused":true},"stringValues":{},"integerValues":{"legacy":5},"globalToggles":{"jerkgram.Glass.Enabled":true}}"#.utf8)
          for incorrect in [0, 1, 3, 5] {
 diff --git a/submodules/TelegramCore/Sources/Account/Account.swift b/submodules/TelegramCore/Sources/Account/Account.swift
-index a6f28a50db76bedfecbf2dce18202e7472df667b..242e6d00c468c2bd14439fe97b9ff92da3056ffc 100644
+index a6f28a50db76bedfecbf2dce18202e7472df667b..929af4566884229fff29cc00a60b7a191dbd9327 100644
 --- a/submodules/TelegramCore/Sources/Account/Account.swift
 +++ b/submodules/TelegramCore/Sources/Account/Account.swift
 @@ -66,6 +66,10 @@ func _internal_test(_ network: Network) -> Signal<Bool, String> {
@@ -9597,7 +10676,28 @@ index a6f28a50db76bedfecbf2dce18202e7472df667b..242e6d00c468c2bd14439fe97b9ff92d
      public let networkArguments: NetworkInitializationArguments
      public let id: AccountRecordId
      public let rootPath: String
-@@ -996,6 +1000,47 @@ public enum AccountNetworkState: Equatable {
+@@ -392,13 +396,16 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
+                                             return .unauthorized(UnauthorizedAccount(accountManager: accountManager, networkArguments: networkArguments, id: id, rootPath: rootPath, basePath: path, testingEnvironment: unauthorizedState.isTestingEnvironment, postbox: postbox, network: network, shouldKeepAutoConnection: shouldKeepAutoConnection))
+                                         }
+                                 case let authorizedState as AuthorizedAccountState:
+-                                    return postbox.transaction { transaction -> String? in
+-                                        return (transaction.getPeer(authorizedState.peerId) as? TelegramUser)?.phone
++                                    return postbox.transaction { transaction -> (String?, Bool) in
++                                        // Read the actual peer from this record. A stale badge or a
++                                        // matching numeric id on another server cannot switch modes.
++                                        let user = transaction.getPeer(authorizedState.peerId) as? TelegramUser
++                                        return (user?.phone, user?.botInfo != nil)
+                                     }
+-                                    |> mapToSignal { phoneNumber in
++                                    |> mapToSignal { phoneNumber, isBot in
+                                         return initializedNetwork(accountId: id, arguments: networkArguments, supplementary: supplementary, datacenterId: Int(authorizedState.masterDatacenterId), keychain: keychain, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, languageCode: localizationSettings?.primaryComponent.languageCode, proxySettings: proxySettings, networkSettings: networkSettings, networkEngine: networkEngine, phoneNumber: phoneNumber, useRequestTimeoutTimers: useRequestTimeoutTimers, appConfiguration: appConfig, awaitsLaunchLead: !supplementary)
+                                         |> map { network -> AccountResult in
+-                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, useLeanSyncCore: useLeanSyncCore))
++                                            return .authorized(Account(accountManager: accountManager, id: id, basePath: path, testingEnvironment: authorizedState.isTestingEnvironment, postbox: postbox, network: network, networkArguments: networkArguments, peerId: authorizedState.peerId, auxiliaryMethods: auxiliaryMethods, supplementary: supplementary, isSupportUser: isSupportUser, useLeanSyncCore: useLeanSyncCore, isBot: isBot))
+                                         }
+                                     }
+                                 case _:
+@@ -996,6 +1003,47 @@ public enum AccountNetworkState: Equatable {
      case online(proxy: AccountNetworkProxyState?)
  }
  
@@ -9645,7 +10745,7 @@ index a6f28a50db76bedfecbf2dce18202e7472df667b..242e6d00c468c2bd14439fe97b9ff92d
  public final class AccountAuxiliaryMethods {
      public let fetchResource: (Postbox, MediaResource, Signal<[(Range<Int64>, MediaBoxFetchPriority)], NoError>, MediaResourceFetchParameters?) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError>?
      public let fetchResourceMediaReferenceHash: (MediaResource) -> Signal<Data?, NoError>
-@@ -1259,6 +1304,14 @@ public class Account {
+@@ -1259,6 +1307,14 @@ public class Account {
      private let serviceQueue = Queue()
      
      private let accountManager: AccountManager<TelegramAccountManagerTypes>
@@ -9660,7 +10760,7 @@ index a6f28a50db76bedfecbf2dce18202e7472df667b..242e6d00c468c2bd14439fe97b9ff92d
      public private(set) var stateManager: AccountStateManager!
      private(set) var contactSyncManager: ContactSyncManager!
      public private(set) var callSessionManager: CallSessionManager!
-@@ -1291,6 +1344,33 @@ public class Account {
+@@ -1291,6 +1347,33 @@ public class Account {
      private var peerInputActivityManager: PeerInputActivityManager!
      private var localInputActivityManager: PeerInputActivityManager!
      private var accountPresenceManager: AccountPresenceManager!
@@ -9694,7 +10794,16 @@ index a6f28a50db76bedfecbf2dce18202e7472df667b..242e6d00c468c2bd14439fe97b9ff92d
      private var notificationAutolockReportManager: NotificationAutolockReportManager!
      fileprivate let managedContactsDisposable = MetaDisposable()
      fileprivate let managedStickerPacksDisposable = MetaDisposable()
-@@ -1361,6 +1441,21 @@ public class Account {
+@@ -1352,7 +1435,7 @@ public class Account {
+     public let filteredStorySubscriptionsContext: StorySubscriptionsContext?
+     public let hiddenStorySubscriptionsContext: StorySubscriptionsContext?
+     
+-    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool, useLeanSyncCore: Bool = false) {
++    public init(accountManager: AccountManager<TelegramAccountManagerTypes>, id: AccountRecordId, basePath: String, testingEnvironment: Bool, postbox: Postbox, network: Network, networkArguments: NetworkInitializationArguments, peerId: PeerId, auxiliaryMethods: AccountAuxiliaryMethods, supplementary: Bool, isSupportUser: Bool, useLeanSyncCore: Bool = false, isBot: Bool = false) {
+         self.accountManager = accountManager
+         self.id = id
+         self.basePath = basePath
+@@ -1361,6 +1444,21 @@ public class Account {
          self.network = network
          self.networkArguments = networkArguments
          self.peerId = peerId
@@ -9716,7 +10825,16 @@ index a6f28a50db76bedfecbf2dce18202e7472df667b..242e6d00c468c2bd14439fe97b9ff92d
          
          self.auxiliaryMethods = auxiliaryMethods
          self.supplementary = supplementary
-@@ -1386,6 +1481,7 @@ public class Account {
+@@ -1372,7 +1470,7 @@ public class Account {
+         
+         self.peerInputActivityManager = PeerInputActivityManager()
+         
+-        if !supplementary {
++        if !supplementary && !isBot {
+             self.filteredStorySubscriptionsContext = StorySubscriptionsContext(accountPeerId: peerId, postbox: postbox, network: network, isHidden: false)
+             self.hiddenStorySubscriptionsContext = StorySubscriptionsContext(accountPeerId: peerId, postbox: postbox, network: network, isHidden: true)
+         } else {
+@@ -1386,6 +1484,7 @@ public class Account {
          
          self.mediaReferenceRevalidationContext = MediaReferenceRevalidationContext()
          
@@ -9724,31 +10842,297 @@ index a6f28a50db76bedfecbf2dce18202e7472df667b..242e6d00c468c2bd14439fe97b9ff92d
          self.stateManager = AccountStateManager(accountPeerId: self.peerId, accountManager: accountManager, postbox: self.postbox, network: self.network, callSessionManager: self.callSessionManager, shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), applicationInForeground: self.applicationInForeground.get(), peerInputActivityManager: self.peerInputActivityManager, auxiliaryMethods: auxiliaryMethods, ignoresShortSentMessages: supplementary, useLeanSyncCore: useLeanSyncCore)
          
          self.viewTracker = AccountViewTracker(account: self)
-@@ -1410,7 +1506,10 @@ public class Account {
+@@ -1395,7 +1494,7 @@ public class Account {
+             self?.resetPeerHoleManagement?(peerId)
+         }
+         
+-        self.taskManager = AccountTaskManager(
++        self.taskManager = isBot ? nil : AccountTaskManager(
+             accountId: id,
+             stateManager: self.stateManager,
+             accountManager: accountManager,
+@@ -1410,15 +1509,32 @@ public class Account {
          
          self.contactSyncManager = ContactSyncManager(postbox: postbox, network: network, accountPeerId: peerId, stateManager: self.stateManager)
          self.localInputActivityManager = PeerInputActivityManager()
 -        self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), network: network)
-+        self.refreshJerkgramPresence()
-+        let visiblePresence = combineLatest(self.shouldKeepOnlinePresence.get(), self.hidesPresence.get())
-+        |> map { online, hidden in online && !hidden }
++        let visiblePresence: Signal<Bool, NoError>
++        if isBot {
++            visiblePresence = .single(false)
++        } else {
++            self.refreshJerkgramPresence()
++            visiblePresence = combineLatest(self.shouldKeepOnlinePresence.get(), self.hidesPresence.get())
++            |> map { online, hidden in online && !hidden }
++        }
 +        self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: visiblePresence, network: network)
          #if os(iOS)
          // iOS only for now: the Rust engine is the macOS default, and its online keepalive cadence
          // (pings every 1-2 s while the account is in front) has not been measured there.
-@@ -1565,6 +1664,11 @@ public class Account {
+-        network.isUserOnline.set(self.shouldKeepOnlinePresence.get())
++        network.isUserOnline.set(isBot ? .single(false) : self.shouldKeepOnlinePresence.get())
+         #endif
+         let _ = (postbox.transaction { transaction -> Void in
+             transaction.updatePeerPresencesInternal(presences: [peerId: TelegramUserPresence(status: .present(until: Int32.max - 1), lastActivity: 0)], merge: { _, updated in return updated })
+             transaction.setNeedsPeerGroupMessageStatsSynchronization(groupId: Namespaces.PeerGroup.archive, namespace: Namespaces.Message.Cloud)
++            if isBot {
++                // Bots receive updates but cannot page a user's dialogs. Clear
++                // only the two local pagination markers, never stored dialogs.
++                for group in [PeerGroupId.root, Namespaces.PeerGroup.archive] {
++                    for hole in transaction.allChatListHoles(groupId: group) {
++                        transaction.replaceChatListHole(groupId: group, index: hole.index, hole: nil)
++                    }
++                }
++            }
+         }).start()
+         self.notificationAutolockReportManager = NotificationAutolockReportManager(deadline: self.autolockReportDeadline.get(), network: network)
+         self.autolockReportDeadline.set(
+@@ -1429,7 +1545,7 @@ public class Account {
+         self.messageMediaPreuploadManager = MessageMediaPreuploadManager()
+         self.pendingMessageManager = PendingMessageManager(network: network, postbox: postbox, accountPeerId: peerId, auxiliaryMethods: auxiliaryMethods, stateManager: self.stateManager, localInputActivityManager: self.localInputActivityManager, messageMediaPreuploadManager: self.messageMediaPreuploadManager, revalidationContext: self.mediaReferenceRevalidationContext)
+         let _ = _internal_failStaleEphemeralOutgoingMessages(postbox: postbox).start()
+-        if !supplementary {
++        if !supplementary && !isBot {
+             self.pendingStoryManager = PendingStoryManager(postbox: postbox, network: network, accountPeerId: peerId, stateManager: self.stateManager, messageMediaPreuploadManager: self.messageMediaPreuploadManager, revalidationContext: self.mediaReferenceRevalidationContext, auxiliaryMethods: self.auxiliaryMethods)
+         } else {
+             self.pendingStoryManager = nil
+@@ -1537,110 +1653,121 @@ public class Account {
+         self.network.shouldExplicitelyKeepWorkerConnections.set(self.shouldExplicitelyKeepWorkerConnections.get())
+         self.network.shouldKeepBackgroundDownloadConnections.set(self.shouldKeepBackgroundDownloadConnections.get())
          
-         self.managedOperationsDisposable.add(managedSecretChatOutgoingOperations(auxiliaryMethods: auxiliaryMethods, postbox: self.postbox, network: self.network, accountPeerId: peerId, mode: .all).start())
-         self.managedOperationsDisposable.add(managedCloudChatRemoveMessagesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
+-        self.managedServiceViewsDisposable.set(shouldBeMaster.start(next: { [weak self] value in
+-            guard let strongSelf = self else {
+-                return
+-            }
+-            
+-            if value {
+-                Logger.shared.log("Account", "Became master")
+-                let data = managedServiceViews(accountPeerId: peerId, network: network, postbox: postbox, stateManager: strongSelf.stateManager, pendingMessageManager: strongSelf.pendingMessageManager, pendingReferences: strongSelf.viewTracker.pendingMessageReferences)
+-                
+-                let resetPeerHoles = data.resetPeerHoles
+-                strongSelf.resetPeerHoleManagement = { peerId in
+-                    resetPeerHoles(peerId)
++        if !isBot {
++            self.managedServiceViewsDisposable.set(shouldBeMaster.start(next: { [weak self] value in
++                guard let strongSelf = self else {
++                    return
+                 }
+-                strongSelf.managedServiceViewsActionDisposable.set(data.disposable)
+-            } else {
+-                Logger.shared.log("Account", "Resigned master")
+-                strongSelf.managedServiceViewsActionDisposable.set(nil)
+-            }
+-        }))
+-        
++
++                if value {
++                    Logger.shared.log("Account", "Became master")
++                    let data = managedServiceViews(accountPeerId: peerId, network: network, postbox: postbox, stateManager: strongSelf.stateManager, pendingMessageManager: strongSelf.pendingMessageManager, pendingReferences: strongSelf.viewTracker.pendingMessageReferences)
++
++                    let resetPeerHoles = data.resetPeerHoles
++                    strongSelf.resetPeerHoleManagement = { peerId in
++                        resetPeerHoles(peerId)
++                    }
++                    strongSelf.managedServiceViewsActionDisposable.set(data.disposable)
++                } else {
++                    Logger.shared.log("Account", "Resigned master")
++                    strongSelf.managedServiceViewsActionDisposable.set(nil)
++                }
++            }))
++        }
++
+         let pendingMessageManager = self.pendingMessageManager
+         Logger.shared.log("Account", "Begin watching unsent message ids")
+         self.managedOperationsDisposable.add(postbox.unsentMessageIdsView().start(next: { [weak pendingMessageManager] view in
+             pendingMessageManager?.updatePendingMessageIds(view.ids)
+         }))
+         
+-        self.managedOperationsDisposable.add(managedSecretChatOutgoingOperations(auxiliaryMethods: auxiliaryMethods, postbox: self.postbox, network: self.network, accountPeerId: peerId, mode: .all).start())
+-        self.managedOperationsDisposable.add(managedCloudChatRemoveMessagesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
+-        self.managedOperationsDisposable.add(managedAutoremoveMessageOperations(network: self.network, postbox: self.postbox, isRemove: true).start())
+-        self.managedOperationsDisposable.add(managedAutoremoveMessageOperations(network: self.network, postbox: self.postbox, isRemove: false).start())
+-        self.managedOperationsDisposable.add(managedAutoexpireStoryOperations(network: self.network, postbox: self.postbox).start())
+-        self.managedOperationsDisposable.add(managedPeerTimestampAttributeOperations(network: self.network, postbox: self.postbox).start())
+-        self.managedOperationsDisposable.add(managedPendingWalletTransferMessages(postbox: self.postbox).start())
+-        self.managedOperationsDisposable.add(managedSynchronizeViewStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
+-        self.managedOperationsDisposable.add(managedSynchronizePeerStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
+-        self.managedOperationsDisposable.add(managedLocalTypingActivities(activities: self.localInputActivityManager.allActivities(), postbox: self.stateManager.postbox, network: self.stateManager.network, accountPeerId: self.stateManager.accountPeerId).start())
+-        
+-        let extractedExpr1: [Signal<AccountRunningImportantTasks, NoError>] = [
+-            self.walletTransferTasksRunning.get() |> map { hasTasks in
+-                return AccountRunningImportantTasks(
+-                    taskTypes: hasTasks ? .walletTransfer : [],
+-                    pendingMessageCount: 0,
+-                    pendingStoryCount: 0
+-                )
+-            },
+-            managedSynchronizeChatInputStateOperations(postbox: self.postbox, network: self.network, messageMediaPreuploadManager: self.messageMediaPreuploadManager, auxiliaryMethods: self.auxiliaryMethods, stateManager: supplementary ? nil : self.stateManager) |> map { inputStates in
+-                return AccountRunningImportantTasks(
+-                    taskTypes: inputStates ? .other : [],
+-                    pendingMessageCount: 0,
+-                    pendingStoryCount: 0
+-                )
+-            },
+-            self.pendingMessageManager.pendingMessageCount |> map { pendingMessageCount in
+-                return AccountRunningImportantTasks(
+-                    taskTypes: [],
+-                    pendingMessageCount: pendingMessageCount.values.reduce(into: 0, { $0 += $1 }),
+-                    pendingStoryCount: 0
+-                )
+-            },
+-            (self.pendingStoryManager?.hasPending ?? .single(false)) |> map { hasPending in
+-                return AccountRunningImportantTasks(
+-                    taskTypes: [],
+-                    pendingMessageCount: 0,
+-                    pendingStoryCount: hasPending ? 1 : 0
+-                )
+-            },
+-            self.pendingUpdateMessageManager.updatingMessageMedia |> map { updatingMessageMedia in
+-                return AccountRunningImportantTasks(
+-                    taskTypes: [],
+-                    pendingMessageCount: updatingMessageMedia.count,
+-                    pendingStoryCount: 0
+-                )
+-            },
+-            self.pendingPeerMediaUploadManager.uploadingPeerMedia |> map { uploadingPeerMedia in
+-                return AccountRunningImportantTasks(
+-                    taskTypes: [],
+-                    pendingMessageCount: uploadingPeerMedia.count,
+-                    pendingStoryCount: 0
+-                )
+-            },
+-            self.accountPresenceManager.isPerformingUpdate() |> map { presenceUpdate in
+-                return AccountRunningImportantTasks(
+-                    taskTypes: presenceUpdate ? .other : [],
+-                    pendingMessageCount: 0,
+-                    pendingStoryCount: 0
+-                )
+-            }
+-        ]
+-        let extractedExpr: [Signal<AccountRunningImportantTasks, NoError>] = extractedExpr1
+-        let importantBackgroundOperations: [Signal<AccountRunningImportantTasks, NoError>] = extractedExpr
+-        let importantBackgroundOperationsRunning = combineLatest(queue: Queue(), importantBackgroundOperations)
+-        |> map { values -> AccountRunningImportantTasks in
+-            var result: AccountRunningImportantTasks = AccountRunningImportantTasks(taskTypes: [], pendingMessageCount: 0, pendingStoryCount: 0)
+-            for value in values {
+-                result = result.combine(with: value)
 +        if !supplementary {
 +            self.managedOperationsDisposable.add(managedJerkgramHistory(postbox: self.postbox, options: self.jerkgramOptions).start())
 +            self.managedOperationsDisposable.add(managedJerkgramAttachments(postbox: self.postbox,
 +                options: self.jerkgramOptions, peerId: peerId))
 +        }
-         self.managedOperationsDisposable.add(managedAutoremoveMessageOperations(network: self.network, postbox: self.postbox, isRemove: true).start())
-         self.managedOperationsDisposable.add(managedAutoremoveMessageOperations(network: self.network, postbox: self.postbox, isRemove: false).start())
-         self.managedOperationsDisposable.add(managedAutoexpireStoryOperations(network: self.network, postbox: self.postbox).start())
-@@ -1708,6 +1812,9 @@ public class Account {
++
++        if !isBot {
++            self.managedOperationsDisposable.add(managedSecretChatOutgoingOperations(auxiliaryMethods: auxiliaryMethods, postbox: self.postbox, network: self.network, accountPeerId: peerId, mode: .all).start())
++            self.managedOperationsDisposable.add(managedCloudChatRemoveMessagesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
++            self.managedOperationsDisposable.add(managedAutoremoveMessageOperations(network: self.network, postbox: self.postbox, isRemove: true).start())
++            self.managedOperationsDisposable.add(managedAutoremoveMessageOperations(network: self.network, postbox: self.postbox, isRemove: false).start())
++            self.managedOperationsDisposable.add(managedAutoexpireStoryOperations(network: self.network, postbox: self.postbox).start())
++            self.managedOperationsDisposable.add(managedPeerTimestampAttributeOperations(network: self.network, postbox: self.postbox).start())
++            self.managedOperationsDisposable.add(managedPendingWalletTransferMessages(postbox: self.postbox).start())
++            self.managedOperationsDisposable.add(managedSynchronizeViewStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
++            self.managedOperationsDisposable.add(managedSynchronizePeerStoriesOperations(postbox: self.postbox, network: self.network, stateManager: self.stateManager, mainApp: !supplementary).start())
++            self.managedOperationsDisposable.add(managedLocalTypingActivities(activities: self.localInputActivityManager.allActivities(), postbox: self.stateManager.postbox, network: self.stateManager.network, accountPeerId: self.stateManager.accountPeerId).start())
++
++            let extractedExpr1: [Signal<AccountRunningImportantTasks, NoError>] = [
++                self.walletTransferTasksRunning.get() |> map { hasTasks in
++                    return AccountRunningImportantTasks(
++                        taskTypes: hasTasks ? .walletTransfer : [],
++                        pendingMessageCount: 0,
++                        pendingStoryCount: 0
++                    )
++                },
++                managedSynchronizeChatInputStateOperations(postbox: self.postbox, network: self.network, messageMediaPreuploadManager: self.messageMediaPreuploadManager, auxiliaryMethods: self.auxiliaryMethods, stateManager: supplementary ? nil : self.stateManager) |> map { inputStates in
++                    return AccountRunningImportantTasks(
++                        taskTypes: inputStates ? .other : [],
++                        pendingMessageCount: 0,
++                        pendingStoryCount: 0
++                    )
++                },
++                self.pendingMessageManager.pendingMessageCount |> map { pendingMessageCount in
++                    return AccountRunningImportantTasks(
++                        taskTypes: [],
++                        pendingMessageCount: pendingMessageCount.values.reduce(into: 0, { $0 += $1 }),
++                        pendingStoryCount: 0
++                    )
++                },
++                (self.pendingStoryManager?.hasPending ?? .single(false)) |> map { hasPending in
++                    return AccountRunningImportantTasks(
++                        taskTypes: [],
++                        pendingMessageCount: 0,
++                        pendingStoryCount: hasPending ? 1 : 0
++                    )
++                },
++                self.pendingUpdateMessageManager.updatingMessageMedia |> map { updatingMessageMedia in
++                    return AccountRunningImportantTasks(
++                        taskTypes: [],
++                        pendingMessageCount: updatingMessageMedia.count,
++                        pendingStoryCount: 0
++                    )
++                },
++                self.pendingPeerMediaUploadManager.uploadingPeerMedia |> map { uploadingPeerMedia in
++                    return AccountRunningImportantTasks(
++                        taskTypes: [],
++                        pendingMessageCount: uploadingPeerMedia.count,
++                        pendingStoryCount: 0
++                    )
++                },
++                self.accountPresenceManager.isPerformingUpdate() |> map { presenceUpdate in
++                    return AccountRunningImportantTasks(
++                        taskTypes: presenceUpdate ? .other : [],
++                        pendingMessageCount: 0,
++                        pendingStoryCount: 0
++                    )
++                }
++            ]
++            let extractedExpr: [Signal<AccountRunningImportantTasks, NoError>] = extractedExpr1
++            let importantBackgroundOperations: [Signal<AccountRunningImportantTasks, NoError>] = extractedExpr
++            let importantBackgroundOperationsRunning = combineLatest(queue: Queue(), importantBackgroundOperations)
++            |> map { values -> AccountRunningImportantTasks in
++                var result: AccountRunningImportantTasks = AccountRunningImportantTasks(taskTypes: [], pendingMessageCount: 0, pendingStoryCount: 0)
++                for value in values {
++                    result = result.combine(with: value)
++                }
++                return result
+             }
+-            return result
++
++            self.managedOperationsDisposable.add(importantBackgroundOperationsRunning.start(next: { [weak self] value in
++                if let strongSelf = self {
++                    strongSelf._importantTasksRunning.set(value)
++                }
++            }))
+         }
+-        
+-        self.managedOperationsDisposable.add(importantBackgroundOperationsRunning.start(next: { [weak self] value in
+-            if let strongSelf = self {
+-                strongSelf._importantTasksRunning.set(value)
+-            }
+-        }))
++
+         self.managedOperationsDisposable.add((accountManager.sharedData(keys: [SharedDataKeys.proxySettings])
+         |> map { sharedData -> ProxyServerSettings? in
+             if let settings = sharedData.entries[SharedDataKeys.proxySettings]?.get(ProxySettings.self) {
+@@ -1692,12 +1819,14 @@ public class Account {
+             }
+         })
+         
+-        self.stateManager.updateConfigRequested = { [weak self] in
+-            self?.restartConfigurationUpdates()
+-            self?.taskManager?.reloadAppConfiguration()
++        if !isBot {
++            self.stateManager.updateConfigRequested = { [weak self] in
++                self?.restartConfigurationUpdates()
++                self?.taskManager?.reloadAppConfiguration()
++            }
++            self.restartConfigurationUpdates()
+         }
+-        self.restartConfigurationUpdates()
+-        
++
+         self.automaticCacheEvictionContext = AutomaticCacheEvictionContext(postbox: postbox, accountManager: accountManager)
+         
+         /*#if DEBUG
+@@ -1708,6 +1837,9 @@ public class Account {
      }
      
      deinit {
@@ -9758,7 +11142,7 @@ index a6f28a50db76bedfecbf2dce18202e7472df667b..242e6d00c468c2bd14439fe97b9ff92d
          self.managedContactsDisposable.dispose()
          self.managedStickerPacksDisposable.dispose()
          self.managedServiceViewsDisposable.dispose()
-@@ -1800,6 +1907,9 @@ public class Account {
+@@ -1800,6 +1932,9 @@ public class Account {
      }
      
      public func updateLocalInputActivity(peerId: PeerActivitySpace, activity: PeerInputActivity, isPresent: Bool) {
@@ -9866,12 +11250,202 @@ index 905349906f86120f15611b038a0e7d0fa9dd9fed..e8d59df22da68d9fcbd1d4b26842ae5e
 +        return ReactionsMessageAttribute(canViewList: self.canViewList, isTags: false, reactions: reactions, recentPeers: recent, topPeers: top)
      }
  }
+diff --git a/submodules/TelegramCore/Sources/Authorization.swift b/submodules/TelegramCore/Sources/Authorization.swift
+index 96c133604ea828395cc9d1ff4c6aa8fe07605a3e..cff954489250a8386c4d1694fc24508aaf835ce7 100644
+--- a/submodules/TelegramCore/Sources/Authorization.swift
++++ b/submodules/TelegramCore/Sources/Authorization.swift
+@@ -1321,6 +1321,185 @@ public func authorizeWithPasskey(accountManager: AccountManager<TelegramAccountM
+     }
+ }
+ 
++public enum JerkgramBotSignInError: Error, Equatable {
++    case invalidToken, alreadyAdded, floodWait, apiIdInvalid, botMethodInvalid, signUpRequired, unavailable
++    case rpc(String)
++
++    static func migration(_ code: String) -> Int32? {
++        for prefix in ["PHONE_MIGRATE_", "USER_MIGRATE_", "NETWORK_MIGRATE_"] where code.hasPrefix(prefix) {
++            let suffix = code.dropFirst(prefix.count)
++            guard let dc = Int32(suffix), dc > 0, String(dc) == suffix else { return nil }
++            return dc
++        }
++        return nil
++    }
++
++    static func rejection(_ code: String) -> Self {
++        switch code {
++        case "ACCESS_TOKEN_INVALID", "BOT_TOKEN_INVALID": return .invalidToken
++        case "API_ID_INVALID": return .apiIdInvalid
++        case "BOT_METHOD_INVALID": return .botMethodInvalid
++        default:
++            if code.hasPrefix("FLOOD_WAIT") { return .floodWait }
++            guard !code.isEmpty, code.utf8.count <= 96, code.utf8.allSatisfy({
++                (65...90).contains($0) || (48...57).contains($0) || $0 == 95 || $0 == 45 || $0 == 46
++            }) else { return .unavailable }
++            return .rpc(code)
++        }
++    }
++
++    static func peer(_ value: String) -> Int64? {
++        guard let delimiter = value.firstIndex(of: ":"), value.index(after: delimiter) != value.endIndex,
++              let id = Int64(value[..<delimiter]), id > 0, String(id) == value[..<delimiter] else { return nil }
++        return id
++    }
++}
++
++private func importJerkgramBot(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount,
++                                apiId: Int32, apiHash: String, token: String, migrate: ((UnauthorizedAccount) -> Void)?)
++    -> Signal<(Api.auth.Authorization, UnauthorizedAccount), JerkgramBotSignInError> {
++    return account.network.request(Api.functions.auth.importBotAuthorization(flags: 0, apiId: apiId,
++        apiHash: apiHash, botAuthToken: token), automaticFloodWait: false)
++    |> map { ($0, account) }
++    |> `catch` { error -> Signal<(Api.auth.Authorization, UnauthorizedAccount), JerkgramBotSignInError> in
++        let code = error.errorDescription ?? ""
++        guard let migrate, let dc = JerkgramBotSignInError.migration(code), dc != account.masterDatacenterId else {
++            return .fail(.rejection(code))
++        }
++        // The native migration replaces the exclusive keychain immediately.
++        // Finish handing it to the phone form even if the bot form goes away.
++        // The retry itself stays cancellable.
++        let replacement = Signal<UnauthorizedAccount, JerkgramBotSignInError> { subscriber in
++            let _ = (account.changedMasterDatacenterId(accountManager: accountManager, masterDatacenterId: dc)
++            |> deliverOnMainQueue).startStandalone(next: { next in
++                guard next.id == account.id, next.testingEnvironment == account.testingEnvironment,
++                      next.masterDatacenterId == dc else { subscriber.putError(.unavailable); return }
++                migrate(next)
++                subscriber.putNext(next)
++                subscriber.putCompletion()
++            })
++            return EmptyDisposable
++        }
++        return replacement |> mapToSignal { next in
++            importJerkgramBot(accountManager: accountManager, account: next, apiId: apiId, apiHash: apiHash,
++                              token: token, migrate: nil)
++        }
++    }
++}
++
++private func jerkgramBotLoginOwner(_ transaction: AccountManagerModifier<TelegramAccountManagerTypes>, _ id: AccountRecordId) -> Bool {
++    if let pending = transaction.getCurrentAuth() { return pending.id == id }
++    return transaction.getCurrent()?.0 == id
++}
++
++private func finishJerkgramBotLogin(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount,
++                                    user: TelegramUser, state: AuthorizedAccountState.State?, future: Data?) -> Signal<Never, JerkgramBotSignInError> {
++    // Once the first store starts committing, leaving the screen must not
++    // interrupt the handoff between Postbox and the account manager.
++    return Signal { subscriber in
++        let start = accountManager.transaction { transaction in
++            (jerkgramBotLoginOwner(transaction, account.id), transaction.getCurrentAuth()?.id == account.id)
++        }
++        |> mapToSignal { current, creating -> Signal<Bool, NoError> in
++            guard current else { return .single(false) }
++            return account.postbox.transaction { transaction -> Bool in
++                if let state = transaction.getState() {
++                    guard let pending = state as? UnauthorizedAccountState,
++                          pending.isTestingEnvironment == account.testingEnvironment else { return false }
++                    switch pending.contents {
++                    case .empty, .phoneEntry: break
++                    default: return false
++                    }
++                } else if !creating {
++                    // With another account present the phone form opens directly,
++                    // before a new auth record has written any Postbox state.
++                    return false
++                }
++                initializedAppSettingsAfterLogin(transaction: transaction, appVersion: account.networkArguments.appVersion, syncContacts: false)
++                transaction.updatePeersInternal([user], update: { _, updated in updated })
++                transaction.setState(AuthorizedAccountState(isTestingEnvironment: account.testingEnvironment,
++                    masterDatacenterId: account.masterDatacenterId, peerId: user.id, state: state, invalidatedChannels: []))
++                return true
++            }
++        }
++        |> mapToSignal { written -> Signal<Bool, NoError> in
++            guard written else { return .single(false) }
++            return account.postbox.transaction { transaction -> Bool in
++                guard let actual = transaction.getState() as? AuthorizedAccountState,
++                      actual.peerId == user.id, actual.isTestingEnvironment == account.testingEnvironment,
++                      actual.masterDatacenterId == account.masterDatacenterId,
++                      let peer = transaction.getPeer(user.id) as? TelegramUser, peer.botInfo != nil else { return false }
++                return true
++            }
++        }
++        |> mapToSignal { verified -> Signal<Bool, NoError> in
++            guard verified else { return .single(false) }
++            return accountManager.transaction { transaction -> Bool in
++                guard jerkgramBotLoginOwner(transaction, account.id) else { return false }
++                switchToAuthorizedAccount(transaction: transaction, account: account, isSupportUser: false)
++                return true
++            }
++        }
++        |> mapToSignal { switched -> Signal<Bool, NoError> in
++            guard switched else { return .single(false) }
++            return accountManager.transaction { transaction in
++                transaction.getCurrent()?.0 == account.id && transaction.getCurrentAuth() == nil
++            }
++        }
++        let _ = start.startStandalone(next: { ok in
++            guard ok else { subscriber.putError(.unavailable); return }
++            let id = user.id.toInt64()
++            let marker = account.testingEnvironment ? ~id : id
++            // A presentation fallback while the peer for the header loads.
++            // Never use this preference to authorize or exclude an account.
++            UserDefaults.standard.set(true, forKey: "jerkgram.BotAccount.\(marker)")
++            if let future { storeFutureLoginToken(accountManager: accountManager, token: future) }
++            subscriber.putCompletion()
++        })
++        return EmptyDisposable
++    }
++}
++
++/// The token is input to Telegram's sign-in request only. Use live accounts
++/// for duplicate detection; a legacy badge can outlive a signed-out bot.
++public func jerkgramSignInBot(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount,
++                              apiId: Int32, apiHash: String, token: String, active: Signal<Set<Int64>, NoError>,
++                              accountUpdated: @escaping (UnauthorizedAccount) -> Void)
++    -> Signal<Never, JerkgramBotSignInError> {
++    guard let expected = JerkgramBotSignInError.peer(token) else { return .fail(.invalidToken) }
++    return combineLatest(active, accountManager.transaction { jerkgramBotLoginOwner($0, account.id) })
++    |> take(1)
++    |> castError(JerkgramBotSignInError.self)
++    |> mapToSignal { peers, current -> Signal<(Api.auth.Authorization, UnauthorizedAccount), JerkgramBotSignInError> in
++        guard current else { return .fail(.unavailable) }
++        guard !peers.contains(expected) else { return .fail(.alreadyAdded) }
++        return importJerkgramBot(accountManager: accountManager, account: account, apiId: apiId, apiHash: apiHash,
++                                 token: token, migrate: accountUpdated)
++    }
++    |> mapToSignal { result, updated -> Signal<Never, JerkgramBotSignInError> in
++        guard case let .authorization(data) = result else { return .fail(.signUpRequired) }
++        let user = TelegramUser(user: data.user)
++        guard user.botInfo != nil, user.id.id._internalGetInt64Value() == expected,
++              updated.id == account.id, updated.testingEnvironment == account.testingEnvironment else { return .fail(.invalidToken) }
++        let initial = updated.network.request(Api.functions.updates.getState(), automaticFloodWait: false)
++        |> map { response -> AuthorizedAccountState.State? in
++            switch response {
++            case let .state(value):
++                return AuthorizedAccountState.State(pts: value.pts, qts: value.qts, date: value.date, seq: value.seq)
++            }
++        }
++        |> `catch` { _ -> Signal<AuthorizedAccountState.State?, NoError> in .single(nil) }
++        return combineLatest(initial, active)
++        |> take(1)
++        |> castError(JerkgramBotSignInError.self)
++        |> mapToSignal { state, peers -> Signal<Never, JerkgramBotSignInError> in
++            guard !peers.contains(expected) else { return .fail(.alreadyAdded) }
++            return finishJerkgramBotLogin(accountManager: accountManager, account: updated, user: user,
++                                          state: state, future: data.futureAuthToken?.makeData())
++        }
++    }
++}
++
+ public enum PasswordRecoveryError {
+     case invalidCode
+     case limitExceeded
 diff --git a/submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift b/submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..4c8e566b4bd2fbdc40cd49959b68390d9c95186f
+index 0000000000000000000000000000000000000000..b13e3f8242475f0299fc166a6cb2355accd2ab02
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift
-@@ -0,0 +1,409 @@
+@@ -0,0 +1,427 @@
 +import Foundation
 +
 +public enum JerkgramGhostFlag: String, CaseIterable {
@@ -9977,8 +11551,15 @@ index 0000000000000000000000000000000000000000..4c8e566b4bd2fbdc40cd49959b68390d
 +
 +    private func pendingSelection(_ login: Login) -> Bool? {
 +        guard let value = defaults.object(forKey: Self.pendingKey) else { return false }
-+        guard let identifier = value as? String, Login.valid(identifier) else { return nil }
-+        return identifier == login.identifier
++        guard let identifier = value as? String else { return nil }
++        if Login.valid(identifier) { return identifier == login.identifier }
++        let parts = identifier.split(separator: "/", omittingEmptySubsequences: false)
++        guard parts.count == 4, parts[0] == "applying1",
++              let peer = Int64(parts[3]), peer != 0, String(peer) == parts[3],
++              (parts[1] == "test") == (peer < 0) else { return nil }
++        let record = parts[1...2].joined(separator: "/")
++        guard Login.valid(record) else { return nil }
++        return record == login.identifier
 +    }
 +
 +    public func selectedBeforeLogin(_ login: Login) -> Bool? {
@@ -10104,15 +11685,26 @@ index 0000000000000000000000000000000000000000..4c8e566b4bd2fbdc40cd49959b68390d
 +    // consumed by the account. Install them before the first presence update.
 +    // The master is written last. A retry can complete a partial set of flags.
 +    private func applyLoginSelection(_ login: Login, to accountPeerId: Int64, stored: Configuration) -> Configuration {
-+        guard pendingSelection(login) == true else { return stored }
++        guard accountPeerId != 0, pendingSelection(login) == true else { return stored }
++        // Once the account is known, bind retries to the actual peer before
++        // committing any flag. A pre-existing subset of ON flags is not
++        // evidence of an interrupted login.
++        let applying = "applying1/\(login.identifier)/\(accountPeerId)"
++        let pending = defaults.string(forKey: Self.pendingKey)
++        let resuming = pending == applying
++        guard resuming || pending == login.identifier else { return stored }
 +        let master = key(accountPeerId, "jerkgram.GhostMode.Enabled")
 +        let flags: [JerkgramGhostFlag] = [.readMessages, .typingActions, .presence]
 +        guard stored.valid, defaults.object(forKey: master) == nil,
 +              defaults.object(forKey: key(accountPeerId, JerkgramGhostExceptionsSnapshot.key)) == nil,
-+              stored.flags.allSatisfy({ flags.contains($0.key) && $0.value }) else {
++              stored.flags.isEmpty || (resuming && stored.flags.allSatisfy({ flags.contains($0.key) && $0.value })) else {
 +            // A saved choice (including OFF), exception or unsupported value wins.
 +            defaults.removeObject(forKey: Self.pendingKey)
 +            return stored
++        }
++        if !resuming {
++            defaults.set(applying, forKey: Self.pendingKey)
++            guard defaults.string(forKey: Self.pendingKey) == applying else { return stored }
 +        }
 +        for flag in flags where stored.flags[flag] == nil {
 +            defaults.set(true, forKey: key(accountPeerId, flag.rawValue))
@@ -10538,10 +12130,10 @@ index 0000000000000000000000000000000000000000..5202f82d2416d1784b93a11d7ef56144
 +}
 diff --git a/submodules/TelegramCore/Sources/JerkgramPortableProfiles.swift b/submodules/TelegramCore/Sources/JerkgramPortableProfiles.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..d96062ba02bf1440bdb930f1c8c705bbedb69854
+index 0000000000000000000000000000000000000000..8add0b9b916d4cd1177e0d774575dffbda775a8b
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/JerkgramPortableProfiles.swift
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,194 @@
 +import Foundation
 +
 +/// Only histories already read by Foundation. Never accept arbitrary Defaults
@@ -10570,34 +12162,66 @@ index 0000000000000000000000000000000000000000..d96062ba02bf1440bdb930f1c8c705bb
 +        return nil
 +    }
 +
-+    /// Older snapshots can contain several versions of a single Defaults
-+    /// value. SQLite sequence and archive order are not observation times.
-+    public mutating func admit(key: String, peer: Int64, data: Data) throws {
-+        guard self.peer(for: key) == peer, !self.conflicts.contains(key) else { throw Failure.unrecognized }
-+        if let prior = self.records[key] {
-+            if prior == data { return }
-+            self.records.removeValue(forKey: key)
-+            self.bytes -= prior.count
-+            self.conflicts.insert(key)
-+            throw Failure.conflict
++    /// The release appended observations and kept a copy of the last one
++    /// in "current". A prefix proves inclusion only when that copy also
++    /// agrees. Gift entries change in place and have no such ordering.
++    private enum Observations {
++        case profiles([GhostBaseObservedProfileSnapshotV11G])
++        case channels([GhostBasePersonalChannelObservationV11G])
++        case presence([GhostBasePresenceHistoryEvent])
++        case exactOnly
++
++        func includes(_ source: Self) -> Bool {
++            switch (self, source) {
++            case let (.profiles(a), .profiles(b)): return a.starts(with: b)
++            case let (.channels(a), .channels(b)): return a.starts(with: b)
++            case let (.presence(a), .presence(b)): return a.starts(with: b)
++            default: return false
++            }
 +        }
-+        let valid: Bool
++    }
++
++    private func observations(_ data: Data, key: String, peer: Int64) -> Observations? {
 +        switch key {
 +        case "jerkgram.ProfileHistory.V11G.\(self.owner).\(peer)":
-+            valid = jerkgramEditableObservation(GhostBaseObservedProfileHistoryV11G.self, from: data) != nil
++            guard let history = jerkgramEditableObservation(GhostBaseObservedProfileHistoryV11G.self, from: data) else { return nil }
++            return history.current == history.events.last ? .profiles(history.events) : .exactOnly
 +        case "jerkgram.ProfileIntel3.PersonalChannel.\(self.owner).\(peer)":
-+            valid = jerkgramEditableObservation(GhostBasePersonalChannelHistoryV11G.self, from: data) != nil
++            guard let history = jerkgramEditableObservation(GhostBasePersonalChannelHistoryV11G.self, from: data) else { return nil }
++            return history.current == history.events.last ? .channels(history.events) : .exactOnly
 +        case "jerkgram.PresenceHistory1.\(self.owner).\(peer)":
-+            valid = jerkgramEditableObservation([GhostBasePresenceHistoryEvent].self, from: data) != nil
++            guard let events = jerkgramEditableObservation([GhostBasePresenceHistoryEvent].self, from: data) else { return nil }
++            return .presence(events)
 +        case "jerkgram.GiftHistory1.\(self.owner).\(peer)":
-+            valid = jerkgramEditableObservation([GhostBaseGiftHistoryEntry].self, from: data) != nil
++            guard jerkgramEditableObservation([GhostBaseGiftHistoryEntry].self, from: data) != nil else { return nil }
++            return .exactOnly
 +        default:
-+            valid = false
++            return nil
 +        }
-+        guard valid else { throw Failure.unrecognized }
-+        guard data.count <= 64 * 1024 * 1024 - self.bytes else { throw Failure.tooLarge }
++    }
++
++    /// Build203 kept several immutable legacy_sources rows per Defaults key.
++    /// Keep a complete original value, never infer chronology from a row id,
++    /// timestamp, archive page order or the number of items on its own.
++    public mutating func admit(key: String, peer: Int64, data: Data) throws {
++        guard self.peer(for: key) == peer, !self.conflicts.contains(key) else { throw Failure.unrecognized }
++        let prior = self.records[key]
++        guard prior != data else { return }
++        guard let next = self.observations(data, key: key, peer: peer) else { throw Failure.unrecognized }
++        if let prior {
++            guard let existing = self.observations(prior, key: key, peer: peer) else { throw Failure.unrecognized }
++            if existing.includes(next) { return }
++            if !next.includes(existing) {
++                self.records.removeValue(forKey: key)
++                self.bytes -= prior.count
++                self.conflicts.insert(key)
++                throw Failure.conflict
++            }
++        }
++        let remaining = self.bytes - (prior?.count ?? 0)
++        guard data.count <= 64 * 1024 * 1024 - remaining else { throw Failure.tooLarge }
 +        self.records[key] = data
-+        self.bytes += data.count
++        self.bytes = remaining + data.count
 +    }
 +
 +    public enum Failure: Error { case unrecognized, conflict, tooLarge }
@@ -10631,40 +12255,77 @@ index 0000000000000000000000000000000000000000..d96062ba02bf1440bdb930f1c8c705bb
 +        return result
 +    }
 +
-+    /// Never replace a live observation. A retry can only fill still-empty
-+    /// slots or verify byte-identical data left by an interrupted restore.
-+    func install(defaults: UserDefaults, allowed: () -> Bool) -> Bool {
-+        guard allowed(), self.ready(defaults) else { return false }
++    /// Do any decoding on the transfer worker before writing the journal or
++    /// the event file. The observer queue only has to check reviewed bytes.
++    func prepare(defaults: UserDefaults, allowed: () -> Bool) -> Restore? {
++        guard allowed(), self.ready(defaults) else { return nil }
++        var existing: [String: Data] = [:]
 +        for (key, bytes) in self.records {
-+            guard allowed() else { return false }
-+            if let current = defaults.object(forKey: key), current as? Data != bytes { return false }
-+        }
-+        for (key, bytes) in self.records {
-+            guard allowed() else { return false }
-+            if let current = defaults.object(forKey: key) {
-+                guard current as? Data == bytes else { return false }
-+            } else {
-+                defaults.set(bytes, forKey: key)
++            guard allowed() else { return nil }
++            guard let stored = defaults.object(forKey: key) else { continue }
++            guard let current = stored as? Data else { return nil }
++            if current != bytes {
++                guard let peer = self.peer(for: key),
++                      let local = self.observations(current, key: key, peer: peer),
++                      let incoming = self.observations(bytes, key: key, peer: peer),
++                      local.includes(incoming) else { return nil }
 +            }
++            existing[key] = current
 +        }
-+        return allowed() && defaults.synchronize() && self.ready(defaults)
-+            && self.records.allSatisfy { defaults.data(forKey: $0.key) == $0.value }
++        guard allowed() else { return nil }
++        return Restore(incoming: self, existing: existing)
 +    }
 +
-+    public func install(for account: Account, token: JerkgramLegacyProfileHistoryToken, allowed: () -> Bool) -> Bool {
++    struct Restore {
++        let incoming: JerkgramPortableProfiles
++        let existing: [String: Data]
++
++        func install(defaults: UserDefaults, allowed: () -> Bool) -> Bool {
++            guard allowed(), self.incoming.ready(defaults) else { return false }
++            for key in self.incoming.records.keys {
++                guard allowed() else { return false }
++                if let current = defaults.object(forKey: key) {
++                    guard let prior = self.existing[key], current as? Data == prior else { return false }
++                } else if self.existing[key] != nil {
++                    return false
++                }
++            }
++            if self.existing.count != self.incoming.records.count {
++                for (key, bytes) in self.incoming.records where self.existing[key] == nil {
++                    guard allowed(), defaults.object(forKey: key) == nil else { return false }
++                    defaults.set(bytes, forKey: key)
++                }
++                guard allowed(), defaults.synchronize() else { return false }
++            }
++            return self.incoming.ready(defaults) && self.incoming.records.allSatisfy {
++                allowed() && defaults.data(forKey: $0.key) == (self.existing[$0.key] ?? $0.value)
++            } && allowed()
++        }
++    }
++
++    public func prepareInstall(for account: Account, token: JerkgramLegacyProfileHistoryToken,
++                               allowed: @escaping () -> Bool) -> (() -> Bool)? {
 +        let lifecycle = JerkgramLegacyProfileHistoryLifecycle.shared
 +        guard allowed(), token.accountPeerId == self.owner, !token.testingEnvironment,
-+              token == jerkgramLegacyProfileHistoryToken(account: account) else { return false }
-+        if self.records.isEmpty { return true }
-+        // Use the same exclusive boundary as cleanup. Old async observations
-+        // may not overwrite restored histories from a pre-import cache.
-+        guard let boundary = lifecycle.beginClear(replacing: token) else { return false }
-+        defer { lifecycle.finishClear(boundary) }
-+        var installed = false
-+        let admitted = lifecycle.clearLegacy(boundary) {
-+            installed = self.install(defaults: .standard, allowed: { allowed() && lifecycle.isClearing(boundary) })
++              token == jerkgramLegacyProfileHistoryToken(account: account),
++              let plan = self.prepare(defaults: .standard, allowed: allowed),
++              lifecycle.isCurrent(token) else { return nil }
++        return {
++            guard allowed(), token == jerkgramLegacyProfileHistoryToken(account: account) else { return false }
++            if plan.existing.count == plan.incoming.records.count {
++                return lifecycle.archiveSnapshot(token) {
++                    plan.install(defaults: .standard, allowed: allowed)
++                } == true && allowed()
++            }
++            // Invalidate pre-import observations only if we have work to do.
++            guard let boundary = lifecycle.beginClear(replacing: token) else { return false }
++            defer { lifecycle.finishClear(boundary) }
++            var installed = false
++            let admitted = lifecycle.clearLegacy(boundary) {
++                installed = plan.install(defaults: .standard, allowed: { allowed() && lifecycle.isClearing(boundary) })
++            }
++            return admitted && installed && allowed()
 +        }
-+        return admitted && installed && allowed()
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/JerkgramProfileHistoryRecords.swift b/submodules/TelegramCore/Sources/JerkgramProfileHistoryRecords.swift
@@ -13356,10 +15017,10 @@ index 0000000000000000000000000000000000000000..0f9d6eb5b2d3ba58c1536d8bdba70704
 +}
 diff --git a/submodules/TelegramCore/Sources/State/JerkgramMessageHistory.swift b/submodules/TelegramCore/Sources/State/JerkgramMessageHistory.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..d662da01dabeaca0f47bfd0e6c52f7d006399c45
+index 0000000000000000000000000000000000000000..d0837c178a8f9024e9505b8660bc572c42b5013c
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/State/JerkgramMessageHistory.swift
-@@ -0,0 +1,421 @@
+@@ -0,0 +1,435 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -13654,17 +15315,25 @@ index 0000000000000000000000000000000000000000..d662da01dabeaca0f47bfd0e6c52f7d0
 +                continue
 +            }
 +            let records = message.attributes.compactMap { $0 as? GhostBaseMessageAttribute }
-+            guard records.count == 1, let record = records.first, record.historyGeneration == nil,
-+                  record.editHistoryTexts.count == record.editHistoryDates.count,
-+                  record.editHistoryTexts.count == record.editHistorySnapshots.count,
-+                  record.editHistoryTexts.count == record.editHistoryEntities.count,
-+                  record.editHistoryTexts.count == record.editObservedAtMs.count,
-+                  !record.isDeleted || record.deletedObservedAtMs != nil else {
++            guard records.count == 1, let record = records.first, record.historyGeneration == nil else {
 +                self.incomplete = true
 +                continue
 +            }
++            let count = record.editHistoryTexts.count
++            let lengths = [record.editHistoryDates.count, record.editHistorySnapshots.count,
++                           record.editHistoryEntities.count, record.editObservedAtMs.count]
 +            if let observe {
++                // Older rows can precede dates, snapshots or local observation
++                // times. They are readable but never gain deletion authority.
++                guard count <= 64, lengths.allSatisfy({ $0 == 0 || $0 == count }) else {
++                    self.incomplete = true
++                    continue
++                }
 +                observe(message, record)
++                continue
++            }
++            guard lengths.allSatisfy({ $0 == count }), !record.isDeleted || record.deletedObservedAtMs != nil else {
++                self.incomplete = true
 +                continue
 +            }
 +            let payload = CodableEntry(legacyValue: record).data
@@ -13743,36 +15412,42 @@ index 0000000000000000000000000000000000000000..d662da01dabeaca0f47bfd0e6c52f7d0
 +    }
 +}
 +
++/// Read the same owner-checked rows as storage review. The callback
++/// runs outside Postbox and finishes before the next page is requested.
++/// No history survives in the signal after disposal.
++func jerkgramCollectHistory(postbox: Postbox, options: JerkgramOptions, allowed: @escaping () -> Bool, consume: @escaping (Message, GhostBaseMessageAttribute) -> Bool)
++    -> Signal<Bool, NoError> {
++    return deferred {
++        let instance = postbox.jerkgramHistoryOwnerInstance
++        var after: ValueBoxKey?
++        return postbox.transaction { transaction -> (Bool, Bool, [(Message, GhostBaseMessageAttribute)]) in
++            guard allowed(), options.accountId > 0, ownsHistory(transaction, options),
++                  transaction.jerkgramHistoryOwnerInstance == instance else { return (true, false, []) }
++            var rows: [(Message, GhostBaseMessageAttribute)] = []
++            let page = ReviewedHistoryPage(transaction, owner: options.accountId, after: after) { rows.append(($0, $1)) }
++            after = page.next
++            return (after == nil, !page.incomplete, rows)
++        }
++        |> deliverOn(Queue(name: "org.jerkgram.history.export"))
++        |> map { done, complete, rows -> Bool? in
++            guard allowed(), complete else { return false }
++            for (message, record) in rows {
++                guard allowed(), consume(message, record) else { return false }
++            }
++            return done ? allowed() : nil
++        }
++        |> restart
++        |> filter { $0 != nil }
++        |> take(1)
++        |> map { $0 == true }
++    }
++}
++
 +public extension Account {
-+    /// Read the same owner-checked rows as storage review. The callback
-+    /// runs outside Postbox and finishes before the next page is requested.
-+    /// No history survives in the signal after disposal.
-+    func jerkgramExportMessages(allowed: @escaping () -> Bool, consume: @escaping (Message, GhostBaseMessageAttribute) -> Bool)
++    func jerkgramExportMessages(allowed: @escaping () -> Bool, consume: @escaping (EngineMessage, GhostBaseMessageAttribute) -> Bool)
 +        -> Signal<Bool, NoError> {
-+        return deferred {
-+            let options = self.jerkgramOptions
-+            let instance = self.postbox.jerkgramHistoryOwnerInstance
-+            var after: ValueBoxKey?
-+            return self.postbox.transaction { transaction -> (Bool, Bool, [(Message, GhostBaseMessageAttribute)]) in
-+                guard allowed(), options.accountId > 0, ownsHistory(transaction, options),
-+                      transaction.jerkgramHistoryOwnerInstance == instance else { return (true, false, []) }
-+                var rows: [(Message, GhostBaseMessageAttribute)] = []
-+                let page = ReviewedHistoryPage(transaction, owner: options.accountId, after: after) { rows.append(($0, $1)) }
-+                after = page.next
-+                return (after == nil, !page.incomplete, rows)
-+            }
-+            |> deliverOn(Queue(name: "org.jerkgram.history.export"))
-+            |> map { done, complete, rows -> Bool? in
-+                guard allowed(), complete else { return false }
-+                for (message, record) in rows {
-+                    guard allowed(), consume(message, record) else { return false }
-+                }
-+                return done ? allowed() : nil
-+            }
-+            |> restart
-+            |> filter { $0 != nil }
-+            |> take(1)
-+            |> map { $0 == true }
++        return jerkgramCollectHistory(postbox: self.postbox, options: self.jerkgramOptions, allowed: allowed) { message, attribute in
++            consume(EngineMessage(message), attribute)
 +        }
 +    }
 +
@@ -14527,6 +16202,19 @@ index b2a36fa884f7d22b78c87ea30b024f2530edcd0f..6397080ac54e43f34de099aa0b59a0a7
      if let channel = peer as? TelegramChannel {
          // A monoforum is a user's direct messages with a channel: its replies and read receipts matter
          // whatever the participation status says.
+diff --git a/submodules/TelegramCore/Sources/State/Serialization.swift b/submodules/TelegramCore/Sources/State/Serialization.swift
+index f698f64718b05663b8baef1bd0a4cc86a00e7a42..78eddc0267e544f98816d8506c39a84c2e42a66c 100644
+--- a/submodules/TelegramCore/Sources/State/Serialization.swift
++++ b/submodules/TelegramCore/Sources/State/Serialization.swift
+@@ -42,6 +42,8 @@ private let alwaysRedactFunctionParameters: [String: Set<String>] = [
+ ]
+ 
+ func apiFunctionDescription(of desc: FunctionDescription) -> String {
++    // Do not materialize credentials even when verbose logging is enabled.
++    if desc.name == "auth.importBotAuthorization" { return desc.name }
+     var result = desc.name
+     if !desc.parameters.isEmpty {
+         result.append("(")
 diff --git a/submodules/TelegramCore/Sources/State/ServerMessageMerge.swift b/submodules/TelegramCore/Sources/State/ServerMessageMerge.swift
 index 7c455601685b98e8d12877146acbc0309a29b014..4fbaefed6fdb70e14105310cdcb9628f7446e172 100644
 --- a/submodules/TelegramCore/Sources/State/ServerMessageMerge.swift
@@ -17441,10 +19129,10 @@ index ad2431997bceefaf60688748f0aa5954ab1f2de3..2f97dc7eef3d46b40911fe9595f9d81a
  }
 diff --git a/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..123571eb80d7b6e0ebf57e6962d251bdee602a89
+index 0000000000000000000000000000000000000000..cfa6c7cbf99dda715980229963ad727df83b016b
 --- /dev/null
 +++ b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
-@@ -0,0 +1,583 @@
+@@ -0,0 +1,609 @@
 +import Foundation
 +import Postbox
 +import XCTest
@@ -17763,7 +19451,33 @@ index 0000000000000000000000000000000000000000..123571eb80d7b6e0ebf57e6962d251bd
 +            let selected = try review(box)
 +            XCTAssertGreaterThan(selected.bytes, 0)
 +            XCTAssertFalse(selected.incomplete)
++            var seen = Set<MessageId>()
++            let export = jerkgramCollectHistory(postbox: box, options: settings, allowed: { true }) { message, attribute in
++                guard attribute.isDeleted == (message.id != ids[0]) else { return false }
++                return seen.insert(message.id).inserted
++            }
++            XCTAssertTrue(try self.firstFoundationValue(export))
++            XCTAssertEqual(seen, Set(ids))
++            seen.removeAll()
++            XCTAssertTrue(try self.firstFoundationValue(export))
++            XCTAssertEqual(seen, Set(ids))
++            let other = JerkgramOptions(accountId: 10, defaults: defaults)
++            XCTAssertFalse(try self.firstFoundationValue(jerkgramCollectHistory(postbox: box, options: other, allowed: { true }) { _, _ in
++                XCTFail("Foreign account data"); return false
++            }))
++            var consumed = 0
++            let revoked = jerkgramCollectHistory(postbox: box, options: settings, allowed: { consumed < 65 }) { _, _ in
++                consumed += 1
++                return true
++            }
++            XCTAssertFalse(try self.firstFoundationValue(revoked))
++            XCTAssertEqual(consumed, 65)
++            XCTAssertEqual(try review(box).bytes, selected.bytes)
 +            #if JERKGRAM_PERF_AUDIT
++            seen.removeAll()
++            box.interruptHistoryReadForTesting(.page, after: 1)
++            XCTAssertFalse(try self.firstFoundationValue(export))
++            XCTAssertEqual(seen.count, 64)
 +            let proofCollection = applicationSpecificItemCacheCollectionId(57)
 +            box.interruptHistoryReadForTesting(.body)
 +            try self.firstFoundationValue(box.transaction { tx -> Void in
@@ -18030,10 +19744,10 @@ index 0000000000000000000000000000000000000000..123571eb80d7b6e0ebf57e6962d251bd
 +}
 diff --git a/submodules/TelegramCore/Tests/JerkgramLoginSelectionTests.swift b/submodules/TelegramCore/Tests/JerkgramLoginSelectionTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..1c3ccc7708cc0eb98d4f88cab5bbd8f62052af25
+index 0000000000000000000000000000000000000000..c9b577b33d08e9c260db3c1491ce4d57cb5b49ec
 --- /dev/null
 +++ b/submodules/TelegramCore/Tests/JerkgramLoginSelectionTests.swift
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,195 @@
 +import Foundation
 +import XCTest
 +@testable import TelegramCore
@@ -18062,6 +19776,24 @@ index 0000000000000000000000000000000000000000..1c3ccc7708cc0eb98d4f88cab5bbd8f6
 +    override func tearDown() {
 +        defaults.removePersistentDomain(forName: suite)
 +        super.tearDown()
++    }
++
++    func testBotLoginChecksIdentityAndRejectsUnsafeServerMessages() {
++        typealias SignIn = JerkgramBotSignInError
++        XCTAssertEqual(SignIn.peer("42:synthetic"), 42)
++        for value in ["", "42", "42:", "00042:synthetic", "-1:synthetic", "9223372036854775808:x"] {
++            XCTAssertNil(SignIn.peer(value))
++        }
++        for kind in ["PHONE", "USER", "NETWORK"] {
++            XCTAssertEqual(SignIn.migration("\(kind)_MIGRATE_5"), 5)
++            XCTAssertNil(SignIn.migration("\(kind)_MIGRATE_-1"))
++        }
++        XCTAssertEqual(SignIn.rejection("FLOOD_WAIT_3"), .floodWait)
++        XCTAssertEqual(SignIn.rejection("ACCESS_TOKEN_INVALID"), .invalidToken)
++        XCTAssertEqual(SignIn.rejection("BOT_TOKEN_INVALID"), .invalidToken)
++        XCTAssertEqual(SignIn.rejection("SERVER_ERROR"), .rpc("SERVER_ERROR"))
++        XCTAssertEqual(SignIn.rejection("42:synthetic"), .unavailable)
++        XCTAssertEqual(SignIn.rejection("untrusted response"), .unavailable)
 +    }
 +
 +    func testOpeningAndCancellationDoNotConfigureAnAccount() {
@@ -18141,6 +19873,8 @@ index 0000000000000000000000000000000000000000..1c3ccc7708cc0eb98d4f88cab5bbd8f6
 +            ("jerkgram.GhostMode.Enabled", "unknown"),
 +            (JerkgramGhostFlag.presence.rawValue, 1),
 +            (JerkgramGhostFlag.readMessages.rawValue, false),
++            (JerkgramGhostFlag.presence.rawValue, true),
++            (JerkgramGhostFlag.typingActions.rawValue, true),
 +            (JerkgramGhostFlag.recordingActions.rawValue, true),
 +            (JerkgramGhostExceptionsSnapshot.key, ["17": [JerkgramGhostFlag.typingActions.rawValue: false]]),
 +            (JerkgramGhostExceptionsSnapshot.key, ["17": ["future": true]])
@@ -18161,7 +19895,7 @@ index 0000000000000000000000000000000000000000..1c3ccc7708cc0eb98d4f88cab5bbd8f6
 +        defaults.set(true, forKey: "jerkgram.SafeLogin.GhostModeEnabled")
 +        defaults.set(true, forKey: JerkgramGhostFlag.presence.rawValue)
 +        XCTAssertEqual(policy.selectedBeforeLogin(main), false)
-+        for invalid: Any in [true, 1, "test/01", "production/-17", "main/-17/", ["future": "v2"]] {
++        for invalid: Any in [true, 1, "test/01", "production/-17", "main/-17/", "applying1/test/-17/81", "applying1/main/-17/081", "applying1/main/-17/0", ["future": "v2"]] {
 +            defaults.set(invalid, forKey: pending)
 +            let before = defaults.persistentDomain(forName: suite)! as NSDictionary
 +            XCTAssertNil(policy.selectedBeforeLogin(main))
@@ -18175,6 +19909,13 @@ index 0000000000000000000000000000000000000000..1c3ccc7708cc0eb98d4f88cab5bbd8f6
 +    }
 +
 +    func testMissingWriteDoesNotEnablePartialSelectionAndReopenRetries() {
++        policy.selectBeforeLogin(main, enabled: true)
++        defaults.droppedKey = pending
++        withExtendedLifetime(policy.retain(accountPeerId: 81, login: main)) {
++            XCTAssertFalse(policy.masterEnabled(accountPeerId: 81))
++            XCTAssertNil(defaults.object(forKey: prefix + JerkgramGhostFlag.presence.rawValue))
++        }
++        defaults.droppedKey = nil
 +        for key in ["jerkgram.GhostMode.Enabled", JerkgramGhostFlag.typingActions.rawValue,
 +                    JerkgramGhostFlag.presence.rawValue, JerkgramGhostFlag.readMessages.rawValue] {
 +            defaults.removePersistentDomain(forName: suite)
@@ -18185,6 +19926,14 @@ index 0000000000000000000000000000000000000000..1c3ccc7708cc0eb98d4f88cab5bbd8f6
 +                XCTAssertEqual(policy.selectedBeforeLogin(main), true)
 +            }
 +            defaults.droppedKey = nil
++            // A partially applied login has an authoritative peer now. Even
++            // the same login record must not finish it for a different peer.
++            let wrongPeer = JerkgramGhostModePolicy(defaults: defaults)
++            withExtendedLifetime(wrongPeer.retain(accountPeerId: 82, login: main)) {
++                XCTAssertFalse(wrongPeer.masterEnabled(accountPeerId: 82))
++                XCTAssertNil(defaults.object(forKey: "jerkgram.account.82.setting." + JerkgramGhostFlag.presence.rawValue))
++                XCTAssertEqual(wrongPeer.selectedBeforeLogin(main), true)
++            }
 +            let reopened = JerkgramGhostModePolicy(defaults: defaults)
 +            withExtendedLifetime(reopened.retain(accountPeerId: 81, login: main)) {
 +                XCTAssertTrue(reopened.shouldSuppress(accountPeerId: 81, flag: .presence))
@@ -24541,7 +26290,7 @@ index bc9b6d6937fbc9a5b11c92c164f38eef9befe5c5..b36644205509debd21613828d4dda8a0
          self.bottomSeparatorNode.isHidden = hasBottomCorners
          
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/ListItems/PeerInfoScreenMemberItem.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/ListItems/PeerInfoScreenMemberItem.swift
-index d6bd301be945fe1a8f2bc22c073ca998d3e9c816..a111c88e7c263651efa9985369c81acd4ca905c2 100644
+index d6bd301be945fe1a8f2bc22c073ca998d3e9c816..d136a57802a5944bcface33432a807087be2e5b7 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/ListItems/PeerInfoScreenMemberItem.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/ListItems/PeerInfoScreenMemberItem.swift
 @@ -9,6 +9,7 @@ import AccountContext
@@ -24584,7 +26333,7 @@ index d6bd301be945fe1a8f2bc22c073ca998d3e9c816..a111c88e7c263651efa9985369c81acd
          
          self.item = item
 +
-+        let botBadgeTitle = item.isAccount ? JerkgramBotAccountBadge.title(peer: item.member.peer, languageCode: presentationData.strings.baseLanguageCode) : nil
++        let botBadgeTitle = item.isAccount ? JerkgramBotAccountBadge.title(peer: item.member.peer, languageCode: presentationData.strings.baseLanguageCode, testingEnvironment: item.context.engine.account.testingEnvironment) : nil
          
          let sideInset: CGFloat = 16.0 + safeInsets.left
          
@@ -26332,7 +28081,7 @@ index 7cd2f57aa3184c18004dea710deb23ecd443f1c8..cd164b1dade3c172c7e1a7682fc78014
          return theme.overallDarkAppearance ? UIColor(white: 0.0, alpha: 0.26) : UIColor(white: 1.0, alpha: 0.18)
      }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileMemberRowContent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileMemberRowContent.swift
-index 31a5801d4e5928e2765aba3bc327c675a1aaf2c7..5a8d91d25b47a942ba16c8a8579012d9c33a77e8 100644
+index 31a5801d4e5928e2765aba3bc327c675a1aaf2c7..32748549325f12f587d3bf41dec1e477d93539c1 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileMemberRowContent.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileMemberRowContent.swift
 @@ -9,6 +9,7 @@ import AccountContext
@@ -26343,7 +28092,7 @@ index 31a5801d4e5928e2765aba3bc327c675a1aaf2c7..5a8d91d25b47a942ba16c8a8579012d9
  import ContextUI
  
  /// A member of a group's short list (slice 5a, M §3): today's row (`PeerInfoScreenMemberItem`), an `ItemListPeerItem`
-@@ -51,6 +52,12 @@ final class ProfileMemberRowContent: ProfileInfoRowCustomContent {
+@@ -51,6 +52,14 @@ final class ProfileMemberRowContent: ProfileInfoRowCustomContent {
  
      var state: State?
      private var itemNode: ListViewItemNode?
@@ -26351,12 +28100,14 @@ index 31a5801d4e5928e2765aba3bc327c675a1aaf2c7..5a8d91d25b47a942ba16c8a8579012d9
 +
 +    private var botBadgeTitle: String? {
 +        guard let state = self.state, case .account = state.member else { return nil }
-+        return JerkgramBotAccountBadge.title(peer: state.member.peer, languageCode: state.presentationData.strings.baseLanguageCode)
++        let account = state.itemContext?.engine.account ?? state.context.account
++        return JerkgramBotAccountBadge.title(peer: state.member.peer, languageCode: state.presentationData.strings.baseLanguageCode,
++                                            testingEnvironment: account.testingEnvironment)
 +    }
      /// The coloured page's theme for the row, kept while its base and colours are the same: `ItemListPeerItem` compares
      /// themes by identity, and a new one would redraw its assets on every layout.
      private var coloredTheme: (base: PresentationTheme, value: UIColor, label: UIColor, accent: UIColor, clearsBackground: Bool, theme: PresentationTheme)?
-@@ -131,7 +138,8 @@ final class ProfileMemberRowContent: ProfileInfoRowCustomContent {
+@@ -131,7 +140,8 @@ final class ProfileMemberRowContent: ProfileInfoRowCustomContent {
          guard let state = self.state else {
              return ""
          }
@@ -26366,7 +28117,7 @@ index 31a5801d4e5928e2765aba3bc327c675a1aaf2c7..5a8d91d25b47a942ba16c8a8579012d9
          // Settings' other accounts: the unread count shown as the badge.
          if let badge = state.badge {
              return "\(name), \(badge)"
-@@ -220,6 +228,41 @@ final class ProfileMemberRowContent: ProfileInfoRowCustomContent {
+@@ -220,6 +230,41 @@ final class ProfileMemberRowContent: ProfileInfoRowCustomContent {
          itemNode.visibility = .visible(1.0, .infinite)
          let height_ = itemNode.contentSize.height
          itemNode.frame = CGRect(x: 0.0, y: 0.0, width: width, height: height_)

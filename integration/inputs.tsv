@@ -94,6 +94,8 @@ swift	//submodules/AccountContext:AccountContext	submodules/AccountContext/Sourc
 swift	//submodules/AccountContext:AccountContext	submodules/AccountContext/Sources/UniversalVideoNode.swift
 swift	//submodules/AttachmentUI:AttachmentUI	submodules/AttachmentUI/Sources/AttachmentPanel.swift
 swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift
+swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryController.swift
+swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
 swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
 swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
 swift	//submodules/AuthorizationUI:AuthorizationUI	submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
@@ -183,7 +185,9 @@ swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Data and 
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/AppIconSelection.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveInspection.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveSelection.swift
+swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentHistoryStore.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift
+swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentMessageHistory.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentProfileHistory.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutSettingsHeaderItem.swift
@@ -253,6 +257,7 @@ swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Acc
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/AccountManager/AccountManagerPreservingOpenPolicy.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/AccountManager/AccountManagerRecordTable.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/ApiUtils/ReactionsMessageAttribute.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Authorization.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramHTTPSPolicy.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramLegacyProfileHistoryLifecycle.swift
@@ -286,6 +291,7 @@ swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Sta
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/ManagedSynchronizeViewStoriesOperations.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/MessageReactions.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/NonMemberChannelReadState.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Serialization.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/ServerMessageMerge.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/StoredMessageConfirmation.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/State/Sync/FinalStateReplayer.swift
