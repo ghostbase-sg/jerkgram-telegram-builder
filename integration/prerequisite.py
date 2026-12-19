@@ -10,7 +10,7 @@ else:
     import continuity as cache
 
 proof = cache.proof
-pin = {'run': 50511152777, 'job': 155855536503, 'sha': '26845a0da98cd91a0c894509ed999208094495f5', 'evidence': (17319723023, 38417914, '16bc63a2cf876303d2619595441d54448a370e9bd6fbb413f7a2350ed68a7730')}
+pin = {'run': 50531315141, 'job': 155918238285, 'sha': '870e939fac437e49ea70166e5603b59a1ff47809', 'evidence': (17330056597, 39254513, '71d588162878b8af872d4d2c78c5d7f17609f5606201d0623a33faf4723a7abc')}
 require = proof.require
 
 
@@ -46,7 +46,7 @@ def verify(artifact, archive, evidence):
                 and z.read('b0.json')==(evidence/'b0.json').read_bytes(), 'different build environment')
         inputs = proof.expected(current)
         process, result = read('production-process.json'), read('modules.json')
-        require(process['exit']==process['graph_exit']==result['exit']==0 and len(inputs)==117
+        require(process['exit']==process['graph_exit']==result['exit']==0 and len(inputs)==118
                 and len(process['targets'])==len(inputs) and set(process['targets'])==set(inputs)
                 and result['targets']==current['targets']
                 and process['invocation']==result['invocation']
@@ -76,7 +76,7 @@ def producer(job):
 
 import native_carry
 import native_extra
-host = {'run': 50511152777, 'job': 155862035727, 'sha': '26845a0da98cd91a0c894509ed999208094495f5', 'evidence': (17320112617, 960157, '05b95f43b28a256c7f1e091c1c1f234706c10ba1c2822e863684bb999482ff31')}
+host = {'run': 50531315141, 'job': 155938846035, 'sha': '870e939fac437e49ea70166e5603b59a1ff47809', 'evidence': (17330168693, 961020, 'ee92873b402e4852b0f3c0d2eaf52a41bdb493bde31acecf151e391f4349f09f')}
 
 
 def recheck(evidence):
