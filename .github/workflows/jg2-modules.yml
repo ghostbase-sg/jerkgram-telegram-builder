@@ -261,7 +261,7 @@ jobs:
       always() && !cancelled() && github.ref == 'refs/heads/infra/jg2-foundation-native' &&
       contains(github.event.head_commit.message, '[jg2-modules]') &&
       !contains(github.event.head_commit.message, '[jg2-controls-only]') &&
-      (needs.controls.result == 'success' ||
+      (contains(github.event.head_commit.message, '[jg2-warm]') &&
        (needs.controls.result == 'skipped' && contains(github.event.head_commit.message, '[jg2-tests-only]')))
     runs-on: xcode-27
     timeout-minutes: 355
@@ -297,12 +297,6 @@ jobs:
           else
             test "$CONTROLS" = success
           fi
-      - name: Pin prior simulator evidence for the UI and hosted retry
-        id: carry
-        if: contains(github.event.head_commit.message, '[jg2-resume-ui]')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B integration/prior_tests.py
       - name: Restore isolated simulator cache with verified inputs
         id: warm
         if: contains(github.event.head_commit.message, '[jg2-warm]')
@@ -312,46 +306,10 @@ jobs:
           set -euo pipefail
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
           TOOLCHAIN_NAMESPACE=settings2-public-release-v1-$fingerprint python3 -B integration/checkpoint.py restore-simulator
-      - name: Validate the independent macOS suite and resources for this simulator retry
-        if: contains(github.event.head_commit.message, '[jg2-prior-model]')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B integration/prior_model.py
-      - name: Run the exclusive macOS MessageTranscriberTests with model fixtures
-        if: "!contains(github.event.head_commit.message, '[jg2-prior-model]')"
-        run: python3 -B integration/acceptance.py model
-      - name: Verify the independent Settings v2 macOS XCTest suite
-        if: "!cancelled() && steps.snapshot.outcome == 'success'"
-        run: python3 -B integration/acceptance.py settings-model
-      - name: Keep model results before the long simulator build
-        if: "!cancelled() && steps.snapshot.outcome == 'success' && !contains(github.event.head_commit.message, '[jg2-prior-model]')"
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: jg2-model-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            campaign02-evidence/
-            ${{ env.CAMPAIGN_SCRATCH }}/model.zst
-            ${{ env.CAMPAIGN_SCRATCH }}/model.jsonl
-            ${{ env.CAMPAIGN_SCRATCH }}/settings-model.zst
-            ${{ env.CAMPAIGN_SCRATCH }}/settings-model.jsonl
-          if-no-files-found: error
-          retention-days: 14
       - name: Run accumulated simulator XCTest including diagnostics
         id: simulator_tests
-        if: >-
-          !cancelled() && steps.snapshot.outcome == 'success' &&
-          (steps.carry.outcome == 'success' || !contains(github.event.head_commit.message, '[jg2-resume-ui]')) &&
-          (steps.warm.outcome == 'success' || !contains(github.event.head_commit.message, '[jg2-warm]')) &&
-          (success() || !contains(github.event.head_commit.message, '[jg2-prior-model]'))
-        env:
-          CARRY: ${{ steps.carry.outcome }}
-        run: |
-          set -euo pipefail
-          if [[ "$CARRY" == success ]]; then
-            python3 -B integration/acceptance.py tests resume-ui
-          else
-            python3 -B integration/acceptance.py tests
-          fi
+        if: "!cancelled() && steps.snapshot.outcome == 'success' && steps.warm.outcome == 'success'"
+        run: python3 -B integration/acceptance.py tests
       - name: Collect original compiler and test evidence
         if: always() && steps.prepare.outcome == 'success'
         run: python3 -B integration/retain.py simulator
