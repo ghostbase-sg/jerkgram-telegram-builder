@@ -1,15 +1,15 @@
 name: Jerkgram 2 · Development modules
 on:
   push:
-    branches: [infra/jg2-campaign02-apple]
+    branches: [infra/jg2-foundation-native]
 permissions:
   contents: read
   actions: read
 jobs:
   controls:
-    if: github.ref == 'refs/heads/infra/jg2-campaign02-apple' && contains(github.event.head_commit.message, '[jg2-modules]') && !contains(github.event.head_commit.message, '[jg2-tests-only]')
+    if: github.ref == 'refs/heads/infra/jg2-foundation-native' && contains(github.event.head_commit.message, '[jg2-modules]') && !contains(github.event.head_commit.message, '[jg2-tests-only]')
     concurrency:
-      group: jg2-development-modules
+      group: jg2-foundation-native
       cancel-in-progress: false
     runs-on: xcode-27
     timeout-minutes: 240
@@ -258,7 +258,7 @@ jobs:
   simulator:
     needs: controls
     if: >-
-      always() && !cancelled() && github.ref == 'refs/heads/infra/jg2-campaign02-apple' &&
+      always() && !cancelled() && github.ref == 'refs/heads/infra/jg2-foundation-native' &&
       contains(github.event.head_commit.message, '[jg2-modules]') &&
       !contains(github.event.head_commit.message, '[jg2-controls-only]') &&
       (needs.controls.result == 'success' ||

@@ -16,6 +16,13 @@ sys.path.insert(0, str(HERE.parent / 'campaign02'))
 from compact import fields, first, varint
 
 TEST_LIBS = {
+    'HorizontalTabsComponent': '//submodules/TelegramUI/Components/HorizontalTabsComponent:HorizontalTabsComponentTestsLib',
+    'HostedKeyboard': '//submodules/Display:DisplayAccessibilityTestsLib',
+    'PostboxRecovery': '//submodules/Postbox:PostboxTestsLib',
+    'ProfileModel': '//submodules/TelegramUI/Components/PeerInfo/ProfileModel:ProfileModelTestsLib',
+    'SettingsModel': '//submodules/TelegramUI/Components/Settings/SettingsModel:SettingsModelTests',
+    'UniversalMediaPlayer': '//submodules/MediaPlayer:UniversalMediaPlayerTestsLib',
+
     'Postbox': '//submodules/Postbox:PostboxChecksLib',
     'TelegramCore': '//submodules/TelegramCore:TelegramCoreChecksLib',
     'UI': '//AccumulatedTests:UIChecksLib',
@@ -561,7 +568,7 @@ def methods(root=HERE):
         group, case = line.split('\t')
         require(case not in result[group] and re.fullmatch(r'\w+\.test\w+', case), case)
         result[group].add(case)
-    require(set(result) == (set(TEST_LIBS) - {'Harness'}) | {'HarnessAccountContextTests', 'HarnessExternalSetUndoTests'}, 'missing suite')
+    require(set(result) == (set(TEST_LIBS) - {'Harness', 'SettingsModel'}) | {'HarnessAccountContextTests', 'HarnessExternalSetUndoTests'}, 'missing suite')
     require(all(result.values()), 'empty test group')
     return dict(result)
 

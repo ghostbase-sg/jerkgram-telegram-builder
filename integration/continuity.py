@@ -651,7 +651,7 @@ def update_full_seed(work, root, entries, paths, evidence, parent):
 
 def main(mode):
     env = os.environ
-    if not __debug__ or env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/'+BRANCH:
+    if not __debug__ or env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/infra/jg2-foundation-native':
         raise ValueError('unexpected runtime or builder')
     assert baseline.sha256(INSTALLER) == PIN
     assert baseline.sha256(TOOLS/'baseline.py') == '5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637'
@@ -673,7 +673,7 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "15ae14ef6d9d39957572a4eab3c49aa10815ea35acb5b00d0b3cd985b1949e6a"
+        assert config['route'] == "84fae8861355104dd0b08b538d0616d1cfcbb9fb5ebd030e7f96d6e72f15b9d3"
         prior = dict(config, parts=PARTS, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"

@@ -150,7 +150,7 @@ def install(route, pin, archive, dest, parent):
 def recover(route, dest, parent, evidence):
     env = os.environ
     source = HERE/'recovery.json'
-    require(__debug__ and env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']=='refs/heads/'+BRANCH
+    require(__debug__ and env['GITHUB_REPOSITORY']==REPO and env['GITHUB_REF']=='refs/heads/infra/jg2-foundation-native'
             and baseline.sha256(source)=='03a547b071994a28f63ea3c6b686162e8f123e67d305d5c99caf5508d8b107e5'
             and baseline.sha256(INSTALLER)==PIN and
             baseline.sha256(cache.TOOLS/'baseline.py')=='5e99257217014f7f9dae0d7f3a2561555378665a6aaf0753e2c12c19d77bb637',
@@ -255,7 +255,7 @@ def production_inventory_cas(entries):
 
 def main(route):
     env = os.environ
-    if not __debug__ or env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/'+BRANCH:
+    if not __debug__ or env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/infra/jg2-foundation-native':
         raise ValueError('unexpected builder')
     if route not in ('production','simulator') or baseline.sha256(INSTALLER) != PIN:
         raise ValueError('unexpected checkpoint route')

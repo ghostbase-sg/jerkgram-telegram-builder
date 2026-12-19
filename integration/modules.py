@@ -7,11 +7,14 @@ import proof
 manifest = proof.artifacts.load(here/'source.json')
 if not __debug__ or manifest['head'] != (here/'source-commit.txt').read_text().strip():
     raise ValueError('unreviewed source revision or disabled assertions')
-assert manifest['base']==OFFICIAL and sha(here/'source.patch')==manifest['patch']
+assert manifest['base']==OFFICIAL and sha(here/'parity.patch')==manifest['patch'] and manifest['layers']=={'source.patch': '77b0532b7aea7fa9ecef5946be9545a09bfb53044fffa6f8ff3aaed4a71e1f42', 'application.patch': '25cb815b42c190931a454de8c55bfd209c9ee1748cbacecc8dd9851691f2c021'}
 def git(*args):
     return subprocess.check_output(['git',*args],cwd=SOURCE,text=True).splitlines()
-git('apply','--index',str(here/'source.patch'))
-assert set(git('diff','--cached','--name-only'))==set(manifest['files'])
+for name in ('source.patch','application.patch','parity.patch'):
+    if name != 'parity.patch':
+        assert sha(here/name)==manifest['layers'][name]
+    git('apply','--index',str(here/name))
+assert set(git('diff','--cached','--no-renames','--name-only',OFFICIAL))==set(manifest['files'])
 def verify():
     assert all(sha(SOURCE/p)==h for p,h in manifest['files'].items())
 verify()
@@ -25,25 +28,25 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
 # Pin the exact source bindings as well as the ordered owner list.
 if sha(here.parent/'campaign02/compact.py') != 'cf3b42433a98f1ffa7aaa97a5f153c3b55f2a8a28e9f8c814ec50bc7179fff8c':
     raise ValueError('unreviewed compact decoder')
-if sha(here/'inputs.tsv') != 'fe8e3c9154a9847142be9af9612d66ff26357cb2bdb607d8677357e6d3e96ac7':
+if sha(here/'inputs.tsv') != '721b90157d9ded7c9c92872b4427ffddef1d7f3e6a2846510e3d06796b342df4':
     raise ValueError('unreviewed compiler paths')
 if sha(here/'support.tsv') != '76032c4026ecc15f5337c522447b67d984078e068ab889e0b865588482778e2f':
     raise ValueError('unreviewed test support')
-if sha(here/'methods.tsv') != '66193fde4ec00b35f5a0739efc33b668f33df7635937e34e40d8b011a52e57bd':
+if sha(here/'methods.tsv') != 'b456b9dae968919a92c99b78ee8283ef2099475bd1fbf74b361ae5659aee958c':
     raise ValueError('unreviewed methods')
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
 for name, digest in {
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': '09f59df776c4382b94b02b7e2a18170271e2dcf1f0398d3ce36dffcc431df994',
-    'proof.py': 'cd8213f1de50e30492c56f27a65bac00f42d253f4cc097757d80aaeb790b1e59',
+    'proof.py': '5c90c2a1e0056838f3a217f019cd738cff658d4eb338b746e06f8be8238d9e11',
     'driver.py': '335e05bb5aa442700c03c858461924ac96a482634428851fb6d21336e25b69e1',
     'artifacts.py': 'd19f4ccca28b723378db6b1a4978f6a6f4aee8ed5346f692c3360961f646f335',
     'bazel.py': 'b29dc691a8b638a3b2c6414936e413c93490038d06a8d5602abc621c7d4988f3',
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': 'd605828f4a73e9d1f92876e34b60f8dafed6d911c7a38d437941c349de30c4a7',
+    'model-resources.json': '1fbee0f2e6583096dd40df794b544bf8826d82d29d732a47378c68a98842d07a',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': '94df7550278a46576fe7253954cec7db15498f9156e714e9e102fe7b08d9d3b0',
 }.items():
@@ -53,7 +56,7 @@ required = proof.expected(manifest)
 targets = manifest['targets']
 # Importing the module from Swift need not compile the Objective-C archive.
 # Ask for its actual library output in this same production invocation.
-native_targets = ['//third-party/ZipArchive:ZipArchive', '//submodules/BuildConfig:BuildConfig']
+native_targets = ['//submodules/BuildConfig:BuildConfig', '//submodules/RMIntro:RMIntro', '//third-party/ZipArchive:ZipArchive']
 requested = [*targets, *native_targets]
 # The isolated simulator runner needs the same checked patch and dummy
 # configuration but no production outputs, AC/CAS restoration or deployment.
