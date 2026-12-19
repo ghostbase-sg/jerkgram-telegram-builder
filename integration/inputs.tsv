@@ -125,6 +125,7 @@ graph	-	submodules/Display/BUILD
 swift	//submodules/Display:Display	submodules/Display/Source/Navigation/NavigationContainer.swift
 swift	//submodules/Display:Display	submodules/Display/Source/Navigation/NavigationController.swift
 swift	//submodules/Display:Display	submodules/Display/Source/ViewController.swift
+testhost	//submodules/Display:DisplayAccessibilityTestHostLib	submodules/Display/TestHost/AccessibilityTestHost.swift
 test	HostedKeyboard	submodules/Display/Tests/KeyboardNavigationTests.swift
 test	Display	submodules/Display/Tests/NavigationTransitionSteeringTests.swift
 swift	//submodules/GalleryUI:GalleryUI	submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
@@ -183,6 +184,7 @@ swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveInspection.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentArchiveSelection.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift
+swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/DocumentProfileHistory.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutController.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/JerkgramAboutSettingsHeaderItem.swift
 swift	//submodules/SettingsUI:SettingsUI	submodules/SettingsUI/Sources/Jerkgram/JerkgramBotAccountBadge.swift
@@ -254,6 +256,7 @@ swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Api
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramGhostModePolicy.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramHTTPSPolicy.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramLegacyProfileHistoryLifecycle.swift
+swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramPortableProfiles.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramProfileHistoryRecords.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/JerkgramProfileReports.swift
 swift	//submodules/TelegramCore:TelegramCore	submodules/TelegramCore/Sources/Network/FetchV2.swift
@@ -566,3 +569,7 @@ swift	//submodules/TranslateUI:TranslateUI	submodules/TranslateUI/Sources/Transl
 swift	//submodules/WidgetItems:WidgetItems,//submodules/WidgetItems:WidgetItems_iOS14	submodules/WidgetItems/Sources/WidgetItems.swift
 header	//third-party/ZipArchive:ZipArchive	third-party/ZipArchive/PublicHeaders/ZipArchive/JerkgramBoundedZip.h
 objc	//third-party/ZipArchive:ZipArchive	third-party/ZipArchive/Sources/JerkgramBoundedZip.m
+objc	//third-party/ZipArchive:ZipArchive	third-party/ZipArchive/Sources/minizip/mz_crypt.c
+objc	//third-party/ZipArchive:ZipArchive	third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c
+objc	//third-party/ZipArchive:ZipArchive	third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c
+objc	//third-party/ZipArchive:ZipArchive	third-party/ZipArchive/Sources/minizip/mz_zip.c

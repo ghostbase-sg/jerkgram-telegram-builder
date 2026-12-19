@@ -195,6 +195,7 @@ def parse(args, mnemonic, inputs, source, target=None, *, macro_outputs=()):
         if name.partition('=')[0] in ('DEBUG', 'JERKGRAM_PERF_AUDIT'):
             conditions.add(name.partition('=')[0])
 
+    language = None
     positional = False
 
     def operand(option):
@@ -203,7 +204,7 @@ def parse(args, mnemonic, inputs, source, target=None, *, macro_outputs=()):
         return value
 
     def add(path, primary_file=False):
-        require(path.endswith('.swift' if swift else '.m') and artifacts.relative(path), ('unexpected source', path))
+        require(path.endswith('.swift' if swift else ('.m', '.c')) and artifacts.relative(path), ('unexpected source', path))
         sources.append(path)
         if primary_file:
             primary.append(path)
@@ -251,7 +252,8 @@ def parse(args, mnemonic, inputs, source, target=None, *, macro_outputs=()):
             elif value == '-D':
                 define(item)
             elif value == '-x':
-                require(item == 'objective-c', ('language', item))
+                require(not sources and language is None and item in ('objective-c', 'c'), ('language', item))
+                language = item
             elif value == '-arch':
                 require(item == 'arm64', ('architecture', item))
             elif value == '-working-directory':
@@ -299,6 +301,8 @@ def parse(args, mnemonic, inputs, source, target=None, *, macro_outputs=()):
             raise ValueError(('unclassified driver option', value))
     require(compile_action and len(triples) == 1 and len(modules) <= 1, 'ambiguous compile action')
     require(sources and len(sources) == len(set(sources)) and (swift or len(sources) == 1), 'ambiguous sources')
+    if language:
+        require(sources[0].endswith('.c' if language == 'c' else '.m'), 'wrong Clang language')
     require(len(set(optimizations)) <= 1, 'conflicting optimization flags')
     optimization = optimizations[0] if optimizations else None
     require(optimization != '-Ounchecked', 'unchecked Swift preconditions')

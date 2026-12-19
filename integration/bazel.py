@@ -24,7 +24,7 @@ def compiler_outputs(required):
     The selector only materializes candidates. The compact log, owner, driver
     bindings and actual file digests still have to agree for each one.
     """
-    stems = {Path(path).stem for files in required.values() for path in files if path.endswith(('.m','.swift'))}
+    stems = {Path(path).stem for files in required.values() for path in files if path.endswith(('.m','.c','.swift'))}
     stems.update(label.split(':')[-1] for label in required)
     require(stems and all(s and '/' not in s for s in stems), 'empty compiler selection')
     return '--remote_download_regex=(.*/)?(' + '|'.join(map(re.escape,sorted(stems))) + ')([.]swift)?[.](o|d)$'

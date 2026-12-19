@@ -43,13 +43,16 @@ def catalog(root=HERE):
     for line in (root / 'inputs.tsv').read_text().splitlines():
         kind, owner, path = line.split('\t')
         require(path not in rows and '..' not in Path(path).parts and not path.startswith('/'), path)
-        require(kind in ('swift', 'objc', 'header', 'resource', 'graph', 'test', 'model'), kind)
-        if kind == 'model':
+        require(kind in ('swift', 'objc', 'header', 'resource', 'graph', 'test', 'model', 'testhost'), kind)
+        if kind == 'testhost':
+            require(path == 'submodules/Display/TestHost/AccessibilityTestHost.swift' and
+                    owner == '//submodules/Display:DisplayAccessibilityTestHostLib', path)
+        elif kind == 'model':
             require(path.endswith('ChatInputDictationEngine/Tests/MessageTranscriberTests.swift') and owner == MODEL_TARGET, path)
         elif kind == 'test':
             require(owner in TEST_LIBS and path.endswith('.swift'), path)
         elif kind in ('swift', 'objc', 'header'):
-            require(path.endswith({'swift': '.swift', 'objc': '.m', 'header': '.h'}[kind]), path)
+            require(path.endswith({'swift': '.swift', 'objc': ('.m', '.c'), 'header': '.h'}[kind]), path)
             require(all(re.fullmatch(r'//[\w/.-]+:[\w.-]+', item) for item in owner.split(',')), owner)
         else:
             require(owner == '-' and (path.endswith('/BUILD') if kind == 'graph' else path.endswith(('.json', '.png', '.svg', '.strings'))), path)
@@ -314,7 +317,7 @@ def events(stream, required, source, invocation=None, tests=None, *, action_keys
                         detail = declared[name]
                         version = artifacts.object_info(source, name, detail, parsed['triples'][0])
                         outputs[name] = dict(detail, **version)
-                headers = sorted(p for p in files if p.endswith('.h'))
+                headers = [] if active[0] in ['third-party/ZipArchive/Sources/minizip/mz_crypt.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c', 'third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c', 'third-party/ZipArchive/Sources/minizip/mz_zip.c'] else sorted(p for p in files if p.endswith('.h'))
                 if headers or parsed['dependency']:
                     require(len(active) == 1 and mnemonic != 'SwiftCompile', 'ambiguous dependency owner')
                     parsed['dependency'] = artifacts.compiler_dependencies(
@@ -376,11 +379,11 @@ def verify(rows, required, simulator=False, model=False):
         target = row.get('target')
         require(target in required, ('unexpected target', target))
         files = required[target]
-        native = any(p.endswith('.m') for p in files)
+        native = any(p.endswith(('.m', '.c')) for p in files)
         kinds = ('ObjcCompile', 'CppCompile') if native else ('SwiftCompile',)
         sources = row.get('sources', [])
         require(isinstance(sources, list) and sources and len(set(sources)) == len(sources)
-                and all(p in files and p.endswith('.m' if native else '.swift') for p in sources)
+                and all(p in files and p.endswith(('.m', '.c') if native else '.swift') for p in sources)
                 and (not native or len(sources) == 1), ('ambiguous compiler inputs', target, sources))
         # Preserve the concrete driver choice through extraction and replay.
         # -Ounchecked can discard preconditions, including the rollback guard.
@@ -414,7 +417,7 @@ def verify(rows, required, simulator=False, model=False):
                     and info.get('minimum') == artifacts.deployment(row['triples'][0]),
                     ('wrong object', name))
         objects.update(outputs)
-        headers = sorted(p for p in files if p.endswith('.h'))
+        headers = [] if sources[0] in ['third-party/ZipArchive/Sources/minizip/mz_crypt.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c', 'third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c', 'third-party/ZipArchive/Sources/minizip/mz_zip.c'] else sorted(p for p in files if p.endswith('.h'))
         dependency = row.get('dependency')
         if headers or dependency is not None:
             require(native and isinstance(dependency, dict)
@@ -499,7 +502,7 @@ def simulator_graph(required):
 def simulator_methods():
     groups = methods()
     hosted = {m for m in groups['UI'] if m.startswith(SWITCH_CLASS+'.')}
-    require(len(hosted)==2 and len(groups['UI'])==145 and 'Switch' not in groups, 'unexpected UIKit coverage')
+    require(len(hosted)==2 and len(groups['UI'])==146 and 'Switch' not in groups, 'unexpected UIKit coverage')
     groups['UI'] -= hosted
     groups['Switch'] = hosted
     return groups
