@@ -41,6 +41,7 @@ for name, digest in {
     'ui_bundle.py': 'cf416be2c25b800f3cd7bb5837f4e1bdc7f7d136bdea6faf223ed78c1c36b5b2',
     'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
     'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
+    'controls.py': 'ae96ad5b8dbd6904f604e2ceaa594e0cbbd62a7b3cbbc6056f5d3f8ee8db97f8',
 
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
@@ -51,7 +52,7 @@ for name, digest in {
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': 'afe6a81e7220a684023af170aa6500d2931c7885cadc17b2739c5dd97903a709',
+    'model-resources.json': '61c8d3e14d1a2e477c9ec09cf8347d4a2fcdc518a54960d19df31401da042c9a',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': '672aa21d1e74d7d60b2a8ab9af20ea395b2434c0ff80a94d36cfe689e12b4146',
 }.items():

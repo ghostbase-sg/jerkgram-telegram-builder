@@ -6083,7 +6083,7 @@ index 0000000000000000000000000000000000000000..da4338171b4f9730f71552ac33d31603
 +    }
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift b/submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift
-index b54f61916094bab90d533e605381c38fa066adf8..d51105987db2f9527c744d48807ba4c6ac9cce26 100644
+index b54f61916094bab90d533e605381c38fa066adf8..e9ca66c6db93266403caa0d06f351967b54779e1 100644
 --- a/submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/DocumentImportJournal.swift
 @@ -35,7 +35,7 @@ struct DocumentImportJournal {
@@ -6095,6 +6095,222 @@ index b54f61916094bab90d533e605381c38fa066adf8..d51105987db2f9527c744d48807ba4c6
          let fd: Int32
  
          init?(_ url: URL) {
+@@ -72,11 +72,17 @@ struct DocumentImportJournal {
+ 
+     private typealias OwnedEntry = (intent: Intent, info: stat)
+ 
+-    private func locked<T>(_ action: (Int32, OwnedEntry?) throws -> T) throws -> T {
++    private func withDirectory<T>(_ action: (Int32) throws -> T) throws -> T {
+         Self.lock.lock()
+         defer { Self.lock.unlock() }
+         guard let lease = self.lease, lease.matches(self.directory) else { throw Failure.unavailable }
+-        return try action(lease.fd, self.readOwned(lease.fd, name: self.name))
++        return try action(lease.fd)
++    }
++
++    private func locked<T>(_ action: (Int32, OwnedEntry?) throws -> T) throws -> T {
++        try self.withDirectory { fd in
++            try action(fd, self.readOwned(fd, name: self.name))
++        }
+     }
+ 
+     // Permission checks and staging may take time. Revalidate the exact entry
+@@ -90,8 +96,8 @@ struct DocumentImportJournal {
+         return Self.sameEntry(expected, current)
+     }
+ 
+-    private func readOwned(_ directory: Int32, name: String, skipForeign: Bool = false) throws -> OwnedEntry? {
+-        let fd = open(self.directory.appendingPathComponent(name).path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
++    private func record(_ directory: Int32, name: String) throws -> (data: Data, info: stat)? {
++        let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+         guard fd >= 0 else {
+             if errno == ENOENT, self.lease?.matches(self.directory) == true, self.matches(directory, name: name, expected: nil) { return nil }
+             throw Failure.unavailable
+@@ -109,7 +115,24 @@ struct DocumentImportJournal {
+             return Darwin.read(fd, start, bytes.count)
+         }
+         var extra: UInt8 = 0
+-        guard count == data.count, Darwin.read(fd, &extra, 1) == 0,
++        guard count == data.count, Darwin.read(fd, &extra, 1) == 0 else { throw Failure.invalid }
++        guard self.lease?.matches(self.directory) == true,
++              fstatat(directory, name, &entry, AT_SYMLINK_NOFOLLOW) == 0,
++              Self.sameEntry(info, entry) else { throw Failure.stale }
++        return (data, info)
++    }
++
++    // Codable deliberately tolerates extra keys. A destructive operation
++    // must not take ownership of an unknown version of a continuity record.
++    private static func known(_ data: Data, keys: Set<String>) -> Bool {
++        guard let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
++              let owner = fields["owner"] as? [String: Any] else { return false }
++        return Set(fields.keys) == keys && Set(owner.keys) == ["peerId", "recordId", "isTesting"]
++    }
++
++    private func readOwned(_ directory: Int32, name: String, skipForeign: Bool = false) throws -> OwnedEntry? {
++        guard let (data, info) = try self.record(directory, name: name) else { return nil }
++        guard Self.known(data, keys: ["owner", "operationId", "manifestSHA256", "phase"]),
+               let value = try? JSONDecoder().decode(Intent.self, from: data),
+               Self.valid(value.manifestSHA256) else { throw Failure.invalid }
+         if value.owner != self.owner {
+@@ -118,12 +141,9 @@ struct DocumentImportJournal {
+         }
+         // Old scratch files may predate the protection policy. Never use an
+         // unprotected committed marker to authorize a new transaction.
+-        if name == self.name {
++        if name == self.name && self.directory.lastPathComponent != Self.legacyImportRoot {
+             try Self.verifyProtection(self.directory.appendingPathComponent(name))
+         }
+-        guard self.lease?.matches(self.directory) == true,
+-              fstatat(directory, name, &entry, AT_SYMLINK_NOFOLLOW) == 0,
+-              Self.sameEntry(info, entry) else { throw Failure.stale }
+         return (value, info)
+     }
+ 
+@@ -138,7 +158,7 @@ struct DocumentImportJournal {
+         return digest.utf8.count == 64 && digest.utf8.allSatisfy { (48 ... 57).contains($0) || (97 ... 102).contains($0) }
+     }
+ 
+-    private func save(_ value: Intent, directory: Int32, replacing previous: stat?, allowed: () -> Bool) throws -> Intent {
++    private func save<T: Codable & Equatable>(_ value: T, directory: Int32, replacing previous: stat?, allowed: () -> Bool) throws -> T {
+         let bytes = try JSONEncoder().encode(value)
+         guard bytes.count <= Self.limit else { throw Failure.invalid }
+         let temporary = UUID().uuidString + ".tmp"
+@@ -164,17 +184,115 @@ struct DocumentImportJournal {
+         try url.setResourceValues(flags)
+         try Self.verifyProtection(url)
+         guard fsync(fd) == 0, self.lease?.matches(self.directory) == true,
+-              let verified = try self.readOwned(directory, name: temporary), verified.intent == value,
++              let verified = try self.record(directory, name: temporary), verified.data == bytes,
++              try JSONDecoder().decode(T.self, from: verified.data) == value,
+               verified.info.st_dev == written.st_dev, verified.info.st_ino == written.st_ino,
+               allowed(), self.lease?.matches(self.directory) == true,
+               self.matches(directory, name: temporary, expected: verified.info),
+               self.matches(directory, name: self.name, expected: previous),
+               renameat(directory, temporary, directory, self.name) == 0 else { throw Failure.unavailable }
+         installed = true
+-        guard try self.readOwned(directory, name: self.name)?.intent == value else { throw Failure.unavailable }
++        let destination = self.directory.appendingPathComponent(self.name)
++        try Self.verifyProtection(destination)
++        guard try self.record(directory, name: self.name)?.data == bytes else { throw Failure.unavailable }
+         return value
+     }
+ 
++    // Build203 keeps clear and import interruption records in two distinct
++    // support directories. A legacy record can only block work or warn about
++    // it. It cannot grant access, replay a deletion or install preferences.
++    private static let legacyImportRoot = "JerkgramArchiveContinuity"
++    private static let clearRoot = "JerkgramClearContinuity"
++
++    private static func existing(_ component: String, owner: Owner, base: URL) throws -> Self? {
++        let directory = base.appendingPathComponent(component, isDirectory: true)
++        var info = stat()
++        guard lstat(directory.path, &info) == 0 else {
++            if errno == ENOENT { return nil }
++            throw Failure.unavailable
++        }
++        let journal = Self(directory: directory, owner: owner)
++        guard info.st_mode & S_IFMT == S_IFDIR, journal.lease?.matches(directory) == true else { throw Failure.invalid }
++        return journal
++    }
++
++    static func legacyImport(owner: Owner, base: URL) throws -> Intent? {
++        try existing(legacyImportRoot, owner: owner, base: base)?.pending()
++    }
++
++    // Completing a new import cannot dismiss the record for another archive.
++    func finishLegacy(_ previous: Intent, matching marker: Intent, allowed: () -> Bool) throws {
++        guard marker.owner == self.owner, marker.phase == .storesApplied,
++              previous.owner == self.owner, previous.manifestSHA256 == marker.manifestSHA256,
++              try self.pending() == marker else { throw Failure.stale }
++        if let legacy = try Self.existing(Self.legacyImportRoot, owner: self.owner, base: self.directory.deletingLastPathComponent()) {
++            try legacy.remove(previous, phase: previous.phase, allowed: allowed)
++        }
++    }
++
++    struct Clear: Codable, Equatable {
++        static let categories: Set<String> = ["messages", "profiles", "media"]
++        let owner: Owner
++        let operationId: UUID
++        let pendingCategories: Set<String>
++        let selectedCategories: Set<String>
++    }
++
++    private func clearRecord(_ fd: Int32) throws -> (intent: Clear, info: stat)? {
++        guard self.directory.lastPathComponent == Self.clearRoot else { throw Failure.invalid }
++        guard let (data, info) = try self.record(fd, name: self.name) else { return nil }
++        guard Self.known(data, keys: ["owner", "operationId", "pendingCategories", "selectedCategories"]),
++              let value = try? JSONDecoder().decode(Clear.self, from: data), value.owner == self.owner,
++              !value.pendingCategories.isEmpty, value.pendingCategories.isSubset(of: Clear.categories),
++              value.selectedCategories.isSubset(of: value.pendingCategories) else { throw Failure.invalid }
++        return (value, info)
++    }
++
++    static func pendingClear(owner: Owner, base: URL) throws -> Clear? {
++        guard let journal = try existing(clearRoot, owner: owner, base: base) else { return nil }
++        return try journal.withDirectory { fd in try journal.clearRecord(fd)?.intent }
++    }
++
++    static func canTransfer(owner: Owner, base: URL) -> Bool {
++        do { return try pendingClear(owner: owner, base: base) == nil }
++        catch { return false }
++    }
++
++    static func beginClear(owner: Owner, base: URL, selecting categories: Set<String>, replacing expected: Clear?,
++                           allowed: () -> Bool) throws -> (Self, Clear) {
++        guard !categories.isEmpty, categories.isSubset(of: Clear.categories), allowed() else { throw Failure.invalid }
++        let directory = base.appendingPathComponent(clearRoot, isDirectory: true)
++        if try existing(clearRoot, owner: owner, base: base) == nil {
++            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
++                                                    attributes: [.protectionKey: FileProtectionType.complete])
++        }
++        let journal = Self(directory: directory, owner: owner)
++        return try journal.withDirectory { fd in
++            let current = try journal.clearRecord(fd)
++            guard current?.intent == expected, allowed() else { throw Failure.stale }
++            let pending = categories.union(expected?.pendingCategories ?? [])
++            let value = Clear(owner: owner, operationId: UUID(), pendingCategories: pending, selectedCategories: categories)
++            return (journal, try journal.save(value, directory: fd, replacing: current?.info, allowed: allowed))
++        }
++    }
++
++    func finishClear(_ intent: Clear, allowed: () -> Bool) throws {
++        try self.withDirectory { fd in
++            guard let current = try self.clearRecord(fd), current.intent == intent,
++                  !intent.selectedCategories.isEmpty, allowed() else { throw Failure.stale }
++            let remaining = intent.pendingCategories.subtracting(intent.selectedCategories)
++            if remaining.isEmpty {
++                guard self.lease?.matches(self.directory) == true,
++                      self.matches(fd, name: self.name, expected: current.info),
++                      unlinkat(fd, self.name, 0) == 0 else { throw Failure.unavailable }
++            } else {
++                let value = Clear(owner: self.owner, operationId: intent.operationId,
++                                  pendingCategories: remaining, selectedCategories: [])
++                _ = try self.save(value, directory: fd, replacing: current.info, allowed: allowed)
++            }
++        }
++    }
++
+     struct Sweep: Equatable {
+         var inspected = 0
+         var reclaimedBytes: Int64 = 0
+@@ -206,15 +324,8 @@ struct DocumentImportJournal {
+     // A missing root is normal on a clean install. Inaccessible metadata
+     // must not masquerade as zero bytes or an absent recovery marker.
+     static func existingSettings(owner: Owner, base: URL) throws -> Self? {
+-        let url = base.appendingPathComponent("JerkgramSettingsImport", isDirectory: true)
+-        var info = stat()
+-        guard lstat(url.path, &info) == 0 else {
+-            if errno == ENOENT { return nil }
+-            throw Failure.unavailable
+-        }
+-        let value = Self(directory: url, owner: owner)
+-        guard info.st_mode & S_IFMT == S_IFDIR, value.lease?.matches(url) == true else { throw Failure.invalid }
+-        try Self.verifyProtection(url)
++        guard let value = try existing("JerkgramSettingsImport", owner: owner, base: base) else { return nil }
++        try Self.verifyProtection(value.directory)
+         return value
+     }
+ 
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/DocumentMessageHistory.swift b/submodules/SettingsUI/Sources/Jerkgram/DocumentMessageHistory.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..17329e3129834bffb7c6f181cc19cb6c6e8af0b4
@@ -8160,7 +8376,7 @@ index 0000000000000000000000000000000000000000..c5a65bb5f385628904095e2bab2e8205
 +    }
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsController.swift
-index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a75264914fb3a73d 100644
+index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..daa94eb7ec4db3f250f13cda6d82d5cc2f0391b4 100644
 --- a/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsController.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramSettingsController.swift
 @@ -8,7 +8,8 @@ import TelegramUIPreferences
@@ -8224,7 +8440,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
      })
  
      public var icon: UIImage? { Self.icons[self] ?? nil }
-@@ -91,171 +65,429 @@ public enum JerkgramSettingsPage: Int, CaseIterable {
+@@ -91,171 +65,443 @@ public enum JerkgramSettingsPage: Int, CaseIterable {
      private func makeList(context: AccountContext, configureList: ((ItemListController) -> Void)?) -> JerkgramPageController {
          switch self {
          case .about: return jerkgramAboutController(context: context)
@@ -8462,7 +8678,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
 +                    let database = ByteCountFormatter.string(fromByteCount: measured.profileDatabaseBytes, countStyle: .file)
 +                    let journal = ByteCountFormatter.string(fromByteCount: measured.profileJournalBytes, countStyle: .file)
 +                    let auxiliary = ByteCountFormatter.string(fromByteCount: measured.profileAuxiliaryBytes, countStyle: .file)
-+                    rows.append(Row(1, 0, strings.russian ? "История профилей: база \(database), журнал SQLite \(journal), другие файлы \(auxiliary). Это размеры файлов на устройстве, размер экспортированного архива может отличаться." : "Profile history: database \(database), SQLite journal \(journal), other files \(auxiliary). These are local file sizes, the exported archive size can differ.", .hint))
++                    rows.append(Row(1, 0, strings.russian ? "История профилей: база \(database), журнал SQLite \(journal), другие файлы \(auxiliary). Это размеры файлов на устройстве; размер экспортированного архива может отличаться." : "Profile history: database \(database), SQLite journal \(journal), other files \(auxiliary). These are local file sizes; the exported archive size can differ.", .hint))
 +                }
 +            }
 +            rows.append(Row(10, 1, labels.retentionRules, .header))
@@ -8487,7 +8703,6 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
 +                rows.append(Row(31, 3, labels.exportArchive, .archiveAction))
 +                rows.append(Row(32, 3, labels.importArchive, .archiveAction))
 +                rows.append(Row(33, 3, labels.backupAccountHint(context.account.peerId.toInt64()), .hint))
-+                rows.append(Row(34, 3, strings.russian ? "История и медиа не переносятся." : "History and media are excluded.", .hint))
 +                if store.confirmationNeeded {
 +                    rows.append(Row(35, 3, strings.russian ? "Подтвердите сроки хранения истории сообщений и лимит медиа для этого аккаунта, чтобы включить автоматическую очистку. Старые данные сохраняются до подтверждения." : "Confirm the message-history duration and media limit for this account to enable automatic cleanup. Existing data is retained until confirmed.", .hint))
 +                }
@@ -8500,12 +8715,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
 +                        status = strings.russian ? "Настройки отличаются от последнего импорта. Они могли измениться позже или не сохраниться. Проверьте их перед повтором." : "Settings differ from the last import. They may have changed later or failed to persist. Check them before retrying."
 +                    case .unavailable:
 +                        status = strings.russian ? "Не удалось проверить результат импорта. Проверьте данные перед повтором." : "Could not verify the last import. Check your data before retrying."
-                     }
--                    result.append(Row(40, 1, strings.russian ? "Интерфейс" : "Interface", .header))
--                    result.append(Row(41, 1, ProfileBackgroundOption.settings.title(language: language), .toggle(.child(.settings), selection[.settings])))
--                    result.append(Row(42, 1, strings.messageSeconds, .toggle(.seconds, secondsEnabled)))
--                    if phone != nil {
--                        result.append(Row(43, 1, strings.hideMyPhone, .toggle(.phone, hidden)))
++                    }
 +                    rows.append(Row(40, 4, status, .hint))
 +                    if storage.canRecover {
 +                        let title = verification == .matching
@@ -8513,9 +8723,11 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
 +                            : (strings.russian ? "Повторно применить настройки" : "Reapply Imported Settings")
 +                        rows.append(Row(41, 4, title, .link("")))
                      }
--                    result.append(Row(44, 1, strings.memory, .toggle(.memory, memoryEnabled)))
+-                    result.append(Row(40, 1, strings.russian ? "Интерфейс" : "Interface", .header))
+-                    result.append(Row(41, 1, ProfileBackgroundOption.settings.title(language: language), .toggle(.child(.settings), selection[.settings])))
+-                    result.append(Row(42, 1, strings.messageSeconds, .toggle(.seconds, secondsEnabled)))
 -                    if phone != nil {
--                        result.append(Row(45, 1, strings.hidePhoneHint, .hint))
+-                        result.append(Row(43, 1, strings.hideMyPhone, .toggle(.phone, hidden)))
 +                } else if let phase = storage.phase {
 +                    let status: String
 +                    switch phase {
@@ -8526,16 +8738,42 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
 +                    case .foldersApplied:
 +                        status = strings.russian ? "Изменения были применены, но запись об импорте осталась. Проверьте данные." : "Changes were applied, but the import marker remains. Check your data."
                      }
--                    return result
+-                    result.append(Row(44, 1, strings.memory, .toggle(.memory, memoryEnabled)))
+-                    if phone != nil {
+-                        result.append(Row(45, 1, strings.hidePhoneHint, .hint))
 +                    rows.append(Row(40, 4, status + (strings.russian ? " Для повтора снова выберите файл и подтвердите изменения." : " To retry, select the file again and confirm changes."), .hint))
-                 }
++                }
 +                if storage.bytes > 0 {
 +                    rows.append(Row(42, 4, strings.russian ? "Временные файлы импорта" : "Temporary Import Files", .link(strings.byteCount(storage.bytes))))
 +                }
 +                if storage.incomplete {
 +                    rows.append(Row(43, 4, strings.russian ? "Некоторые временные файлы не удалось проверить." : "Some temporary files could not be checked.", .hint))
 +                }
-+            }
++                if storage.legacyImportPending {
++                    rows.append(Row(44, 7, strings.russian ? "Импорт мог быть прерван. Повторите импорт исходного файла для завершения; ранее очищенные данные не восстанавливаются автоматически." : "An import may have been interrupted. Re-select the original file to finish; cleared data is never restored automatically.", .hint))
++                }
++                if let pending = storage.pendingClear {
++                    if !pending.isEmpty {
++                        let names = PersonalSettingsTransfer.categoryNames(pending, russian: strings.russian)
++                        rows.append(Row(45, 8, strings.russian
++                            ? "Предыдущая очистка могла быть прервана: \(names). При необходимости повторите выбранную очистку; новые записи не удаляются автоматически из-за этого статуса."
++                            : "An earlier clear may have been interrupted: \(names). Repeat the selected clear if necessary; this status never automatically deletes newer records.", .hint))
+                     }
+-                    return result
++                } else {
++                    rows.append(Row(45, 8, strings.russian
++                        ? "Статус предыдущей очистки недоступен. Никакая дополнительная очистка не запускается автоматически."
++                        : "Previous clear status is unavailable. No extra clear is automatically started.", .hint))
+                 }
+             }
+-            return pageController(context: context, page: self, rows: rows, update: { key, value in
+-                switch key {
+-                case .glass: glass.setEnabled(value)
+-                case let .child(option): glass.set(option, enabled: value)
+-                case .seconds: seconds.setEnabled(value)
+-                case .phone: phone?.setHidden(value)
+-                case .memory: memory.setEnabled(value)
+-                case .blockedMessages, .blockedReactions: break
 +            return rows
 +        }
 +    }
@@ -8594,15 +8832,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
 +            }
 +            func option(_ id: Int32, _ section: Int32, _ key: JerkgramOption, _ label: String) -> Row {
 +                Row(id, section, label, .toggle(.option(key), stored.contains(key)))
-             }
--            return pageController(context: context, page: self, rows: rows, update: { key, value in
--                switch key {
--                case .glass: glass.setEnabled(value)
--                case let .child(option): glass.set(option, enabled: value)
--                case .seconds: seconds.setEnabled(value)
--                case .phone: phone?.setHidden(value)
--                case .memory: memory.setEnabled(value)
--                case .blockedMessages, .blockedReactions: break
++            }
 +            let language = data.strings.baseLanguageCode
 +            result.append(contentsOf: [
 +                Row(10, 1, strings.deletedMessages, .header),
@@ -8796,7 +9026,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
      }
  
      let stableId: Int32
-@@ -276,7 +508,7 @@ private struct Row: ItemListNodeEntry {
+@@ -276,7 +522,7 @@ private struct Row: ItemListNodeEntry {
          let actions = arguments as! PageActions
          switch self.content {
          case .header:
@@ -8805,7 +9035,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
          case .hint:
              return ItemListTextItem(presentationData: presentationData, text: .plain(self.title), sectionId: self.section)
          case let .link(label, style):
-@@ -286,13 +518,57 @@ private struct Row: ItemListNodeEntry {
+@@ -286,13 +532,57 @@ private struct Row: ItemListNodeEntry {
              return ItemListDisclosureItem(
                  presentationData: presentationData, systemStyle: .glass, title: self.title,
                  attributedTitle: NSAttributedString(string: self.title, attributes: [.font: Font.regular(size), .foregroundColor: colors.itemPrimaryTextColor]),
@@ -8867,7 +9097,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
                  // Both inputs submit a desired value, never a second inversion of the stored value.
                  actions.update?(key, !value)
              })
-@@ -303,6 +579,9 @@ private struct Row: ItemListNodeEntry {
+@@ -303,6 +593,9 @@ private struct Row: ItemListNodeEntry {
  }
  
  private struct PageActions {
@@ -8877,7 +9107,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
      let open: (Int32) -> Void
      let update: ((SwitchKey, Bool) -> Void)?
      let confirmed: ((SwitchKey) -> Bool?)?
-@@ -310,26 +589,27 @@ private struct PageActions {
+@@ -310,26 +603,27 @@ private struct PageActions {
  
  private typealias RowBuilder = (PresentationData) -> [Row]
  
@@ -8917,7 +9147,7 @@ index 1dfe87723c3d660e3710cfeed0aef7beb581fd0c..24bf1fa1d60c00f43e4db782a7526491
          let list = ItemListNodeState(presentationData: presentation, entries: build(data), style: .blocks, animateChanges: false)
          return (state, (list, actions))
      }
-@@ -339,3 +619,199 @@ private func pageController(context: AccountContext, page: JerkgramSettingsPage,
+@@ -339,3 +633,199 @@ private func pageController(context: AccountContext, page: JerkgramSettingsPage,
      if let transfer { controller.didDisappear = { _ in transfer.leaveStorage() } }
      return controller
  }
@@ -9496,7 +9726,7 @@ index 0000000000000000000000000000000000000000..dd998604c9c0d26550554cd9eba2a734
 +    }
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsArchive.swift b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsArchive.swift
-index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6b04c89fa 100644
+index c8541917d8ec8d48044b87ce7313bc4225265095..fd949baae62daaaa1a3b30428fa06dee4aeb9460 100644
 --- a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsArchive.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsArchive.swift
 @@ -2,6 +2,7 @@ import Foundation
@@ -9507,7 +9737,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
  import LegacyMediaPickerUI
  import ZipArchive
  
-@@ -13,63 +14,175 @@ struct PersonalSettingsArchive: Codable, Equatable {
+@@ -13,63 +14,174 @@ struct PersonalSettingsArchive: Codable, Equatable {
      let stringValues: [String: String]
      let integerValues: [String: Int64]
  
@@ -9628,14 +9858,14 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
 +            case .absent: break
 +            default: unreadable = true
 +            }
-+        }
+         }
+-        return Self(accountPeerId: id, toggles: switches, stringValues: values, integerValues: [:])
 +        var snapshot = Self(accountPeerId: id, toggles: switches, stringValues: values, integerValues: integers)
 +        snapshot.unreadableSettings = unreadable
 +        if let stored = defaults.object(forKey: prefix + JerkgramGhostExceptionsSnapshot.key) {
 +            snapshot.ghostExceptions = JerkgramGhostExceptionsSnapshot(stored: stored)
 +            if snapshot.ghostExceptions == nil { snapshot.unreadableSettings = true }
-         }
--        return Self(accountPeerId: id, toggles: switches, stringValues: values, integerValues: [:])
++        }
 +        if let stored = defaults.object(forKey: JerkgramRetentionPreferences.storageKey(id)) {
 +            snapshot.retention = (stored as? Data).flatMap { JerkgramRetentionPreferences.archived($0, account: id) }
 +            if snapshot.retention == nil { snapshot.unreadableSettings = true }
@@ -9686,8 +9916,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
 +        }
 +        var result = Self(accountPeerId: account, toggles: switches, stringValues: values,
 +            integerValues: decoded.integerValues.filter { Self.integers.contains($0.key) },
-+            localChatFolders: decoded.localChatFolders?.count == 0 ? nil : decoded.localChatFolders,
-+            localSavedTags: decoded.localSavedTags?.count == 0 ? nil : decoded.localSavedTags)
++            localChatFolders: decoded.localChatFolders, localSavedTags: decoded.localSavedTags)
 +        result.hasLegacySharedChoices = importedShared
 +        if let retention {
 +            guard let policy = JerkgramRetentionPreferences.archived(retention.data, account: account),
@@ -9703,7 +9932,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
          return result.count == 0 ? nil : result
      }
  
-@@ -78,13 +191,28 @@ struct PersonalSettingsArchive: Codable, Equatable {
+@@ -78,13 +190,28 @@ struct PersonalSettingsArchive: Codable, Equatable {
      fileprivate enum StoredValue: Equatable {
          case absent
          case flag(Bool)
@@ -9732,7 +9961,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
              if let text = value as? String { return .text(Data(text.utf8)) }
              return nil
          }
-@@ -100,10 +228,12 @@ struct PersonalSettingsArchive: Codable, Equatable {
+@@ -100,10 +227,12 @@ struct PersonalSettingsArchive: Codable, Equatable {
              return JerkgramSendStyle(rawValue: String(decoding: bytes, as: UTF8.self)) == nil
          }
  
@@ -9747,7 +9976,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
          }
  
          // A single update to the existing defaults domain, never a read/replace of
-@@ -122,12 +252,14 @@ struct PersonalSettingsArchive: Codable, Equatable {
+@@ -122,12 +251,14 @@ struct PersonalSettingsArchive: Codable, Equatable {
                  application = kCFPreferencesCurrentApplication
              }
              var batch: [String: Any] = [:]
@@ -9765,7 +9994,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
                  default: return false
                  }
              }
-@@ -135,13 +267,16 @@ struct PersonalSettingsArchive: Codable, Equatable {
+@@ -135,13 +266,16 @@ struct PersonalSettingsArchive: Codable, Equatable {
              if !batch.isEmpty {
                  CFPreferencesSetMultiple(batch as CFDictionary, nil, application, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
              }
@@ -9783,7 +10012,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
                  case let .text(bytes): return String(decoding: bytes, as: UTF8.self)
                  default: preconditionFailure("An import must never remove a preference")
                  }
-@@ -154,15 +289,28 @@ struct PersonalSettingsArchive: Codable, Equatable {
+@@ -154,15 +288,28 @@ struct PersonalSettingsArchive: Codable, Equatable {
                    let values = receipt.settingsValues, values.count == receipt.keys.count else { return nil }
              var toggles: [String: Bool] = [:]
              var strings: [String: String] = [:]
@@ -9814,7 +10043,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
              guard let preview = payload.review(defaults: defaults), preview.keys == receipt.keys,
                    preview.digest(operation: operation) == receipt.settingsDigest else { return nil }
              return preview
-@@ -179,6 +327,16 @@ struct PersonalSettingsArchive: Codable, Equatable {
+@@ -179,6 +326,16 @@ struct PersonalSettingsArchive: Codable, Equatable {
                  bytes.append(0)
                  switch read(key) {
                  case let .flag(value): bytes.append(value ? 1 : 0)
@@ -9831,7 +10060,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
                  case let .text(value):
                      bytes.append(2)
                      bytes.append(value)
-@@ -190,48 +348,180 @@ struct PersonalSettingsArchive: Codable, Equatable {
+@@ -190,48 +347,196 @@ struct PersonalSettingsArchive: Codable, Equatable {
          }
  
          static func verified(account: Int64, operation: UUID, keys: [String], digest: Data, defaults: UserDefaults = .standard) -> Bool {
@@ -9909,6 +10138,22 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
          let metadata: [String: Any] = ["schemaVersion": 2, "environment": "production", "createdAtMs": Int64(Date().timeIntervalSince1970 * 1000), "accounts": [group]]
 -        return (path, data, try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys]))
 +        return (path, data, try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys]), policyBytes)
++    }
++
++    /// A complete Build203 backup explicitly represents empty inventories.
++    /// Keep capture() sparse for local comparisons and older additive imports.
++    func forExport(_ organization: PersonalOrganizationExport) throws -> Self {
++        guard !self.unreadableSettings, organization.tags.owner == self.accountPeerId else { throw CocoaError(.fileReadCorruptFile) }
++        var result = self
++        result.localChatFolders = organization.folders
++        result.localSavedTags = organization.tags
++        result.localAppearance = try organization.appearance.map { try JSONEncoder().encode($0) }
++        if result.ghostExceptions == nil {
++            guard let empty = JerkgramGhostExceptionsSnapshot(stored: [String: [String: Bool]]()) else { throw CocoaError(.fileWriteUnknown) }
++            result.ghostExceptions = empty
++        }
++        result.includeRetentionForHistory()
++        return result
 +    }
 +
 +    // A v3 observer inventory always travels with the effective policy, even
@@ -10026,7 +10271,7 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
          let files = try self.encoded()
          try DocumentImportJournal.protectScratch(root)
          let input = root.appendingPathComponent("input", isDirectory: true)
-@@ -243,32 +533,74 @@ struct PersonalSettingsArchive: Codable, Equatable {
+@@ -243,32 +548,74 @@ struct PersonalSettingsArchive: Codable, Equatable {
          // unencrypted byte, including an interrupted or rejected ZIP.
          try manager.createDirectory(at: protectedOutput, withIntermediateDirectories: false, attributes: [.protectionKey: FileProtectionType.complete])
          try manager.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
@@ -10108,23 +10353,56 @@ index c8541917d8ec8d48044b87ce7313bc4225265095..15b7f1e8ff8eda0064a4c2799b4977f6
                let size = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
          guard !cancelled(), let picker = owner.protectedTempDirectory() else { return nil }
          return PreparedDocumentExport(directory: URL(fileURLWithPath: picker.path, isDirectory: true), fileExtension: "jerkgram", expectedSize: Int64(size), releaseDirectory: {
+@@ -286,6 +633,6 @@ struct PersonalSettingsArchive: Codable, Equatable {
+             } catch {
+                 return false
+             }
+-        }, suggestedName: { _ in "Jerkgram-Settings" })
++        }, suggestedName: { _ in "Jerkgram-Archive" })
+     }
+ }
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
-index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859f69d6f0b 100644
+index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2a33819297a1fe75a68d5558b394c88c7c952621 100644
 --- a/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
 +++ b/submodules/SettingsUI/Sources/Jerkgram/PersonalSettingsTransfer.swift
-@@ -85,6 +85,11 @@ final class PersonalSettingsTransfer {
+@@ -8,6 +8,7 @@ import TelegramPresentationData
+ import Display
+ import PresentationDataUtils
+ import LegacyMediaPickerUI
++import StorageUsageScreen
+ 
+ /// Page-scoped picker and account-scoped write exclusion. Nothing runs until a
+ /// user taps a transfer row. Revalidate the actual foreground account after IO.
+@@ -85,6 +86,14 @@ final class PersonalSettingsTransfer {
      }
  
      private var peer: Int64 { self.context.account.peerId.toInt64() }
++    private static func identity(_ account: Account) -> DocumentImportJournal.Owner {
++        .init(recordId: account.id.int64, peerId: account.peerId.toInt64(), isTesting: account.testingEnvironment)
++    }
++
 +    private static func historyStore(_ account: Account) -> DocumentHistoryStore {
-+        let owner = DocumentImportJournal.Owner(recordId: account.id.int64, peerId: account.peerId.toInt64(),
-+                                                 isTesting: account.testingEnvironment)
++        let owner = identity(account)
 +        return DocumentHistoryStore(base: URL(fileURLWithPath: account.basePath, isDirectory: true), owner: owner)
 +    }
      private var data: PresentationData { self.context.sharedContext.currentPresentationData.with { $0 } }
      private var strings: JerkgramSettingsStrings { JerkgramSettingsStrings(language: self.data.strings.baseLanguageCode) }
      private var ru: Bool { self.strings.russian }
-@@ -173,7 +178,7 @@ final class PersonalSettingsTransfer {
+@@ -164,8 +173,12 @@ final class PersonalSettingsTransfer {
+ 
+     func start(from page: ViewController, importing: Bool) {
+         precondition(Thread.isMainThread)
+-        guard !self.busy, !Self.writing.contains(self.peer) else { return }
++        guard !self.busy else { return }
+         self.page = page
++        if Self.writing.contains(self.peer) {
++            if !importing { self.exportFailed(busy: true) }
++            return
++        }
+         let ticket = UUID()
+         self.generation = ticket
+         self.busy = true
+@@ -173,7 +186,7 @@ final class PersonalSettingsTransfer {
              if importing {
                  owner.pick(ticket)
              } else {
@@ -10133,7 +10411,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
              }
          }
      }
-@@ -181,6 +186,7 @@ final class PersonalSettingsTransfer {
+@@ -181,10 +194,13 @@ final class PersonalSettingsTransfer {
      struct Storage: Equatable {
          enum Verification { case matching, changed, unavailable }
          var bytes: Int64 = 0
@@ -10141,7 +10419,13 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
          var phase: DocumentImportJournal.Intent.Phase?
          var incomplete = false
          var verification: Verification?
-@@ -233,6 +239,20 @@ final class PersonalSettingsTransfer {
+         var canRecover = false
++        var pendingClear: Set<String>? = []
++        var legacyImportPending = false
+ 
+         // A missing, old, unrelated or inconsistent receipt cannot authorize
+         // changes to the defaults domain, even if the preview is still current.
+@@ -233,6 +249,22 @@ final class PersonalSettingsTransfer {
      }
  
      private let storageValue = ValuePromise(Storage(), ignoreRepeated: true)
@@ -10155,24 +10439,32 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
 +        let profiles: JerkgramProfileHistorySelection?
 +        let attachments: JerkgramAttachmentSelection?
 +        let legacy: JerkgramLocalStorageMeasurement
++        let clear: DocumentImportJournal.Clear?
 +    }
 +    private var selection: StorageSelection?
 +    private weak var cleanupLease: WriteLease?
++    private weak var clearProgress: JerkgramStorageClearProgressView?
 +
      private struct Recovery {
          let receipt: PersonalImportReceipt
          let pending: DocumentImportJournal.Intent?
-@@ -269,6 +289,8 @@ final class PersonalSettingsTransfer {
+@@ -269,6 +301,10 @@ final class PersonalSettingsTransfer {
  
      private func hideStorage() {
          self.storageVisible = false
 +        self.cleanupLease?.access.cancel()
++        self.clearProgress?.finish(completed: false)
++        self.clearProgress = nil
 +        self.selection = nil
          self.pendingScan = false
          _ = self.scan?.swap(false)
          self.scratch = nil
-@@ -285,6 +307,9 @@ final class PersonalSettingsTransfer {
-         let owner = DocumentImportJournal.Owner(recordId: self.context.account.id.int64, peerId: self.peer, isTesting: false)
+@@ -282,9 +318,12 @@ final class PersonalSettingsTransfer {
+             self.pendingScan = true
+             return
+         }
+-        let owner = DocumentImportJournal.Owner(recordId: self.context.account.id.int64, peerId: self.peer, isTesting: false)
++        let owner = Self.identity(self.context.account)
          let token = Atomic(value: true)
          self.scan = token
 +        let account = self.context.account
@@ -10181,10 +10473,22 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
          Queue.concurrentDefaultQueue().async { [weak self] in
              var result = Storage()
              var pending: DocumentImportJournal.Intent?
-@@ -300,6 +325,32 @@ final class PersonalSettingsTransfer {
+@@ -300,6 +339,44 @@ final class PersonalSettingsTransfer {
              } catch {
                  result.incomplete = true
              }
++            var clear: DocumentImportJournal.Clear?
++            if let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
++                do {
++                    clear = try DocumentImportJournal.pendingClear(owner: owner, base: base)
++                    result.pendingClear = clear?.pendingCategories ?? []
++                } catch { result.pendingClear = nil }
++                do { result.legacyImportPending = try DocumentImportJournal.legacyImport(owner: owner, base: base) != nil }
++                catch { result.legacyImportPending = true }
++            } else {
++                result.pendingClear = nil
++                result.legacyImportPending = true
++            }
 +            let attachments = jerkgramReviewAttachments(account, allowed: { token.with { $0 } })
 +            let profiles = jerkgramReviewProfileHistory(account, allowed: { token.with { $0 } })
 +            var legacy = JerkgramLocalStorageMeasurement()
@@ -10214,7 +10518,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
              Queue.mainQueue().async { [weak self] in
                  guard let self, self.scan === token else { return }
                  guard self.storageVisible, token.with({ $0 }), !self.pendingScan else {
-@@ -307,7 +358,8 @@ final class PersonalSettingsTransfer {
+@@ -307,13 +384,14 @@ final class PersonalSettingsTransfer {
                      return
                  }
                  let status = self.context.account.personalImportStatus(allowed: { token.with { $0 } })
@@ -10224,11 +10528,18 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
                      guard let self, self.scan === token else { return }
                      defer { self.completeScan(token) }
                      guard self.storageVisible, token.with({ $0 }), !self.pendingScan else { return }
-@@ -321,6 +373,15 @@ final class PersonalSettingsTransfer {
+                     result.verification = Storage.verify(status, account: owner.peerId, pending: pending)
+                     self.recovery = nil
+-                    if !result.incomplete, pending?.phase != .foldersApplied,
++                    if !result.incomplete, result.pendingClear?.isEmpty == true, pending?.phase != .foldersApplied,
+                        case let .committed(receipt) = status,
+                        result.verification == .matching || (result.verification == .changed &&
+                         PersonalSettingsArchive.ImportPreview.recovery(receipt, recordId: owner.recordId, account: owner.peerId) != nil) {
+@@ -321,6 +399,15 @@ final class PersonalSettingsTransfer {
                          result.canRecover = true
                      }
                      self.scratch = scratch
-+                    self.selection = StorageSelection(messages: messages, restored: restored, restoredMedia: restoredMedia, profiles: profiles, attachments: attachments, legacy: legacy)
++                    self.selection = StorageSelection(messages: messages, restored: restored, restoredMedia: restoredMedia, profiles: profiles, attachments: attachments, legacy: legacy, clear: clear)
 +                    var measurement = legacy
 +                    measurement.profileHistoryBytes += profiles?.bytes ?? 0
 +                    measurement.profileAuxiliaryBytes += (profiles?.bytes ?? 0) + (restored?.footprint.profiles ?? 0)
@@ -10240,10 +10551,37 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
                      self.storageValue.set(result)
                  })
              }
-@@ -427,6 +488,111 @@ final class PersonalSettingsTransfer {
+@@ -387,7 +474,7 @@ final class PersonalSettingsTransfer {
+     }
+ 
+     private func recover(_ ticket: UUID, lease: WriteLease, recovery: Recovery, preview: PersonalSettingsArchive.ImportPreview?) {
+-        let owner = DocumentImportJournal.Owner(recordId: self.context.account.id.int64, peerId: self.peer, isTesting: false)
++        let owner = Self.identity(self.context.account)
+         let status = self.context.account.personalImportStatus(allowed: { lease.access.allowed })
+         let _ = (status |> deliverOnMainQueue).startStandalone(next: { status in
+             guard status == .committed(recovery.receipt), lease.access.allowed, self.generation == ticket, self.visible else {
+@@ -399,7 +486,8 @@ final class PersonalSettingsTransfer {
+                 do {
+                     let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+                     let journal = try DocumentImportJournal.existingSettings(owner: owner, base: base)
+-                    guard lease.access.allowed, try journal?.pending() == recovery.pending else { throw DocumentImportJournal.Failure.stale }
++                    guard lease.access.allowed, DocumentImportJournal.canTransfer(owner: owner, base: base),
++                          try journal?.pending() == recovery.pending else { throw DocumentImportJournal.Failure.stale }
+                     Queue.mainQueue().async {
+                         let allowed = { lease.access.allowed && self.generation == ticket && self.visible }
+                         let installed: Bool
+@@ -427,6 +515,145 @@ final class PersonalSettingsTransfer {
          })
      }
  
++    static func categoryNames(_ categories: Set<String>, russian ru: Bool) -> String {
++        return [
++            categories.contains("profiles") ? (ru ? "История профилей" : "Profile History") : nil,
++            categories.contains("media") ? (ru ? "Восстановленные медиа" : "Recovered Media") : nil,
++            categories.contains("messages") ? (ru ? "История сообщений" : "Message History") : nil
++        ].compactMap { $0 }.joined(separator: ", ")
++    }
++
 +    func confirmHistoryCleanup(from page: ViewController, categories: Set<String>) {
 +        guard !self.busy, self.storageVisible, !Self.writing.contains(self.peer),
 +              let selection = self.selection else { return }
@@ -10257,11 +10595,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
 +        self.admitted(ticket) { owner in
 +            guard owner.selection?.messages === selection.messages else { return }
 +            let ru = owner.ru
-+            let names = [
-+                messages ? (ru ? "История сообщений" : "Message History") : nil,
-+                profiles ? (ru ? "История профилей" : "Profile History") : nil,
-+                media ? (ru ? "Восстановленные медиа" : "Recovered Media") : nil
-+            ].compactMap { $0 }.joined(separator: ", ")
++            let names = Self.categoryNames(categories, russian: ru)
 +            // A directory name is not proof of ownership. Never remove raw
 +            // databases, old media trees, or files of an unknown format.
 +            if selection.legacy.incomplete
@@ -10283,64 +10617,94 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
 +                owner.cleanupLease = lease
 +                owner.observeAccess(ticket, lease: lease) {
 +                    let allowed = { lease.access.allowed }
-+                    guard owner.selection?.messages === selection.messages, owner.storageVisible else {
++                    guard owner.selection?.messages === selection.messages, owner.storageVisible,
++                          let parent = owner.page?.viewIfLoaded else {
 +                        owner.busy = false
 +                        return
 +                    }
 +                    owner.cleaningValue.set(true)
-+                    let finish: (Bool) -> Void = { complete in
++                    let progress = JerkgramStorageClearProgressView(in: parent, presentationData: owner.data)
++                    owner.clearProgress = progress
++                    let completed: (Bool) -> Void = { complete in
++                        owner.clearProgress?.finish(completed: complete)
++                        owner.clearProgress = nil
 +                        owner.busy = false
 +                        owner.cleaningValue.set(false)
 +                        owner.refreshStorage()
 +                        if !complete && allowed() && owner.generation == ticket {
-+                            owner.alert(ru ? "Очистка выполнена не полностью. Проверьте обновлённый список." : "Cleanup is incomplete. Check the refreshed list.")
++                            let message = ru ? "Операция не завершена. Попробуйте ещё раз." : "The operation did not finish. Please try again."
++                            owner.page?.present(textAlertController(context: owner.context, title: nil, text: message,
++                                actions: [TextAlertAction(type: .defaultAction, title: owner.data.strings.Common_OK, action: {})]), in: .window(.root))
 +                        }
 +                    }
-+                    func clearImportedHistory(_ complete: Bool) {
-+                        guard complete && allowed(), let review = selection.restored else { finish(complete && allowed()); return }
-+                        let account = owner.context.account
-+                        guard let token = jerkgramLegacyProfileHistoryToken(account: account) else { finish(false); return }
-+                        let store = Self.historyStore(account)
-+                        let removal = DocumentMessageHistory.Removal(messages: messages, profiles: profiles, media: media)
-+                        Queue.concurrentDefaultQueue().async {
-+                            let ok = (try? store.clear(review, categories: removal, allowed: {
-+                                allowed() && token == jerkgramLegacyProfileHistoryToken(account: account)
-+                            })) != nil
-+                            Queue.mainQueue().async { finish(ok) }
++                    let identity = Self.identity(owner.context.account)
++                    func perform(_ journal: DocumentImportJournal, _ operation: DocumentImportJournal.Clear) {
++                        guard allowed(), owner.storageVisible, owner.generation == ticket,
++                              owner.selection?.messages === selection.messages else { completed(false); return }
++                        func finish(_ complete: Bool) {
++                            guard complete, allowed() else { completed(false); return }
++                            Queue.concurrentDefaultQueue().async {
++                                let ok = (try? journal.finishClear(operation, allowed: allowed)) != nil
++                                Queue.mainQueue().async { completed(ok) }
++                            }
 +                        }
-+                    }
-+                    func clearMessages(_ previous: Bool) {
-+                        guard previous && allowed() else { finish(false); return }
-+                        guard messages, selection.messages.bytes > 0 else { clearImportedHistory(true); return }
-+                        let work = owner.context.account.jerkgramReviewMessages(removing: selection.messages, allowed: allowed)
-+                        let _ = (work |> deliverOnMainQueue).startStandalone(next: { result in
-+                            clearImportedHistory(!result.incomplete)
-+                        })
-+                    }
-+                    func clearProfiles(_ previous: Bool) {
-+                        guard previous && allowed() else { finish(false); return }
-+                        if profiles, let records = selection.profiles, records.hasObserver || records.bytes > 0 {
-+                            jerkgramClearReviewedProfiles(owner.context.account, selection: records, allowed: allowed, completion: clearMessages)
++                        func clearImportedHistory(_ complete: Bool) {
++                            guard complete && allowed(), let review = selection.restored else { finish(complete && allowed()); return }
++                            let account = owner.context.account
++                            guard let token = jerkgramLegacyProfileHistoryToken(account: account) else { finish(false); return }
++                            let store = Self.historyStore(account)
++                            let removal = DocumentMessageHistory.Removal(messages: messages, profiles: profiles, media: media)
++                            Queue.concurrentDefaultQueue().async {
++                                let ok = (try? store.clear(review, categories: removal, allowed: {
++                                    allowed() && token == jerkgramLegacyProfileHistoryToken(account: account)
++                                })) != nil
++                                Queue.mainQueue().async { finish(ok) }
++                            }
++                        }
++                        func clearMessages(_ previous: Bool) {
++                            guard previous && allowed() else { finish(false); return }
++                            guard messages, selection.messages.bytes > 0 else { clearImportedHistory(true); return }
++                            let work = owner.context.account.jerkgramReviewMessages(removing: selection.messages, allowed: allowed)
++                            let _ = (work |> deliverOnMainQueue).startStandalone(next: { result in
++                                clearImportedHistory(!result.incomplete)
++                            })
++                        }
++                        func clearProfiles(_ previous: Bool) {
++                            guard previous && allowed() else { finish(false); return }
++                            if profiles, let records = selection.profiles, records.hasObserver || records.bytes > 0 {
++                                jerkgramClearReviewedProfiles(owner.context.account, selection: records, allowed: allowed, completion: clearMessages)
++                            } else {
++                                clearMessages(true)
++                            }
++                        }
++                        func clearRestoredMedia(_ previous: Bool) {
++                            guard previous && media && !selection.restoredMedia.isEmpty else { clearProfiles(previous); return }
++                            let account = owner.context.account
++                            guard let token = jerkgramLegacyProfileHistoryToken(account: account) else { finish(false); return }
++                            let store = Self.historyStore(account).media
++                            Queue.concurrentDefaultQueue().async {
++                                let ok = (try? store.remove(selection.restoredMedia, allowed: {
++                                    allowed() && token == jerkgramLegacyProfileHistoryToken(account: account)
++                                })) != nil
++                                Queue.mainQueue().async { clearProfiles(ok) }
++                            }
++                        }
++                        if media, let attachments = selection.attachments, attachments.bytes > 0 {
++                            jerkgramClearReviewedAttachments(owner.context.account, selection: attachments, allowed: allowed, completion: clearRestoredMedia)
 +                        } else {
-+                            clearMessages(true)
++                            clearRestoredMedia(true)
 +                        }
 +                    }
-+                    func clearRestoredMedia(_ previous: Bool) {
-+                        guard previous && media && !selection.restoredMedia.isEmpty else { clearProfiles(previous); return }
-+                        let account = owner.context.account
-+                        guard let token = jerkgramLegacyProfileHistoryToken(account: account) else { finish(false); return }
-+                        let store = Self.historyStore(account).media
-+                        Queue.concurrentDefaultQueue().async {
-+                            let ok = (try? store.remove(selection.restoredMedia, allowed: {
-+                                allowed() && token == jerkgramLegacyProfileHistoryToken(account: account)
-+                            })) != nil
-+                            Queue.mainQueue().async { clearProfiles(ok) }
++                    Queue.concurrentDefaultQueue().async {
++                        do {
++                            let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
++                                                                   appropriateFor: nil, create: true)
++                            let (journal, operation) = try DocumentImportJournal.beginClear(owner: identity, base: base,
++                                selecting: categories, replacing: selection.clear, allowed: allowed)
++                            Queue.mainQueue().async { perform(journal, operation) }
++                        } catch {
++                            Queue.mainQueue().async { completed(false) }
 +                        }
-+                    }
-+                    if media, let attachments = selection.attachments, attachments.bytes > 0 {
-+                        jerkgramClearReviewedAttachments(owner.context.account, selection: attachments, allowed: allowed, completion: clearRestoredMedia)
-+                    } else {
-+                        clearRestoredMedia(true)
 +                    }
 +                }
 +            })
@@ -10352,11 +10716,52 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
      func confirmCleanup(from page: ViewController) {
          guard !self.busy, !Self.writing.contains(self.peer), let (journal, preview) = self.scratch else { return }
          self.page = page
-@@ -467,7 +633,40 @@ final class PersonalSettingsTransfer {
+@@ -467,117 +694,204 @@ final class PersonalSettingsTransfer {
          }
      }
  
 -    private func prepareExport(_ ticket: UUID) {
+-        self.busy = true
+-        let account = self.context.account
+-        let work = Self.preflight(access: self.accountAccess) { allowed in
+-            return account.personalOrganizationPreview(folders: nil, tags: nil, allowed: allowed)
+-        }
+-        let request = MetaDisposable()
+-        self.admission.set(request)
+-        request.set((work |> then(.single(nil)) |> take(1) |> deliverOnMainQueue).startStrict(next: { [weak self] preview in
+-            self?.admitted(ticket) { owner in
+-                guard let preview else { owner.failed(); return }
+-                let settings = PersonalSettingsArchive.capture(owner.peer)
+-                let ru = owner.ru
+-                var text = ru ? "Файл без шифрования содержит идентификатор аккаунта, настройки оформления и стиль текста. Сохраните его в безопасном месте." : "This unencrypted file includes your account ID, appearance settings and text style. Save it in a safe location."
+-                var actions = [TextAlertAction(type: .genericAction, title: owner.data.strings.Common_Cancel, action: {})]
+-                let folders = preview.folders.count > 0 ? preview.folders : nil
+-                let hasTags = preview.tagCount > 0 && !preview.exceedsTagLimit
+-                if let folders {
+-                    text += ru ? "\nЛокальные папки (\(folders.count)) содержат названия и идентификаторы чатов." : "\nLocal folders (\(folders.count)) include folder names and chat IDs."
+-                } else if preview.foldersUnavailable {
+-                    text += ru ? "\nФормат локальных папок не удалось прочитать. Они сохранятся на устройстве и не войдут в файл." : "\nLocal folders could not be read. They will stay on this device and will not be included."
+-                }
+-                if hasTags {
+-                    text += ru ? "\nЛичные метки (\(preview.tagCount)) содержат названия, идентификаторы, время и номера тем сообщений в Избранном (\(owner.strings.linkCount(preview.linkCount)))." : "\nPersonal tags (\(preview.tagCount)) include names, IDs, timestamps and thread IDs from Saved Messages (\(owner.strings.linkCount(preview.linkCount)))."
+-                } else if preview.exceedsTagLimit {
+-                    text += ru ? "\nЛичные метки не войдут в файл. Связей в каталоге \(preview.linkCount), лимит файла — 10 000. Данные сохранятся на устройстве." : "\nPersonal tags will be omitted. This device has \(preview.linkCount) links, above the 10,000 file limit. Your data will stay on this device."
+-                } else if preview.exportIncomplete {
+-                    text += ru ? "\nМетки не удалось проверить. Они не войдут в файл." : "\nTags could not be verified and will be omitted."
+-                }
+-                if folders != nil || hasTags {
+-                    actions.append(TextAlertAction(type: .genericAction, title: ru ? "Только настройки" : "Settings only", action: { [weak owner] in
+-                        owner?.admitted(ticket) { $0.export(ticket, settings: settings, preview: preview, folders: nil, includeTags: false) }
+-                    }))
+-                }
+-                if folders != nil && hasTags {
+-                    actions.append(TextAlertAction(type: .genericAction, title: ru ? "Без меток" : "Exclude tags", action: { [weak owner] in
+-                        owner?.admitted(ticket) { $0.export(ticket, settings: settings, preview: preview, folders: folders, includeTags: false) }
+-                    }))
+-                }
+-                actions.append(TextAlertAction(type: .defaultAction, title: ru ? "Экспорт" : "Export", action: { [weak owner] in
+-                    owner?.admitted(ticket) { current in
+-                        current.export(ticket, settings: settings, preview: preview, folders: folders, includeTags: hasTags)
 +    private func chooseProtection(_ ticket: UUID) {
 +        let title = self.data.strings.jerkgram.exportArchive
 +        let text = self.ru ? "Рекомендуется зашифрованная копия с отдельным кодом восстановления. Совместимый архив без шифрования может содержать личную историю и медиа. Очистка внутри приложения не удаляет экспортированные копии." : "An encrypted copy with a separate recovery code is recommended. A compatible unencrypted archive may contain private history and media. Clearing in the app does not remove exported copies."
@@ -10381,105 +10786,80 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
 +                    UIPasteboard.general.setItems([["public.utf8-plain-text": code.value]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
 +                    Queue.mainQueue().async { [weak owner] in
 +                        owner?.admitted(ticket) { $0.confirmCode(ticket, code: code) }
-+                    }
+                     }
+-                }))
+-                owner.page?.present(textAlertController(context: owner.context, title: "Jerkgram", text: text, actions: actions), in: .window(.root))
+-            }
+-        }))
 +                }
 +            }),
 +            TextAlertAction(type: .defaultAction, title: self.ru ? "Код сохранён, экспорт" : "Saved code, export", action: { [weak self] in
 +                self?.admitted(ticket) { $0.prepareExport(ticket, code: code) }
 +            })
 +        ]), in: .window(.root))
-+    }
-+
-+    private func prepareExport(_ ticket: UUID, code: DocumentRecoveryCode?) {
-         self.busy = true
-         let account = self.context.account
-         let work = Self.preflight(access: self.accountAccess) { allowed in
-@@ -479,9 +678,19 @@ final class PersonalSettingsTransfer {
-             self?.admitted(ticket) { owner in
-                 guard let preview else { owner.failed(); return }
-                 let settings = PersonalSettingsArchive.capture(owner.peer)
-+                guard !settings.unreadableSettings else { owner.failed(); return }
-                 let ru = owner.ru
--                var text = ru ? "Файл без шифрования содержит идентификатор аккаунта, настройки оформления и стиль текста. Сохраните его в безопасном месте." : "This unencrypted file includes your account ID, appearance settings and text style. Save it in a safe location."
-+                var text = code != nil ? (ru ? "Зашифрованная копия содержит идентификатор аккаунта, настройки оформления и стиль текста." : "This encrypted copy includes your account ID, appearance settings and text style.") : ru ? "Файл без шифрования содержит идентификатор аккаунта, настройки оформления и стиль текста. Сохраните его в безопасном месте." : "This unencrypted file includes your account ID, appearance settings and text style. Save it in a safe location."
-                 var actions = [TextAlertAction(type: .genericAction, title: owner.data.strings.Common_Cancel, action: {})]
-+                if preview.appearanceForExport != nil {
-+                    text += ru ? "\nФайл включает локальные цвета и эмодзи профиля." : "\nThe file includes local profile colors and emoji."
-+                }
-+                if let policy = settings.retention {
-+                    text += ru ? "\nПравила хранения содержат идентификаторы чатов (\(policy.chatOverrides.count))." : "\nRetention rules include chat IDs (\(policy.chatOverrides.count))."
-+                }
-+                if let exceptions = settings.ghostExceptions {
-+                    text += ru ? "\nИсключения режима призрака содержат идентификаторы чатов (\(exceptions.peers.count))." : "\nGhost mode exceptions include chat IDs (\(exceptions.peers.count))."
-+                }
-                 let folders = preview.folders.count > 0 ? preview.folders : nil
-                 let hasTags = preview.tagCount > 0 && !preview.exceedsTagLimit
-                 if let folders {
-@@ -496,19 +705,20 @@ final class PersonalSettingsTransfer {
-                 } else if preview.exportIncomplete {
-                     text += ru ? "\nМетки не удалось проверить. Они не войдут в файл." : "\nTags could not be verified and will be omitted."
-                 }
--                if folders != nil || hasTags {
-+                text += ru ? "\nВ экспорт войдут поддерживаемые локальные истории профилей, каналов, присутствия и подарков. В файл также войдут тексты доступных правок и удалённых сообщений с идентификаторами чатов и отправителей. В архив войдут доступные сохранённые вложения без дополнительной защиты. При импорте вложения сохраняются отдельно от чатов." : "\nExport includes supported local profile, channel, presence and gift histories. Accessible edits and deleted messages include text, chat and sender IDs. Eligible retained attachments without additional protection are included. Imported attachments are kept separately from chats."
-+                if settings.count != 0 || preview.appearanceForExport != nil {
-                     actions.append(TextAlertAction(type: .genericAction, title: ru ? "Только настройки" : "Settings only", action: { [weak owner] in
--                        owner?.admitted(ticket) { $0.export(ticket, settings: settings, preview: preview, folders: nil, includeTags: false) }
-+                        owner?.admitted(ticket) { $0.export(ticket, code: code, settings: settings, preview: preview, folders: nil, includeTags: false, includeHistory: false) }
-                     }))
-                 }
-                 if folders != nil && hasTags {
-                     actions.append(TextAlertAction(type: .genericAction, title: ru ? "Без меток" : "Exclude tags", action: { [weak owner] in
--                        owner?.admitted(ticket) { $0.export(ticket, settings: settings, preview: preview, folders: folders, includeTags: false) }
-+                        owner?.admitted(ticket) { $0.export(ticket, code: code, settings: settings, preview: preview, folders: folders, includeTags: false) }
-                     }))
-                 }
-                 actions.append(TextAlertAction(type: .defaultAction, title: ru ? "Экспорт" : "Export", action: { [weak owner] in
-                     owner?.admitted(ticket) { current in
--                        current.export(ticket, settings: settings, preview: preview, folders: folders, includeTags: hasTags)
-+                        current.export(ticket, code: code, settings: settings, preview: preview, folders: folders, includeTags: hasTags)
-                     }
-                 }))
-                 owner.page?.present(textAlertController(context: owner.context, title: "Jerkgram", text: text, actions: actions), in: .window(.root))
-@@ -516,7 +726,7 @@ final class PersonalSettingsTransfer {
-         }))
      }
  
 -    private func export(_ ticket: UUID, settings: PersonalSettingsArchive, preview: PersonalOrganizationPreview, folders: PersonalFolderTransfer?, includeTags: Bool) {
-+    private func export(_ ticket: UUID, code: DocumentRecoveryCode?, settings: PersonalSettingsArchive, preview: PersonalOrganizationPreview, folders: PersonalFolderTransfer?, includeTags: Bool, includeHistory: Bool = true) {
-         guard settings == PersonalSettingsArchive.capture(self.peer), let lease = WriteLease(self.peer) else {
-             self.failed()
-             return
-@@ -535,49 +745,153 @@ final class PersonalSettingsTransfer {
-                     return
-                 }
-                 var captured = settings
-+                if let appearance = preview.appearanceForExport {
-+                    guard let encoded = try? JSONEncoder().encode(appearance) else {
-+                        self.busy = false
-+                        self.failed()
-+                        return
-+                    }
-+                    captured.localAppearance = encoded
-+                }
-                 captured.localChatFolders = folders
-                 captured.localSavedTags = tags
+-        guard settings == PersonalSettingsArchive.capture(self.peer), let lease = WriteLease(self.peer) else {
+-            self.failed()
+-            return
+-        }
++    private func pendingClearError() {
++        self.busy = false
++        self.refreshStorage()
++        self.alert(self.ru
++            ? "Предыдущая очистка не завершена или её состояние недоступно. Сначала проверьте раздел Данные и резервные копии; архив не должен восстановить удаляемые данные."
++            : "A previous clear is incomplete or its state is unavailable. Check Data & Backup first; the archive must not restore data being cleared.")
++    }
++
++    private func exportFailed(busy: Bool = false) {
++        self.busy = false
++        guard self.visible else { return }
++        let strings = self.data.strings
++        let text = busy ? (self.ru
++            ? "Не удалось начать экспорт. Дождитесь окончания других операций с данными и повторите попытку."
++            : "Could not start the export. Wait for other data operations to finish and try again.") : strings.jerkgram.archiveErrorGeneric
++        self.page?.present(textAlertController(context: self.context, title: strings.jerkgram.exportArchive,
++            text: text, actions: [TextAlertAction(type: .defaultAction, title: strings.Common_OK, action: {})]), in: .window(.root))
++    }
++
++    private func prepareExport(_ ticket: UUID, code: DocumentRecoveryCode?) {
++        guard let lease = WriteLease(self.peer) else { self.exportFailed(busy: true); return }
+         self.busy = true
+         let allowed = { [weak lease] in lease?.access.allowed == true }
+         self.observeAccess(ticket, lease: lease) { [weak self] in
+             guard let self else { return }
+-            let result = self.context.account.confirmPersonalExport(preview, includeFolders: folders != nil, includeTags: includeTags, allowed: allowed)
+-            let _ = (result |> deliverOnMainQueue).startStandalone(next: { [weak self] valid, tags in
++            let result = self.context.account.exportPersonalOrganization(allowed: allowed)
++            let _ = (result |> then(.single(nil)) |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak self] organization in
+                 guard let self, self.generation == ticket else { return }
+                 guard self.visible, allowed() else { self.busy = false; return }
+-                guard valid, !includeTags || tags != nil, settings == PersonalSettingsArchive.capture(self.peer) else {
+-                    self.busy = false
+-                    self.alert(self.ru ? "Данные изменились или часть сообщений недоступна. Повторите экспорт или выберите перенос без меток." : "Data changed or some messages are unavailable. Retry or export without tags.")
+-                    return
+-                }
+-                var captured = settings
+-                captured.localChatFolders = folders
+-                captured.localSavedTags = tags
 -                self.prepareCopy(ticket, snapshot: captured, lease: lease)
-+                self.prepareCopy(ticket, code: code, snapshot: captured, includeHistory: includeHistory, lease: lease)
++                guard let organization else { self.exportFailed(); return }
++                self.prepareCopy(ticket, code: code, organization: organization, lease: lease)
              })
          }
      }
  
 -    private func prepareCopy(_ ticket: UUID, snapshot: PersonalSettingsArchive, lease: WriteLease) {
 -        guard snapshot.count != 0 else {
-+    private func prepareCopy(_ ticket: UUID, code: DocumentRecoveryCode?, snapshot: PersonalSettingsArchive, includeHistory: Bool, lease: WriteLease) {
-+        guard includeHistory || snapshot.count != 0 else {
-             self.busy = false
-             self.alert(self.ru ? "Нет сохранённых настроек для экспорта." : "No saved settings to export.")
-             return
-         }
+-            self.busy = false
+-            self.alert(self.ru ? "Нет сохранённых настроек для экспорта." : "No saved settings to export.")
+-            return
+-        }
++    private func prepareCopy(_ ticket: UUID, code: DocumentRecoveryCode?, organization: PersonalOrganizationExport, lease: WriteLease) {
 +        let account = self.context.account
-+        let token = includeHistory ? jerkgramLegacyProfileHistoryToken(account: account) : nil
-+        let allowed = { lease.access.allowed && (!includeHistory || (token != nil && token == jerkgramLegacyProfileHistoryToken(account: account))) }
++        let token = jerkgramLegacyProfileHistoryToken(account: account)
++        let allowed = { lease.access.allowed && token != nil && token == jerkgramLegacyProfileHistoryToken(account: account) }
          Queue.concurrentDefaultQueue().async { [weak self] in
 -            let copy = try? snapshot.exportCopy(cancelled: { !lease.access.allowed })
 -            Queue.mainQueue().async { [weak self] in
@@ -10489,56 +10869,59 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
 -                          copy.requestPresentation(from: page, dark: owner.data.theme.overallDarkAppearance) else {
 -                        owner.failed()
 -                        return
-+            let profiles = includeHistory ? JerkgramPortableProfiles.capture(account, allowed: allowed) : nil
-+            let history: DocumentMessageHistory?
-+            let restored: [DocumentArchiveMedia.Stored]?
-+            if includeHistory {
-+                let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.resolvingSymlinksInPath()
-+                let store = Self.historyStore(account)
-+                restored = try? store.media.review(allowed: allowed)
-+                history = restored.flatMap { files in
-+                    var references = [String: DocumentMessageHistory.Event]()
-+                    for stored in files where !stored.receipt.file.isCanonical {
-+                        guard allowed(), let event = try? stored.receipt.file.event(),
-+                              references.updateValue(event, forKey: stored.receipt.file.path) == nil else { return nil }
++            func finish(_ copy: PreparedDocumentExport?) {
++                Queue.mainQueue().async { [weak self] in
++                    self?.admitted(ticket) { owner in
++                        guard lease.access.allowed else { return }
++                        guard allowed(), let page = owner.page, let copy,
++                              copy.requestPresentation(from: page, dark: owner.data.theme.overallDarkAppearance) else {
++                            owner.exportFailed()
++                            return
++                        }
                      }
-+                    return try? store.export(legacyRoot: root, media: references, allowed: allowed)
+                 }
+             }
++
++            guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
++                  DocumentImportJournal.canTransfer(owner: Self.identity(account), base: base) else {
++                Queue.mainQueue().async { [weak self] in self?.admitted(ticket) { $0.pendingClearError() } }
++                return
++            }
++            let id = account.peerId.toInt64()
++            let snapshot = PersonalSettingsArchive.capture(id)
++            guard allowed(), !snapshot.unreadableSettings,
++                  let profiles = JerkgramPortableProfiles.capture(account, allowed: allowed),
++                  let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.resolvingSymlinksInPath()
++            else { finish(nil); return }
++            let store = Self.historyStore(account)
++            let values: PersonalSettingsArchive
++            let restored: [DocumentArchiveMedia.Stored]
++            let history: DocumentMessageHistory
++            do {
++                values = try snapshot.forExport(organization)
++                restored = try store.media.review(allowed: allowed)
++                var references = [String: DocumentMessageHistory.Event]()
++                for stored in restored where !stored.receipt.file.isCanonical {
++                    guard allowed(), let event = try? stored.receipt.file.event(),
++                          references.updateValue(event, forKey: stored.receipt.file.path) == nil else { finish(nil); return }
 +                }
-+            } else {
-+                history = nil
-+                restored = []
++                history = try store.export(legacyRoot: root, media: references, allowed: allowed)
++            } catch {
++                finish(nil)
++                return
 +            }
 +            let database: DocumentProfileHistory.Source?
-+            if includeHistory, let source = account.jerkgramProfileArchive, source.needsExport {
++            if let source = account.jerkgramProfileArchive, source.needsExport {
 +                database = .init { emit in try source.export(allowed: allowed, emit: emit) }
 +            } else {
 +                database = nil
 +            }
 +            var attachments: [JerkgramArchiveAttachment] = []
 +            func prepare(_ complete: Bool) {
-+                var values = snapshot
-+                let selected = profiles?.records.isEmpty == false || (history?.count ?? 0) > 0 || !attachments.isEmpty || restored?.isEmpty == false || database != nil ? profiles : nil
-+                if selected != nil { values.includeRetentionForHistory() }
-+                let empty = complete && values.count == 0
-+                let copy = complete && allowed() && !empty ? try? values.exportCopy(profiles: selected, history: selected == nil ? nil : history,
-+                    database: database, attachments: attachments, restored: restored ?? [], recoveryCode: code, cancelled: { !allowed() }) : nil
-+                Queue.mainQueue().async { [weak self] in
-+                    self?.admitted(ticket) { owner in
-+                        guard lease.access.allowed else { return }
-+                        if empty {
-+                            owner.alert(owner.ru ? "Нет сохранённых настроек и истории для экспорта." : "No saved settings or history to export.")
-+                            return
-+                        }
-+                        guard allowed(), let page = owner.page, let copy,
-+                              copy.requestPresentation(from: page, dark: owner.data.theme.overallDarkAppearance) else {
-+                            owner.failed()
-+                            return
-+                        }
-+                    }
-+                }
++                guard complete, allowed(), snapshot == PersonalSettingsArchive.capture(id) else { finish(nil); return }
++                finish(try? values.exportCopy(profiles: profiles, history: history,
++                    database: database, attachments: attachments, restored: restored, recoveryCode: code, cancelled: { !allowed() }))
 +            }
-+            guard includeHistory else { prepare(true); return }
-+            guard profiles != nil, restored != nil, let history, allowed() else { prepare(false); return }
 +            var remainingBytes = DocumentArchiveReader.byteLimit
 +            let work = account.jerkgramExportMessages(allowed: allowed) { message, attribute, attachment in
 +                do {
@@ -10581,8 +10964,8 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
 +                Queue.mainQueue().async { [weak alert] in
 +                    guard let alert, !alert.isBeingDismissed else { return }
 +                    alert.dismiss(animated: false)
-                 }
-             }
++                }
++            }
          }
      }
  
@@ -10643,7 +11026,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
                      owner.alert(owner.ru ? "Проверьте аккаунт, лимиты папок и совместимость меток. Изменения не внесены." : "Check the account, Telegram folder limits and tag compatibility. Nothing was changed.")
                      return
                  }
-@@ -605,14 +925,16 @@ final class PersonalSettingsTransfer {
+@@ -605,43 +925,86 @@ final class PersonalSettingsTransfer {
                      return
                  }
                  owner.busy = true
@@ -10656,13 +11039,24 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
      }
  
 -    private func review(_ ticket: UUID, inspection: DocumentArchiveInspection, values: PersonalSettingsArchive, preview: PersonalOrganizationPreview?) {
+-        let identity = DocumentImportJournal.Owner(recordId: self.context.account.id.int64, peerId: self.peer, isTesting: false)
 +    private func review(_ ticket: UUID, inspection: DocumentArchiveInspection, contents: DocumentArchiveReader.Contents, preview: PersonalOrganizationPreview?) {
 +        let values = contents.settings
 +        let token = jerkgramLegacyProfileHistoryToken(account: self.context.account)
-         let identity = DocumentImportJournal.Owner(recordId: self.context.account.id.int64, peerId: self.peer, isTesting: false)
++        let identity = Self.identity(self.context.account)
          Queue.concurrentDefaultQueue().async { [weak self] in
              do {
-@@ -625,20 +947,53 @@ final class PersonalSettingsTransfer {
+                 let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
++                guard DocumentImportJournal.canTransfer(owner: identity, base: base) else {
++                    Queue.mainQueue().async { [weak self] in self?.admitted(ticket) { $0.pendingClearError() } }
++                    return
++                }
+                 let journal = try DocumentImportJournal.settings(owner: identity, base: base)
+                 let previous = try journal.pending()
++                let legacy = try DocumentImportJournal.legacyImport(owner: identity, base: base)
+                 Queue.mainQueue().async { [weak self] in
+                     self?.admitted(ticket) { owner in
+                         guard let original = values.review() else {
                              owner.alert(owner.ru ? "Тип сохранённой настройки не поддерживается. Значения сохранены." : "A stored setting has an unsupported type. Values were kept.")
                              return
                          }
@@ -10718,27 +11112,33 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
                              text += owner.ru ? "\nНастройки применятся отдельно после папок и меток. При прерывании проверьте оба результата." : "\nSettings are applied separately after folders and tags. Check both results if interrupted."
                          }
                          text += owner.ru ? "\nПродолжайте, только если файл создан этим аккаунтом в основной сети. В старом формате окружение не указано." : "\nContinue only if this file came from this account on the production network. Older archives omit the environment."
-@@ -651,7 +1006,7 @@ final class PersonalSettingsTransfer {
++                        if legacy != nil {
++                            text += owner.ru ? "\n\nПредыдущий импорт мог быть прерван. Повторите импорт исходного файла для завершения. Очищенные данные не восстанавливаются автоматически." : "\n\nAn earlier import may have been interrupted. Re-select the original file to finish; cleared data is never restored automatically."
++                        }
+                         if let previous, case let .inventoryMatched(_, _, _, digest) = inspection {
+                             if previous.manifestSHA256 == digest {
+                                 text += owner.ru ? "\nЭтот файл уже выбирался. Проверьте текущие значения перед повторным применением." : "\nThis file was selected before. Check current values before reapplying."
+@@ -651,7 +1014,7 @@ final class PersonalSettingsTransfer {
                          }
                          owner.alert(text, confirm: owner.ru ? "Применить" : "Apply", action: { [weak owner] in
                              owner?.admitted(ticket) { current in
 -                                current.commit(ticket, journal: journal, previous: previous, inspection: inspection, values: values, original: original, preview: preview)
-+                                current.commit(ticket, journal: journal, previous: previous, inspection: inspection, contents: contents, token: token, original: original, preview: preview)
++                                current.commit(ticket, journal: journal, previous: previous, legacy: legacy, inspection: inspection, contents: contents, token: token, original: original, preview: preview)
                              }
                          })
                      }
-@@ -662,7 +1017,9 @@ final class PersonalSettingsTransfer {
+@@ -662,7 +1025,9 @@ final class PersonalSettingsTransfer {
          }
      }
  
 -    private func commit(_ ticket: UUID, journal: DocumentImportJournal, previous: DocumentImportJournal.Intent?, inspection: DocumentArchiveInspection, values: PersonalSettingsArchive, original: PersonalSettingsArchive.ImportPreview, preview: PersonalOrganizationPreview?) {
-+    private func commit(_ ticket: UUID, journal: DocumentImportJournal, previous: DocumentImportJournal.Intent?, inspection: DocumentArchiveInspection, contents: DocumentArchiveReader.Contents, token: JerkgramLegacyProfileHistoryToken?, original: PersonalSettingsArchive.ImportPreview, preview: PersonalOrganizationPreview?) {
++    private func commit(_ ticket: UUID, journal: DocumentImportJournal, previous: DocumentImportJournal.Intent?, legacy: DocumentImportJournal.Intent?, inspection: DocumentArchiveInspection, contents: DocumentArchiveReader.Contents, token: JerkgramLegacyProfileHistoryToken?, original: PersonalSettingsArchive.ImportPreview, preview: PersonalOrganizationPreview?) {
 +        let values = contents.settings
 +        let account = self.context.account
          let id = self.peer
          guard values.accountPeerId == id, let lease = WriteLease(id) else { self.failed(); return }
          self.busy = true
-@@ -670,11 +1027,51 @@ final class PersonalSettingsTransfer {
+@@ -670,11 +1035,59 @@ final class PersonalSettingsTransfer {
          // verification. A stale confirmation can only open another review.
          self.observeAccess(ticket, lease: lease) {
              guard original.current() else {
@@ -10748,8 +11148,16 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
              }
              Queue.concurrentDefaultQueue().async {
 -                let marker = try? journal.beginConfirmed(inspection, replacing: previous, allowed: { lease.access.allowed })
++                let base = journal.directory.deletingLastPathComponent()
++                guard DocumentImportJournal.canTransfer(owner: journal.owner, base: base) else {
++                    Queue.mainQueue().async { self.admitted(ticket) { $0.pendingClearError() } }
++                    return
++                }
 +                let marker: DocumentImportJournal.Intent?
 +                do {
++                    guard try DocumentImportJournal.legacyImport(owner: journal.owner, base: base) == legacy else {
++                        throw DocumentImportJournal.Failure.stale
++                    }
 +                    var installProfiles: (() -> Bool)?
 +                    if let profiles = contents.profiles, !profiles.records.isEmpty {
 +                        guard let token, let apply = profiles.prepareInstall(for: account, token: token,
@@ -10792,7 +11200,7 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
                  Queue.mainQueue().async {
                      guard self.generation == ticket else { return }
                      guard lease.access.allowed, self.visible else {
-@@ -689,7 +1086,7 @@ final class PersonalSettingsTransfer {
+@@ -689,7 +1102,7 @@ final class PersonalSettingsTransfer {
                      }
                      guard original.current() else {
                          self.refreshStorage()
@@ -10801,12 +11209,14 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
                          return
                      }
                      let commit = self.context.account.restorePersonalOrganization(preview, operation: marker.operationId,
-@@ -712,14 +1109,14 @@ final class PersonalSettingsTransfer {
+@@ -712,14 +1125,17 @@ final class PersonalSettingsTransfer {
                              }
                              return
                          }
 -                        self.finish(ticket, lease: lease, journal: journal, marker: marker, receipt: receipt)
-+                        self.finish(ticket, lease: lease, journal: journal, marker: marker, receipt: receipt, skippedHistory: contents.skippedHistory)
++                        self.finish(ticket, lease: lease, journal: journal, marker: marker, receipt: receipt, legacy: legacy,
++                                    skippedHistory: contents.skippedHistory, skippedTags: preview?.skipped ?? 0,
++                                    skippedSettings: values.omittedPreferences)
                      })
                  }
              }
@@ -10814,32 +11224,38 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
      }
  
 -    private func finish(_ ticket: UUID, lease: WriteLease, journal: DocumentImportJournal?, marker: DocumentImportJournal.Intent?, receipt: PersonalImportReceipt) {
-+    private func finish(_ ticket: UUID, lease: WriteLease, journal: DocumentImportJournal?, marker: DocumentImportJournal.Intent?, receipt: PersonalImportReceipt, skippedHistory: Bool? = nil) {
++    private func finish(_ ticket: UUID, lease: WriteLease, journal: DocumentImportJournal?, marker: DocumentImportJournal.Intent?, receipt: PersonalImportReceipt,
++                        legacy: DocumentImportJournal.Intent? = nil, skippedHistory: Bool? = nil, skippedTags: Int = 0, skippedSettings: Int = 0) {
          let account = self.peer
          Queue.concurrentDefaultQueue().async {
              guard lease.access.allowed,
-@@ -734,7 +1131,7 @@ final class PersonalSettingsTransfer {
+@@ -734,7 +1150,7 @@ final class PersonalSettingsTransfer {
                  return
              }
              guard let marker else {
 -                self.report(ticket, lease: lease, finished: true)
-+                self.report(ticket, lease: lease, skippedHistory: skippedHistory, finished: true)
++                self.report(ticket, lease: lease, skippedHistory: skippedHistory, skippedTags: skippedTags, skippedSettings: skippedSettings, finished: true)
                  return
              }
              do {
-@@ -743,9 +1140,9 @@ final class PersonalSettingsTransfer {
+@@ -742,10 +1158,14 @@ final class PersonalSettingsTransfer {
+                 let stores = marker.phase == .mutationStarted
                      ? try journal.advance(marker, to: .storesApplied, allowed: { lease.access.allowed })
                      : marker
++                if let legacy, skippedHistory == false, skippedTags == 0, skippedSettings == 0,
++                   legacy.manifestSHA256 == stores.manifestSHA256 {
++                    try journal.finishLegacy(legacy, matching: stores, allowed: { lease.access.allowed })
++                }
                  try journal.finishSettings(stores, allowed: { lease.access.allowed })
 -                self.report(ticket, lease: lease, finished: true)
-+                self.report(ticket, lease: lease, skippedHistory: skippedHistory, finished: true)
++                self.report(ticket, lease: lease, skippedHistory: skippedHistory, skippedTags: skippedTags, skippedSettings: skippedSettings, finished: true)
              } catch {
 -                self.report(ticket, lease: lease, finished: false)
-+                self.report(ticket, lease: lease, skippedHistory: skippedHistory, finished: false)
++                self.report(ticket, lease: lease, skippedHistory: skippedHistory, skippedTags: skippedTags, skippedSettings: skippedSettings, finished: false)
              }
          }
      }
-@@ -753,6 +1150,13 @@ final class PersonalSettingsTransfer {
+@@ -753,6 +1173,13 @@ final class PersonalSettingsTransfer {
      private func refreshSettings() {
          let context = self.context
          context.jerkgramGlass.refresh()
@@ -10853,19 +11269,29 @@ index f9e65ca6826519174ca4816d1c3a381e1cdba1aa..2d0ed7a4ef61fcc75fe14f216358c859
          (context as? JerkgramGroupVisibilityProviding)?.jerkgramGroupVisibility.refresh()
          JerkgramMemoryPreference.forContext(context).refresh()
          JerkgramMessageSecondsPreference.forContext(context).refresh()
-@@ -760,12 +1164,16 @@ final class PersonalSettingsTransfer {
+@@ -760,12 +1187,26 @@ final class PersonalSettingsTransfer {
          (context as? JerkgramSendStyleProviding)?.jerkgramSendStyle.refresh()
      }
  
 -    private func report(_ ticket: UUID, lease: WriteLease, finished: Bool) {
-+    private func report(_ ticket: UUID, lease: WriteLease, skippedHistory: Bool?, finished: Bool) {
++    private func report(_ ticket: UUID, lease: WriteLease, skippedHistory: Bool?, skippedTags: Int, skippedSettings: Int, finished: Bool) {
          Queue.mainQueue().async {
              defer { withExtendedLifetime(lease) {} }
              self.refreshStorage()
              self.admitted(ticket) { page in
 -                if finished {
-+                if finished, skippedHistory == true {
-+                    page.alert(page.ru ? "Поддерживаемые данные применены. Часть истории или вложений осталась в исходном архиве." : "Supported data applied. Some history or attachments remain in the original archive.")
++                if finished, skippedHistory == true || skippedTags > 0 || skippedSettings > 0 {
++                    var text = page.ru ? "Поддерживаемые данные применены." : "Supported data applied."
++                    if skippedHistory == true {
++                        text += page.ru ? " Часть истории или вложений осталась в исходном архиве." : " Some history or attachments remain in the original archive."
++                    }
++                    if skippedTags > 0 {
++                        text += page.ru ? "\nКаталог тегов добавлен, но \(skippedTags) связей с сообщениями пока недоступны. Откройте Избранное и повторите импорт исходного архива." : "\nTags were added, but \(skippedTags) message links are not available yet. Open Saved Messages and retry importing the original archive."
++                    }
++                    if skippedSettings > 0 {
++                        text += page.ru ? "\nОбщие и неподдерживаемые настройки пропущены (\(skippedSettings))." : "\nGlobal and unsupported settings skipped (\(skippedSettings))."
++                    }
++                    page.alert(text)
 +                } else if finished, skippedHistory == nil {
 +                    page.alert(page.ru ? "Применение настроек подтверждено." : "Settings application verified.")
 +                } else if finished {
@@ -11559,7 +11985,7 @@ index e2d91b998b5ef77f1194737a33c914a6bc5be735..2e96caa0e336e370307bad7b7d1380f5
          XCTAssertEqual(JerkgramSettingsStrings(language: "en").support, "Support the Project")
      }
 diff --git a/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift b/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
-index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..ebb88efb8bb32dd2297c75ed2ab179f53815a232 100644
+index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..f53d48797a249c23f83464cc7d175d09179b8784 100644
 --- a/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
 +++ b/submodules/SettingsUI/Tests/PersonalSettingsArchiveTests.swift
 @@ -2,6 +2,7 @@ import Foundation
@@ -11982,7 +12408,24 @@ index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..ebb88efb8bb32dd2297c75ed2ab179f5
      func testNativeZipWriterToStreamingReaderAndAccountAdmission() throws {
          let fs = FileManager.default
          let root = fs.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-@@ -505,6 +897,40 @@ final class PersonalSettingsArchiveTests: XCTestCase {
+@@ -435,7 +827,15 @@ final class PersonalSettingsArchiveTests: XCTestCase {
+         XCTAssertEqual(records.first?["recordCount"] as? Int, 0)
+         XCTAssertNil(PersonalSettingsArchive.admitted(bytes, account: 8))
+         XCTAssertEqual(PersonalSettingsArchive.admitted(try snapshot.encoded().data, account: 7), snapshot)
+-        XCTAssertNil(PersonalSettingsArchive.admitted(try legacy(#"{"folders":[],"visibleOrder":[0]}"#), account: 7))
++        let empty = try legacy(#"{"folders":[],"visibleOrder":[0]}"#)
++        XCTAssertNil(PersonalSettingsArchive.admitted(empty, account: 7))
++        let policy = try JSONEncoder().encode(JerkgramRetentionConfiguration(accountPeerId: 7))
++        let full = try XCTUnwrap(PersonalSettingsArchive.admitted(empty, account: 7, recordCount: 0, retention: (policy, 1)))
++        XCTAssertEqual(full.localChatFolders?.count, 0)
++        XCTAssertTrue(full.hasOrganization)
++        let missing = PersonalSettingsArchive(accountPeerId: 7, toggles: [:], stringValues: [:], integerValues: [:])
++        let old = try XCTUnwrap(PersonalSettingsArchive.admitted(missing.encoded().data, account: 7, recordCount: 0, retention: (policy, 1)))
++        XCTAssertFalse(old.hasOrganization)
+         let suite = UUID().uuidString
+         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+         defer { defaults.removePersistentDomain(forName: suite) }
+@@ -505,6 +905,40 @@ final class PersonalSettingsArchiveTests: XCTestCase {
          XCTAssertNil(PersonalSettingsArchive.admitted(try legacy(7, testing: true), account: 7))
      }
  
@@ -12023,6 +12466,51 @@ index 51560d23eb3543f8f3fbd4b0a819dc8d862c1cc9..ebb88efb8bb32dd2297c75ed2ab179f5
      func testWireCountPrecedesAccountFilteringAndCannotPromoteGlobalOptions() throws {
          let data = Data(#"{"accountPeerId":7,"toggles":{"jerkgram.Glass.Enabled":false,"unused":true},"stringValues":{},"integerValues":{"legacy":5},"globalToggles":{"jerkgram.Glass.Enabled":true}}"#.utf8)
          for incorrect in [0, 1, 3, 5] {
+@@ -555,6 +989,44 @@ final class PersonalSettingsArchiveTests: XCTestCase {
+         XCTAssertEqual(try original.pending(), intent)
+         try original.finish(intent)
+         XCTAssertNil(try original.settingsScratch().phase)
++
++        // An interrupted cross-store clear records the selection, never
++        // permission to clear anything on the next launch.
++        typealias Journal = DocumentImportJournal
++        XCTAssertNil(try Journal.pendingClear(owner: id, base: base))
++        XCTAssertTrue(Journal.canTransfer(owner: id, base: base))
++        let (first, partial) = try Journal.beginClear(owner: id, base: base, selecting: ["media", "messages"],
++                                                     replacing: nil, allowed: { true })
++        XCTAssertEqual(try Journal.pendingClear(owner: id, base: base), partial)
++        XCTAssertFalse(Journal.canTransfer(owner: id, base: base))
++        XCTAssertThrowsError(try first.finishClear(partial, allowed: { false }))
++        XCTAssertThrowsError(try Journal.beginClear(owner: id, base: base, selecting: ["profiles"], replacing: nil, allowed: { true }))
++        let (second, retry) = try Journal.beginClear(owner: id, base: base, selecting: ["messages"],
++                                                     replacing: partial, allowed: { true })
++        XCTAssertThrowsError(try first.finishClear(partial, allowed: { true }))
++        try second.finishClear(retry, allowed: { true })
++        let remaining = try XCTUnwrap(Journal.pendingClear(owner: id, base: base))
++        XCTAssertEqual(remaining.pendingCategories, ["media"])
++        XCTAssertFalse(Journal.canTransfer(owner: id, base: base))
++        XCTAssertTrue(remaining.selectedCategories.isEmpty)
++        let foreign = Journal.Owner(recordId: id.recordId, peerId: 99, isTesting: false)
++        XCTAssertThrowsError(try Journal.pendingClear(owner: foreign, base: base))
++        XCTAssertThrowsError(try Journal.beginClear(owner: foreign, base: base, selecting: ["profiles"], replacing: nil, allowed: { true }))
++        let (last, completed) = try Journal.beginClear(owner: id, base: base, selecting: ["media"],
++                                                       replacing: remaining, allowed: { true })
++        try last.finishClear(completed, allowed: { true })
++        XCTAssertTrue(Journal.canTransfer(owner: id, base: base))
++        XCTAssertNil(try Journal.pendingClear(owner: id, base: base))
++
++        let file = first.directory.appendingPathComponent("production-13.json")
++        var future = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(partial)) as? [String: Any])
++        future["unknown"] = true
++        let bytes = try JSONSerialization.data(withJSONObject: future)
++        try bytes.write(to: file)
++        XCTAssertThrowsError(try Journal.pendingClear(owner: id, base: base))
++        XCTAssertFalse(Journal.canTransfer(owner: id, base: base))
++        XCTAssertThrowsError(try Journal.beginClear(owner: id, base: base, selecting: ["media"], replacing: nil, allowed: { true }))
++        XCTAssertEqual(try Data(contentsOf: file), bytes)
+     }
+ 
+     func testReadOnlyStorageDoesNotCreateRootOrFollowAliasesAndStopsOnRevocation() throws {
 diff --git a/submodules/TelegramCore/BUILD b/submodules/TelegramCore/BUILD
 index 35c6c76a66374c31c48608a2f3770fe4236ccafc..d0ca3f63713812f6fd735ad5f9dfc2ee42d9e0d9 100644
 --- a/submodules/TelegramCore/BUILD
@@ -18922,10 +19410,10 @@ index 0000000000000000000000000000000000000000..1247b96b936bb64c3dbb1e0434b8acf8
 +}
 diff --git a/submodules/TelegramCore/Sources/State/JerkgramBotHistoryPage.swift b/submodules/TelegramCore/Sources/State/JerkgramBotHistoryPage.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..3f64b324220534878908790a8f2123c1623817ab
+index 0000000000000000000000000000000000000000..bdf9f3a195a413a07be2d9d5cbfcf4af657f9323
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/State/JerkgramBotHistoryPage.swift
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,226 @@
 +import Foundation
 +import Postbox
 +internal import TelegramApi
@@ -19052,7 +19540,15 @@ index 0000000000000000000000000000000000000000..3f64b324220534878908790a8f2123c1
 +        guard let current else { return incoming }
 +        guard current.id == incoming.id, let user = current as? TelegramUser, user.accessHash == nil,
 +              let hash = (incoming as? TelegramUser)?.accessHash, case .personal = hash, hash.value != 0 else { return current }
-+        return user.withUpdatedAccessHash(hash)
++        // A regular live merge also replaces fields from the response.
++        // This older snapshot can supply only the missing personal hash.
++        return TelegramUser(id: user.id, accessHash: hash, firstName: user.firstName, lastName: user.lastName,
++            username: user.username, phone: user.phone, photo: user.photo, botInfo: user.botInfo,
++            restrictionInfo: user.restrictionInfo, flags: user.flags, emojiStatus: user.emojiStatus,
++            usernames: user.usernames, storiesHidden: user.storiesHidden, nameColor: user.nameColor,
++            backgroundEmojiId: user.backgroundEmojiId, profileColor: user.profileColor,
++            profileBackgroundEmojiId: user.profileBackgroundEmojiId, subscriberCount: user.subscriberCount,
++            verificationIconFileId: user.verificationIconFileId, linkedCommunityId: user.linkedCommunityId)
 +    }
 +
 +    /// The caller rechecks the exact stored reservation and the authorized
@@ -22933,7 +23429,7 @@ index bb9a7980c5e6b28f862f8a323d00b4c31134ce35..65758353f655372606cd19a32cba0537
                                      var renderedPresences: [PeerId: PeerPresence] = [:]
                                      if let presence = transaction.getPeerPresence(peerId: participant.peerId) {
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/ChatListFiltering.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/ChatListFiltering.swift
-index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9989600f1 100644
+index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..4f86f3da1fa88a304683cfb3d6d3af43d6fbff82 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/ChatListFiltering.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/ChatListFiltering.swift
 @@ -437,6 +437,10 @@ public struct ChatFolderTitle: Codable, Equatable {
@@ -23012,7 +23508,18 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
      // An interactive edit may change or remove an existing personal folder,
      // never manufacture one from a stale editor. Return only the sync decision.
      mutating func applyVisible(_ updated: [ChatListFilter]) -> Bool {
-@@ -1595,11 +1650,40 @@ public struct PersonalSavedTags: Codable, Equatable {
+@@ -1573,7 +1628,9 @@ public struct PersonalFolderTransfer: Codable, Equatable {
+ 
+     fileprivate func fits(_ state: ChatListFiltersState, limits: UserLimitsConfiguration) -> Bool {
+         let nativeCount = state.filters.filter { $0.id != 0 }.count
+-        guard state.canReplacePersonalFolders, self.count > 0, nativeCount + self.count <= Int(limits.maxFoldersCount) else { return false }
++        guard state.canReplacePersonalFolders else { return false }
++        if self.count == 0 { return true }
++        guard nativeCount + self.count <= Int(limits.maxFoldersCount) else { return false }
+         return self.value.folders.allSatisfy { folder in
+             guard case let .filter(_, _, _, data) = folder else { return false }
+             return data.includePeers.peers.count <= Int(limits.maxFolderChatsCount)
+@@ -1595,19 +1652,54 @@ public struct PersonalSavedTags: Codable, Equatable {
      public func encode(to encoder: Encoder) throws { try self.payload.encode(to: encoder) }
  }
  
@@ -23038,6 +23545,14 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
 +    }
 +}
 +
++/// A complete export includes explicit empty inventories. An absent
++/// result means that at least one of the source stores could not be read.
++public struct PersonalOrganizationExport {
++    public let folders: PersonalFolderTransfer
++    public let tags: PersonalSavedTags
++    public let appearance: JerkgramLocalAppearanceBackup?
++}
++
  public struct PersonalOrganizationPreview {
      fileprivate let account: AccountRecordId
      fileprivate let peer: PeerId
@@ -23051,9 +23566,18 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
 +        return JerkgramLocalAppearanceBackup(settings: appearance.settings)
 +    }
      public let folders: PersonalFolderTransfer
++    fileprivate let exportedFolderEntry: PreferencesEntry?
      fileprivate let inventory: PersonalTagInventory?
-     public var tagCount: Int { self.inventory?.count ?? 0 }
-@@ -1622,11 +1706,17 @@ public struct PersonalOrganizationPreview {
+-    public var tagCount: Int { self.inventory?.count ?? 0 }
+     public var linkCount: Int { self.inventory?.links ?? 0 }
+     public var projectedLinks: Int { self.merge?.resultingLinks ?? self.linkCount }
+     public var exceedsTagLimit: Bool { !(self.merge?.withinExportLimit ?? self.inventory?.withinExportLimit ?? true) }
+-    public let foldersUnavailable: Bool
+-    public let exportIncomplete: Bool
+     fileprivate let merge: PersonalTagMerge?
+ 
+     public var newTags: Int { self.merge?.names ?? 0 }
+@@ -1622,11 +1714,17 @@ public struct PersonalOrganizationPreview {
  /// Version 3 is written exclusively by the checked SQL import path.
  /// Never store previous values, source URLs or folder/tag contents here.
  public struct PersonalImportReceipt: Codable, Equatable {
@@ -23076,7 +23600,7 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
  
      let version: Int32
      let recordId: Int64
-@@ -1639,13 +1729,29 @@ public struct PersonalImportReceipt: Codable, Equatable {
+@@ -1639,13 +1737,29 @@ public struct PersonalImportReceipt: Codable, Equatable {
      public let tagRevision: Int64?
      public internal(set) var settingsValues: [String]? = nil
  
@@ -23107,7 +23631,7 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
          default: return false
          }
          return self.recordId == recordId && self.peer == peer
-@@ -1653,7 +1759,7 @@ public struct PersonalImportReceipt: Codable, Equatable {
+@@ -1653,7 +1767,7 @@ public struct PersonalImportReceipt: Codable, Equatable {
              && self.manifestSHA256.utf8.count == 64 && self.manifestSHA256.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
              && self.settingsDigest.count == 32 && self.keys.count <= 64 && self.keys == Set(self.keys).sorted()
              && self.keys.allSatisfy { $0.hasPrefix("jerkgram.") && $0.utf8.count <= 128 }
@@ -23116,7 +23640,7 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
      }
  
      public func matches(recordId: Int64, peer: Int64, operation: UUID, manifestSHA256: String) -> Bool {
-@@ -1681,12 +1787,12 @@ func isPersonalTagPlaceholder(_ media: Media) -> Bool {
+@@ -1681,16 +1795,21 @@ func isPersonalTagPlaceholder(_ media: Media) -> Bool {
  }
  
  public extension Account {
@@ -23131,8 +23655,19 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
 +        return self.personalOrganization.personalOrganizationPreview(folders: folders, tags: tags, appearance: appearance, allowed: allowed)
      }
  
-     func confirmPersonalExport(_ preview: PersonalOrganizationPreview, includeFolders: Bool, includeTags: Bool, allowed: @escaping () -> Bool) -> Signal<(Bool, PersonalSavedTags?), NoError> {
-@@ -1738,11 +1844,24 @@ struct PersonalOrganizationStore {
+-    func confirmPersonalExport(_ preview: PersonalOrganizationPreview, includeFolders: Bool, includeTags: Bool, allowed: @escaping () -> Bool) -> Signal<(Bool, PersonalSavedTags?), NoError> {
+-        return self.personalOrganization.confirmPersonalExport(preview, includeFolders: includeFolders, includeTags: includeTags, allowed: allowed)
++    func exportPersonalOrganization(allowed: @escaping () -> Bool) -> Signal<PersonalOrganizationExport?, NoError> {
++        let store = self.personalOrganization
++        return store.personalOrganizationPreview(folders: nil, tags: nil, allowed: allowed)
++        |> mapToSignal { preview -> Signal<PersonalOrganizationExport?, NoError> in
++            guard let preview, allowed() else { return .single(nil) }
++            return store.confirmPersonalExport(preview, allowed: allowed)
++        }
+     }
+ 
+     func personalImportStatus(allowed: @escaping () -> Bool) -> Signal<PersonalImportStatus, NoError> {
+@@ -1738,68 +1857,111 @@ struct PersonalOrganizationStore {
          return UserLimitsConfiguration(appConfiguration: currentAppConfiguration(transaction: transaction), isPremium: peer.isPremium)
      }
  
@@ -23140,7 +23675,9 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
 +    func personalOrganizationPreview(folders: PersonalFolderTransfer?, tags: PersonalSavedTags?, appearance: JerkgramLocalAppearanceBackup? = nil, allowed: @escaping () -> Bool) -> Signal<PersonalOrganizationPreview?, NoError> {
          return self.postbox.transaction { transaction -> PersonalOrganizationPreview? in
              guard allowed(), let limits = self.folderTransferLimits(transaction) else { return nil }
-             guard let state = ChatListFiltersState.editable(transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)) else { return nil }
+-            guard let state = ChatListFiltersState.editable(transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)) else { return nil }
++            let folderEntry = transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)
++            guard let state = ChatListFiltersState.editable(folderEntry) else { return nil }
              if let folders, !folders.fits(state, limits: limits) { return nil }
 +            let exporting = folders == nil && tags == nil && appearance == nil
 +            var selection: PersonalAppearanceSelection?
@@ -23157,45 +23694,104 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
 +            }
              var plan: PersonalTagMerge?
              var inventory: PersonalTagInventory?
-             var incomplete = false
-@@ -1750,7 +1869,7 @@ struct PersonalOrganizationStore {
+-            var incomplete = false
+             if let tags {
                  guard let result = try? transaction.mergePersonalTagMetadata(owner: self.peerId, payload: tags.payload,
                      excludingEmbeddedMedia: isPersonalTagPlaceholder, allowed: allowed) else { return nil }
                  plan = result
 -            } else if folders == nil {
+-                do {
+-                    inventory = try transaction.personalTagInventory(owner: self.peerId)
+-                } catch {
+-                    incomplete = true
+-                }
 +            } else if exporting {
-                 do {
-                     inventory = try transaction.personalTagInventory(owner: self.peerId)
-                 } catch {
-@@ -1759,6 +1878,7 @@ struct PersonalOrganizationStore {
++                guard state.canReplacePersonalFolders,
++                      let current = try? transaction.personalTagInventory(owner: self.peerId),
++                      current.withinExportLimit else { return nil }
++                inventory = current
              }
              guard allowed() else { return nil }
              return PersonalOrganizationPreview(account: self.id, peer: self.peerId, incomingFolders: folders, incomingTags: tags,
+-                                               folders: PersonalFolderTransfer(state: state), inventory: inventory, foldersUnavailable: !state.canReplacePersonalFolders,
+-                                               exportIncomplete: incomplete, merge: plan)
 +                                               appearance: selection, incomingAppearance: appearance,
-                                                folders: PersonalFolderTransfer(state: state), inventory: inventory, foldersUnavailable: !state.canReplacePersonalFolders,
-                                                exportIncomplete: incomplete, merge: plan)
++                                               folders: PersonalFolderTransfer(state: state), exportedFolderEntry: exporting ? folderEntry : nil,
++                                               inventory: inventory, merge: plan)
          }
-@@ -1767,14 +1887,17 @@ struct PersonalOrganizationStore {
-     // Reading per-message indexes is reserved for an explicit export with tags.
-     func confirmPersonalExport(_ preview: PersonalOrganizationPreview, includeFolders: Bool, includeTags: Bool, allowed: @escaping () -> Bool) -> Signal<(Bool, PersonalSavedTags?), NoError> {
+     }
+ 
+-    // Reading per-message indexes is reserved for an explicit export with tags.
+-    func confirmPersonalExport(_ preview: PersonalOrganizationPreview, includeFolders: Bool, includeTags: Bool, allowed: @escaping () -> Bool) -> Signal<(Bool, PersonalSavedTags?), NoError> {
++    func confirmPersonalExport(_ preview: PersonalOrganizationPreview, allowed: @escaping () -> Bool) -> Signal<PersonalOrganizationExport?, NoError> {
          guard preview.account == self.id, preview.peer == self.peerId, preview.incomingFolders == nil,
 -              preview.incomingTags == nil, !includeFolders || !preview.foldersUnavailable,
+-              !includeTags || (preview.tagCount > 0 && !preview.exceedsTagLimit) else { return .single((false, nil)) }
 +              preview.incomingTags == nil, preview.incomingAppearance == nil, let appearance = preview.appearance,
-+              !includeFolders || !preview.foldersUnavailable,
-               !includeTags || (preview.tagCount > 0 && !preview.exceedsTagLimit) else { return .single((false, nil)) }
++              let inventory = preview.inventory else { return .single(nil) }
++        enum Page {
++            case more
++            case finished(PersonalOrganizationExport?)
++        }
          return Signal { subscriber in
-             // Postbox serializes the cursor. Each subscription restarts from
-             // scratch and yields the database queue between bounded pages.
-             var cursor = preview.inventory.map { PersonalTagExport(matching: $0) }
-             let step = self.postbox.transaction { transaction -> (Bool, PersonalSavedTags?)? in
+-            // Postbox serializes the cursor. Each subscription restarts from
+-            // scratch and yields the database queue between bounded pages.
+-            var cursor = preview.inventory.map { PersonalTagExport(matching: $0) }
+-            let step = self.postbox.transaction { transaction -> (Bool, PersonalSavedTags?)? in
 -                guard allowed(), self.folderTransferLimits(transaction) != nil else { return (false, nil) }
-+                guard allowed(), self.folderTransferLimits(transaction) != nil,
+-                if includeFolders {
+-                    guard let state = ChatListFiltersState.editable(transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)),
+-                          state.canReplacePersonalFolders, preview.folders == PersonalFolderTransfer(state: state) else { return (false, nil) }
+-                }
+-                guard includeTags else { return (true, nil) }
+-                guard cursor != nil else { return (false, nil) }
++            // A cursor belongs to one subscription. Revalidate each page,
++            // including the last page of an initially empty catalogue.
++            var cursor = PersonalTagExport(matching: inventory)
++            let step = self.postbox.transaction { transaction -> Page in
++                guard allowed(), self.personalImportAuthorized(transaction), transaction.getPeer(self.peerId)?.id == self.peerId,
 +                      appearance.unchanged(transaction.getPreferencesEntry(key: JerkgramLocalAppearanceStore.key),
-+                        transaction.getPreferencesEntry(key: JerkgramLocalAppearanceStore.legacyKey)) else { return (false, nil) }
-                 if includeFolders {
-                     guard let state = ChatListFiltersState.editable(transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)),
-                           state.canReplacePersonalFolders, preview.folders == PersonalFolderTransfer(state: state) else { return (false, nil) }
-@@ -1798,8 +1921,20 @@ struct PersonalOrganizationStore {
++                        transaction.getPreferencesEntry(key: JerkgramLocalAppearanceStore.legacyKey)),
++                      preview.exportedFolderEntry == transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)
++                else { return .finished(nil) }
+                 do {
+-                    guard let payload = try transaction.exportPersonalTagPage(owner: self.peerId, cursor: &cursor!,
+-                        excludingEmbeddedMedia: isPersonalTagPlaceholder, allowed: allowed) else { return nil }
+-                    return (true, PersonalSavedTags(payload))
++                    guard let payload = try transaction.exportPersonalTagPage(owner: self.peerId, cursor: &cursor,
++                        excludingEmbeddedMedia: isPersonalTagPlaceholder, allowed: allowed) else { return .more }
++                    guard allowed() else { return .finished(nil) }
++                    return .finished(PersonalOrganizationExport(folders: preview.folders, tags: PersonalSavedTags(payload),
++                        appearance: preview.appearanceForExport))
+                 } catch {
+-                    return (false, nil)
++                    return .finished(nil)
+                 }
+             }
+-            return (step |> restart |> filter { $0 != nil } |> take(1)).start(next: { result in
+-                if let result { subscriber.putNext(result) }
+-            }, completed: { subscriber.putCompletion() })
++            // Only a non-final page can request more work. Install the slot
++            // before starting, even when a transaction answers synchronously.
++            let current = MetaDisposable()
++            func advance() {
++                let slot = MetaDisposable()
++                current.set(slot)
++                slot.set(step.start(next: { page in
++                    switch page {
++                    case .more:
++                        advance()
++                    case let .finished(value):
++                        subscriber.putNext(value)
++                        subscriber.putCompletion()
++                    }
++                }))
++            }
++            advance()
++            return current
+         }
+     }
+ 
      func personalImportStatus(allowed: @escaping () -> Bool) -> Signal<PersonalImportStatus, NoError> {
          return self.postbox.personalImport(allowed: allowed) { transaction -> PersonalImportStatus? in
              guard allowed(), self.personalImportAuthorized(transaction) else { return .unavailable }
@@ -23218,7 +23814,7 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
          } |> map { $0 ?? .unavailable }
      }
  
-@@ -1809,7 +1944,10 @@ struct PersonalOrganizationStore {
+@@ -1809,7 +1971,10 @@ struct PersonalOrganizationStore {
              guard allowed(), self.personalImportAuthorized(transaction) else { return nil }
              let record = self.id.int64
              let peer = self.peerId.toInt64()
@@ -23230,7 +23826,7 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
              let previous = PersonalImportReceipt.read(transaction.getPreferencesEntry(key: key), recordId: record, peer: peer)
              guard previous != .unavailable else { return nil }
              let folders = preview?.incomingFolders
-@@ -1817,11 +1955,29 @@ struct PersonalOrganizationStore {
+@@ -1817,11 +1982,29 @@ struct PersonalOrganizationStore {
              if let preview {
                  // An export preview never grants a mutation.
                  guard preview.account == self.id, preview.peer == self.peerId, !preview.exceedsTagLimit,
@@ -23262,7 +23858,18 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
              guard let entry = PreferencesEntry(receipt),
                    PersonalImportReceipt.read(entry, recordId: record, peer: peer) == .committed(receipt) else { return nil }
  
-@@ -1846,6 +2002,9 @@ struct PersonalOrganizationStore {
+@@ -1832,7 +2015,9 @@ struct PersonalOrganizationStore {
+                 guard let limits = self.folderTransferLimits(transaction), var updated = ChatListFiltersState.editable(transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)),
+                       PersonalFolderTransfer(state: updated) == preview.folders,
+                       folders.fits(updated, limits: limits) else { return nil }
+-                updated.personalFolders = folders.value
++                // Only an explicitly present, reviewed inventory can replace
++                // the local folder set. Never rewrite the native filter order.
++                updated.personalFolders = folders.count == 0 ? nil : folders.value
+                 guard let entry = PreferencesEntry(updated) else { return nil }
+                 folderEntry = entry
+             }
+@@ -1846,6 +2031,9 @@ struct PersonalOrganizationStore {
              if let folderEntry {
                  transaction.setPreferencesEntry(key: PreferencesKeys.chatListFilters, value: folderEntry)
              }
@@ -23272,7 +23879,7 @@ index baf93bdaa743ff0ed58f0f76d7b728a64f813ae5..caa0eacd4d7a9a0653dfc77fc7ce07f9
              transaction.setPreferencesEntry(key: key, value: entry)
              return receipt
          }
-@@ -1861,6 +2020,105 @@ func _internal_generateNewChatListFilterId(filters: [ChatListFilter]) -> Int32 {
+@@ -1861,6 +2049,105 @@ func _internal_generateNewChatListFilterId(filters: [ChatListFilter]) -> Int32 {
      }
  }
  
@@ -23664,10 +24271,10 @@ index ad2431997bceefaf60688748f0aa5954ab1f2de3..2f97dc7eef3d46b40911fe9595f9d81a
  }
 diff --git a/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..6d180ed1081194c38e57f0ff72fd73ee30e74521
+index 0000000000000000000000000000000000000000..18db2b4bcb21a6b7704f86aa3f674abbc02dc02f
 --- /dev/null
 +++ b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
-@@ -0,0 +1,1044 @@
+@@ -0,0 +1,1064 @@
 +import Foundation
 +import Postbox
 +import XCTest
@@ -24026,6 +24633,26 @@ index 0000000000000000000000000000000000000000..6d180ed1081194c38e57f0ff72fd73ee
 +        let me = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(91001))
 +        let peer = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(91002))
 +        let owner = JerkgramBotHistoryOwner(record: -13, peer: me, testing: false)
++        func user(_ id: PeerId, _ hash: TelegramPeerAccessHash?, historical: Bool = false) -> TelegramUser {
++            TelegramUser(id: id, accessHash: hash, firstName: historical ? "Old" : "Current", lastName: nil,
++                username: historical ? "previous" : "new", phone: nil, photo: [],
++                botInfo: historical ? nil : BotUserInfo(flags: [], inlinePlaceholder: "new"),
++                restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: !historical,
++                nameColor: nil, backgroundEmojiId: historical ? nil : 7, profileColor: nil, profileBackgroundEmojiId: nil,
++                subscriberCount: historical ? nil : 25, verificationIconFileId: historical ? nil : 99,
++                linkedCommunityId: historical ? nil : peer)
++        }
++        let currentUser = user(me, nil)
++        let oldUser = user(me, .personal(15), historical: true)
++        let enriched = try XCTUnwrap(JerkgramBotHistoryPage.historicalPeer(currentUser, oldUser) as? TelegramUser)
++        XCTAssertEqual(enriched, user(me, .personal(15)))
++        XCTAssertEqual(enriched.linkedCommunityId, peer)
++        XCTAssertEqual(enriched.verificationIconFileId, 99)
++        XCTAssertTrue((JerkgramBotHistoryPage.historicalPeer(nil, oldUser) as? TelegramUser) === oldUser)
++        XCTAssertTrue((JerkgramBotHistoryPage.historicalPeer(enriched, user(me, .personal(19))) as? TelegramUser) === enriched)
++        for rejected in [user(peer, .personal(8)), user(me, .genericPublic(42)), user(me, .personal(0)), user(me, nil)] {
++            XCTAssertTrue((JerkgramBotHistoryPage.historicalPeer(currentUser, rejected) as? TelegramUser) === currentUser)
++        }
 +        let live = AuthorizedAccountState.State(pts: 200, qts: 2, date: 70, seq: 9)
 +        let first = MessageId(peerId: peer, namespace: Namespaces.Message.Cloud, id: 401)
 +        let second = MessageId(peerId: peer, namespace: Namespaces.Message.Cloud, id: 402)
@@ -24914,7 +25541,7 @@ index 0000000000000000000000000000000000000000..c9b577b33d08e9c260db3c1491ce4d57
 +    }
 +}
 diff --git a/submodules/TelegramCore/Tests/PersonalFolderPersistenceTests.swift b/submodules/TelegramCore/Tests/PersonalFolderPersistenceTests.swift
-index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e43222fa18 100644
+index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..d50a53a75e0000305b873e442ccbc4c086ad86fb 100644
 --- a/submodules/TelegramCore/Tests/PersonalFolderPersistenceTests.swift
 +++ b/submodules/TelegramCore/Tests/PersonalFolderPersistenceTests.swift
 @@ -7,6 +7,12 @@ import XCTest
@@ -24930,7 +25557,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
  final class PersonalFolderPersistenceTests: XCTestCase {
      func testHistoryClearedPlaceholderCannotRestorePersonalTagLinks() {
          let placeholder = TelegramMediaAction(action: .historyCleared)
-@@ -208,6 +214,51 @@ final class PersonalFolderPersistenceTests: XCTestCase {
+@@ -208,6 +214,86 @@ final class PersonalFolderPersistenceTests: XCTestCase {
          }).get()
      }
  
@@ -24945,8 +25572,43 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
 +            })
 +        }
 +        try self.withFoundationPostbox({ box in
++            let organization = PersonalOrganizationStore(postbox: box, id: AccountRecordId(rawValue: 1), peerId: saved.owner, testingEnvironment: false)
 +            try self.savedTransaction(box) { transaction in
-+                try saved.seed(transaction)
++                transaction.setState(AuthorizedAccountState(isTestingEnvironment: false, masterDatacenterId: 2,
++                    peerId: saved.owner, state: nil, invalidatedChannels: []))
++                saved.addUser(transaction)
++            }
++            let initial = try XCTUnwrap(self.firstFoundationValue(organization.personalOrganizationPreview(
++                folders: nil, tags: nil, allowed: { true })))
++            let empty = try XCTUnwrap(self.firstFoundationValue(organization.confirmPersonalExport(initial, allowed: { true })))
++            XCTAssertEqual(empty.tags.count, 0)
++            XCTAssertEqual(empty.tags.links, 0)
++            XCTAssertEqual(empty.folders.count, 0)
++            try self.savedTransaction(box) { transaction in
++                try saved.restore(transaction, saved.ids)
++                try saved.checkExport(transaction, saved.ids)
++            }
++            XCTAssertNil(try self.firstFoundationValue(organization.confirmPersonalExport(initial, allowed: { true })))
++            let beforeFolder = try XCTUnwrap(self.firstFoundationValue(organization.personalOrganizationPreview(
++                folders: nil, tags: nil, allowed: { true })))
++            try self.savedTransaction(box) { transaction in
++                var state = ChatListFiltersState.default
++                state.filters = [.allChats, self.folder(2)]
++                guard case let .filter(_, title, _, data) = self.folder(-2) else { return XCTFail() }
++                XCTAssertNotNil(state.appendPersonalFolder(title: title, data: data, limit: 1))
++                transaction.setPreferencesEntry(key: PreferencesKeys.chatListFilters, value: try XCTUnwrap(PreferencesEntry(state)))
++            }
++            XCTAssertNil(try self.firstFoundationValue(organization.confirmPersonalExport(beforeFolder, allowed: { true })))
++            let replacement = try XCTUnwrap(self.firstFoundationValue(organization.personalOrganizationPreview(
++                folders: empty.folders, tags: empty.tags, allowed: { true })))
++            XCTAssertEqual(replacement.folders.count, 1)
++            let receipt = try XCTUnwrap(self.firstFoundationValue(organization.restorePersonalOrganization(replacement,
++                operation: UUID(), manifestSHA256: String(repeating: "6", count: 64), keys: [], settingsValues: [],
++                settingsDigest: Data(repeating: 1, count: 32), allowed: { true })))
++            XCTAssertTrue(receipt.foldersApplied)
++            try self.savedTransaction(box) { transaction in
++                let state = try XCTUnwrap(ChatListFiltersState.editable(transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)))
++                XCTAssertEqual(state.visibleFilters.map(\.id), [0, 2])
 +                try saved.checkExport(transaction, saved.ids)
 +            }
 +            secondId = try XCTUnwrap(edit(box, .create("Second"))?.0?.id)
@@ -24982,7 +25644,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
      func testSavedChatRemovalAndClearsReopenWithExactSurvivors() throws {
          let saved = SavedMessages(owner: PeerId(9))
          let other = SavedMessages(owner: PeerId(10))
-@@ -349,6 +400,46 @@ final class PersonalFolderPersistenceTests: XCTestCase {
+@@ -349,6 +435,46 @@ final class PersonalFolderPersistenceTests: XCTestCase {
          }
      }
  
@@ -25029,7 +25691,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
      private func folder(_ id: Int32, shared: Bool = false) -> ChatListFilter {
          let data = ChatListFilterData(isShared: shared, hasSharedLinks: false, categories: [], excludeMuted: false, excludeRead: false, excludeArchived: false, includePeers: ChatListFilterIncludePeers(), excludePeers: [], color: nil)
          return .filter(id: id, title: ChatFolderTitle(text: "Моя 📁", entities: [], enableAnimations: true), emoticon: nil, data: data)
-@@ -643,7 +734,15 @@ final class PersonalFolderPersistenceTests: XCTestCase {
+@@ -643,7 +769,15 @@ final class PersonalFolderPersistenceTests: XCTestCase {
          let key = "jerkgram.Glass.Enabled"
          let path = "jerkgram.account.9.setting." + key
          defaults.set(false, forKey: path)
@@ -25046,7 +25708,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
          let original = try XCTUnwrap(archive.review(defaults: defaults))
          let identity = DocumentImportJournal.Owner(recordId: 1, peerId: 9, isTesting: false)
          func journal() throws -> DocumentImportJournal { try DocumentImportJournal.settings(owner: identity, base: base) }
-@@ -673,10 +772,15 @@ final class PersonalFolderPersistenceTests: XCTestCase {
+@@ -673,10 +807,15 @@ final class PersonalFolderPersistenceTests: XCTestCase {
              XCTAssertFalse(result.committed)
              XCTAssertFalse(result.installed)
              XCTAssertFalse(defaults.bool(forKey: path))
@@ -25062,7 +25724,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
              XCTAssertTrue(Storage.install(receipt, for: intent, account: 9, preview: original, suiteName: suite, allowed: { true }).installed)
              XCTAssertFalse(Storage.confirmDefaults(receipt, account: 9, defaults: defaults, synchronize: { false }))
              XCTAssertEqual(try journal().pending(), intent)
-@@ -692,6 +796,9 @@ final class PersonalFolderPersistenceTests: XCTestCase {
+@@ -692,6 +831,9 @@ final class PersonalFolderPersistenceTests: XCTestCase {
              try reopened.finishSettings(reopened.advance(pending, to: .storesApplied))
              XCTAssertNil(try journal().pending())
              XCTAssertTrue(UserDefaults(suiteName: suite)?.bool(forKey: path) == true)
@@ -25072,7 +25734,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
              try self.savedTransaction(postbox) { transaction in
                  try saved.checkExport(transaction, all)
                  XCTAssertEqual(ChatListFiltersState.editable(transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters))?.personalFolders, local)
-@@ -711,7 +818,7 @@ final class PersonalFolderPersistenceTests: XCTestCase {
+@@ -711,7 +853,7 @@ final class PersonalFolderPersistenceTests: XCTestCase {
          let operation = UUID()
          let manifest = String(repeating: "a", count: 64)
          let receiptKey = ValueBoxKey(length: 4)
@@ -25081,7 +25743,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
          let revision = ValueBoxKey(length: 4)
          revision.setInt32(0, value: 0x4a470003)
          var previousRevision: PreferencesEntry?
-@@ -775,6 +882,117 @@ final class PersonalFolderPersistenceTests: XCTestCase {
+@@ -775,6 +917,123 @@ final class PersonalFolderPersistenceTests: XCTestCase {
      }
      #endif
  
@@ -25109,6 +25771,13 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
 +            try self.savedTransaction(postbox) { transaction in try saved.seed(transaction) }
 +            let export = try preview(postbox, nil)
 +            XCTAssertNil(export.appearanceForExport)
++            let all = try XCTUnwrap(self.firstFoundationValue(store(postbox).confirmPersonalExport(export, allowed: { true })))
++            XCTAssertNil(all.appearance)
++            XCTAssertEqual(all.tags.owner, saved.owner.toInt64())
++            XCTAssertEqual(all.tags.count, 1)
++            XCTAssertEqual(all.tags.links, saved.ids.count)
++            XCTAssertEqual(all.folders.count, 0)
++            XCTAssertNil(try self.firstFoundationValue(store(postbox).confirmPersonalExport(export, allowed: { false })))
 +            XCTAssertNil(try restore(postbox, export))
 +            let stale = try preview(postbox, archive)
 +            var other = JerkgramLocalAppearanceSettings(owner: 1, peer: 9, testing: false)
@@ -25117,9 +25786,8 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
 +            let previous = try XCTUnwrap(PreferencesEntry(other))
 +            try self.savedTransaction(postbox) { $0.setPreferencesEntry(key: Store.legacyKey, value: previous) }
 +            XCTAssertNil(try restore(postbox, stale))
-+            let check = try self.firstFoundationValue(store(postbox).confirmPersonalExport(export,
-+                includeFolders: false, includeTags: false, allowed: { true }))
-+            XCTAssertFalse(check.0)
++            let check = try self.firstFoundationValue(store(postbox).confirmPersonalExport(export, allowed: { true }))
++            XCTAssertNil(check)
 +            XCTAssertEqual(try preview(postbox, nil).appearanceForExport, JerkgramLocalAppearanceBackup(settings: other))
 +            let approved = try preview(postbox, archive)
 +            #if JERKGRAM_PERF_AUDIT
@@ -25199,7 +25867,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
      func testRecoveryReceiptVersionsAndTargetShape() throws {
          let operation = UUID()
          func record(_ version: Int32, _ values: [String]?, keys: [String] = ["jerkgram.Glass.Enabled"]) -> PersonalImportReceipt {
-@@ -821,6 +1039,54 @@ final class PersonalFolderPersistenceTests: XCTestCase {
+@@ -821,6 +1080,54 @@ final class PersonalFolderPersistenceTests: XCTestCase {
          XCTAssertNil(ChatListFiltersState.PersonalFolders.restoring([folder(-2), folder(-2)], order: []))
      }
  
@@ -25254,7 +25922,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
      func testFolderColorsIncludeLocalRowsOnceWithoutUploadingThem() throws {
          struct Legacy: Encodable {
              let filters: [ChatListFilter]
-@@ -966,6 +1232,14 @@ final class PersonalFolderPersistenceTests: XCTestCase {
+@@ -966,6 +1273,14 @@ final class PersonalFolderPersistenceTests: XCTestCase {
      }
  }
  
@@ -25269,7 +25937,7 @@ index cf6a8b87f09d45ae9d1d171eb30fb4be178055b5..0828fa4e2c06238b670c8c6f2036e2e4
  extension XCTestCase {
      func firstFoundationValue<T>(_ signal: Signal<T, NoError>, file: StaticString = #filePath, line: UInt = #line) throws -> T {
          let completed = self.expectation(description: "Postbox result")
-@@ -977,6 +1251,8 @@ extension XCTestCase {
+@@ -977,6 +1292,8 @@ extension XCTestCase {
      }
  
      func withFoundationPostbox(_ body: (Postbox) throws -> Void, reopen: [(Postbox) throws -> Void] = []) throws {
@@ -35395,6 +36063,54 @@ index 70a39316fb32c6ba1b8bd9e4ebfa350379b352f7..f8a2ff1301db5de1cb91fd2fdb8fa8bf
                      clearTitle = component.strings.StorageManagement_ClearSelected
                      label = nil
                  } else if hasDeselected {
+diff --git a/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift b/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift
+index 8005b65714fe5a90ef3d2b7b746c577f51155e76..ad9e52350353f2d3e980d6047f1f2761005a862c 100644
+--- a/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift
++++ b/submodules/TelegramUI/Components/StorageUsageScreen/Sources/StorageUsageScreen.swift
+@@ -3142,6 +3142,43 @@ private final class MultiplePeerAvatarsContextItemNode: ASDisplayNode, ContextMe
+     }
+ }
+ 
++/// The data page uses the same ClearCache node as Telegram storage.
++public final class JerkgramStorageClearProgressView: UIView {
++    private let overlay: StorageUsageClearProgressOverlayNode
++
++    public init(in parent: UIView, presentationData: PresentationData) {
++        self.overlay = StorageUsageClearProgressOverlayNode(presentationData: presentationData)
++        super.init(frame: parent.bounds)
++        self.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++        self.addSubview(self.overlay.view)
++        parent.addSubview(self)
++    }
++
++    public required init?(coder: NSCoder) {
++        preconditionFailure()
++    }
++
++    public override func layoutSubviews() {
++        super.layoutSubviews()
++        self.overlay.frame = self.bounds
++        self.overlay.updateLayout(size: self.bounds.size, bottomInset: self.safeAreaInsets.bottom, transition: .immediate)
++    }
++
++    public override func didMoveToWindow() {
++        super.didMoveToWindow()
++        self.overlay.setAnimationVisible(self.window != nil && !self.isHidden)
++    }
++
++    public override var isHidden: Bool {
++        didSet { self.overlay.setAnimationVisible(self.window != nil && !self.isHidden) }
++    }
++
++    public func finish(completed: Bool) {
++        if completed { self.overlay.setProgress(100) }
++        self.removeFromSuperview()
++    }
++}
++
+ private class StorageUsageClearProgressOverlayNode: ASDisplayNode {
+     private let presentationData: PresentationData
+     
 diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerViewSendMessage.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerViewSendMessage.swift
 index 67ff0d7ae91d0a1b214fae285854e43657613d1c..a1ad7f5e1870bacc3aa500992de155875f6e27b4 100644
 --- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerViewSendMessage.swift
