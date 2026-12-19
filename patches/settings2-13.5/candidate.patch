@@ -43085,10 +43085,10 @@ index 0000000000000000000000000000000000000000..c224fc802b34300892142a5c516b7afd
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..c192e9e7574982a844c6708680037507226fba82
+index 0000000000000000000000000000000000000000..297a77bfe796f90b1a6909ff40ec523c7b04c075
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift
-@@ -0,0 +1,636 @@
+@@ -0,0 +1,637 @@
 +import Foundation
 +import UIKit
 +import StorageUsageScreen
@@ -43417,6 +43417,12 @@ index 0000000000000000000000000000000000000000..c192e9e7574982a844c6708680037507
 +                overlay.setProgress(Float(completedStages) / Float(stages))
 +            }
 +        }
++        let pageCommitted: () -> Void = { [weak overlay] in
++            DispatchQueue.main.async { [weak overlay] in
++                guard let overlay, overlay === clearProgress else { return }
++                overlay.recordClearPage()
++            }
++        }
 +        let finished = Atomic<Bool>(value: false)
 +        func finish(_ failed: Bool, journal: JerkgramMultiOwnerClearJournal? = nil, intent: JerkgramMultiOwnerClearIntent? = nil) {
 +            guard !finished.swap(true) else { return }
@@ -43475,12 +43481,7 @@ index 0000000000000000000000000000000000000000..c192e9e7574982a844c6708680037507
 +                        if selected.contains(.messages) {
 +                            guard let messageGeneration else { finish(true, journal: journal, intent: intent); return }
 +                            let didFinish = Atomic<Bool>(value: false)
-+                            let _ = jerkgramClearNativeMessageHistory(account: context.account, generation: messageGeneration, pageCommitted: { [weak overlay] in
-+                                DispatchQueue.main.async { [weak overlay] in
-+                                    guard let overlay, overlay === clearProgress else { return }
-+                                    overlay.recordClearPage()
-+                                }
-+                            })
++                            let _ = jerkgramClearNativeMessageHistory(account: context.account, generation: messageGeneration, pageCommitted: pageCommitted)
 +                                .startStandalone(next: { success in
 +                                    if !didFinish.swap(true) { if success { advance() }; finish(!success, journal: journal, intent: intent) }
 +                                }, completed: {

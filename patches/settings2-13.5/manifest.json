@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "451a15f838f067b813532764c863b34789f171542998034af91ae6a925f2c4c0",
+  "patch_sha256": "8a5024325266f7f44b54b71d84d66613255109f496fb635367ee73eb7d0601fd",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -885,7 +885,7 @@
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramDataAndBackupController.swift": {
       "before_sha256": null,
-      "after_sha256": "3acaecae5a6fc635e2e964d1787d22bf57c7bbcbcf451ece964eec96cde652d7",
+      "after_sha256": "2f7a57e55c38da532123316b82a12070f3c4f3aae79c975085ffa74ea60c6a0f",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Jerkgram/JerkgramDonationController.swift": {
