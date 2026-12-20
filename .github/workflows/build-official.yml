@@ -1,4 +1,4 @@
-name: Settings 2 · Winter 214 Candidate · device test only
+name: Settings 2 · Winter 215 Candidate · device test only
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         type: choice
         required: true
         default: stop
-        options: [stop, winter-214, display-only]
+        options: [stop, winter-215, display-only]
       seed:
         description: "Verified AC/CAS producer"
         type: choice
@@ -20,11 +20,11 @@ permissions:
 jobs:
   compile:
     if: >-
-      github.ref == 'refs/heads/codex/winter-214'
+      github.ref == 'refs/heads/codex/winter-215'
       && github.event_name == 'workflow_dispatch'
-      && inputs.candidate == 'winter-214'
+      && inputs.candidate == 'winter-215'
     concurrency:
-      group: settings2-phase1-build214-ios15-test
+      group: settings2-phase1-build215-ios15-test
       cancel-in-progress: false
     runs-on: xcode-27
     timeout-minutes: 225
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Confirm the Build 214 integration checkout
+      - name: Confirm the Build 215 integration checkout
         id: source
         shell: bash
         run: |
@@ -79,7 +79,7 @@ jobs:
           cache=$(mktemp -d "$RUNNER_TEMP/$namespace.XXXXXX")
           # baseline.restore requires a fresh, nonexistent destination.
           printf 'SETTINGS2_RELEASE_CACHE=%s/cache\n' "$cache" >> "$GITHUB_ENV"
-      - name: Verify the exact Build 214 product candidate
+      - name: Verify the exact Build 215 product candidate
         env:
           WINTER_SEED: ${{ inputs.seed }}
         shell: bash
@@ -94,20 +94,21 @@ jobs:
             fi
           fi
           git merge-base --is-ancestor b7429bc2352d7363b49197ccee1738fd932ae685 HEAD
-          test "$(git rev-parse HEAD^)" = 9a1d3b8e292e11fa1def710868a29ae0f707d7dd
-          test "$(git rev-parse HEAD^^)" = 9504e104e8e004ab638e08e5ce963e595f5b500c
-          test "$(git rev-parse HEAD^^^)" = 27b48344544fd2e9afcde2011ca239857767d412
-          test "$(git rev-parse HEAD^^^^)" = 7fdc9dd8cd81262ad098633b49cb1de5dd46d3ef
-          echo "ecd2edfbd159d521eeee247664c112250cced670f43def2e2fad4a68cf90a08c  patches/settings2-13.5/manifest.json" | shasum -a 256 -c -
-          jq -e '(.owners | length) == 634 and .patch_sha256 == "738914ff3cd0b46b3eb918c9734172157b4541e56ed67238d68acdd791e77121"' \
+          test "$(git rev-parse HEAD^)" = 234c7fd8e533a1134e5ecd9b69be56ad931e47d5
+          test "$(git rev-parse HEAD^^)" = 9a1d3b8e292e11fa1def710868a29ae0f707d7dd
+          test "$(git rev-parse HEAD^^^)" = 9504e104e8e004ab638e08e5ce963e595f5b500c
+          test "$(git rev-parse HEAD^^^^)" = 27b48344544fd2e9afcde2011ca239857767d412
+          test "$(git rev-parse HEAD^^^^^)" = 7fdc9dd8cd81262ad098633b49cb1de5dd46d3ef
+          echo "045d8c20ccde47a59914bc50e576a99aa6742da2fdf162cf9ab3be0e42840cba  patches/settings2-13.5/manifest.json" | shasum -a 256 -c -
+          jq -e '(.owners | length) == 639 and .patch_sha256 == "443be245a5eec0ce83c261d975e304582fa22c7777729a2aec76f85efd1271b0"' \
             patches/settings2-13.5/manifest.json >/dev/null
           python3 -B tests/test_settings2_phase1_pipeline.py
           python3 -B tests/winter/test_candidate.py
           python3 -B tests/test_winter_cache.py
           if [[ "$WINTER_SEED" == pinned-v2 ]]; then
-            echo "626ad1b30770107cea828e1ed924bdb9deddaff66541e10d2d8e2478570a94f9  patches/settings2-13.5/winter-seed.json" | shasum -a 256 -c -
+            echo "d59e49f2c28501e44c05e532b43d9fad38d859be5e0a742aa787a12d7762e785  patches/settings2-13.5/winter-seed.json" | shasum -a 256 -c -
           fi
-          python3 -B scripts/settings2_release.py | jq -e '.build_number == 214 and .bundle_short_version == "13.5" and .product_display_version == "1.3.1" and .product_technical_version == "1.3.1" and .release_type == "Candidate" and .native_files_candidate == true'
+          python3 -B scripts/settings2_release.py | jq -e '.build_number == 215 and .bundle_short_version == "13.5" and .product_display_version == "1.3.1" and .product_technical_version == "1.3.1" and .release_type == "Candidate" and .native_files_candidate == true'
       - name: Fetch official Telegram 13.5
         run: bash scripts/prepare_source_settings2_135.sh
       - name: Run native preflight before restoring AC/CAS
@@ -125,7 +126,7 @@ jobs:
           test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
           xcrun --sdk iphoneos --show-sdk-build-version
           df -k "$RUNNER_TEMP" >> artifacts/phase1/disk.log
-      - name: Restore and verify the full AC/CAS from Build 213 or an explicit fallback
+      - name: Restore and verify the full AC/CAS from Build 214 or an explicit fallback
         id: cache_restore
         env:
           GH_TOKEN: ${{ github.token }}
@@ -185,8 +186,8 @@ jobs:
           installer=tools/jg-build/cache_snapshot.py
           jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg sha "$source_sha" --arg run "$source_run" '
             {source_sha:$sha,checkout_sha:$sha,source_run:$run,source_attempt:"1",
-             toolchain_namespace:$ns,installer_sha256:"1bf94b003f9e4ec959f4b7300a385e85b8978f26f6a174a7c83cb9516220639d"}' > "$RUNNER_TEMP/build214-seed-policy.json"
-          snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build214-seed.XXXXXX")
+             toolchain_namespace:$ns,installer_sha256:"1bf94b003f9e4ec959f4b7300a385e85b8978f26f6a174a7c83cb9516220639d"}' > "$RUNNER_TEMP/build215-seed-policy.json"
+          snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build215-seed.XXXXXX")
           mkdir "$snapshot/cache"
           gh api "$repo/artifacts/$seed_id/zip" > "$snapshot/cache.zip"
           python3 -B - "$snapshot" "$seed_digest" <<'PY'
@@ -199,7 +200,7 @@ jobs:
           (root / "cache.zip").unlink()
           PY
           python3 -B tools/jg-build/baseline.py restore "$snapshot/cache" "$SETTINGS2_RELEASE_CACHE" \
-            "$RUNNER_TEMP/build214-seed-policy.json" --installer "$installer"
+            "$RUNNER_TEMP/build215-seed-policy.json" --installer "$installer"
           python3 -B -c 'from pathlib import Path; import sys; (Path(sys.argv[1]) / "cache" / "cache.tar.zst").unlink()' "$snapshot"
           test -d "$SETTINGS2_RELEASE_CACHE/cas"
           test -d "$SETTINGS2_RELEASE_CACHE/ac"
@@ -241,7 +242,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
-      - name: Seal complete Build 214 AC/CAS
+      - name: Seal complete Build 215 AC/CAS
         if: ${{ !cancelled() && steps.cache_restore.outcome == 'success' }}
         id: baseline
         continue-on-error: true
@@ -258,16 +259,16 @@ jobs:
           jq -n --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
             --arg sha "$GITHUB_SHA" --arg checkout "$CHECKOUT_SHA" --arg ns "$TOOLCHAIN_NAMESPACE" \
             '{source_run:$run, source_attempt:$attempt, source_sha:$sha, checkout_sha:$checkout, toolchain_namespace:$ns}' \
-            > "$RUNNER_TEMP/build214-producer.json"
+            > "$RUNNER_TEMP/build215-producer.json"
           bash scripts/winter_disk.sh inventory
-          python3 -B tools/jg-build/winter_cache.py prepare "$RUNNER_TEMP/build214-producer.json" "$SETTINGS2_RELEASE_CACHE"
+          python3 -B tools/jg-build/winter_cache.py prepare "$RUNNER_TEMP/build215-producer.json" "$SETTINGS2_RELEASE_CACHE"
       - name: Upload baseline independently of GitHub Cache
         if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
         id: baseline_upload
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: settings2-build214-release-baseline-${{ github.run_attempt }}
+          name: settings2-build215-release-baseline-${{ github.run_attempt }}
           path: |
             ${{ env.SETTINGS2_RELEASE_CACHE }}/ac
             ${{ env.SETTINGS2_RELEASE_CACHE }}/cas
@@ -310,12 +311,12 @@ jobs:
           set -euo pipefail
           digest=${ARTIFACT_DIGEST#sha256:}
           if ! [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$digest" =~ ^[a-f0-9]{64}$ ]]; then
-            echo "::error::Build 214 compiled, but the full AC/CAS artifact was not published. Check the compile snapshot and upload steps."
+            echo "::error::Build 215 compiled, but the full AC/CAS artifact was not published. Check the compile snapshot and upload steps."
             exit 1
           fi
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
             jq -e --arg run "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" \
-              --arg name "settings2-build214-release-baseline-$GITHUB_RUN_ATTEMPT" \
+              --arg name "settings2-build215-release-baseline-$GITHUB_RUN_ATTEMPT" \
               --arg digest "sha256:$digest" '
                 select((.workflow_run.id | tostring) == $run and .workflow_run.head_sha == $sha
                   and .name == $name and .digest == $digest and (.expired | not) and .size_in_bytes > 0)
@@ -337,7 +338,7 @@ jobs:
 
   display-tests:
     if: >-
-      github.ref == 'refs/heads/codex/winter-214'
+      github.ref == 'refs/heads/codex/winter-215'
       && inputs.candidate == 'display-only'
     runs-on: xcode-27
     # The simulator boot and teardown are part of the test action's time.
@@ -373,7 +374,7 @@ jobs:
           cd work/swiftgram-src
           bazelisk --nosystem_rc --nohome_rc test -c opt --ios_multi_cpus=sim_arm64 \
             --check_direct_dependencies=off --//Telegram:disableProvisioningProfiles=true \
-            --features=disable_legacy_signing --define=buildNumber=214 --nocache_test_results --test_timeout=1800 \
+            --features=disable_legacy_signing --define=buildNumber=215 --nocache_test_results --test_timeout=1800 \
             --verbose_failures --test_output=all //submodules/Display:DisplayTests //submodules/LegacyMediaPickerUI:LegacyMediaPickerUITests 2>&1 | tee ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_swipeBack_keyboardStaysWithTheChatUntilTheSwipeLands.*passed' ../../artifacts/display-tests.log
           grep -E 'Test Case .*test_chatSwipeReleasesRealResponderAndReopenedChatsCanType.*passed' ../../artifacts/display-tests.log
@@ -397,7 +398,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: settings2-build214-display-tests-${{ github.run_attempt }}
+          name: settings2-build215-display-tests-${{ github.run_attempt }}
           path: |
             artifacts/display-simulators.json
             artifacts/display-tests.log

@@ -88,7 +88,7 @@ precondition(JerkgramTabs.options(19).isEmpty)
 print("PASS 64 optional tab cases")
 ''')
 swift=read('TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsService.swift')
-mutate=decl(swift,'    public func assignEmoji(')
+mutate=decl(swift,'    public func assignEmoji(')+'\n'+decl(swift,'    public func migrateReaction(')
 core=db/'Core.swift'
 core.write_text(core.read_text()+'''
 final class ReactionFixture {
@@ -138,13 +138,23 @@ rejects(.invalidMessage) { try assign("⭐",selectedIds,true,stale:true) }
 rejects(.unavailable) { try assign("⭐",[message(300).id],true) }
 let second = try etx.createLocalSavedTag(selfPeerId:peer,name:"❤️ Urgent").get()
 rejects(.duplicateName) { try assign("❤️",selectedIds,false) }
-try assign("❤️",selectedIds,false,tagId:second.id)
+rejects(.duplicateName) { try assign("❤️",selectedIds,false,tagId:second.id) }
+_ = try _internal_setLocalSavedTag(transaction:etx,selfPeerId:peer,tagId:second.id,messageIds:selectedIds,assigned:true,creating:nil).get()
 rejects(.duplicateName) { try assign("❤️",selectedIds,true) }
-try assign("❤️",selectedIds,true,tagId:heart.id)
-_ = try etx.renameLocalSavedTag(selfPeerId:peer,tagId:second.id,name:"❤️ Today").get()
+func migrate(_ symbol:String) throws {
+    var result: Result<Int64,LocalSavedTagsError>?
+    let _ = fixtureEmoji.migrateReaction(tagId:second.id,expectedName:"❤️ Urgent",to:symbol,generation:JerkgramLocalPremiumPolicy.generation).start(next: {result=$0})
+    _ = try result!.get()
+}
+rejects(.duplicateName) { try migrate("❤️") }
+rejects(.duplicateName) { try migrate("❤") }
+try migrate("🔥")
+rejects(.unavailable) { try migrate("👍") }
 let resultTags = try etx.localSavedTagsCatalogue(selfPeerId:peer).get()
-require(resultTags.tags.first{$0.id==second.id}?.count==2 && resultTags.tags.first{$0.id==heart.id}?.count==0,"UUID selection")
+require(resultTags.tags.first{$0.id==second.id}?.count==2 && resultTags.tags.first{$0.id==heart.id}?.count==2 && resultTags.tags.first{$0.id==second.id}?.name=="🔥 Urgent","215 preserved memberships and identity")
+try assign("🔥",selectedIds,true)
 try assign("❤️",selectedIds,true)
+print("PASS 215 migration, conflicting and stale choices, independent reactions")
 try assign("❤️",selectedIds,false,tagId:heart.id)
 _ = try etx.deleteLocalSavedTag(selfPeerId:peer,tagId:second.id).get()
 rejects(.tagNotFound) { try assign("❤️",selectedIds,false,tagId:second.id) }
