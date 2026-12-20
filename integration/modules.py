@@ -52,7 +52,7 @@ for name, digest in {
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': '9d1d885252a889126d63b1e3733b31701563fac4cbf25d3d95d05c18a25bbaea',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': 'a5c534e9af0a5cdc4c68ef902808936a874e561a7b3bef02f9ba563d1e42b432',
+    'model-resources.json': 'fdad91351e44b0e0e4f7330b69e442655e4c8d9e0356d3d2d63d0854144b41ad',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': 'd52a8e4db9083e6bb35ac42b3645139e14040706cb9aabaa2f50df1bd40d9efa',
 }.items():
