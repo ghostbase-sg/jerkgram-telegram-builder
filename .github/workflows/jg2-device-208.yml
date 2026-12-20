@@ -1,42 +1,37 @@
-name: Jerkgram 2 · Package existing device build 208
+name: Jerkgram 2 · Keep verified device ZIP 208
 on:
   push:
     branches: [infra/jg2-foundation-native]
 permissions:
-  contents: read
   actions: read
+  contents: read
 jobs:
-  package:
-    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == '6f20fa90ac5d2b2761e6ef900f2c399b4df4cc48' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-alpha-download-208]')
-    runs-on: macos-15-intel
-    timeout-minutes: 30
+  retain:
+    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.event.before == '17588d2a570baf9204c08d630fbff616864cc0b9' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[jg2-keep-208]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Check delivery tools without package configuration
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          xcrun --find strip
-          if ! command -v zstd >/dev/null; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install zstd
-          fi
-      - name: Confirm the producer and every linked application image
+      - name: Fetch the single original Actions ZIP
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B integration/device_package.py prepare
-      - name: Package for owner signing and check isolated entitlements
-        env:
-          ALPHA_208_PARENT: ${{ github.event.before }}
-          JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
-          JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
-        run: python3 -B integration/device_package.py package
-      - name: Transfer the verified personal IPA for one day
+        run: |
+          set -euo pipefail
+          gh api repos/ghostbase-sg/jerkgram-telegram-builder/actions/artifacts/17357791862/zip > original.zip
+      - name: Verify the original archive and unpack the exact IPA without building or signing
+        run: |
+          set -euo pipefail
+          echo "bb0b25343b2969d19b056fab37e9ecb5246c571f95af180c57ed80667084bbd9  original.zip" | sha256sum --check
+          ipa=Jerkgram-2.0.0-Alpha1-Build208.ipa
+          test "$(unzip -Z1 original.zip)" = "$ipa"
+          unzip -p original.zip "$ipa" > "$ipa"
+          echo "d32b8216f1289f85e44b2b0962fcf2d0f76a2d4f3ea31534a7fe416916bf3669  $ipa" | sha256sum --check
+          chmod 0644 "$ipa"
+          touch -d '2026-12-20 09:09:24 UTC' "$ipa"
+      - name: Retain the same test IPA for 90 days
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Jerkgram-2.0.0-Alpha1-Build208
-          path: alpha-output/Jerkgram-2.0.0-Alpha1-Build208.ipa
+          path: Jerkgram-2.0.0-Alpha1-Build208.ipa
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 90
