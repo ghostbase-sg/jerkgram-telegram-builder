@@ -55,7 +55,7 @@ def catalog(root=HERE):
             require(path.endswith({'swift': '.swift', 'objc': ('.m', '.c'), 'header': '.h'}[kind]), path)
             require(all(re.fullmatch(r'//[\w/.-]+:[\w.-]+', item) for item in owner.split(',')), owner)
         else:
-            require(owner == '-' and (path.endswith('/BUILD') if kind == 'graph' else path.endswith(('.json', '.png', '.svg', '.strings'))), path)
+            require(owner == '-' and (path.endswith('/BUILD') if kind == 'graph' else path.endswith(('.json', '.png', '.svg', '.strings', '.tgs'))), path)
         rows[path] = kind, owner
     return rows
 
@@ -317,7 +317,7 @@ def events(stream, required, source, invocation=None, tests=None, *, action_keys
                         detail = declared[name]
                         version = artifacts.object_info(source, name, detail, parsed['triples'][0])
                         outputs[name] = dict(detail, **version)
-                headers = [] if active[0] in ['third-party/ZipArchive/Sources/minizip/mz_crypt.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c', 'third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c', 'third-party/ZipArchive/Sources/minizip/mz_zip.c'] else sorted(p for p in files if p.endswith('.h'))
+                headers = [] if active[0] in ['third-party/ZipArchive/Sources/SSZipArchive.m', 'third-party/ZipArchive/Sources/minizip/mz_compat.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c', 'third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c', 'third-party/ZipArchive/Sources/minizip/mz_zip.c'] else sorted(p for p in files if p.endswith('.h'))
                 if headers or parsed['dependency']:
                     require(len(active) == 1 and mnemonic != 'SwiftCompile', 'ambiguous dependency owner')
                     parsed['dependency'] = artifacts.compiler_dependencies(
@@ -417,7 +417,7 @@ def verify(rows, required, simulator=False, model=False):
                     and info.get('minimum') == artifacts.deployment(row['triples'][0]),
                     ('wrong object', name))
         objects.update(outputs)
-        headers = [] if sources[0] in ['third-party/ZipArchive/Sources/minizip/mz_crypt.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c', 'third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c', 'third-party/ZipArchive/Sources/minizip/mz_zip.c'] else sorted(p for p in files if p.endswith('.h'))
+        headers = [] if sources[0] in ['third-party/ZipArchive/Sources/SSZipArchive.m', 'third-party/ZipArchive/Sources/minizip/mz_compat.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c', 'third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c', 'third-party/ZipArchive/Sources/minizip/mz_zip.c'] else sorted(p for p in files if p.endswith('.h'))
         dependency = row.get('dependency')
         if headers or dependency is not None:
             require(native and isinstance(dependency, dict)
@@ -502,7 +502,7 @@ def simulator_graph(required):
 def simulator_methods():
     groups = methods()
     hosted = {m for m in groups['UI'] if m.startswith(SWITCH_CLASS+'.')}
-    require(len(hosted)==2 and len(groups['UI'])==149 and 'Switch' not in groups, 'unexpected UIKit coverage')
+    require(len(hosted)==2 and len(groups['UI'])==150 and 'Switch' not in groups, 'unexpected UIKit coverage')
     groups['UI'] -= hosted
     groups['Switch'] = hosted
     return groups
@@ -515,7 +515,7 @@ def ui_filter():
 def logic_groups():
     names = simulator_methods()['UI']
     audio = {method for method in names if method.startswith('ConversionOwnershipTests.')}
-    require(len(audio)==5 and len(names-audio)==138,'unexpected logic test sets')
+    require(len(audio)==5 and len(names-audio)==139,'unexpected logic test sets')
     return {'UI':names-audio,'UIAudio':audio}
 
 

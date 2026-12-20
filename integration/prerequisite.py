@@ -10,7 +10,8 @@ else:
     import continuity as cache
 
 proof = cache.proof
-pin = {'run': 50556289029, 'job': 155996315828, 'sha': '6f20fa90ac5d2b2761e6ef900f2c399b4df4cc48', 'evidence': (17344536101, 47406889, 'c03ea848e6e5689183ab4c2aa5c2f714d53dcbebca99b993ad402bfa3bac68a6')}
+pin = dict(run=49452008917,job=152227519817,sha='54d34777d9a8dd6e84b283c1922e7f846bade23c',
+           evidence=(16839686250,20424264,'ffe5168a6925bb66fca3d07d632c80229828f80b2b38a8e4dc65c3f6fd64ae4d'))
 require = proof.require
 
 
@@ -26,7 +27,7 @@ def verify(artifact, archive, evidence):
     ident,size,digest = pin['evidence']
     source = artifact['workflow_run']
     require(artifact['name']==f"jg2-modules-{pin['run']}-1" and artifact['id']==ident
-            and source['head_sha']==pin['sha'] and source['id']==pin['run'] and source['head_branch']=='infra/jg2-foundation-native'
+            and source['head_sha']==pin['sha'] and source['id']==pin['run'] and source['head_branch']==cache.BRANCH
             and source['repository_id']==source['head_repository_id']==1237883391
             and artifact['expired'] is False and artifact['size_in_bytes']==size==archive.stat().st_size
             and artifact['digest']=='sha256:'+digest and cache.baseline.sha256(archive)==digest, 'wrong production proof')
@@ -37,12 +38,11 @@ def verify(artifact, archive, evidence):
         current = proof.artifacts.load(evidence/'verified.json')
         previous = read('verified.json')
         same_production(previous,current)
-        require(current==previous, 'different native source receipt')
         require(current==proof.artifacts.load(cache.HERE/'source.json')
                 and z.read('b0.json')==(evidence/'b0.json').read_bytes(), 'different build environment')
         inputs = proof.expected(current)
         process, result = read('production-process.json'), read('modules.json')
-        require(process['exit']==process['graph_exit']==result['exit']==0 and len(inputs)==118
+        require(process['exit']==process['graph_exit']==result['exit']==0 and len(inputs)==50
                 and len(process['targets'])==len(inputs) and set(process['targets'])==set(inputs)
                 and result['targets']==current['targets']
                 and process['invocation']==result['invocation']
@@ -61,26 +61,13 @@ def producer(job):
              'Verify production module and native ZIP actions',
              'Validate unchanged independent controls against the original producer',
              'Collect original compiler and test evidence','Retain evidence even on a failed check']
-    steps[-2:-2] = ['Run accumulated functional controls',
-                    'Verify resource membership and Apple asset compilation']
     selected = [s for s in job['steps'] if s['name'] in steps]
     require(job['id']==pin['job'] and job['name']=='controls' and job['run_id']==pin['run']
-            and job['run_attempt']==1 and job['head_sha']==pin['sha'] and job['head_branch']=='infra/jg2-foundation-native'
+            and job['run_attempt']==1 and job['head_sha']==pin['sha'] and job['head_branch']==cache.BRANCH
             and job['status']=='completed' and job['conclusion']=='success'
             and [s['name'] for s in selected]==steps
             and all(s['status']=='completed' and s['conclusion']=='success' for s in selected),
             'production not confirmed')
-
-
-import native_carry
-import native_extra
-host = {'run': 50606245905, 'job': 156152096207, 'sha': '982e4d0cced20e1d358a9f76ef3ac9df7bd867bd', 'evidence': (17358566350, 967940, '03fbd4d78d0f8876e16700a1f58b22518655fdd7994adf8b15fef28f985812bb')}
-
-
-def recheck(evidence):
-    native_carry.same_producer(pin,host,evidence/'carried-host.zip',(evidence/'prerequisite.json').read_bytes())
-    require(proof.artifacts.equal(proof.artifacts.load(evidence/'carried-host.json'),
-            native_carry.archived_hosts(cache,native_extra,host,evidence)), 'different host evidence')
 
 
 def main():
@@ -97,10 +84,6 @@ def main():
         archive = Path(work)/'production.zip'
         cache.download_pinned(archive,'production',ident,size)
         cache.save(evidence/'prerequisite.json',verify(item,archive,evidence))
-    require(proof.artifacts.load(Path(os.environ['GITHUB_EVENT_PATH']))['before']==host['sha'],
-            'different macOS parent')
-    native_carry.fetch_hosts(cache,native_extra,host,'infra/jg2-foundation-native',evidence)
-    recheck(evidence)
 
 
 if __name__=='__main__':

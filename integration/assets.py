@@ -19,6 +19,8 @@ PRIMARY = 'JerkgramGlassReveal'
 def owner(path):
     if path.startswith('submodules/TelegramUI/Images.xcassets/'):
         return IMAGES, LIB, 'data'
+    if path.startswith('submodules/TelegramUI/Resources/'):
+        return '//submodules/TelegramUI:TelegramUIResources', LIB, 'data'
     folder = Path(path).parts[2]
     if folder.endswith('.alticon'):
         return '//Telegram:'+folder[:-8], APP, 'alternate_icons'
@@ -61,11 +63,19 @@ def native(files):
     command = ['xcrun','actool','--platform','iphoneos','--minimum-deployment-target','15.0',
                '--target-device','iphone','--target-device','ipad','--output-partial-info-plist',str(plist),
                '--app-icon',PRIMARY,'--alternate-app-icon','JerkgramGlassSolid','--alternate-app-icon','Telegram',
-               '--compile',str(out),str(SOURCE/'submodules/TelegramUI/Images.xcassets'),
+               '--compile',str(out),str(SOURCE/'submodules/TelegramUI/Images.xcassets'), str(SOURCE/'submodules/TelegramUI/Resources/SGNY.xcassets'),
                *(str(icons/(name+'.icon')) for name in (PRIMARY,'JerkgramGlassSolid','Telegram'))]
     subprocess.run(command,cwd=SOURCE,check=True)
     car = out/'Assets.car'
     inventory = json.loads(subprocess.check_output(['xcrun','assetutil','--info',str(car)]))
+    require(any(i.get('Name')=='SGSnowflake' for i in inventory), 'missing snow texture')
+    import gzip
+    clips = sorted(p for p in files if p.endswith('.tgs'))
+    require(len(clips)==70, 'missing decorations')
+    for path in clips:
+        with gzip.open(SOURCE/path) as stream:
+            clip = json.load(stream)
+        require(clip['op'] > clip.get('ip',0) and clip['fr']>0 and clip['layers'], path)
     names = sorted({v['Name'] for v in inventory if 'Name' in v and 'Jerkgram' in v['Name']})
     require(all(any(n.endswith('/'+leaf) or n==leaf for n in names) for leaf in ('Airplane','AboutPlane')), names)
     subprocess.run(['plutil','-lint',str(icons/'en.lproj/Localizable.strings')],check=True)
@@ -84,7 +94,7 @@ if __name__ == '__main__':
     manifest = load(EVIDENCE/'verified.json')
     require(manifest == load(Path(__file__).with_name('source.json')), 'unverified source')
     files = {p:manifest['files'][p] for p,(kind,_) in proof.catalog().items() if kind=='resource'}
-    require(len(files)==79 and all(checksum(regular(SOURCE,p)) == v for p,v in files.items()), 'asset drift')
+    require(len(files)==159 and all(checksum(regular(SOURCE,p)) == v for p,v in files.items()), 'asset drift')
     try:
         graph(files)
     finally:

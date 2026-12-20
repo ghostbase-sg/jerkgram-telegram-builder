@@ -10,12 +10,14 @@
 //submodules/AuthorizationUI:AuthorizationUI
 //submodules/AvatarNode:AvatarNode
 //submodules/BotPaymentsUI:BotPaymentsUI
+//submodules/CallListUI:CallListUI
 //submodules/Camera/CameraNeo:CameraNeo
 //submodules/ChatListUI:ChatListUI
 //submodules/ChatPresentationInterfaceState:ChatPresentationInterfaceState
 //submodules/Components/ReactionListContextMenuContent:ReactionListContextMenuContent
 //submodules/Components/SheetComponent:SheetComponent
 //submodules/Components/ViewControllerComponent:ViewControllerComponent
+//submodules/ContactListUI:ContactListUI
 //submodules/DebugSettingsUI:DebugSettingsUI
 //submodules/Display:Display
 //submodules/GalleryUI:GalleryUI
@@ -32,6 +34,7 @@
 //submodules/PremiumUI:PremiumUI
 //submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit
 //submodules/SettingsUI:SettingsUI
+//submodules/TabBarUI:TabBarUI
 //submodules/TelegramCallsUI:TelegramCallsUI
 //submodules/TelegramCore:TelegramCore
 //submodules/TelegramPresentationData:TelegramPresentationData
@@ -60,8 +63,10 @@
 //submodules/TelegramUI/Components/Chat/ChatMessageTodoBubbleContentNode:ChatMessageTodoBubbleContentNode
 //submodules/TelegramUI/Components/Chat/ChatRecentActionsController:ChatRecentActionsController
 //submodules/TelegramUI/Components/Chat/ChatRichTextEditorComposer:ChatRichTextEditorComposer
+//submodules/TelegramUI/Components/Chat/ChatShareMessageTagView:ChatShareMessageTagView
 //submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode:ChatTextInputPanelNode
 //submodules/TelegramUI/Components/Chat/EditableTokenListNode:EditableTokenListNode
+//submodules/TelegramUI/Components/Chat/SavedTagNameAlertController:SavedTagNameAlertController
 //submodules/TelegramUI/Components/ChatControllerInteraction:ChatControllerInteraction
 //submodules/TelegramUI/Components/ChatList/ChatListV2Screen:ChatListV2Screen
 //submodules/TelegramUI/Components/ChatTitleView:ChatTitleView
@@ -73,8 +78,10 @@
 //submodules/TelegramUI/Components/HorizontalTabsComponent:HorizontalTabsComponent
 //submodules/TelegramUI/Components/LegacyMessageInputPanel:LegacyMessageInputPanel
 //submodules/TelegramUI/Components/LiquidLens:LiquidLens
+//submodules/TelegramUI/Components/LottieComponent:LottieComponent
 //submodules/TelegramUI/Components/MediaEditorScreen:MediaEditorScreen
 //submodules/TelegramUI/Components/MessageWidget/MessageWidget:MessageWidget
+//submodules/TelegramUI/Components/News/NewsScreen:NewsScreen
 //submodules/TelegramUI/Components/PeerInfo/MessagePriceItem:MessagePriceItem
 //submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon:PeerInfoCommon
 //submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent:PeerInfoCoverComponent
@@ -111,5 +118,6 @@
 //submodules/TelegramUniversalVideoContent:TelegramUniversalVideoContent
 //submodules/TextFormat:TextFormat
 //submodules/TranslateUI:TranslateUI
+//submodules/WallpaperBackgroundNode:WallpaperBackgroundNode
 //submodules/WidgetItems:WidgetItems
 //submodules/WidgetItems:WidgetItems_iOS14
