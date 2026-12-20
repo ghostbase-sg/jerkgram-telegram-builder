@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "443be245a5eec0ce83c261d975e304582fa22c7777729a2aec76f85efd1271b0",
+  "patch_sha256": "ded6198385c29b919216852dc1b2ada4eb5dea832aadf550cc835f8514faaec4",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -1475,7 +1475,7 @@
     },
     "submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift": {
       "before_sha256": "4e66c7110d64f466d725175d00ea6cd271f96a9e20f852b1bbcd023c6cb21cb8",
-      "after_sha256": "53516cf973515b46fdfee17d1dc8a1488da06e269d1d7fef16a2cf9dc42ff04d",
+      "after_sha256": "c45eefd9b2f8de2e2b4890d0c122be1e4fd3d18a37e38db5d55101e29863c156",
       "upstream_blob": "e32a434f3e6bcbd30fe0d80479c30eb57ae5636a"
     },
     "submodules/TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsLifecycle.swift": {

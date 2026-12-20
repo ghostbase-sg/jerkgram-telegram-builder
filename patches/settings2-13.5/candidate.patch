@@ -61032,7 +61032,7 @@ index 418c5ff46acf7fdcff3ecf0cbbed1f47a31934ee..4e786830c9f63dec25b47a262afbbe15
          var resourceIds: [MediaResourceId] = []
          transaction.withAllMessages(peerId: peerId, { message in
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
-index e32a434f3e6bcbd30fe0d80479c30eb57ae5636a..430e93d06fbb9decd9c8a95c3d8b1b832ed96245 100644
+index e32a434f3e6bcbd30fe0d80479c30eb57ae5636a..92e365187d9b1ba662859c36febca9a03d188e46 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
 @@ -1,4 +1,5 @@
@@ -61264,7 +61264,7 @@ index e32a434f3e6bcbd30fe0d80479c30eb57ae5636a..430e93d06fbb9decd9c8a95c3d8b1b83
 +                            isDeleted: false, deletedAt: 0, originalEntities: m.textEntitiesAttribute?.entities ?? [], historyGeneration: generation)
 +                    attrs.append(prior.withUpdatedDeleted(isDeleted: true, deletedAt: Int32(clamping: Int(now)),
 +                        observedAtMs: Int64(now * 1000), localCopy: true))
-+                    return .update(store(m, attributes: attrs))
++                    return .update(self.store(m, attributes: attrs))
 +                })
 +            }
 +            tx.removeHole(peerId: peer, threadId: nil, namespace: Namespaces.Message.Cloud, space: .everywhere, range: 1 ... upper)
