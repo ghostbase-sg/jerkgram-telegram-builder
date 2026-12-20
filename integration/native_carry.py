@@ -5,8 +5,32 @@ failed later. Only the two completed invocations and their original identifiers
 can be carried. The original archive is retained for full compiler replay.
 """
 from pathlib import Path
+import re
+import shutil
 import tempfile
 import zipfile
+
+
+def release_checkout_metadata(env, source, pin):
+    """Discard only prepare.py's disposable clone database after verification and cquery."""
+    run, attempt = env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT']
+    if (env['GITHUB_ACTIONS'] != 'true' or env['GITHUB_JOB'] != 'simulator'
+            or not all(re.fullmatch(r'[1-9][0-9]*', value) for value in (run, attempt))
+            or not re.fullmatch(r'[0-9a-f]{40}', pin)):
+        raise ValueError('not an isolated simulator job')
+    scratch = Path(env['RUNNER_TEMP']).resolve(strict=True) / f'jg2-campaign02-{run}-{attempt}'
+    database = source / '.git'
+    if (source != scratch / 'official' or database.resolve(strict=True) != database
+            or Path(env['CAMPAIGN_SCRATCH']).resolve(strict=True) != scratch
+            or Path(env['GITHUB_WORKSPACE']).resolve(strict=True).is_relative_to(source)
+            or not (database / 'modules').is_dir() or (database / 'worktrees').exists()
+            or (database / 'HEAD').read_text().strip() != pin):
+        raise ValueError('unexpected simulator checkout')
+    before = shutil.disk_usage(scratch).free
+    shutil.rmtree(database)
+    after = shutil.disk_usage(scratch).free
+    print('Simulator scratch before and after releasing checkout metadata', before, after, flush=True)
+    return dict(before=before, after=after)
 
 
 def same_producer(controls, host, archive, expected):

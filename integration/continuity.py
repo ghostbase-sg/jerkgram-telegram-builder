@@ -673,7 +673,7 @@ def main(mode):
         start = time.monotonic()
         # Pinned previous generation used identical production flags, but a
         # shorter library allowlist. Verify both route hashes independently.
-        assert config['route'] == "3abdda93168b2dc3ac9238a68ab3e7720a66fdcbc5faf6d3bfa2dd7853ee0172"
+        assert config['route'] == "0b07386cb2fecd2cd084a9d0e594a405765b9425be6e73f7b451617076e3e7ad"
         prior = dict(config, parts=PARTS, route="665428f0b63c91657c0fa1e6cb9e34a6c6d03d37abb11067fa218c4ea8e7fa86")
         prior_key = hashlib.sha256(json.dumps(prior,sort_keys=True).encode()).hexdigest()
         assert prior_key == "ef3505a7c693c81b1eac9e2d4885b2b2ffbd96b640424b6488a5943fcc055a3f"

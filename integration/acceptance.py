@@ -148,6 +148,11 @@ write_json(EVIDENCE/'simulator-space.json',space)
 # Diagnose the whole graph, including independent suites on a visibility error.
 config=subprocess.run(start+['cquery',*flags[:flags.index('--test_output=all')],'--keep_going','--output=label','set('+' '.join(targets)+')'],cwd=SOURCE)
 space['graph_exit']=config.returncode
+if config.returncode == 0:
+    import os, native_carry
+    from prepare import OFFICIAL
+    proof.require(m['base'] == OFFICIAL, 'wrong simulator source')
+    space['checkout_metadata'] = native_carry.release_checkout_metadata(os.environ, SOURCE, OFFICIAL)
 space['before_tests']=shutil.disk_usage(SCRATCH).free
 write_json(EVIDENCE/'simulator-space.json',space)
 restored = EVIDENCE/'restored-simulator.json'
@@ -316,8 +321,5 @@ write_json(EVIDENCE/'simulator.json',dict(exit=r.returncode,flags=flags,runtime=
 r.check_returncode()
 config.check_returncode()
 # A missing or contradictory macOS receipt still fails the combined gate.
-if (EVIDENCE/'prior-model.json').is_file():
-    import prior_model
-    prior_model.recheck(EVIDENCE, m, SOURCE)
-else:
-    proof.check_model_evidence(EVIDENCE, m, SOURCE, SCRATCH)
+import prerequisite
+prerequisite.recheck(EVIDENCE)
