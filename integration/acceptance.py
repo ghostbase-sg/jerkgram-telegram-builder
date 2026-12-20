@@ -91,6 +91,9 @@ for group,files in groups.items():
     snippet = ('ios_test_runner(name="%s",device_type=%s,os_version="%s")\n'%(runner,json.dumps(phone),version)) if native else ''
     snippet+='swift_library(name="%sLib",testonly=True,srcs=%r,deps=%r)\n'%(label,files,libs)
     snippet+='ios_unit_test(name="%s",minimum_os_version="15.0",runner=":%s",deps=[":%sLib"],linkopts=["-framework","MediaPlayer"])\n'%(label,runner,label)
+    if group == 'UI':
+        host = 'test_host="//submodules/Display:WindowTestHost",env={"STARTUP_TIMEOUT_SEC":"480"},'
+        snippet = snippet.replace('ios_unit_test(', 'ios_unit_test('+host)
     if native:
         overlay=SOURCE/package/'BUILD.bazel'
         assert not overlay.exists()
@@ -149,10 +152,10 @@ write_json(EVIDENCE/'simulator-space.json',space)
 config=subprocess.run(start+['cquery',*flags[:flags.index('--test_output=all')],'--keep_going','--output=label','set('+' '.join(targets)+')'],cwd=SOURCE)
 space['graph_exit']=config.returncode
 if config.returncode == 0:
-    import os, native_carry
+    import os
     from prepare import OFFICIAL
     proof.require(m['base'] == OFFICIAL, 'wrong simulator source')
-    space['checkout_metadata'] = native_carry.release_checkout_metadata(os.environ, SOURCE, OFFICIAL)
+    space['checkout_metadata'] = native_extra.release_checkout_metadata(os.environ, SOURCE, OFFICIAL)
 space['before_tests']=shutil.disk_usage(SCRATCH).free
 write_json(EVIDENCE/'simulator-space.json',space)
 restored = EVIDENCE/'restored-simulator.json'
@@ -241,7 +244,7 @@ def run_simulator(prior=None):
                 library = (proof.SWITCH_LIBRARY if group=='Switch' else
                            proof.TEST_LIBS['Harness' if group.startswith('Harness') else 'UI' if group=='UIWindows' else group])
                 report = None
-                if group in ('Switch','HarnessAccountContextTests','HarnessExternalSetUndoTests','HostedKeyboard'):
+                if group in ('Switch','HarnessAccountContextTests','HarnessExternalSetUndoTests','HostedKeyboard',*native_extra.HOSTED_UI):
                     folder = SOURCE/'bazel-testlogs'/target[2:].replace(':','/')
                     report = proof.receipts.read_hosted(folder, EVIDENCE, group, methods[group])
                 receipts[group] = proof.test_receipt(group, EVIDENCE/(group+'-test.log'),
@@ -265,6 +268,13 @@ def run_simulator(prior=None):
                 print('Unconfirmed XCTest evidence', name, repr(exc), flush=True)
                 failures.append(exc)
             write_json(EVIDENCE/'suite-errors.json',[str(v) for v in failures])
+            if (EVIDENCE/(name+'-process.json')).is_file():
+                before = shutil.disk_usage(SCRATCH).free
+                count = native_extra.release_test_executables(SCRATCH, batch, name)
+                after = shutil.disk_usage(SCRATCH).free
+                space.setdefault('retired', {})[name] = dict(files=count, before=before, after=after)
+                write_json(EVIDENCE/'simulator-space.json', space)
+                print('Simulator test products retired', name, count, before, after, flush=True)
         if prior:
             # One compiled library, two independent test processes. Capture
             # the non-audio results even if the decoder process exits early.
@@ -321,5 +331,8 @@ write_json(EVIDENCE/'simulator.json',dict(exit=r.returncode,flags=flags,runtime=
 r.check_returncode()
 config.check_returncode()
 # A missing or contradictory macOS receipt still fails the combined gate.
-import prerequisite
-prerequisite.recheck(EVIDENCE)
+if (EVIDENCE/'prior-model.json').is_file():
+    import prior_model
+    prior_model.recheck(EVIDENCE, m, SOURCE)
+else:
+    proof.check_model_evidence(EVIDENCE, m, SOURCE, SCRATCH)

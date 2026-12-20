@@ -8553,10 +8553,10 @@ index 0000000000000000000000000000000000000000..243e9fc6d560bd08d43ac76dcab7b21b
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..1dfd466b9f1a7c79689c846438463c36702f2be9
+index 0000000000000000000000000000000000000000..298c279b196f6b614fe2da53082da5f3f7dfbb4f
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramLocalStorageMeasurement.swift
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,93 @@
 +import Foundation
 +#if canImport(Darwin)
 +import Darwin
@@ -8591,7 +8591,7 @@ index 0000000000000000000000000000000000000000..1dfd466b9f1a7c79689c846438463c36
 +                        reviewAccountFile: (String, Int64) throws -> Void = { _, _ in },
 +                        allowed: () -> Bool = { true }) -> Self {
 +        var result = Self()
-+        func files(_ directory: URL, add: (URL, Int64) -> Void) {
++        func files(_ directory: URL, add: (URL, Int, Int64) -> Void) {
 +            let manager = FileManager.default
 +            guard allowed() else { result.incomplete = true; return }
 +            // fileExists also returns false for a denied lookup or a dangling
@@ -8625,20 +8625,23 @@ index 0000000000000000000000000000000000000000..1dfd466b9f1a7c79689c846438463c36
 +                    if values.isSymbolicLink == true { result.incomplete = true; enumeration.skipDescendants(); continue }
 +                    guard values.isRegularFile == true else { continue }
 +                    guard let size = values.fileSize, size >= 0 else { result.incomplete = true; continue }
-+                    add(url, Int64(size))
++                    add(url, enumeration.level, Int64(size))
 +                } catch { result.incomplete = true }
 +            }
 +        }
-+        files(accountDirectory) { url, bytes in
-+            let relative = String(url.path.dropFirst(accountDirectory.path.count + 1))
++        files(accountDirectory) { url, level, bytes in
++            // The enumerator can return a different spelling of the container
++            // prefix. Its depth counts descendants of the inspected root.
++            guard level > 0 else { result.incomplete = true; return }
++            let relative = level == 1 ? url.lastPathComponent : url.pathComponents.suffix(level).joined(separator: "/")
 +            do { try reviewAccountFile(relative, bytes) } catch { result.incomplete = true }
 +            if relative.hasPrefix("media/") || relative.hasPrefix("recovered-media/") { result.recoveredMediaBytes += bytes }
 +            else if url.lastPathComponent == "events.jsonl" { result.messageHistoryBytes += bytes }
 +            else { result.otherBytes += bytes }
 +        }
-+        files(mediaDirectory) { _, bytes in result.recoveredMediaBytes += bytes }
++        files(mediaDirectory) { _, _, bytes in result.recoveredMediaBytes += bytes }
 +        // Includes SQLite, its WAL/SHM and retained migration files in this account only.
-+        files(profileDirectory) { url, bytes in
++        files(profileDirectory) { url, _, bytes in
 +            result.profileHistoryBytes += bytes
 +            if url.lastPathComponent == "history-v2.sqlite" { result.profileDatabaseBytes += bytes }
 +            else if url.lastPathComponent == "history-v2.sqlite-wal" || url.lastPathComponent == "history-v2.sqlite-shm" { result.profileJournalBytes += bytes }
@@ -15565,6 +15568,38 @@ index ff6ddbf6b84ff13c08e932d28bf87f54108df552..9a33b57a9a949716e6ae1145522365f1
      
      override public var transitionNavigationBar: NavigationBar? {
          return self.currentController?.navigationBar
+diff --git a/submodules/TelegramCallsUI/Tests/CallProfilePresentationTests.swift b/submodules/TelegramCallsUI/Tests/CallProfilePresentationTests.swift
+index 73af88600a02b365765ad91180dc8223c7fa1a96..9f5d10101b138a35c7f4c2e475ac8b43e3645ed6 100644
+--- a/submodules/TelegramCallsUI/Tests/CallProfilePresentationTests.swift
++++ b/submodules/TelegramCallsUI/Tests/CallProfilePresentationTests.swift
+@@ -4,9 +4,11 @@ import XCTest
+ 
+ final class CallProfilePresentationTests: XCTestCase {
+     @MainActor
+-    func testDismissalAndForegroundChangesDoNotWakeAnOffWindowBackdrop() {
+-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 240, height: 480))
++    func testDismissalAndForegroundChangesDoNotWakeAnOffWindowBackdrop() throws {
++        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
++        let window = try XCTUnwrap(scenes.first(where: { $0.activationState == .foregroundActive })?.keyWindow)
+         let container = PrivateCallContainerView()
++        defer { container.removeFromSuperview() }
+         var events: [Bool] = []
+         container.onBackdropVisibilityChanged = { events.append($0) }
+ 
+@@ -29,9 +31,11 @@ final class CallProfilePresentationTests: XCTestCase {
+     }
+ 
+     @MainActor
+-    func testConferenceHandoffDoesNotReattachPrivateBackdrop() {
+-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 240, height: 480))
++    func testConferenceHandoffDoesNotReattachPrivateBackdrop() throws {
++        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
++        let window = try XCTUnwrap(scenes.first(where: { $0.activationState == .foregroundActive })?.keyWindow)
+         let container = PrivateCallContainerView()
++        defer { container.removeFromSuperview() }
+         var events: [Bool] = []
+         container.onBackdropVisibilityChanged = { events.append($0) }
+         window.addSubview(container)
 diff --git a/submodules/TelegramCore/BUILD b/submodules/TelegramCore/BUILD
 index 35c6c76a66374c31c48608a2f3770fe4236ccafc..d0ca3f63713812f6fd735ad5f9dfc2ee42d9e0d9 100644
 --- a/submodules/TelegramCore/BUILD
@@ -27666,20 +27701,31 @@ index ad2431997bceefaf60688748f0aa5954ab1f2de3..2f97dc7eef3d46b40911fe9595f9d81a
  }
 diff --git a/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..f38b253cb5052e4b550418959e56df2f4bde3783
+index 0000000000000000000000000000000000000000..1f07db870f607a5b33004ecb7eb1539343f19eac
 --- /dev/null
 +++ b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
-@@ -0,0 +1,1135 @@
+@@ -0,0 +1,1148 @@
 +import Foundation
 +import Postbox
 +import XCTest
 +@testable import TelegramCore
 +
 +final class JerkgramHistoryTests: XCTestCase {
++    // SQLCipher checks every ancestor with SQLITE_OPEN_NOFOLLOW. Only
++    // canonicalize the system-provided temporary root, before creating any
++    // account files. Never resolve a link supplied inside an account.
++    private func makeProfileDirectory() throws -> URL {
++        let path = try XCTUnwrap(realpath(FileManager.default.temporaryDirectory.path, nil))
++        defer { free(path) }
++        let root = URL(fileURLWithFileSystemRepresentation: path, isDirectory: true, relativeTo: nil)
++        let base = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
++        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
++        return base
++    }
++
 +    func testObserverImportRollsBackOnCancellationAndReopensWithoutDuplicatingOrigins() throws {
 +        typealias Row = JerkgramProfileArchiveRow
-+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
++        let base = try self.makeProfileDirectory()
 +        defer { try? FileManager.default.removeItem(at: base) }
 +        let owner = JerkgramLegacyProfileHistoryLifecycle.shared
 +        let instance = UUID()
@@ -27727,6 +27773,11 @@ index 0000000000000000000000000000000000000000..f38b253cb5052e4b550418959e56df2f
 +            // Stop after SQL committed, before the Defaults acknowledgement.
 +            XCTAssertEqual(try JerkgramProfileClearReceipt.read(boundary)?.pending, true)
 +        }
++        let alias = base.appendingPathComponent("account-link")
++        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: base)
++        let linked = JerkgramProfileArchiveStore(base: alias.path, peer: peer, key: Data(repeating: 88, count: 32),
++            instance: instance, record: -17)
++        XCTAssertThrowsError(try linked.export(allowed: { true }) { _ in XCTFail("Read through account link") })
 +        let reviewed = try XCTUnwrap(store().review())
 +        var permitted = true
 +        XCTAssertThrowsError(try store().restore(allowed: { permitted }) { append in
@@ -27753,8 +27804,7 @@ index 0000000000000000000000000000000000000000..f38b253cb5052e4b550418959e56df2f
 +    }
 +
 +    func testLiveProfileUsesMergedPostboxAndRejectsLateFullUserAfterReregistration() throws {
-+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
++        let base = try self.makeProfileDirectory()
 +        defer { try? FileManager.default.removeItem(at: base) }
 +        let ownerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(8303204))
 +        let peer = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(8303205))
@@ -27815,8 +27865,7 @@ index 0000000000000000000000000000000000000000..f38b253cb5052e4b550418959e56df2f
 +    }
 +
 +    func testObserverMigratesOnlyOwnedDefaultsPreservingUnknownTimesAndRepetitions() throws {
-+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
++        let base = try self.makeProfileDirectory()
 +        defer { try? FileManager.default.removeItem(at: base) }
 +        let manager = JerkgramLegacyProfileHistoryLifecycle.shared
 +        let instance = UUID()
@@ -27889,8 +27938,7 @@ index 0000000000000000000000000000000000000000..f38b253cb5052e4b550418959e56df2f
 +            var received = [Set<Int64>]()
 +            func invalidate(_ peers: Set<Int64>, token: JerkgramLegacyProfileHistoryToken) { self.received.append(peers) }
 +        }
-+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
++        let base = try self.makeProfileDirectory()
 +        defer { try? FileManager.default.removeItem(at: base) }
 +        let manager = JerkgramLegacyProfileHistoryLifecycle.shared
 +        let instance = UUID()
@@ -38801,10 +38849,10 @@ index 0000000000000000000000000000000000000000..2d69d4f891f14638bb578a130a66aaac
 +    }
 +}
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Tests/PeerInfoScrollVisibilityTests.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Tests/PeerInfoScrollVisibilityTests.swift
-index 3183cf486453415e796fb2ba068d168e0b82ad1e..81d4b2a1e4b0bc55ec78ef8d20d58144457cba3a 100644
+index 3183cf486453415e796fb2ba068d168e0b82ad1e..f28fe5f6f36212f3310ddf6f6a9fb6daa6905a2a 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Tests/PeerInfoScrollVisibilityTests.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Tests/PeerInfoScrollVisibilityTests.swift
-@@ -9,11 +9,18 @@ final class PeerInfoScrollVisibilityTests: XCTestCase {
+@@ -9,16 +9,24 @@ final class PeerInfoScrollVisibilityTests: XCTestCase {
      func testSupersededAvatarIsNotUsedDuringPeerRefresh() {
          let node = ImageNode()
          let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }
@@ -38826,6 +38874,14 @@ index 3183cf486453415e796fb2ba068d168e0b82ad1e..81d4b2a1e4b0bc55ec78ef8d20d58144
      }
  
      @MainActor
+-    func testUIKitRootAttachmentAndRepeatedDismissal() {
+-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
++    func testUIKitRootAttachmentAndRepeatedDismissal() throws {
++        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
++        let window = try XCTUnwrap(scenes.first(where: { $0.activationState == .foregroundActive })?.keyWindow)
+         let root = ViewControllerTracingNode()
+         let scroll = PeerInfoScrollNode()
+         root.addSubnode(scroll)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
 index 08011565e1907ea542ed2db9f764b53ac20220a1..3c9a4d797950e2272fe5a2a77bbb26d22b260123 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift

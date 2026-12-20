@@ -37,13 +37,11 @@ if sha(here/'methods.tsv') != 'c527a8dcfe3b9053d3dc6a3131ba4acdd442d1ce56a1aa9d5
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
 for name, digest in {
-    'native_extra.py': '91716562ec348b0771159f66a3438e76e17b87104f170241259d3c83e1f75208',
+    'native_extra.py': '0075506f342c12f9294127a7b306b409dcc1ce137b008010d931f94b95d46e48',
     'ui_bundle.py': 'cf416be2c25b800f3cd7bb5837f4e1bdc7f7d136bdea6faf223ed78c1c36b5b2',
     'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
     'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
     'assets.py': 'f1711ca51aacbbf2b36cd9f4f19aa3b5368b7e1a5af521eb6a1eb082f5804ae8',
-    'native_carry.py': '64471740f6407ba7caa2004bc94419249cfac9e9a3795066e001b4e423a6e350',
-    'prerequisite.py': '55e401edd48edfa26a18b3ef38ced974a1d0f0d0a2924cf32a58ae48649bb2de',
 
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
@@ -54,9 +52,9 @@ for name, digest in {
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': '9d1d885252a889126d63b1e3733b31701563fac4cbf25d3d95d05c18a25bbaea',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': 'fdad91351e44b0e0e4f7330b69e442655e4c8d9e0356d3d2d63d0854144b41ad',
+    'model-resources.json': '7849722053483b30e085127ea0fd44a647cebb3afaa44d132afbf293436013d8',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
-    'acceptance.py': '6a8ea13af0db3888c8ab6e25f8b2134a63bbccd5e4c105cb4264ccabbe443c84',
+    'acceptance.py': '0d4ad6c66f23f197647fa54b08e185f83def58dd9c999d731eeec99c1be122ea',
 }.items():
     if sha(here/name) != digest:
         raise ValueError('unreviewed evidence validator ' + name)

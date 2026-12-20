@@ -18,6 +18,7 @@ EXTRA = {
     KEYBOARD: ('DisplayAccessibilityTests', 'DisplayAccessibilityTestRunner'),
 }
 WINDOW_CLASSES = {'PeerInfoScrollVisibilityTests', 'CallProfilePresentationTests'}
+HOSTED_UI = ('UI', 'UIWindows')
 
 
 def require(ok, reason):
@@ -30,6 +31,56 @@ def simulator_capacity(free, verified):
     # occupy the same volume as newly materialized outputs and test bundles.
     # Do not let an extra cached byte replace a byte of working space.
     return free + min(verified, 11_968_034_183) >= 32 * 1024**3
+
+
+def release_checkout_metadata(env, source, pin):
+    """Discard only prepare.py's disposable clone database after verification and cquery."""
+    run, attempt = env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT']
+    if (env['GITHUB_ACTIONS'] != 'true' or env['GITHUB_JOB'] != 'simulator'
+            or not all(re.fullmatch(r'[1-9][0-9]*', value) for value in (run, attempt))
+            or not re.fullmatch(r'[0-9a-f]{40}', pin)):
+        raise ValueError('not an isolated simulator job')
+    scratch = Path(env['RUNNER_TEMP']).resolve(strict=True) / f'jg2-campaign02-{run}-{attempt}'
+    database = source / '.git'
+    if (source != scratch / 'official' or database.resolve(strict=True) != database
+            or Path(env['CAMPAIGN_SCRATCH']).resolve(strict=True) != scratch
+            or Path(env['GITHUB_WORKSPACE']).resolve(strict=True).is_relative_to(source)
+            or not (database / 'modules').is_dir() or (database / 'worktrees').exists()
+            or (database / 'HEAD').read_text().strip() != pin):
+        raise ValueError('unexpected simulator checkout')
+    before = shutil.disk_usage(scratch).free
+    shutil.rmtree(database)
+    after = shutil.disk_usage(scratch).free
+    print('Simulator scratch before and after releasing checkout metadata', before, after, flush=True)
+    return dict(before=before, after=after)
+
+
+def release_test_executables(scratch, batch, group):
+    """Drop only local terminal binaries after the last filter and evidence capture."""
+    if group in ('UI', 'HarnessAccountContextTests'):
+        return 0
+    root = scratch/'output/execroot/_main/bazel-out'
+    if not root.is_dir() or root.resolve() != root:
+        return 0
+    removed = 0
+    for label in batch:
+        match = re.fullmatch(r'//([A-Za-z0-9_/]+):([A-Za-z0-9_]+(?:Tests|Checks))', label)
+        require(match and not match[1].startswith('/'), 'unexpected simulator test target')
+        package, name = match.groups()
+        stem = name+'.__internal__.__test_bundle'
+        for config in root.glob('ios_sim_arm64-dbg-*'):
+            directory = config/'bin'/package
+            for relative in (stem+'_bin', stem+'_lipobin', stem+'-intermediates/'+name,
+                             stem+'_archive-root/'+name+'.xctest/'+name):
+                path = directory/relative
+                # Never follow an output link into the CAS or another target.
+                if path.is_file() and path.resolve() == path:
+                    try:
+                        path.unlink()
+                        removed += 1
+                    except OSError as error:
+                        print('Test product retained', group, error.errno, flush=True)
+    return removed
 
 
 def partitions(groups):
@@ -97,6 +148,10 @@ def overlays(source, libs, phone, version):
             # Never operate on a shared simulator, even for the pre-action.
             text = text.replace(test, test.replace('env = {"REUSE_GLOBAL_SIMULATOR": "1"}',
                                                   'env = {"STARTUP_TIMEOUT_SEC": "480"}'))
+            # Use the same scene delegate and the host's single copy of Display
+            # and AsyncDisplayKit. Expose only this test target to the overlay.
+            text += ('\nalias(name="WindowTestHost", actual=":DisplayAccessibilityTestHost", '
+                     'testonly=True, visibility=["//AccumulatedTests:__pkg__"])\n')
         else:
             require('pre_action' not in old and 'REUSE_GLOBAL_SIMULATOR' not in test, group)
         if group == RECOVERY:
