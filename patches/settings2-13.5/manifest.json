@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "e63422c0112d4a1c707d405f60a63c2ded524ca6f3a79461a3e43e7651b3eca0",
+  "patch_sha256": "738914ff3cd0b46b3eb918c9734172157b4541e56ed67238d68acdd791e77121",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -2965,7 +2965,7 @@
     },
     "submodules/TelegramUI/Sources/JGChatExport.swift": {
       "before_sha256": null,
-      "after_sha256": "c54e972547c46af6ba2a8cbe58f54f7dbe5f30151e7ba7ae2c4fd920e8e6c902",
+      "after_sha256": "84408d95bbdba3977f7297af8cc374a2221cca21d05672a6f10375d03612a853",
       "upstream_blob": null
     },
     "submodules/TelegramUI/Sources/JGRoundEditor.swift": {

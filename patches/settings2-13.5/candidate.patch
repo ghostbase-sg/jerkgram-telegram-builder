@@ -121566,7 +121566,7 @@ index 0000000000000000000000000000000000000000..be764e4ec7aeea0ea0e0f1147a506024
 +}
 diff --git a/submodules/TelegramUI/Sources/JGChatExport.swift b/submodules/TelegramUI/Sources/JGChatExport.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..2fcfe1d77ba3449c998393122c464c1a4516a69c
+index 0000000000000000000000000000000000000000..b311cf4ca7691d8eefd1abdb30755b31913e35c8
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/JGChatExport.swift
 @@ -0,0 +1,430 @@
@@ -121708,19 +121708,19 @@ index 0000000000000000000000000000000000000000..2fcfe1d77ba3449c998393122c464c1a
 +        task.set(pool)
 +        let total = job.requests.count
 +        var next = 0, finished = 0
-+        weak var controller = self
++        let controller = { [weak self] in self }
 +        let started = ProcessInfo.processInfo.systemUptime
 +        let clock = DispatchSource.makeTimerSource(queue: .main)
 +        clock.schedule(deadline: .now() + 1, repeating: 1)
 +        clock.setEventHandler {
 +            guard !job.cancelled.isCancelled, finished < total else { return }
 +            let elapsed = Int(ProcessInfo.processInfo.systemUptime - started)
-+            controller?.status.text = "Загрузка · \(finished) из \(total) файлов · \(elapsed) с\nВ работе · \(next - finished) · до 180 с на файл"
++            controller()?.status.text = "Загрузка · \(finished) из \(total) файлов · \(elapsed) с\nВ работе · \(next - finished) · до 180 с на файл"
 +        }
 +        clock.resume()
 +        pool.add(ActionDisposable { clock.cancel() })
 +        func schedule() {
-+            guard let self = controller, !job.cancelled.isCancelled else { pool.dispose(); return }
++            guard let self = controller(), !job.cancelled.isCancelled else { pool.dispose(); return }
 +            guard self.owner?.canExportConversation == true else { job.cancelled.cancel(); pool.dispose(); self.fail(); return }
 +            if finished == total {
 +                pool.dispose()

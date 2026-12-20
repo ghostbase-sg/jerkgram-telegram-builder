@@ -94,11 +94,12 @@ jobs:
             fi
           fi
           git merge-base --is-ancestor b7429bc2352d7363b49197ccee1738fd932ae685 HEAD
-          test "$(git rev-parse HEAD^)" = 9504e104e8e004ab638e08e5ce963e595f5b500c
-          test "$(git rev-parse HEAD^^)" = 27b48344544fd2e9afcde2011ca239857767d412
-          test "$(git rev-parse HEAD^^^)" = 7fdc9dd8cd81262ad098633b49cb1de5dd46d3ef
-          echo "e5e55d1712f3c0c3a0a99e6f772f56acde28c8588924e3500103646fc149d28e  patches/settings2-13.5/manifest.json" | shasum -a 256 -c -
-          jq -e '(.owners | length) == 634 and .patch_sha256 == "e63422c0112d4a1c707d405f60a63c2ded524ca6f3a79461a3e43e7651b3eca0"' \
+          test "$(git rev-parse HEAD^)" = 9a1d3b8e292e11fa1def710868a29ae0f707d7dd
+          test "$(git rev-parse HEAD^^)" = 9504e104e8e004ab638e08e5ce963e595f5b500c
+          test "$(git rev-parse HEAD^^^)" = 27b48344544fd2e9afcde2011ca239857767d412
+          test "$(git rev-parse HEAD^^^^)" = 7fdc9dd8cd81262ad098633b49cb1de5dd46d3ef
+          echo "ecd2edfbd159d521eeee247664c112250cced670f43def2e2fad4a68cf90a08c  patches/settings2-13.5/manifest.json" | shasum -a 256 -c -
+          jq -e '(.owners | length) == 634 and .patch_sha256 == "738914ff3cd0b46b3eb918c9734172157b4541e56ed67238d68acdd791e77121"' \
             patches/settings2-13.5/manifest.json >/dev/null
           python3 -B tests/test_settings2_phase1_pipeline.py
           python3 -B tests/winter/test_candidate.py
