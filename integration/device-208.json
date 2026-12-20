@@ -1,0 +1,36 @@
+{
+  "attempt": 1,
+  "build_tool": "f8b692c725125b74a95d527f95b149a2cf9aa46aa07f78eb143cb7b5d0fd12ba",
+  "builder": "6f20fa90ac5d2b2761e6ef900f2c399b4df4cc48",
+  "bytes": 129081015,
+  "candidate": "183b8a8e75552d75aa72db8ced49554471fae59f",
+  "configuration": "08c993df0942462c7c0a912946037521e8ac141983ec8ee2bd0f152bafde4569",
+  "evidence": {
+    "bytes": 47406889,
+    "id": 17344536101,
+    "sha256": "c03ea848e6e5689183ab4c2aa5c2f714d53dcbebca99b993ad402bfa3bac68a6"
+  },
+  "id": 17344128237,
+  "images": {
+    "com.jerkgram.ios.alpha": "13551a144b522b20a3fe99646a87398e4e5822b3224ae76946aa2c7c010cf080",
+    "com.jerkgram.ios.alpha.BroadcastUpload": "041f5be606f50d6758eb7abc1c8be9ede29c220a456b113edb01d2335414cfb3",
+    "com.jerkgram.ios.alpha.MtProtoKit": "a5dd2ddb90644c542163fa956b6792735a6bd78d6d138eec34ac096e5d58c09c",
+    "com.jerkgram.ios.alpha.NotificationContent": "e1306e0a6294634fba8e4559908831b48d9782f88b2cddc8fc942292917943c7",
+    "com.jerkgram.ios.alpha.NotificationService": "869ce8af88b44ba774dfbd8ded0ae7cb741f16695ac35ee564b8824e760ade62",
+    "com.jerkgram.ios.alpha.Postbox": "dcc09470edaa1ad523246fb17c1bdadd6600b01568e372f7dc3002403f9aaac6",
+    "com.jerkgram.ios.alpha.Share": "b1674d507960a84e8434d44ef95d954bca71b50e1e8457dfeddf0a2351a73a69",
+    "com.jerkgram.ios.alpha.SiriIntents": "32bc87a3ea23a9884bf1ad44822753ff0903008d40bfc785ff2264c876f3005d",
+    "com.jerkgram.ios.alpha.SwiftSignalKit": "7dd8135572a8a966219f1bfa6c9f1edb76367d11849edc39d4b5b9f7f888daed",
+    "com.jerkgram.ios.alpha.TelegramCore": "9d0759b317f446054294d7fac44cd6b08d5414506eb13a6cf6724413f4ea35dd",
+    "com.jerkgram.ios.alpha.TelegramUI": "533f029add2663b46fb9d8dd71fd06f6a89e55b4f2494d2e08f845e321738484",
+    "com.jerkgram.ios.alpha.Widget": "e110ea5d1e9beb58f1230c78c7640f615560cb9ae139686c2517506d9f6f831c",
+    "com.jerkgram.ios.alpha.WidgetRuntimeFramework": "addd5aac2793ca6ec042125e1c8fc6e90bbf483fbc5d2d41412f230f53af1ef9"
+  },
+  "invocation": "4b3dac57-0cd7-465c-a2c8-4aa91895dccf",
+  "job": 155996315828,
+  "patch": "4170360fd41d4580cf53ec89aec29792eaee59040af4f914bde117ab4e3ff696",
+  "run": 50556289029,
+  "sha256": "f336b84c8013d74f678749d1dab2ccb07560c1c91fbf44a5755bea107a357761",
+  "source_tree": "7c2eb3577559a2c72c9f765de0205e8aac52618b",
+  "tree": "6abd3e01542c087afae85d25870d6a0500a77380044e5deb6e9cf02a6617e0b3"
+}
