@@ -9,6 +9,20 @@ import tempfile
 import zipfile
 
 
+def same_producer(controls, host, archive, expected):
+    """Direct jobs share a push. A detached job must attest the very same controls invocation."""
+    same_run = controls['run'] == host['run']
+    if same_run != (controls['sha'] == host['sha']):
+        raise ValueError('different host and production input')
+    if same_run:
+        return
+    with zipfile.ZipFile(archive) as z:
+        names = z.namelist()
+        if (names.count('prerequisite.json') != 1 or z.read('prerequisite.json') != expected
+                or 'carried-host.json' in names or 'carried-host.zip' in names):
+            raise ValueError('different host production receipt or indirect macOS result')
+
+
 def check_job(job, pin, branch):
     required = [
         'B0 — public Official pin, toolchain and dependencies',

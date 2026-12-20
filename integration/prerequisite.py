@@ -72,6 +72,17 @@ def producer(job):
             'production not confirmed')
 
 
+import native_carry
+import native_extra
+host = {'run': 50606245905, 'job': 156152096207, 'sha': '982e4d0cced20e1d358a9f76ef3ac9df7bd867bd', 'evidence': (17358566350, 967940, '03fbd4d78d0f8876e16700a1f58b22518655fdd7994adf8b15fef28f985812bb')}
+
+
+def recheck(evidence):
+    native_carry.same_producer(pin,host,evidence/'carried-host.zip',(evidence/'prerequisite.json').read_bytes())
+    require(proof.artifacts.equal(proof.artifacts.load(evidence/'carried-host.json'),
+            native_carry.archived_hosts(cache,native_extra,host,evidence)), 'different host evidence')
+
+
 def main():
     # The producer's owners step replayed compact logs against compiler
     # artifacts. Its attestation remains independent of cache retention.
@@ -86,6 +97,10 @@ def main():
         archive = Path(work)/'production.zip'
         cache.download_pinned(archive,'production',ident,size)
         cache.save(evidence/'prerequisite.json',verify(item,archive,evidence))
+    require(proof.artifacts.load(Path(os.environ['GITHUB_EVENT_PATH']))['before']==host['sha'],
+            'different macOS parent')
+    native_carry.fetch_hosts(cache,native_extra,host,'infra/jg2-foundation-native',evidence)
+    recheck(evidence)
 
 
 if __name__=='__main__':

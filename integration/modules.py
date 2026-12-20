@@ -41,7 +41,8 @@ for name, digest in {
     'ui_bundle.py': 'cf416be2c25b800f3cd7bb5837f4e1bdc7f7d136bdea6faf223ed78c1c36b5b2',
     'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
     'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
-    'prerequisite.py': '1a8230e8ed3921861526754fa4da5a42c65ad0f0a4cb03a0845a5bae08f9c97d',
+    'native_carry.py': '1624693a6b33fa888f7964b20bc5c3db719f0058cb728c7f97fc63a31b10507b',
+    'prerequisite.py': '5d7feec9dd3978d201d1132b5f94b4df48ee35cfd1c78fdff4259baa7c6f28cf',
 
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
@@ -54,7 +55,7 @@ for name, digest in {
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
     'model-resources.json': '6d50bcc7d6ecd2d48a8df2dce2ec36ab8b8dc03b9f29964be4e42ed543f7b6db',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
-    'acceptance.py': 'd52a8e4db9083e6bb35ac42b3645139e14040706cb9aabaa2f50df1bd40d9efa',
+    'acceptance.py': '34cbe6edbb2393c054783e8fb4d0a132745dfcd9b3713798175280c7be7e9663',
 }.items():
     if sha(here/name) != digest:
         raise ValueError('unreviewed evidence validator ' + name)
