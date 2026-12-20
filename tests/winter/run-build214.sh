@@ -5,6 +5,7 @@ tests=$(cd "$(dirname "$0")" && pwd)
 source_root=$(cd "${1:?pass full Source 214 checkout}" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
+python3 -B "$tests/round214r1.py" "$source_root"
 python3 -B "$tests/build213_fixtures.py" "$source_root" "$scratch"
 git -C "$source_root" diff --name-only aa5de81c4feb098964ac73c643a648dd7444319d HEAD -- '*.swift' >"$scratch/swiftfiles"
 docker run --rm --network none --pull=never --read-only --tmpfs /tmp:exec,size=900m -e HOME=/tmp \

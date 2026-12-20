@@ -234,34 +234,77 @@ print("PASS HTML escaping, JSON chronology, date range, replies, missing media, 
 ''')
 
 search=read('TelegramUI/Sources/ChatControllerUpdateSearch.swift')
-branch=decl(search,'        if interfaceState.historyFilter?.localSavedTagId != nil {')
-(out/'filter214.swift').write_text('''enum Domain { case everything, other }
-struct Search { var domain:Domain; var query:String }
-struct Filter { var localSavedTagId:String? }
-struct State {
+# Execute production updateSearch through the native engine call, replacing only
+# network/results delivery. The earlier guard-only fixture missed a dropped paste.
+pre=search[search.index('    func updateSearch('):search.index('                        |> delay(')]
+tail=search[search.rindex('        return '):search.rindex('\n}')]
+(out/'filter214.swift').write_text(r'''import Foundation
+struct Peer:Equatable {let id:Int}
+enum Domain:Equatable { case everything, tag(String), member(Peer), members }
+struct Search { var domain:Domain; var query:String; var resultsState:ChatSearchResultsState?=nil
+ func withUpdatedResultsState(_ s:ChatSearchResultsState?) -> Self {var v=self;v.resultsState=s;return v}
+}
+struct Filter { var localSavedTagId:String?; var customTag:String?=nil }
+struct ChatPresentationInterfaceState {
  var search:Search?
  var historyFilter:Filter?
- func updatedHistoryFilter(_ f:Filter?) -> State { State(search:search,historyFilter:f) }
- func updatedDisplayHistoryFilterAsList(_ value:Bool)->State { self }
+ func updatedHistoryFilter(_ f:Filter?) -> Self {var v=self;v.historyFilter=f;return v}
+ func updatedDisplayHistoryFilterAsList(_ value:Bool)->Self {self}
+ func updatedSearch(_ s:Search) -> Self {var v=self;v.search=s;return v}
 }
-class Stub { func set<T>(_ v:T?) {} }
+typealias SearchMessagesState=Int
+struct ChatSearchResultsState {let currentId:Int?;let messageIndices:[Peer];let state:Int}
+enum MessageReaction {typealias Reaction=String}
+enum ReactionsMessageAttribute {static func reactionFromMessageTag(tag:String)->String? {tag}}
+enum Location:Equatable {
+ case peer(peerId:Int,fromId:Int?,tags:Int?,reactions:[String]?,threadId:Int64?,minDate:Int?,maxDate:Int?)
+}
+enum ChatLocation {
+ struct Thread {let threadId:Int64}
+ case peer,replyThread(Thread),customChatContents
+ var peerId:Int? {1}
+}
+struct ChatSearchState:Equatable {let query:String;let location:Location;let loadMoreState:Int?}
+class Stub {func set<T>(_ v:T){}}
+class MetaDisposable {func set(_ v:Int?){}}
+enum ResultValue {case single(Int?)}
+struct ResultStub {func set(_ v:ResultValue){}}
 class Owner {
- var searchState:Int?
- let searching=Stub(), searchResultsCount=Stub()
- let searchDisposable:Stub?=nil
- func apply(_ interfaceState:State)->State? {
-''' + branch.replace('self.searchDisposable?.set(nil)','self.searchDisposable?.set(nil as Int?)') + '''
- return nil
+ let chatLocation=ChatLocation.peer
+ var searchState:ChatSearchState?
+ let searching=Stub(), searchResultsCount=Stub(),searchResult=ResultStub()
+ var searchDisposable:MetaDisposable?
+ var context:Owner {self};var engine:Owner {self};var messages:Owner {self}
+ var calls=[String]()
+ func searchMessages(location:Location,query:String,state:Int?,limit:Int32)->Bool {
+    calls.append(query);return true
  }
+''' + pre + '''
+                        precondition(search)
+                        _ = searchDisposable
+                    }
+                }
+            }
+        }
+''' + tail + '''
 }
 let owner=Owner()
-for (query,domain,keep) in [("",Domain.everything,true),("q",.everything,false),("",.other,false)] {
- let input=State(search:Search(domain:domain,query:query),historyFilter:Filter(localSavedTagId:"id"))
- precondition(((owner.apply(input) ?? input).historyFilter != nil) == keep)
+for query in ["a","вставлено целиком","📎","a"] {
+ let input=ChatPresentationInterfaceState(search:Search(domain:.everything,query:""),historyFilter:Filter(localSavedTagId:"id"))
+ let n=owner.calls.count
+ precondition((owner.updateSearch(input) ?? input).historyFilter != nil && owner.calls.count == n)
+ let paste=input.updatedSearch(Search(domain:.everything,query:query))
+ let after=owner.updateSearch(paste) ?? paste
+ print("first event",query,"filter",after.historyFilter as Any,"engine calls",owner.calls.count-n)
+ precondition(after.historyFilter == nil && owner.calls.count==n+1 && owner.calls.last==query)
+ _=owner.updateSearch(after)
+ precondition(owner.calls.count==n+1)
 }
-print("PASS 214 native empty search retains local ID, query or domain supersedes")
+let member=ChatPresentationInterfaceState(search:Search(domain:.member(Peer(id:3)),query:"me"),historyFilter:Filter(localSavedTagId:"id"))
+let after=owner.updateSearch(member) ?? member
+precondition(after.historyFilter==nil && owner.calls.last=="me")
+print("PASS 214 R1 first event engine invocation, paste, empty strip, member domain and duplicate suppression")
 ''')
-
 picker=read('LegacyMediaPickerUI/Sources/LegacyMediaPickers.swift')
 square=picker.split('if round, let source = initialAdjustments {',1)[1].split('adjustments = TGVideoEditAdjustments(',1)[0].replace('source.cropRect','source')
 trim=picker.split('trimEndValue: min(source.trimEndValue, ',1)[1].split('), toolValues:',1)[0]

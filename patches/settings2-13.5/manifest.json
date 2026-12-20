@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "cb404225c1d486579e58a1a8eeca9e09eda295c6018531cebf93e49bf988925c",
+  "patch_sha256": "e63422c0112d4a1c707d405f60a63c2ded524ca6f3a79461a3e43e7651b3eca0",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -755,13 +755,18 @@
     },
     "submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h": {
       "before_sha256": "f0cc802fe50f41e72b3277be4c026cc91eb361159a7f9c4a008cfb5ade174361",
-      "after_sha256": "e2c921a81af8ab3b213182ae96c653982a4bc3a859ceca926260fe7ae2572421",
+      "after_sha256": "ba5e6aeff3f7bafb0176d2a8c2669587d4db0a56daa8d7864303e1daa143012e",
       "upstream_blob": "1e10d6303cbdc31fe9de67cb37792ceb5653b426"
     },
     "submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaPickerGalleryVideoItemView.h": {
       "before_sha256": "d350ba1f3054ed7c20db936f9ee6935744f0c0315740321e4fc7d06bb9fe1154",
       "after_sha256": "fb4329d5a9838317af7d3d8f02dfbecac2962a2b29258df305b39907051a2a13",
       "upstream_blob": "003a9a418cc7c262b50568612ddc8474aa1294b9"
+    },
+    "submodules/LegacyComponents/Sources/TGMediaEditingContext.m": {
+      "before_sha256": "3af54b6ef40bdcebf8f6f51fc3d8958c244ad1751aa314c062e52c5e4543e3f2",
+      "after_sha256": "187c25ff7c811c0313c240a702b289951556d3d7e0341bc05a160c5c35a2b23c",
+      "upstream_blob": "3f81865ab6719f5bbbf53d2c6ab51cc31055d6bf"
     },
     "submodules/LegacyComponents/Sources/TGMediaPickerGalleryInterfaceView.m": {
       "before_sha256": "73284b8156f794b07bd972f414726afe3354b00ece3d06828cb08e62d0159679",
@@ -770,7 +775,7 @@
     },
     "submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m": {
       "before_sha256": "a90cc4cf5ae05c0128edc3d5e0aa064d6643764cc32b44d3235a58f7c8985676",
-      "after_sha256": "0a28c90ef382cd7673b49eb26f57d46acf4062af96b1238e071606c4d53c0609",
+      "after_sha256": "16244e2803a261ec81f88580bc30d7d75c117ff71e168a90d74899d0b673f9ed",
       "upstream_blob": "5ab3eb4e4a14ffa76cc028f2d5b773f345f7281e"
     },
     "submodules/LegacyComponents/Sources/TGVideoEditAdjustments.m": {
@@ -2895,7 +2900,7 @@
     },
     "submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift": {
       "before_sha256": "470b38a650cba54a4ae8a225ea8bdd2a9df0237f0a4543e6eefce33b98e99472",
-      "after_sha256": "7bcae1e8faf72f1136419e47085b00365ba6fa68cb75ee9bccfd72e20a74937c",
+      "after_sha256": "ac6695dbcc921e364364799ad9e595f4afb17f5b6ab6352cc68fd6407064d4b1",
       "upstream_blob": "925b489de3de092e06fc6c5e977bc3f1a0ddb228"
     },
     "submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift": {

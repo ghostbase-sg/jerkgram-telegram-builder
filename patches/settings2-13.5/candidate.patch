@@ -34237,14 +34237,16 @@ index 0000000000000000000000000000000000000000..b9015b205392123c26c47abda8d1bf99
 +    }
 +}
 diff --git a/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h b/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h
-index 1e10d6303cbdc31fe9de67cb37792ceb5653b426..697902f9d54a62313d00c20c8d695a2fb3dc4f96 100644
+index 1e10d6303cbdc31fe9de67cb37792ceb5653b426..d3cd6465f283e2240a94f358e132ab32bf3d58ab 100644
 --- a/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h
 +++ b/submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h
-@@ -52,6 +52,7 @@ typedef NS_ENUM(NSUInteger, TGMediaLivePhotoMode)
+@@ -52,6 +52,9 @@ typedef NS_ENUM(NSUInteger, TGMediaLivePhotoMode)
  
  
  @interface TGMediaEditingContext : NSObject
 +@property (nonatomic) BOOL jgRoundVideoAllowed;
++// nil ends round editing and restores the exact pre-toggle value (including no edits).
++- (void)jgSetRoundAdjustments:(id<TGMediaEditAdjustments>)round forItem:(id<TGMediaEditableItem>)item;
  
  @property (nonatomic, readonly) bool inhibitEditing;
  
@@ -34261,6 +34263,61 @@ index 003a9a418cc7c262b50568612ddc8474aa1294b9..b4affd1fa5fc59996e6b82f76c784714
  - (void)toggleSendAsGif:(bool)showTooltip;
  
  - (void)setScrubbingPanelApperanceLocked:(bool)locked;
+diff --git a/submodules/LegacyComponents/Sources/TGMediaEditingContext.m b/submodules/LegacyComponents/Sources/TGMediaEditingContext.m
+index 3f81865ab6719f5bbbf53d2c6ab51cc31055d6bf..2f792cfbd492d16bfc8e71836024dbef7d67269e 100644
+--- a/submodules/LegacyComponents/Sources/TGMediaEditingContext.m
++++ b/submodules/LegacyComponents/Sources/TGMediaEditingContext.m
+@@ -97,6 +97,7 @@
+     
+     NSMutableDictionary *_captions;
+     NSMutableDictionary *_adjustments;
++    NSMutableDictionary *_jgRoundOriginals;
+     NSMutableDictionary *_timers;
+     NSNumber *_timer;
+     
+@@ -551,12 +552,42 @@
+     return _adjustments[itemId];
+ }
+ 
++- (void)jgSetRoundAdjustments:(id<TGMediaEditAdjustments>)round forItem:(id<TGMediaEditableItem>)item
++{
++    NSString *key = [self _contextualIdForItemId:item.uniqueIdentifier];
++    if (key == nil)
++        return;
++
++    // The gallery recycles views. Keep the immutable original in this editing
++    // session, keyed exactly like the active adjustments, never on a view.
++    id original = [_jgRoundOriginals objectForKey:key];
++    if (round != nil) {
++        if (_jgRoundOriginals == nil)
++            _jgRoundOriginals = [[NSMutableDictionary alloc] init];
++        if (original == nil)
++            [_jgRoundOriginals setObject:((id)[self adjustmentsForItem:item] ?: [NSNull null]) forKey:key];
++        [self setAdjustments:round forItem:item];
++    } else if (original != nil) {
++        [_jgRoundOriginals removeObjectForKey:key];
++        [self setAdjustments:(original == [NSNull null] ? nil : original) forItem:item];
++    }
++}
++
+ - (void)setAdjustments:(id<TGMediaEditAdjustments>)adjustments forItem:(id<TGMediaEditableItem>)item
+ {
+     NSString *itemId = [self _contextualIdForItemId:item.uniqueIdentifier];
+     if (itemId == nil)
+         return;
+     
++    if ([_jgRoundOriginals objectForKey:itemId] != nil) {
++        if (adjustments == nil) {
++            [self jgSetRoundAdjustments:nil forItem:item];
++            return;
++        }
++        // A crop or quality editor may construct a fresh adjustments object.
++        if ([adjustments isKindOfClass:[TGVideoEditAdjustments class]] && ((TGVideoEditAdjustments *)adjustments).preset != TGMediaVideoConversionPresetVideoMessage)
++            adjustments = [(TGVideoEditAdjustments *)adjustments editAdjustmentsWithPreset:TGMediaVideoConversionPresetVideoMessage maxDuration:0];
++    }
+     id<TGMediaEditAdjustments> previousAdjustments = _adjustments[itemId];
+     
+     if (adjustments != nil)
 diff --git a/submodules/LegacyComponents/Sources/TGMediaPickerGalleryInterfaceView.m b/submodules/LegacyComponents/Sources/TGMediaPickerGalleryInterfaceView.m
 index c017e4dbea7689149b04452664c45ab6d890181d..7166a40740523fcff1247489651b47670e95a8c8 100644
 --- a/submodules/LegacyComponents/Sources/TGMediaPickerGalleryInterfaceView.m
@@ -34393,7 +34450,7 @@ index c017e4dbea7689149b04452664c45ab6d890181d..7166a40740523fcff1247489651b4767
      _groupButton.frame = [self _groupButtonFrameForOrientation:orientation screenEdges:screenEdges hasHeaderView:hasHeaderView];
      _coverButton.frame = [self _coverButtonFrameForOrientation:orientation screenEdges:screenEdges hasHeaderView:hasHeaderView];
 diff --git a/submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m b/submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m
-index 5ab3eb4e4a14ffa76cc028f2d5b773f345f7281e..b366950031ab39ca33ad574bcd652c8bbaba8e33 100644
+index 5ab3eb4e4a14ffa76cc028f2d5b773f345f7281e..8b3ed28b0efd0cfb3326384902bc48bcb3fc1c6e 100644
 --- a/submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m
 +++ b/submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m
 @@ -1,5 +1,6 @@
@@ -34403,7 +34460,23 @@ index 5ab3eb4e4a14ffa76cc028f2d5b773f345f7281e..b366950031ab39ca33ad574bcd652c8b
  
  #import "LegacyComponentsInternal.h"
  #import <LegacyComponents/TGFont.h>
-@@ -508,6 +509,7 @@
+@@ -305,6 +306,7 @@
+ - (void)prepareForRecycle
+ {
+     [super prepareForRecycle];
++    _playerWrapperView.layer.mask = nil;
+     
+     [_videoDurationVar set:[SSignal single:nil]];
+     [_videoDurationDisposable setDisposable:nil];
+@@ -426,6 +428,7 @@
+     }
+     
+     if (itemChanged) {
++        _playerWrapperView.layer.mask = nil;
+         [self _playerCleanup];
+     }
+     
+@@ -508,6 +511,7 @@
              if (strongSelf == nil)
                  return;
              
@@ -34411,24 +34484,38 @@ index 5ab3eb4e4a14ffa76cc028f2d5b773f345f7281e..b366950031ab39ca33ad574bcd652c8b
              [strongSelf _layoutPlayerView];
              strongSelf->_paintingImageView.image = adjustments.paintingData.image;
              
-@@ -860,6 +862,16 @@
+@@ -840,11 +844,13 @@
+         mirrored = adjustments.cropMirrored;
+     }
+     
+-    [self _layoutPlayerViewWithCropRect:cropRect videoFrameSize:videoFrameSize orientation:orientation mirrored:mirrored];
++    [self _layoutPlayerViewWithCropRect:cropRect videoFrameSize:videoFrameSize orientation:orientation mirrored:mirrored roundVideo:(adjustments.preset == TGMediaVideoConversionPresetVideoMessage)];
+ }
+ 
+-- (void)_layoutPlayerViewWithCropRect:(CGRect)cropRect videoFrameSize:(CGSize)videoFrameSize orientation:(UIImageOrientation)orientation mirrored:(bool)mirrored
++- (void)_layoutPlayerViewWithCropRect:(CGRect)cropRect videoFrameSize:(CGSize)videoFrameSize orientation:(UIImageOrientation)orientation mirrored:(bool)mirrored roundVideo:(bool)roundVideo
+ {
++    if (!roundVideo)
++        _playerWrapperView.layer.mask = nil;
+     CGAffineTransform transform = CGAffineTransformMakeRotation(TGRotationForOrientation(orientation));
+     if (mirrored)
+         transform = CGAffineTransformScale(transform, -1.0f, 1.0f);
+@@ -860,6 +866,14 @@
      _playerWrapperView.frame = CGRectMake((_containerView.frame.size.width - fittedVideoSize.width) / 2, (_containerView.frame.size.height - fittedVideoSize.height) / 2, fittedVideoSize.width, fittedVideoSize.height);
      _playerView.frame = _playerWrapperView.bounds;
      _playerContainerView.frame = _playerView.bounds;
-+    if (adjustments.preset == TGMediaVideoConversionPresetVideoMessage) {
++    if (roundVideo) {
 +        CGRect bounds = _playerWrapperView.bounds;
 +        CGFloat side = MIN(bounds.size.width, bounds.size.height);
 +        CAShapeLayer *mask = [CAShapeLayer layer];
 +        mask.frame = bounds;
 +        mask.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake((bounds.size.width - side) / 2, (bounds.size.height - side) / 2, side, side)].CGPath;
 +        _playerWrapperView.layer.mask = mask;
-+    } else {
-+        _playerWrapperView.layer.mask = nil;
 +    }
      
      CGFloat ratio = fittedVideoSize.width / videoFrameSize.width;
      _imageView.frame = CGRectMake(-cropRect.origin.x * ratio, -cropRect.origin.y * ratio, _videoDimensions.width * ratio, _videoDimensions.height * ratio);
-@@ -1540,6 +1552,32 @@
+@@ -1540,6 +1554,45 @@
      }
  }
  
@@ -34440,20 +34527,33 @@ index 5ab3eb4e4a14ffa76cc028f2d5b773f345f7281e..b366950031ab39ca33ad574bcd652c8b
 +    if (current.sendAsGif)
 +        return;
 +    bool enabled = current.preset != TGMediaVideoConversionPresetVideoMessage;
-+    CGRect rect = current.cropRect;
-+    if (CGRectIsEmpty(rect))
-+        rect = (CGRect){CGPointZero, _videoDimensions};
-+    NSTimeInterval start = current.trimStartValue;
-+    NSTimeInterval end = current.trimEndValue > start ? current.trimEndValue : _videoDuration;
-+    if (enabled)
++    if (enabled) {
++        CGRect rect = current.cropRect;
++        if (CGRectIsEmpty(rect))
++            rect = (CGRect){CGPointZero, _videoDimensions};
++        NSTimeInterval start = current.trimStartValue;
++        NSTimeInterval end = current.trimEndValue > start ? current.trimEndValue : _videoDuration;
 +        end = MIN(end, start + 60.0);
-+    TGVideoEditAdjustments *next = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:_videoDimensions cropRect:rect cropOrientation:current.cropOrientation cropRotation:current.cropRotation cropLockedAspectRatio:current.cropLockedAspectRatio cropMirrored:current.cropMirrored trimStartValue:start trimEndValue:end toolValues:current.toolValues paintingData:current.paintingData sendAsGif:false preset:(enabled ? TGMediaVideoConversionPresetVideoMessage : TGMediaVideoConversionPresetCompressedDefault)];
-+    _scrubberView.maximumLength = enabled ? 60.0 : 0;
-+    [self updatePlayerRange:end];
-+    _scrubberView.trimEndValue = end;
++        TGVideoEditAdjustments *next = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:_videoDimensions cropRect:rect cropOrientation:current.cropOrientation cropRotation:current.cropRotation cropLockedAspectRatio:current.cropLockedAspectRatio cropMirrored:current.cropMirrored trimStartValue:start trimEndValue:end toolValues:current.toolValues paintingData:current.paintingData sendAsGif:false preset:TGMediaVideoConversionPresetVideoMessage];
++        if (next == nil)
++            return;
++        [self.item.editingContext jgSetRoundAdjustments:next forItem:self.item.editableMediaItem];
++    } else {
++        [self.item.editingContext jgSetRoundAdjustments:nil forItem:self.item.editableMediaItem];
++    }
++
++    TGVideoEditAdjustments *active = (TGVideoEditAdjustments *)[self.item.editingContext adjustmentsForItem:self.item.editableMediaItem];
++    NSTimeInterval start = active.trimStartValue;
++    NSTimeInterval end = active.trimEndValue > start ? active.trimEndValue : _videoDuration;
++    _scrubberView.maximumLength = active.preset == TGMediaVideoConversionPresetVideoMessage ? 60.0 : 0;
++    _scrubberView.trimStartValue = _coverScrubberView.trimStartValue = start;
++    _scrubberView.trimEndValue = _coverScrubberView.trimEndValue = end;
++    _scrubberView.value = _coverScrubberView.value = start;
++    [_scrubberView setTrimApplied:(start > 0 || end < _videoDuration)];
 +    [_scrubberView _layoutTrimCurtainViews];
-+    _coverScrubberView.trimEndValue = end;
-+    [self.item.editingContext setAdjustments:next forItem:self.item.editableMediaItem];
++    [_coverScrubberView _layoutTrimCurtainViews];
++    [self updatePlayerRange:end];
++    [self _seekToPosition:start manual:false];
 +    [_editableItemVariable set:[SSignal single:[self editableMediaItem]]];
 +    [self _layoutPlayerView];
 +}
@@ -119646,32 +119746,31 @@ index 14cb5292bcef9f02dbf74ef635b7eaef8db2e466..630bf0a42ada9b5f10aacfa65182409c
                      reactionItems = .single([])
                  }
 diff --git a/submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift b/submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift
-index 925b489de3de092e06fc6c5e977bc3f1a0ddb228..e91b1d3a129f5eda8796c01c600c86fafca0937b 100644
+index 925b489de3de092e06fc6c5e977bc3f1a0ddb228..df2bb21e9bd2b2de6a7fd87c96c3c6f6908a18c4 100644
 --- a/submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift
 +++ b/submodules/TelegramUI/Sources/ChatControllerUpdateSearch.swift
-@@ -11,6 +11,21 @@ extension ChatControllerImpl {
+@@ -11,6 +11,20 @@ extension ChatControllerImpl {
              return nil
          }
          
++        var clearedFilter: ChatPresentationInterfaceState?
 +        if interfaceState.historyFilter?.localSavedTagId != nil {
-+            // The empty Saved Messages search hosts the native tag strip.
-+            // Only a text/domain search supersedes the local history source.
-+            if let search = interfaceState.search {
-+                if case .everything = search.domain, search.query.isEmpty {
-+                } else {
-+                    return interfaceState.updatedHistoryFilter(nil).updatedDisplayHistoryFilterAsList(false)
-+                }
++            if let search = interfaceState.search, !search.query.isEmpty || search.domain != .everything {
++                clearedFilter = interfaceState.updatedHistoryFilter(nil).updatedDisplayHistoryFilterAsList(false)
++            } else {
++                self.searchState = nil
++                self.searching.set(false)
++                self.searchResultsCount.set(0)
++                self.searchDisposable?.set(nil)
++                return nil
 +            }
-+            self.searchState = nil
-+            self.searching.set(false)
-+            self.searchResultsCount.set(0)
-+            self.searchDisposable?.set(nil)
-+            return nil
 +        }
++        // Compute and start the native request in this event, even for one paste.
++        let interfaceState = clearedFilter ?? interfaceState
          let limit: Int32 = 100
          
          var derivedSearchState: ChatSearchState?
-@@ -37,8 +52,8 @@ extension ChatControllerImpl {
+@@ -37,8 +51,8 @@ extension ChatControllerImpl {
              }
              
              var reactions: [MessageReaction.Reaction]?
@@ -119682,6 +119781,14 @@ index 925b489de3de092e06fc6c5e977bc3f1a0ddb228..e91b1d3a129f5eda8796c01c600c86fa
                      [$0]
                  }
              }
+@@ -184,6 +198,6 @@ extension ChatControllerImpl {
+             }
+         }
+         self.updateItemNodesSearchTextHighlightStates()
+-        return nil
++        return clearedFilter
+     }
+ }
 diff --git a/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift b/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
 index 0a9ca111af541870b692e80e748ce96e517340a0..d0c78da4bf04ab439a9ca802ab8534ad1d81b0d9 100644
 --- a/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
