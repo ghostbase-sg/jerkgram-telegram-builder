@@ -138,7 +138,7 @@ def settings_run(proof, manifest, source, evidence, scratch, bazel, write):
     name = 'settings-model'
     cmd = [str(bazel), '--nosystem_rc', '--nohome_rc', '--output_base='+str(scratch/'output'),
            'test', '-c', 'dbg', '--xcode_version=27.1', '--define=buildNumber=1',
-           '--remote_cache=', '--remote_executor=', '--jobs=6', '--local_test_jobs=1',
+           '--remote_cache=', '--remote_executor=', '--repository_cache=', '--jobs=6', '--local_test_jobs=1',
            '--@build_bazel_rules_swift//swift:copt=-enable-testing', '--test_output=all',
            '--nocache_test_results', '--test_timeout=600', '--test_filter='+suite,
            *proof.bazel.flags(run,scratch/(name+'.jsonl')), '--materialize_param_files',

@@ -1,24 +1,24 @@
 {
   "production": {
-    "id": 17335346601,
-    "job": 155966749950,
+    "id": 16839626397,
+    "job": 152227519817,
     "meta": {
       "accepted": false,
-      "checkout_sha": "f4413f341a17f8f037ec771a32a24b35dd9479cb",
+      "checkout_sha": "54d34777d9a8dd6e84b283c1922e7f846bade23c",
       "environment": "5ae731bcbf339d1526e54769ecb882b08a0534e1ff300bb33f5d8688d6105cf9",
-      "inputs": "5bbf7a88be5e542382287ba2938b1dbb316a78c2ddc04bafd5133a543865a930",
+      "inputs": "8e14587608f3245d1a267234116a4d36f54033078e3297b886e0274d171c4e2f",
       "inventory": {
         "ac": {
-          "bytes": 10860261,
-          "files": 9105,
-          "sha256": "554d8a791e5bd6c3d50b1c912738ff71a2aa7e77cf330c6b899eab92ca3d89e5"
+          "bytes": 3683933,
+          "files": 4891,
+          "sha256": "25ee76639b81273964023b44885ffeca2fb80b7d25cba38a7d4e8b3cd1420a40"
         },
         "cas": {
-          "bytes": 4123251251,
-          "files": 22879,
-          "sha256": "5babf230fb2ebce962c30736be168aa3a83415af9c81a2a78e0b4f2aff90a6ce"
+          "bytes": 1965688773,
+          "files": 12101,
+          "sha256": "f83fd93e0f6423b774cefc242968dd4ea93b801c1b10693f5473d9dfe0c609ed"
         },
-        "references": 58324,
+        "references": 23164,
         "trees": 11
       },
       "parent": {
@@ -40,12 +40,12 @@
       },
       "route": "production",
       "source_attempt": "1",
-      "source_run": "50546820065",
-      "source_sha": "f4413f341a17f8f037ec771a32a24b35dd9479cb",
+      "source_run": "49452008917",
+      "source_sha": "54d34777d9a8dd6e84b283c1922e7f846bade23c",
       "toolchain_namespace": "settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882"
     },
-    "sha256": "1ac82ef652116ec25fda262e496fc2eb71f1f7e6e48a84e4dffb4f34ac651a51",
-    "size": 587911264
+    "sha256": "59d5e72181414e560cd03407cc891da08857dd481304d948cebe19781636abb5",
+    "size": 5282670
   },
   "simulator": {
     "id": 16841958899,

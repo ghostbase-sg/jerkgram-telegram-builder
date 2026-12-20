@@ -37,10 +37,11 @@ if sha(here/'methods.tsv') != '8e92a4e6fa75e024c52a05e0bdf626db89ecc23af4afe99ce
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
 for name, digest in {
-    'native_extra.py': '158675e4635bed25d9b7a9e203511ea7114e72ecea24b7c21e44e1aa7bf56fe1',
+    'native_extra.py': '91716562ec348b0771159f66a3438e76e17b87104f170241259d3c83e1f75208',
     'ui_bundle.py': 'cf416be2c25b800f3cd7bb5837f4e1bdc7f7d136bdea6faf223ed78c1c36b5b2',
     'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
     'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
+    'prerequisite.py': '1a8230e8ed3921861526754fa4da5a42c65ad0f0a4cb03a0845a5bae08f9c97d',
 
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
@@ -49,11 +50,11 @@ for name, digest in {
     'artifacts.py': 'd19f4ccca28b723378db6b1a4978f6a6f4aee8ed5346f692c3360961f646f335',
     'bazel.py': 'f4781e7edbaad076c39283565b014d28335fc24e87f6731125375a889178c09a',
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
-    'model.py': 'ee3599211ba4d5c764a74f382bafca7b1a484d4302492cba89f68da1c7f32f81',
+    'model.py': '9d1d885252a889126d63b1e3733b31701563fac4cbf25d3d95d05c18a25bbaea',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '5b0423304849d57f465d2802b67fd608f1490e37e3c04e977f35661876d93ce8',
+    'model-resources.json': '6d50bcc7d6ecd2d48a8df2dce2ec36ab8b8dc03b9f29964be4e42ed543f7b6db',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
-    'acceptance.py': 'a18b77755b745f9178e0a1e46b1150f9fac7823aa316a075216440cbc3b001a6',
+    'acceptance.py': 'd52a8e4db9083e6bb35ac42b3645139e14040706cb9aabaa2f50df1bd40d9efa',
 }.items():
     if sha(here/name) != digest:
         raise ValueError('unreviewed evidence validator ' + name)

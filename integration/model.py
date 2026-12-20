@@ -47,7 +47,7 @@ def run(manifest, source, evidence, scratch, bazel, write):
     run_id = proof.bazel.invocation()
     cmd = [str(bazel), '--nosystem_rc', '--nohome_rc', '--output_base=' + str(scratch/'output'),
            'test', '-c', 'dbg', '--xcode_version=27.1', '--define=buildNumber=1',
-           '--remote_cache=', '--remote_executor=', '--jobs=6', '--local_test_jobs=1',
+           '--remote_cache=', '--remote_executor=', '--repository_cache=', '--jobs=6', '--local_test_jobs=1',
            '--@build_bazel_rules_swift//swift:copt=-enable-testing', '--test_output=all',
            '--nocache_test_results', '--test_timeout=600', '--test_filter=' + proof.MODEL_GROUP,
            '--test_env=JG_MODEL_RUN=' + run_id, *proof.bazel.flags(run_id,scratch/'model.jsonl'),

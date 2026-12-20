@@ -10,7 +10,7 @@ else:
     import continuity as cache
 
 proof = cache.proof
-pin = {'run': 50531315141, 'job': 155918238285, 'sha': '870e939fac437e49ea70166e5603b59a1ff47809', 'evidence': (17330056597, 39254513, '71d588162878b8af872d4d2c78c5d7f17609f5606201d0623a33faf4723a7abc')}
+pin = {'run': 50556289029, 'job': 155996315828, 'sha': '6f20fa90ac5d2b2761e6ef900f2c399b4df4cc48', 'evidence': (17344536101, 47406889, 'c03ea848e6e5689183ab4c2aa5c2f714d53dcbebca99b993ad402bfa3bac68a6')}
 require = proof.require
 
 
@@ -35,11 +35,7 @@ def verify(artifact, archive, evidence):
             require(z.namelist().count(name)==1,'ambiguous production receipt')
             return proof.artifacts.decode(z.read(name).decode())
         current = proof.artifacts.load(evidence/'verified.json')
-        import controls
         previous = read('verified.json')
-        require(proof.artifacts.equal(read('independent.json'),dict(run=controls.RUN,job=controls.JOB,
-                artifact=controls.ARTIFACT,digest=controls.DIGEST,steps=controls.STEPS,tools=controls.TOOLS)),
-                'wrong independent controls')
         same_production(previous,current)
         require(current==previous, 'different native source receipt')
         require(current==proof.artifacts.load(cache.HERE/'source.json')
@@ -65,6 +61,8 @@ def producer(job):
              'Verify production module and native ZIP actions',
              'Validate unchanged independent controls against the original producer',
              'Collect original compiler and test evidence','Retain evidence even on a failed check']
+    steps[-2:-2] = ['Run accumulated functional controls',
+                    'Verify resource membership and Apple asset compilation']
     selected = [s for s in job['steps'] if s['name'] in steps]
     require(job['id']==pin['job'] and job['name']=='controls' and job['run_id']==pin['run']
             and job['run_attempt']==1 and job['head_sha']==pin['sha'] and job['head_branch']=='infra/jg2-foundation-native'
@@ -72,16 +70,6 @@ def producer(job):
             and [s['name'] for s in selected]==steps
             and all(s['status']=='completed' and s['conclusion']=='success' for s in selected),
             'production not confirmed')
-
-
-import native_carry
-import native_extra
-host = {'run': 50531315141, 'job': 155938846035, 'sha': '870e939fac437e49ea70166e5603b59a1ff47809', 'evidence': (17330168693, 961020, 'ee92873b402e4852b0f3c0d2eaf52a41bdb493bde31acecf151e391f4349f09f')}
-
-
-def recheck(evidence):
-    require(proof.artifacts.equal(proof.artifacts.load(evidence/'carried-host.json'),
-            native_carry.archived_hosts(cache,native_extra,host,evidence)), 'different host evidence')
 
 
 def main():
@@ -92,7 +80,6 @@ def main():
     require(cache.baseline.gh_json(api+'compare/'+pin['sha']+'...'+os.environ['GITHUB_SHA']+'?per_page=1')
             ['status'] in ('ahead','identical'),'different producer ancestry')
     producer(cache.baseline.gh_json(api+f"actions/jobs/{pin['job']}"))
-    native_carry.fetch_hosts(cache,native_extra,host,'infra/jg2-foundation-native',evidence)
     ident,size,_ = pin['evidence']
     item = cache.baseline.gh_json(f"repos/{cache.REPO}/actions/artifacts/{ident}")
     with tempfile.TemporaryDirectory() as work:

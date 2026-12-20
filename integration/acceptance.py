@@ -133,7 +133,7 @@ targets.extend(extra.values())
 start=[str(BAZEL),'--nosystem_rc','--nohome_rc','--output_base='+str(SCRATCH/'output')]
 # Keep completed XCTest output in the job log even if another test
 # bundle is still compiling when the independent runner times out.
-flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--remote_cache=','--remote_executor=','--jobs=4',
+flags=['-c','dbg','--ios_minimum_os=15.0','--xcode_version=27.1','--ios_multi_cpus=sim_arm64','--check_direct_dependencies=off','--define=buildNumber=1','--remote_cache=','--remote_executor=','--repository_cache=','--jobs=4',
        '--define=apple.experimental.tree_artifact_outputs=1','--copt=-gline-tables-only',
        '--@build_bazel_rules_swift//swift:copt=-gline-tables-only',
        '--@build_bazel_rules_swift//swift:copt=-j2','--@build_bazel_rules_swift//swift:copt=-DJERKGRAM_PERF_AUDIT','--@build_bazel_rules_swift//swift:copt=-enable-testing','--test_output=all','--test_timeout=600','--materialize_param_files','--keep_going']

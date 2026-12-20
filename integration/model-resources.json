@@ -39,7 +39,7 @@
   "sources": {
     "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageAudioDecoder.swift": "f601cd10e8dde7f3a087af4bc22ff28462093f884d041ee1dd8c81a9b1b4e3ff",
     "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriber.swift": "24f77df145dc8ab5c227cb7442fb06f3fcdf462d83d5d640fd38ff77a00df528",
-    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriptionScheduler.swift": "690f0feca5d8f27ad54d89b98f2d02ef6b02b1c1f3c870a1c9feaf59f170bb5b",
+    "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageTranscriptionScheduler.swift": "e7b1a781683a27af0dfa6cf5ac4c7eafe6c15b52ce46e9cae681e32f294f5fc0",
     "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/SpeechTrim.swift": "170bf8dad5ee9471bdfc738e29b7df4590f3a11c07c3a71bead3c11a35829308",
     "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/TinyASREvents.swift": "8cb684443e93602d71bf20b13376d6803e58a3918cfcf5d701b62c3a3b778d26",
     "submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Tests/MessageTranscriberTests.swift": "d42a076bcef910435f8c74e0ac7c6fb1a21e493ea258cb804686e2e99f05ff0d"

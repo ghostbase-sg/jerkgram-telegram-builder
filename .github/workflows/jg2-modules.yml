@@ -12,7 +12,7 @@ jobs:
       group: jg2-foundation-native
       cancel-in-progress: false
     runs-on: xcode-27
-    timeout-minutes: 350
+    timeout-minutes: 240
     env:
       # Explicitly opt into the full history for a new cumulative publication.
       JG2_CACHE_SET: ${{ contains(github.event.head_commit.message, '[jg2-full-cache]') && 'full' || 'working' }}
@@ -74,31 +74,6 @@ jobs:
         id: raw
         if: always() && steps.prepare.outcome == 'success'
         run: python3 -B integration/retain.py production
-      - name: Compile and link the unsigned iPhone app and its extensions
-        id: application
-        if: success() && steps.owners.outcome == 'success' && steps.raw.outcome == 'success'
-        run: python3 -B integration/device_build.py
-      - name: Preserve the verified unsigned application for the separate device packaging step
-        if: success() && steps.application.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s "$CAMPAIGN_EVIDENCE/app-verified.json"
-          source="$CAMPAIGN_SCRATCH/official/bazel-bin/Telegram"
-          test -d "$source/Telegram.app"
-          COPYFILE_DISABLE=1 tar -C "$source" -cf - Telegram.app | zstd -q -1 -o "$CAMPAIGN_SCRATCH/application.tar.zst"
-          cd "$CAMPAIGN_SCRATCH"
-          zstd -t application.tar.zst
-          shasum -a 256 application.tar.zst > "$CAMPAIGN_EVIDENCE/application.sha256"
-      - name: Retain the unsigned device tree without signing or distribution
-        if: success() && steps.application.outcome == 'success'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: jg2-input-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.CAMPAIGN_SCRATCH }}/application.tar.zst
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
       - name: Seal cumulative development AC and CAS
         id: seal
         if: success() && env.JG2_CACHE_SET == 'full' && steps.owners.outcome == 'success' && steps.raw.outcome == 'success'
