@@ -7,7 +7,7 @@ on:
         type: choice
         required: true
         default: stop
-        options: [stop, winter-215, display-only]
+        options: [stop, winter-215, display-only, package-215-50695412586]
       seed:
         description: "Verified AC/CAS producer"
         type: choice
@@ -415,6 +415,27 @@ jobs:
       source-attempt: ${{ needs.compile.outputs.attempt }}
       source-sha: ${{ github.sha }}
       raw-name: ${{ needs.compile.outputs.raw }}
+      device-test-only: true
+    permissions:
+      contents: read
+      actions: read
+    secrets:
+      JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+      JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
+
+  package-sealed-215:
+    if: >-
+      github.repository == 'ghostbase-sg/jerkgram-telegram-builder'
+      && github.ref == 'refs/heads/codex/winter-215'
+      && github.event_name == 'workflow_dispatch'
+      && inputs.candidate == 'package-215-50695412586'
+      && github.run_attempt == '1'
+    uses: ./.github/workflows/settings2-phase1-package.yml
+    with:
+      source-run: '50695412586'
+      source-attempt: '1'
+      source-sha: '8f006dfaa683c2e4fee050806cd625bfe1e44698'
+      raw-name: 'settings2-raw-1'
       device-test-only: true
     permissions:
       contents: read

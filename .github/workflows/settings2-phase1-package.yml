@@ -65,10 +65,31 @@ jobs:
             [[ "$SOURCE_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" && -z "$CHECKOUT_SHA" ]]
           fi
           if [[ "$DEVICE_TEST_ONLY" == true ]]; then
-            # Only the raw compiled in this exact Build215 workflow run and commit can be
-            # packaged early for owner device testing. This does not waive release CI gates.
             [[ "$SOURCE_WORKFLOW" == .github/workflows/build-official.yml ]]
-            [[ "$SOURCE_RUN" == "$GITHUB_RUN_ID" && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+            if [[ "$SOURCE_RUN" == 50695412586 ]]; then
+              # One sealed device-test artifact only. The cache receipt failed and remains failed.
+              [[ "$GITHUB_REPOSITORY" == ghostbase-sg/jerkgram-telegram-builder && "$GITHUB_REF" == refs/heads/codex/winter-215 ]]
+              [[ "$SOURCE_SHA" == 8f006dfaa683c2e4fee050806cd625bfe1e44698 && "$SOURCE_ATTEMPT" == 1 ]]
+              gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" | jq -e --arg sha "$SOURCE_SHA" '
+                [.parents[].sha] == [$sha] and ([.files[].filename] | sort) ==
+                 [".github/workflows/build-official.yml", ".github/workflows/settings2-phase1-package.yml"]
+                and all(.files[]; .status == "modified")'
+              gh api "$repo" | jq -e --arg repo "$GITHUB_REPOSITORY" '
+                .event == "workflow_dispatch" and .head_repository.full_name == $repo
+                and .run_attempt == 1 and .conclusion == "failure"'
+              gh api "$repo/attempts/1/jobs?per_page=100" | jq -e '
+                any(.jobs[]; .name == "compile" and .id == 156431948889 and .conclusion == "success"
+                  and any(.steps[]; .name == "Run native preflight before restoring AC/CAS" and .conclusion == "success")
+                  and any(.steps[]; .name == "Restore and verify the full AC/CAS from Build 214 or an explicit fallback" and .conclusion == "success")
+                  and any(.steps[]; .name == "Verify native coverage and compile the app once" and .conclusion == "success"))
+                and [.jobs[] | select(.conclusion == "failure") | .name] == ["baseline-receipt"]'
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17396773735" | jq -e --arg sha "$SOURCE_SHA" '
+                .workflow_run.id == 50695412586 and .workflow_run.head_sha == $sha
+                and .name == "settings2-raw-1" and .expired == false and .size_in_bytes == 112637139
+                and .digest == "sha256:fce8621265edcfd672ef4d34b00600b315dbb2d35ea39a4709d143009e881974"'
+            else
+              [[ "$SOURCE_RUN" == "$GITHUB_RUN_ID" && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+            fi
             gh api "$repo/attempts/$SOURCE_ATTEMPT/jobs?per_page=100" | jq -e '
               any(.jobs[]; .name == "compile" and .conclusion == "success"
                 and any(.steps[]; .name == "Audit actual iOS15 widget class layout before packaging" and .conclusion == "success")
@@ -113,7 +134,19 @@ jobs:
           reference=723b226d7e9091ee922d66fc55c90e61c179ef50
           git fetch --no-tags --depth 1 origin "$reference"
           git restore --source "$reference" --worktree -- scripts/settings2_release.py
+      - name: Fetch and verify the exact sealed Build 215 RAW ZIP
+        if: inputs.device-test-only && inputs.source-run == '50695412586'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17396773735/zip" > sealed.zip
+          echo 'fce8621265edcfd672ef4d34b00600b315dbb2d35ea39a4709d143009e881974  sealed.zip' | shasum -a 256 -c -
+          unzip -q sealed.zip -d raw
+          echo 'd0c99c6f450c3f244e39f1c8bac8f0d16217b3eda123cd9203183edd7cc51f61  raw/Telegram-RAW-UNVERIFIED.ipa' | shasum -a 256 -c -
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: ${{ !inputs.device-test-only || inputs.source-run != '50695412586' }}
         with:
           name: ${{ inputs.raw-name }}
           path: raw
