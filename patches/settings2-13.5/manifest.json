@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "201f45a3d2c3dd7c7fc0872aae475cf8b5a094deae90c65d4de9843164e9d11c",
+  "patch_sha256": "bbbf113bbc1f61be3142f2e5e2f859df395f2ba824bb5bdfda9617e4764e5d92",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -760,7 +760,7 @@
     },
     "submodules/JerkgramTide/BUILD": {
       "before_sha256": null,
-      "after_sha256": "2850d2bfae31782c5ba196e9368eb0960984cefc5a4c5d9c4b90301e0e031c87",
+      "after_sha256": "abeea8e0fefb7561a882b36549ea98a639185b9fe0a88642241512f5bc0561b8",
       "upstream_blob": null
     },
     "submodules/JerkgramTide/Core/Composition.swift": {
@@ -830,7 +830,7 @@
     },
     "submodules/JerkgramTide/UI/TelegramSession.swift": {
       "before_sha256": null,
-      "after_sha256": "87bee722b6d3f22ead25148266ccfb8bc43875a5a6d7907ffed24e126cbb54bd",
+      "after_sha256": "35ed57f833de3acda06e1be06335439c751f9b07bcd25248d68576ae4b557f83",
       "upstream_blob": null
     },
     "submodules/JerkgramTide/UI/TideHeader.swift": {
@@ -845,7 +845,7 @@
     },
     "submodules/JerkgramTide/UI/TideQueue.swift": {
       "before_sha256": null,
-      "after_sha256": "f93e9e52bcb4cdc6e9d6e5be1c2e19869c55e98543f61847a45e3c0b973a9008",
+      "after_sha256": "5abab04e4ea962667963f1816c1c9810c1803658474c3c63a6706f0e966fa765",
       "upstream_blob": null
     },
     "submodules/JerkgramTide/UI/TideResults.swift": {
@@ -3317,6 +3317,11 @@
       "before_sha256": "cf7d2d09874d5891167374538e8a2e8b21e99a04132d398924526f02c953ffb5",
       "after_sha256": "7326fd579c7faddd3d67540aacda40c2ea1d14d85a27c3b07fdb89a9948ed577",
       "upstream_blob": "8fea0cfc4a496054fe5e51d4af8357c94bb634e8"
+    },
+    "submodules/TelegramCore/Sources/TelegramEngine/Messages/JerkgramTideViews.swift": {
+      "before_sha256": null,
+      "after_sha256": "d603ac6271a91ab79e42b81884fdcc18e1214e7cfbf7fc808a5c1664a43e8d5e",
+      "upstream_blob": null
     }
   }
 }

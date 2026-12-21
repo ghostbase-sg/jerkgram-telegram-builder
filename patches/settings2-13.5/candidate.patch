@@ -34577,10 +34577,10 @@ index 0000000000000000000000000000000000000000..b9015b205392123c26c47abda8d1bf99
 +}
 diff --git a/submodules/JerkgramTide/BUILD b/submodules/JerkgramTide/BUILD
 new file mode 100644
-index 0000000000000000000000000000000000000000..3f61db446ff882fd485060e31f35de1cdbabb1a8
+index 0000000000000000000000000000000000000000..f19ca5250959dfe7395d8f1dc3cb036b09aae6cc
 --- /dev/null
 +++ b/submodules/JerkgramTide/BUILD
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,20 @@
 +load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
 +
 +swift_library(
@@ -34593,7 +34593,6 @@ index 0000000000000000000000000000000000000000..3f61db446ff882fd485060e31f35de1c
 +        "//submodules/Display",
 +        "//submodules/MediaPlayer:UniversalMediaPlayer",
 +        "//submodules/PhotoResources",
-+        "//submodules/Postbox",
 +        "//submodules/SSignalKit/SwiftSignalKit",
 +        "//submodules/TelegramCore",
 +        "//submodules/TelegramUI/Components/MediaManager/PeerMessagesMediaPlaylist",
@@ -37523,10 +37522,10 @@ index 0000000000000000000000000000000000000000..c0d6f87467defc09c7f5fdd16e74ea38
 +}
 diff --git a/submodules/JerkgramTide/UI/TelegramSession.swift b/submodules/JerkgramTide/UI/TelegramSession.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..9d6f96c34483d66848eb07e13c33ebe32c1850bf
+index 0000000000000000000000000000000000000000..dc92722f80a36c7fbdf6c0d656e2a5f5a7c9ed9c
 --- /dev/null
 +++ b/submodules/JerkgramTide/UI/TelegramSession.swift
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,325 @@
 +import AVFoundation
 +import AccountContext
 +import AudioFeatureExtraction
@@ -37534,7 +37533,6 @@ index 0000000000000000000000000000000000000000..9d6f96c34483d66848eb07e13c33ebe3
 +import Foundation
 +import PeerMessagesMediaPlaylist
 +import PhotoResources
-+import Postbox
 +import ProfileMusicAnalysis
 +import SwiftSignalKit
 +import TelegramCore
@@ -37547,7 +37545,7 @@ index 0000000000000000000000000000000000000000..9d6f96c34483d66848eb07e13c33ebe3
 +    private struct Key: Hashable {
 +        let message: EngineMessage.Id
 +        let resource: AnyHashable
-+        let media: MediaId
++        let media: EngineMedia.Id
 +        let stableVersion: UInt32
 +    }
 +
@@ -37606,32 +37604,18 @@ index 0000000000000000000000000000000000000000..9d6f96c34483d66848eb07e13c33ebe3
 +
 +    // A single Postbox transaction supplies the peer, both user flags and the
 +    // current message. A cached playlist file alone is never search authority.
-+    static func accessKeys(for ids: Set<EngineMessage.Id>) -> [PostboxViewKey] {
-+        var keys: [PostboxViewKey] = [.messages(ids)]
-+        for peer in Set(ids.map(\.peerId)) {
-+            keys.append(.basicPeer(peer))
-+            if peer.namespace == Namespaces.Peer.CloudUser {
-+                keys.append(.cachedPeerData(peerId: peer))
-+            }
-+        }
-+        return keys
-+    }
-+
-+    static func accessFor(_ item: MessageMediaPlaylistItem, snapshot: CombinedView,
-+                          ids: Set<EngineMessage.Id>) -> TideAccess {
++    static func accessFor(_ item: MessageMediaPlaylistItem, snapshot: JerkgramTideSnapshot) -> TideAccess {
 +        let id = item.message.id
 +        guard let original = localFile(item) else { return .blocked }
-+        guard let view = snapshot.views[.messages(ids)] as? MessagesView,
-+              let peer = (snapshot.views[.basicPeer(id.peerId)] as? BasicPeerView)?.peer,
-+              peer.id == id.peerId else { return .unknown }
-+        guard let current = view.messages[id] else { return .unknown }
++        guard let entry = snapshot.entry(id) else { return .unknown }
++        let peer = entry.peer
++        let current = entry.message
 +        let live = MessageMediaPlaylistItem(message: current, isSavedMusic: false)
 +        guard let file = localFile(live), file.media.fileId == original.media.fileId,
 +              file.media.resource.id == original.media.resource.id,
 +              file.media.isEqual(to: original.media) else { return .blocked }
 +        if peer is TelegramUser {
-+            let cache = snapshot.views[.cachedPeerData(peerId: id.peerId)] as? CachedPeerDataView
-+            let flags = (cache?.cachedPeerData as? CachedUserData)?.flags
++            let flags = entry.user?.flags
 +            return .user(peerProtected: flags?.contains(.copyProtectionEnabled),
 +                         myProtection: flags?.contains(.myCopyProtectionEnabled))
 +        } else if let group = peer as? TelegramGroup {
@@ -37645,9 +37629,9 @@ index 0000000000000000000000000000000000000000..9d6f96c34483d66848eb07e13c33ebe3
 +    private func observeProtection(_ item: MessageMediaPlaylistItem, file: FileMediaReference) {
 +        let ids: Set<EngineMessage.Id> = [item.message.id]
 +        let stamp = watch
-+        let live = context.account.postbox.combinedView(keys: Self.accessKeys(for: ids))
++        let live = context.engine.messages.jerkgramTideSnapshot(ids: ids)
 +        protection.set((live |> deliverOnMainQueue).startStrict(next: { [weak self] snapshot in
-+            self?.receiveProtection(Self.accessFor(item, snapshot: snapshot, ids: ids), stamp: stamp, file: file)
++            self?.receiveProtection(Self.accessFor(item, snapshot: snapshot), stamp: stamp, file: file)
 +        }))
 +    }
 +
@@ -38091,13 +38075,12 @@ index 0000000000000000000000000000000000000000..4e9f00611ec27f57740c48e80bdae3ce
 +}
 diff --git a/submodules/JerkgramTide/UI/TideQueue.swift b/submodules/JerkgramTide/UI/TideQueue.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..961a83fcc30b7e510e79643c7993786980678fa4
+index 0000000000000000000000000000000000000000..7f37ec8003b8b673ac8f84bca2157f620da7c90a
 --- /dev/null
 +++ b/submodules/JerkgramTide/UI/TideQueue.swift
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,236 @@
 +import AccountContext
 +import PeerMessagesMediaPlaylist
-+import Postbox
 +import SwiftSignalKit
 +import TelegramCore
 +import TelegramUIPreferences
@@ -38207,11 +38190,9 @@ index 0000000000000000000000000000000000000000..961a83fcc30b7e510e79643c79937869
 +                namespaces = .not(Namespaces.Message.allNonRegular)
 +            }
 +            let context = session.context
-+            let history = context.account.postbox.aroundMessageHistoryViewForLocation(
-+                context.chatLocationInput(for: chat, contextHolder: holder), anchor: .index(anchor),
-+                ignoreMessagesInTimestampRange: nil, ignoreMessageIds: Set(), count: 80,
-+                fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [], tag: .tag(tag),
-+                appendMessagesFromTheSameGroup: false, namespaces: namespaces, orderStatistics: [])
++            let history = context.engine.messages.jerkgramTideHistory(
++                context.chatLocationInput(for: chat, contextHolder: holder), anchor: anchor,
++                tag: tag, namespaces: namespaces)
 +            stream.set((history |> deliverOnMainQueue).startStrict(next: { [weak self] result in
 +                guard let self, self.generation == token, self.version == self.session.version else { return }
 +                let view = result.0
@@ -38250,13 +38231,12 @@ index 0000000000000000000000000000000000000000..961a83fcc30b7e510e79643c79937869
 +        let stamp = pageRevision
 +        let ids = Set(list.map(\.id))
 +        guard !ids.isEmpty else { policy.set(nil); publish([], anchor: anchor); return }
-+        let keys = TelegramSession.accessKeys(for: ids)
-+        policy.set((session.context.account.postbox.combinedView(keys: keys)
++        policy.set((session.context.engine.messages.jerkgramTideSnapshot(ids: ids)
 +        |> deliverOnMainQueue).startStrict(next: { [weak self] snapshot in
 +            guard let self, self.pageRevision == stamp, self.version == self.session.version else { return }
 +            let visible = list.filter {
 +                let item = MessageMediaPlaylistItem(message: $0, isSavedMusic: false)
-+                return TelegramSession.accessFor(item, snapshot: snapshot, ids: ids) == .allowed
++                return TelegramSession.accessFor(item, snapshot: snapshot) == .allowed
 +            }
 +            self.publish(visible, anchor: anchor)
 +        }))
@@ -65475,6 +65455,54 @@ index e32a434f3e6bcbd30fe0d80479c30eb57ae5636a..85e58ce3e3c4e13af66f1410395e0406
 +            }
 +            |> afterDisposed { JerkgramLocalStorageOperations.end(accountPeerId: owner, lease: lease) }
 +        }
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/JerkgramTideViews.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/JerkgramTideViews.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2aaec8e9c6c62294c0fe3143b338cbf45efb7e7a
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/JerkgramTideViews.swift
+@@ -0,0 +1,42 @@
++import Postbox
++import SwiftSignalKit
++
++// The queue and the current track must observe the same Postbox revision
++// for the message, basic peer and both copy-protection flags.
++public struct JerkgramTideSnapshot {
++    fileprivate let ids: Set<EngineMessage.Id>
++    fileprivate let snapshot: CombinedView
++
++    public func entry(_ id: EngineMessage.Id) -> (message: EngineRawMessage, peer: EngineRawPeer, user: CachedUserData?)? {
++        guard ids.contains(id),
++              let messages = snapshot.views[.messages(ids)] as? MessagesView,
++              let message = messages.messages[id],
++              let peer = (snapshot.views[.basicPeer(id.peerId)] as? BasicPeerView)?.peer,
++              peer.id == id.peerId else { return nil }
++        let data = snapshot.views[.cachedPeerData(peerId: id.peerId)] as? CachedPeerDataView
++        return (message, peer, data?.cachedPeerData as? CachedUserData)
++    }
++}
++
++public extension TelegramEngine.Messages {
++    func jerkgramTideSnapshot(ids: Set<EngineMessage.Id>) -> Signal<JerkgramTideSnapshot, NoError> {
++        var keys: [PostboxViewKey] = [.messages(ids)]
++        for peer in Set(ids.map(\.peerId)) {
++            keys.append(.basicPeer(peer))
++            if peer.namespace == Namespaces.Peer.CloudUser {
++                keys.append(.cachedPeerData(peerId: peer))
++            }
++        }
++        return self.account.postbox.combinedView(keys: keys)
++        |> map { JerkgramTideSnapshot(ids: ids, snapshot: $0) }
++    }
++
++    func jerkgramTideHistory(_ location: EngineChatLocationInput, anchor: EngineMessage.Index,
++                             tag: EngineMessage.Tags, namespaces: EngineMessageIdNamespaces)
++        -> Signal<(EngineRawMessageHistoryView, EngineViewUpdateType, EngineInitialMessageHistoryData?), NoError> {
++        return self.account.postbox.aroundMessageHistoryViewForLocation(
++            location, anchor: .index(anchor), ignoreMessagesInTimestampRange: nil, ignoreMessageIds: Set(), count: 80,
++            fixedCombinedReadStates: nil, topTaggedMessageIdNamespaces: [], tag: .tag(tag),
++            appendMessagesFromTheSameGroup: false, namespaces: namespaces, orderStatistics: [])
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsLifecycle.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/LocalSavedTagsLifecycle.swift
