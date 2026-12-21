@@ -192,6 +192,7 @@ struct TelegramMediaFile {
 struct TelegramMediaImage { struct Rep { let resource: MediaResource }; let representations: [Rep] }
 struct TelegramMediaAction {}
 struct TelegramMediaExpiredContent {}
+struct EphemeralMessageAttribute {}
 struct AutoremoveTimeoutMessageAttribute {}
 struct AutoclearTimeoutMessageAttribute {}
 struct ReplyMessageAttribute { let messageId: ID }
@@ -203,6 +204,7 @@ struct Message {
     var media: [Any]=[]; var attributes: [Any]=[]
     var groupingKey: Int64?; var threadId: Int64?; var forwardInfo: Forward?
     var containsSecretMedia=false; var protect=false
+    var restrictedContentAttribute: Int? = nil
     func isCopyProtected()->Bool { protect }
 }
 final class JGConversationWriter {
@@ -366,6 +368,7 @@ class JGConversationWriter {
 class Owner {
  let task=DisposableSet()
  var canExportConversation=true
+ var available: Bool { canExportConversation }
  var owner:Owner? {self}
  var status:Owner {self}
  var text=""

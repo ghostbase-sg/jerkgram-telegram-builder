@@ -57,7 +57,7 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
           gh api "$repo" | jq -e --arg sha "$SOURCE_SHA" --arg workflow "$SOURCE_WORKFLOW" '
             .head_sha == $sha and .head_branch == (if $workflow == ".github/workflows/build-official.yml"
-              then "codex/winter-215" else "infra/settings2-phase1-pilot" end)
+              then "codex/winter-216" else "infra/settings2-phase1-pilot" end)
             and (.path | split("@")[0]) == $workflow
             and (.event == "push" or .event == "workflow_dispatch")'
           if [[ "$SOURCE_WORKFLOW" == .github/workflows/build-official.yml ]]; then
@@ -65,31 +65,10 @@ jobs:
             [[ "$SOURCE_ATTEMPT" == "$GITHUB_RUN_ATTEMPT" && -z "$CHECKOUT_SHA" ]]
           fi
           if [[ "$DEVICE_TEST_ONLY" == true ]]; then
+            # Only the raw compiled in this exact Build216 workflow run and commit can be
+            # packaged early for owner device testing. This does not waive release CI gates.
             [[ "$SOURCE_WORKFLOW" == .github/workflows/build-official.yml ]]
-            if [[ "$SOURCE_RUN" == 50695412586 ]]; then
-              # One sealed device-test artifact only. The cache receipt failed and remains failed.
-              [[ "$GITHUB_REPOSITORY" == ghostbase-sg/jerkgram-telegram-builder && "$GITHUB_REF" == refs/heads/codex/winter-215 ]]
-              [[ "$SOURCE_SHA" == 8f006dfaa683c2e4fee050806cd625bfe1e44698 && "$SOURCE_ATTEMPT" == 1 ]]
-              gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" | jq -e --arg sha "$SOURCE_SHA" '
-                [.parents[].sha] == [$sha] and ([.files[].filename] | sort) ==
-                 [".github/workflows/build-official.yml", ".github/workflows/settings2-phase1-package.yml"]
-                and all(.files[]; .status == "modified")'
-              gh api "$repo" | jq -e --arg repo "$GITHUB_REPOSITORY" '
-                .event == "workflow_dispatch" and .head_repository.full_name == $repo
-                and .run_attempt == 1 and .conclusion == "failure"'
-              gh api "$repo/attempts/1/jobs?per_page=100" | jq -e '
-                any(.jobs[]; .name == "compile" and .id == 156431948889 and .conclusion == "success"
-                  and any(.steps[]; .name == "Run native preflight before restoring AC/CAS" and .conclusion == "success")
-                  and any(.steps[]; .name == "Restore and verify the full AC/CAS from Build 214 or an explicit fallback" and .conclusion == "success")
-                  and any(.steps[]; .name == "Verify native coverage and compile the app once" and .conclusion == "success"))
-                and [.jobs[] | select(.conclusion == "failure") | .name] == ["baseline-receipt"]'
-              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17396773735" | jq -e --arg sha "$SOURCE_SHA" '
-                .workflow_run.id == 50695412586 and .workflow_run.head_sha == $sha
-                and .name == "settings2-raw-1" and .expired == false and .size_in_bytes == 112637139
-                and .digest == "sha256:fce8621265edcfd672ef4d34b00600b315dbb2d35ea39a4709d143009e881974"'
-            else
-              [[ "$SOURCE_RUN" == "$GITHUB_RUN_ID" && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
-            fi
+            [[ "$SOURCE_RUN" == "$GITHUB_RUN_ID" && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
             gh api "$repo/attempts/$SOURCE_ATTEMPT/jobs?per_page=100" | jq -e '
               any(.jobs[]; .name == "compile" and .conclusion == "success"
                 and any(.steps[]; .name == "Audit actual iOS15 widget class layout before packaging" and .conclusion == "success")
@@ -134,19 +113,7 @@ jobs:
           reference=723b226d7e9091ee922d66fc55c90e61c179ef50
           git fetch --no-tags --depth 1 origin "$reference"
           git restore --source "$reference" --worktree -- scripts/settings2_release.py
-      - name: Fetch and verify the exact sealed Build 215 RAW ZIP
-        if: inputs.device-test-only && inputs.source-run == '50695412586'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17396773735/zip" > sealed.zip
-          echo 'fce8621265edcfd672ef4d34b00600b315dbb2d35ea39a4709d143009e881974  sealed.zip' | shasum -a 256 -c -
-          unzip -q sealed.zip -d raw
-          echo 'd0c99c6f450c3f244e39f1c8bac8f0d16217b3eda123cd9203183edd7cc51f61  raw/Telegram-RAW-UNVERIFIED.ipa' | shasum -a 256 -c -
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: ${{ !inputs.device-test-only || inputs.source-run != '50695412586' }}
         with:
           name: ${{ inputs.raw-name }}
           path: raw
@@ -163,7 +130,7 @@ jobs:
           python3 -B tools/jg-build/build.py repack raw --repository "$GITHUB_REPOSITORY" \
             --source-sha "$SOURCE_SHA" --run-id "$SOURCE_RUN" --run-attempt "$SOURCE_ATTEMPT" \
             --variant settings2-135 -- python3 scripts/package_settings2.py --packaged-api
-      - name: Verify the Build 215 IPA archive and executable bundle versions
+      - name: Verify the Build 216 IPA archive and executable bundle versions
         if: ${{ !inputs.storage-probe }}
         run: |
           python3 -B - <<'PY'
@@ -172,7 +139,7 @@ jobs:
           import plistlib
           import zipfile
 
-          ipa, = Path("artifacts").glob("Jerkgram-1.3.1-Build215.ipa")
+          ipa, = Path("artifacts").glob("Jerkgram-1.3.1-Build216.ipa")
           bundles = Counter()
           with zipfile.ZipFile(ipa) as archive:
               if archive.testzip() is not None:
@@ -184,7 +151,7 @@ jobs:
                   kind = plist.get("CFBundlePackageType")
                   if kind not in {"APPL", "XPC!", "FMWK"}:
                       continue
-                  if plist.get("CFBundleVersion") != "215" or plist.get("CFBundleShortVersionString") != "13.5":
+                  if plist.get("CFBundleVersion") != "216" or plist.get("CFBundleShortVersionString") != "13.5":
                       raise SystemExit(f"Incorrect executable bundle identity: {name}")
                   if kind == "APPL" and (plist.get("JerkgramProductDisplayVersion") != "1.3.1"
                           or plist.get("JerkgramProductTechnicalVersion") != "1.3.1"):
@@ -192,15 +159,15 @@ jobs:
                   bundles[kind] += 1
           if bundles != {"APPL": 1, "XPC!": 6, "FMWK": 6}:
               raise SystemExit(f"Incorrect executable bundle topology: {bundles}")
-          print("Build 215 IPA ZIP and all 13 executable bundle versions verified")
+          print("Build 216 IPA ZIP and all 13 executable bundle versions verified")
           PY
       - name: Verify native Files candidate contains no obsolete startup component
         if: inputs.device-test-only
         run: |
-          python3 -B tests/winter/check_bundle.py artifacts/Jerkgram-1.3.1-Build215.ipa
-          python3 -B tests/winter/check-trio-bundle.py artifacts/Jerkgram-1.3.1-Build215.ipa
-          python3 -B tests/winter/check_personalization.py artifacts/Jerkgram-1.3.1-Build215.ipa
-          python3 -B tests/runtime_recovery/check_native_files_candidate.py artifacts/Jerkgram-1.3.1-Build215.ipa
+          python3 -B tests/winter/check_bundle.py artifacts/Jerkgram-1.3.1-Build216.ipa
+          python3 -B tests/winter/check-trio-bundle.py artifacts/Jerkgram-1.3.1-Build216.ipa
+          python3 -B tests/winter/check_personalization.py artifacts/Jerkgram-1.3.1-Build216.ipa
+          python3 -B tests/runtime_recovery/check_native_files_candidate.py artifacts/Jerkgram-1.3.1-Build216.ipa
       - name: Mark device-test artifact without claiming release gates passed
         if: inputs.device-test-only
         env:
@@ -211,7 +178,7 @@ jobs:
           python3 -B - <<'PY'
           import json, os
           from pathlib import Path
-          path = Path("artifacts/Jerkgram-1.3.1-Build215.json")
+          path = Path("artifacts/Jerkgram-1.3.1-Build216.json")
           report = json.loads(path.read_text())
           report.update(status="COMPILED AND PACKAGED FOR DEVICE TEST ONLY; RELEASE CI INCOMPLETE",
                         raw_source_run=os.environ["SOURCE_RUN"], raw_source_attempt=os.environ["SOURCE_ATTEMPT"],
@@ -223,8 +190,8 @@ jobs:
         with:
           name: ${{ inputs.device-test-only && format('settings2-phase1-device-test-{0}', github.run_attempt) || format('settings2-phase1-verified-{0}', github.run_attempt) }}
           path: |
-            artifacts/Jerkgram-1.3.1-Build215.ipa
-            artifacts/Jerkgram-1.3.1-Build215.json
+            artifacts/Jerkgram-1.3.1-Build216.ipa
+            artifacts/Jerkgram-1.3.1-Build216.json
             ${{ inputs.storage-probe && 'artifacts/*-TEST.ipa' || '' }}
             ${{ inputs.storage-probe && 'artifacts/*-TEST.json' || '' }}
           if-no-files-found: error

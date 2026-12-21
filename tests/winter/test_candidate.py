@@ -36,7 +36,7 @@ class Candidate(unittest.TestCase):
         manifest = (base / 'manifest.json').read_bytes()
         self.assertIn(hashlib.sha256(manifest).hexdigest(), WORKFLOW)
         data = json.loads(manifest)
-        self.assertEqual(len(data['owners']), 639)
+        self.assertEqual(len(data['owners']), 663)
         self.assertIn('//submodules/TelegramUI:TelegramUIResources', resource_targets(data['owners']))
         self.assertEqual(len(EXCLUSIVE_FILES), 44)
         self.assertEqual(EXCLUSIVE_FILES, {key for key in data['owners'] if '/JGEx1-' in key})
@@ -58,7 +58,7 @@ class Candidate(unittest.TestCase):
     def test_manual(self):
         self.assertIn("\non:\n  workflow_dispatch:", WORKFLOW)
         self.assertNotIn('\n  push:', WORKFLOW)
-        self.assertIn("github.ref == 'refs/heads/codex/winter-215'", WORKFLOW)
+        self.assertIn("github.ref == 'refs/heads/codex/winter-216'", WORKFLOW)
         self.assertIn('default: stop', WORKFLOW)
         package = WORKFLOW.split('\n  device-package:\n', 1)[1].split('\n  package-sealed-', 1)[0]
         self.assertIn('    needs: compile\n', package)
@@ -72,7 +72,7 @@ class Candidate(unittest.TestCase):
     def test_files(self):
         config = configuration()
         self.assertTrue(native_files_candidate(config))
-        for changes in [dict(build_number=205), dict(build_number=206), dict(build_number=207), dict(build_number=208), dict(build_number=209), dict(build_number=210), dict(build_number=211), dict(build_number=212), dict(build_number=213), dict(build_number=214),
+        for changes in [dict(build_number=205), dict(build_number=206), dict(build_number=207), dict(build_number=208), dict(build_number=209), dict(build_number=210), dict(build_number=211), dict(build_number=212), dict(build_number=213), dict(build_number=214), dict(build_number=215),
                         dict(release_type='Stable'), dict(native_files_candidate=1)]:
             with self.assertRaises(RuntimeError):
                 native_files_candidate({**config, **changes})
