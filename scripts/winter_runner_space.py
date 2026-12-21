@@ -3,10 +3,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 GIB = 1 << 30
-# A full seed occupies ~29 GiB. Bazel intermediates, the archive root and
-# the next inventory need an additional 18 GiB plus operating headroom.
+# 214 takes ~32.2 GiB on disk. Check free blocks again after restoring it.
+# 213-215 consumed up to 13.7 GiB after restore. Leave >3 GiB for variance,
+# the streaming index and the existing 2 GiB reserve.
+POST_RESTORE = 17 * GIB
 MINIMUM = 50 * GIB
 TARGET = 54 * GIB
 DEVELOPER = Path('/Applications/Xcode_27.1.app/Contents/Developer')
@@ -33,7 +36,18 @@ def prepare(env, free, protected, eligible, discard):
         raise RuntimeError('Not enough room for the full cache, compilation and signing')
 
 
+def check_restored(free):
+    print(f'After full AC/CAS restore: free={free} required={POST_RESTORE}', flush=True)
+    if free < POST_RESTORE:
+        raise RuntimeError('Insufficient space for compilation, signing and full cache publication')
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--after-restore']:
+        check_restored(shutil.disk_usage(os.environ['RUNNER_TEMP']).free)
+        sys.exit(0)
+    if len(sys.argv) != 1:
+        sys.exit('Unexpected runner space arguments')
     selected = subprocess.check_output(['xcode-select', '-p'], text=True).strip()
     protected = {DEVELOPER.resolve(strict=True).parents[1], Path(selected).resolve(strict=True).parents[1],
                  Path('/Applications/Xcode.app').resolve()}

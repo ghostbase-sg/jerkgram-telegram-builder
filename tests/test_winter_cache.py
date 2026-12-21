@@ -1,6 +1,8 @@
 """Offline v2 publication and consumer invariants. No Bazel or GitHub needed."""
 from pathlib import Path
 import tempfile
+import os
+import subprocess
 import unittest
 import sys
 import zipfile
@@ -47,6 +49,55 @@ class Cache(unittest.TestCase):
         with self.assertRaises(ValueError):
             cache.restore(self.archive, self.dest, self.policy)
         self.assertFalse(self.dest.exists())
+
+    def test_v2_budget_and_exact_boundary(self):
+        self.assertEqual(cache.MAX_BYTES, 40 << 30)
+        self.assertEqual((cache.MAX_ZIP, cache.MAX_INDEX, cache.MAX_FILES, cache.RESERVE),
+                         (20 << 30, 64 << 20, 250000, 2 << 30))
+        with patch.object(cache, 'MAX_BYTES', 12), self.assertRaisesRegex(ValueError, 'bytes 13 > 12'):
+            self.prepare()
+        with patch.object(cache, 'MAX_FILES', 2), self.assertRaisesRegex(ValueError, 'files 3 > 2'):
+            self.prepare()
+        self.assertFalse((self.source / cache.INDEX).exists())
+        with patch.object(cache, 'MAX_BYTES', 13), patch.object(cache, 'MAX_FILES', 3):
+            self.prepare()
+            self.pack()
+            cache.restore(self.archive, self.dest, self.policy)
+
+    def test_receipt_cli_and_next_reader(self):
+        self.prepare()
+        self.pack()
+        metadata = self.root / 'artifact.json'
+        receipt = self.root / 'receipt.json'
+        meta = dict(id=19, name='test-baseline', size_in_bytes=self.archive.stat().st_size,
+                    digest='sha256:' + self.policy['artifact_zip_sha256'])
+        metadata.write_text(json.dumps(meta))
+        # Local Range responder only. Exercise the real CLI and range reader.
+        gh = self.root / 'gh'
+        gh.write_text("""#!/usr/bin/env python3
+import os, sys
+assert sys.argv[1:4] == ['api', 'repos/ghostbase-sg/jerkgram-telegram-builder/actions/artifacts/19/zip', '-H']
+start, end = map(int, sys.argv[4].split('=')[1].split('-'))
+with open(os.environ['FIXTURE'], 'rb') as f:
+    f.seek(start)
+    sys.stdout.buffer.write(f.read(end - start + 1))
+""")
+        gh.chmod(0o700)
+        env = dict(os.environ, GITHUB_RUN_ID='1', GITHUB_RUN_ATTEMPT='1',
+                   GITHUB_SHA=self.policy['source_sha'], GITHUB_REF_NAME='codex/winter-next',
+                   NAMESPACE=self.policy['toolchain_namespace'], INDEX=self.policy['index_sha256'],
+                   PATH=str(self.root) + os.pathsep + os.environ['PATH'], FIXTURE=str(self.archive))
+        cmd = [sys.executable, '-B', cache.__file__, 'receipt', metadata, receipt]
+        subprocess.run(cmd, check=True, env=env)
+        seed = json.loads(receipt.read_text())
+        self.assertEqual(seed['installer_sha256'], cache.sha256(Path(cache.__file__)))
+        self.assertEqual(seed['artifact_zip_sha256'], self.policy['artifact_zip_sha256'])
+        cache.restore(self.archive, self.dest, seed)
+        receipt.unlink()
+        for bad in (dict(INDEX='0'*64), dict(GITHUB_RUN_ID='2')):
+            result = subprocess.run(cmd, env=dict(env, **bad), capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(receipt.exists())
 
     def test_roundtrip(self):
         self.prepare()

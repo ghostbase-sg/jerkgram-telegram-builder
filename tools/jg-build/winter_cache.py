@@ -18,7 +18,9 @@ import zlib
 from baseline import check_producer, gh_json, sha256, verified_artifact
 
 FORMAT = 'jerkgram-winter-ac-cas-zip-v2'
-MAX_BYTES = 32 << 30
+# Logical payload guard for v2 only. The runner must separately prove it has
+# space to restore the actual index and enough room left for compilation.
+MAX_BYTES = 40 << 30
 MAX_ZIP = 20 << 30
 MAX_INDEX = 64 << 20
 MAX_FILES = 250000
@@ -92,7 +94,8 @@ def prepare(root, producer):
                         continue
                     require(stat.S_ISREG(attrs.st_mode), 'Unexpected cache file type')
                     total += attrs.st_size
-                    require(total <= MAX_BYTES and len(records) < MAX_FILES, 'Snapshot exceeds budget')
+                    require(total <= MAX_BYTES, f'AC/CAS bytes {total} > {MAX_BYTES} at file {len(records)+1}')
+                    require(len(records) < MAX_FILES, f'AC/CAS files {len(records)+1} > {MAX_FILES}')
                     with path.open('rb') as f:
                         record = transfer(f)
                     require(record[0] == attrs.st_size and attrs.st_mtime_ns == path.stat().st_mtime_ns,
@@ -101,7 +104,7 @@ def prepare(root, producer):
         require(len(records) > start, 'Empty ' + kind)
     data = json.dumps(dict(origin, type=FORMAT, files=records), sort_keys=True,
                       separators=(',', ':')).encode()
-    require(len(data) <= MAX_INDEX, 'Inventory too large')
+    require(len(data) <= MAX_INDEX, f'AC/CAS index bytes {len(data)} > {MAX_INDEX}')
     with (root / INDEX).open('xb') as f:
         f.write(data)
     print(f'Full AC/CAS: {len(records)} files, {total} bytes, index {len(data)} bytes', flush=True)
@@ -133,8 +136,8 @@ def inspect(archive, policy):
         require((item.file_size, item.CRC) == (size, crc) and re.fullmatch('[a-f0-9]{64}', digest)
                 and type(mtime) is int, 'Inventory and ZIP disagree')
         total += item.file_size
-    require(total <= MAX_BYTES and {n.split('/')[0] for n in members} == {'ac', 'cas'},
-            'Incomplete or oversized cache')
+    require(total <= MAX_BYTES, f'AC/CAS bytes {total} > {MAX_BYTES}')
+    require({n.split('/')[0] for n in members} == {'ac', 'cas'}, 'Incomplete cache')
     return records, total
 
 
@@ -265,7 +268,8 @@ if __name__ == '__main__':
     elif args.mode == 'receipt':
         env = os.environ
         size = policy['size_in_bytes']
-        require(0 < size <= MAX_ZIP and re.fullmatch('[a-f0-9]{64}', env['INDEX']), 'Invalid receipt')
+        require(0 < size <= MAX_ZIP, f'Bad AC/CAS ZIP size {size}, maximum {MAX_ZIP}')
+        require(re.fullmatch('[a-f0-9]{64}', env['INDEX']), 'Invalid receipt')
         seed = dict(source_run=env['GITHUB_RUN_ID'], source_attempt=env['GITHUB_RUN_ATTEMPT'],
                     source_sha=env['GITHUB_SHA'], checkout_sha=env['GITHUB_SHA'],
                     source_branch=env['GITHUB_REF_NAME'], repository=REPO, producer_job='compile',

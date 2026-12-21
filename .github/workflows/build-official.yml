@@ -27,9 +27,11 @@ jobs:
       group: settings2-phase1-build215-ios15-test
       cancel-in-progress: false
     runs-on: xcode-27
-    timeout-minutes: 225
+    # Preserve the compilation allowance, cap the two cache steps separately.
+    timeout-minutes: 270
     outputs:
       raw: ${{ steps.seal.outputs.name }}
+      raw-id: ${{ steps.raw_upload.outputs.artifact-id }}
       attempt: ${{ steps.seal.outputs.attempt }}
       inventory: ${{ steps.baseline.outputs.index }}
       namespace: ${{ steps.toolchain.outputs.namespace }}
@@ -145,7 +147,7 @@ jobs:
             pinned-v2)
               policy=patches/settings2-13.5/winter-seed.json
               jq -e --arg ns "$seed_namespace" '.toolchain_namespace == $ns' "$policy"
-              python3 -B tools/jg-build/winter_cache.py fetch "$policy" "$SETTINGS2_RELEASE_CACHE"
+              bash scripts/winter_restore.sh "$policy" "$SETTINGS2_RELEASE_CACHE"
               du -sk "$SETTINGS2_RELEASE_CACHE" | awk '{print $1}' > artifacts/phase1/cache-restored-kib.txt
               jq '{mode:"restored",toolchain_namespace,artifact_id}' "$policy" > artifacts/phase1/cache-origin.json
               exit 0
@@ -209,6 +211,8 @@ jobs:
           du -sk "$SETTINGS2_RELEASE_CACHE" | awk '{print $1}' > artifacts/phase1/cache-restored-kib.txt
           jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg id "$seed_id" \
             '{mode:"restored",toolchain_namespace:$ns,artifact_id:($id|tonumber)}' > artifacts/phase1/cache-origin.json
+      - name: Check actual free space after restoring the full cache
+        run: python3 -B scripts/winter_runner_space.py --after-restore
       - name: Verify native coverage and compile the app once
         id: release
         run: |
@@ -235,6 +239,7 @@ jobs:
           echo "name=settings2-raw-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Upload public RAW
+        id: raw_upload
         if: ${{ !cancelled() && steps.seal.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -246,6 +251,7 @@ jobs:
       - name: Seal complete Build 215 AC/CAS
         if: ${{ !cancelled() && steps.cache_restore.outcome == 'success' }}
         id: baseline
+        timeout-minutes: 10
         continue-on-error: true
         env:
           TOOLCHAIN_NAMESPACE: ${{ steps.toolchain.outputs.namespace }}
@@ -266,6 +272,7 @@ jobs:
       - name: Upload baseline independently of GitHub Cache
         if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
         id: baseline_upload
+        timeout-minutes: 35
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -279,6 +286,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Record disk after streaming the full baseline
+        continue-on-error: true
         if: ${{ !cancelled() }}
         run: df -k "$RUNNER_TEMP" >> artifacts/phase1/disk.log
       - name: Upload profile, spawn digests and job log
@@ -407,8 +415,14 @@ jobs:
           if-no-files-found: warn
 
   device-package:
-    needs: [compile, baseline-receipt]
-    if: ${{ !cancelled() && needs.compile.result == 'success' && needs.baseline-receipt.result == 'success' }}
+    # Device tests consume only the sealed RAW. The independent receipt job
+    # stays mandatory for a green run and for use as a future cache producer.
+    needs: compile
+    if: >-
+      !cancelled() && needs.compile.result == 'success'
+      && needs.compile.outputs.raw-id != ''
+      && needs.compile.outputs.raw == format('settings2-raw-{0}', github.run_attempt)
+      && needs.compile.outputs.attempt == github.run_attempt
     uses: ./.github/workflows/settings2-phase1-package.yml
     with:
       source-run: ${{ github.run_id }}

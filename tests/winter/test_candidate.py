@@ -60,7 +60,14 @@ class Candidate(unittest.TestCase):
         self.assertNotIn('\n  push:', WORKFLOW)
         self.assertIn("github.ref == 'refs/heads/codex/winter-215'", WORKFLOW)
         self.assertIn('default: stop', WORKFLOW)
-        self.assertIn("needs.baseline-receipt.result == 'success'", WORKFLOW)
+        package = WORKFLOW.split('\n  device-package:\n', 1)[1].split('\n  package-sealed-', 1)[0]
+        self.assertIn('    needs: compile\n', package)
+        self.assertNotIn('baseline-receipt', package)
+        self.assertIn("needs.compile.result == 'success'", package)
+        self.assertIn("needs.compile.outputs.raw-id != ''", package)
+        self.assertIn('needs.compile.outputs.attempt == github.run_attempt', package)
+        self.assertIn('    uses: ./.github/workflows/settings2-phase1-package.yml', package)
+        self.assertIn('      device-test-only: true', package)
 
     def test_files(self):
         config = configuration()

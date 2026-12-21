@@ -2,7 +2,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
-from winter_runner_space import DEVELOPER, GIB, UNUSED, prepare
+from winter_runner_space import DEVELOPER, GIB, POST_RESTORE, UNUSED, check_restored, prepare
 
 
 class Space(unittest.TestCase):
@@ -30,6 +30,13 @@ class Space(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             prepare(self.env, lambda: 41*GIB, set(), lambda _: False, self.released.append)
         self.assertFalse(self.released)
+
+    def test_measured_budget_after_restore(self):
+        self.assertEqual(POST_RESTORE, 17 * GIB)
+        check_restored(19895308 * 1024)  # 215 restored the 214 snapshot.
+        check_restored(POST_RESTORE)
+        with self.assertRaises(RuntimeError):
+            check_restored(POST_RESTORE - 1)
 
     def test_sufficient_space(self):
         prepare(self.env, lambda: 56*GIB, set(), lambda _: True, self.released.append)
