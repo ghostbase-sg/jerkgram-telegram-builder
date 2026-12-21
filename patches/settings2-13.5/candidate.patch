@@ -36680,7 +36680,7 @@ index 0000000000000000000000000000000000000000..d840b5496016fc4066b8c8c0d93be88c
 +}
 diff --git a/submodules/JerkgramTide/UI/MiniPlayer.swift b/submodules/JerkgramTide/UI/MiniPlayer.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..ac4873667fdcf1047b2b7f370d66fe5d7367cf61
+index 0000000000000000000000000000000000000000..840a8131076b5e210a2d927f422b65f920221e5d
 --- /dev/null
 +++ b/submodules/JerkgramTide/UI/MiniPlayer.swift
 @@ -0,0 +1,241 @@
@@ -36710,7 +36710,7 @@ index 0000000000000000000000000000000000000000..ac4873667fdcf1047b2b7f370d66fe5d
 +    private let line = UILabel()
 +    private let open = UIButton(type: .custom)
 +    private let play = symbol("play.fill", "Воспроизвести")
-+    private let next = symbol("forward.end.fill", "Дальше")
++    private let nextButton = symbol("forward.end.fill", "Дальше")
 +    private let exit = symbol("xmark", "Завершить эксперимент")
 +    private var boundary: Foundation.Timer?
 +    private weak var screen: PlayerScreen?
@@ -36746,14 +36746,14 @@ index 0000000000000000000000000000000000000000..ac4873667fdcf1047b2b7f370d66fe5d
 +        name.font = .systemFont(ofSize: 15, weight: .semibold)
 +        line.font = .systemFont(ofSize: 13)
 +        line.textColor = .secondaryLabel
-+        for item in [cover, name, line, open, play, next, exit, credit] as [UIView] { addSubview(item) }
++        for item in [cover, name, line, open, play, nextButton, exit, credit] as [UIView] { addSubview(item) }
 +        name.isAccessibilityElement = false
 +        line.isAccessibilityElement = false
 +        open.addAction(UIAction { [weak self] _ in self?.perform { $0.expand() } }, for: .touchUpInside)
 +        play.addAction(UIAction { [weak self] _ in
 +            self?.perform { $0.session.send(.playback(.togglePlayPause), version: $0.session.version) }
 +        }, for: .touchUpInside)
-+        next.addAction(UIAction { [weak self] _ in
++        nextButton.addAction(UIAction { [weak self] _ in
 +            self?.perform { $0.session.send(.next, version: $0.session.version) }
 +        }, for: .touchUpInside)
 +        exit.addAction(UIAction { [weak self] _ in
@@ -36818,8 +36818,8 @@ index 0000000000000000000000000000000000000000..ac4873667fdcf1047b2b7f370d66fe5d
 +        line.frame = rect(left, h / 2, max(0, right - left - badge - 2), 18)
 +        open.frame = rect(0, 0, max(0, right - badge), h)
 +        credit.frame = rect(right - badge, 0, badge, h)
-+        next.isHidden = actions == 88
-+        let buttons = next.isHidden ? [play, exit] : [play, next, exit]
++        nextButton.isHidden = actions == 88
++        let buttons = nextButton.isHidden ? [play, exit] : [play, nextButton, exit]
 +        for (i, button) in buttons.enumerated() {
 +            button.frame = rect(right + CGFloat(i * 44), 0, 44, h)
 +        }

@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "bbbf113bbc1f61be3142f2e5e2f859df395f2ba824bb5bdfda9617e4764e5d92",
+  "patch_sha256": "4c7e0db6b4e7ad02ea94d6c72cf0af7247bed2a3282edaa3b7f606bd22edd978",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -820,7 +820,7 @@
     },
     "submodules/JerkgramTide/UI/MiniPlayer.swift": {
       "before_sha256": null,
-      "after_sha256": "c15109cfb37c0f1fa8d464f4ec36cb3929ef38849160ea515aaa52dfffcb41a7",
+      "after_sha256": "be24f2575616a04b10f51a36d497124f7768f72594a15764ff8ea5500dc25cf8",
       "upstream_blob": null
     },
     "submodules/JerkgramTide/UI/PlayerScreen.swift": {
