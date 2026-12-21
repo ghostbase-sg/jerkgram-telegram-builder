@@ -52,9 +52,31 @@ assert ghost.count('pushController?(winterSettingsController(') == 1
 assert ghost.count('pushController?(winterDecorationsController(') == 1
 assert ghost.count('pushController?(winterDiagnosticsController(') == 1
 appearance = ghost.split('if page == .appearance {', 1)[1].split('if page == .about {', 1)[0]
-assert appearance.count('summaries.0, nil, .winter)') == 1
-assert appearance.count('summaries.1, nil, .winterProfiles)') == 1
+assert 'winterSummaries' not in ghost
+for i, route in enumerate(('winter', 'winterProfiles', 'tabs'), 1):
+    assert f'.disclosure(1, {i}, GhostBaseSettingsPage.{route}.localizedTitle(strings), "", .{route})' in appearance
+assert appearance.index('strings.profileBackground)') < appearance.index('.winter.localizedTitle') < appearance.index('strings.interface)') < appearance.index('strings.backdropDiagnostics)')
 assert appearance.count('nil, .winterDiagnostics)') == 1
+navigation = (s / 'Sources/Jerkgram/JerkgramNavigationSettings.swift').read_text()
+for route, factory in [('tabs', 'jerkgramTabBarController'), ('music', 'jerkgramMusicController')]:
+    assert f'selectedPage == .{route}' in ghost and f'pushController?({factory}(context: context))' in ghost
+    assert f'func {factory}(' in navigation
+assert 'case "jgTabs":' not in ghost
+assert 'isNewsFeedEnabled(appConfiguration:' in navigation and 'JerkgramTabs.visibility(' in navigation
+assert re.findall(r'\.init\(\d+, 0, \.toggle\(\.(\w+)', navigation) == ['contacts', 'calls', 'news']
+assert 'updateMusicPlaybackSettingsInteractively(' not in navigation and 'playlistControl(' not in navigation
+assert 'TidePlayerBackgroundMode.current = mode' in navigation and 'TidePlayerBackgroundMode.changed' in navigation
+assert 'TidePlayerBackgroundMode.allCases' in navigation and 'TidePlayerBackgroundMode.heading(' in navigation
+assert '.disclosure(3, 1, GhostBaseSettingsPage.music.localizedTitle(strings)' in ghost
+tide = Path('submodules/JerkgramTide')
+player = (tide / 'UI/PlayerScreen.swift').read_text()
+assert 'TidePlayerBackgroundMode.current = choice' in player and 'TidePlayerBackgroundMode.changed' in player
+assert 'send(.setOrder(' in player and 'send(.setLooping(' in player
+assert not (tide / 'UI/MiniPlayer.swift').exists()
+preference = Path('submodules/TelegramUIPreferences/Sources/TidePlayerBackgroundMode.swift').read_text()
+assert 'case dynamic' in preference and 'case blurredCover' in preference and '?? .dynamic' in preference
+for package in (s, tide):
+    assert '//submodules/TelegramUIPreferences' in (package / 'BUILD').read_text()
 assert 'case "appearance":' in ghost and 'selectedPage == .winter' in ghost
 assert 'winter' not in (s / 'Sources/Themes/ThemeSettingsController.swift').read_text().lower()
 assert (s / 'Sources/Jerkgram/JerkgramSettingsRootEntries.swift').read_text().count('"appearance"') == 1
@@ -62,6 +84,8 @@ peer = u / 'Components/PeerInfo'
 for view in ['PeerInfoScreen/Sources/PeerInfoSettingsItems.swift', 'ProfileScreen/Sources/Settings/SettingsRowViews.swift']:
     assert 'jerkgramSettingsRootEntries(' in (peer / view).read_text()
 page = (s / 'Sources/Jerkgram/WinterSettingsController.swift').read_text()
+assert '.addException' in page and 'makePeerSelectionController(' in page and '.excludeSavedMessages' in page
+assert 'WinterSettings.Decoration.automatic(WinterSettings.rawUser(id))' in page
 assert 'Flight' in page and '.combined' in page and 'WinterSettings.Area.allCases' in page
 ambient = (u / 'Sources/JerkgramAmbientCoordinator.swift').read_text()
 plane = (u / 'Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Plane.svg').read_bytes()
@@ -71,7 +95,17 @@ assert 'Jerkgram/Settings/AboutPlane' in ambient and 'keyboardLayoutGuide' in am
 assert 'isUserInteractionEnabled = false' in ambient and 'area == .chats && !external ? Float(0)' in ambient
 assert 'settings.snowRate(in: .chats)' in chat
 assert page.count('ItemListSwitchItem(') == 2 and 'WinterSettings.Intensity.allCases' in page
-assert page.count('store.update(') == 10 and 'data.strings.jerkgram' in page
+assert 'data.strings.jerkgram' in page and 'case let .tab(' not in page
+assert '.sectionControl([mineTitle,' in page and 'add(10, 1, .all' not in page
+assert 'store.update(.area(area, $0))' in page and 'store.update(.area(area, !selected))' in page
+assert 'store.update(.override(account, id, value, own: context.account.peerId.toInt64()))' in page
+assert 'store.update(.ownerChoice(' in page and 'store.update(.decorationsEnabled($0))' in page
+assert 'store.update(.mode(mode))' in page and 'store.update(.others(value))' in page
+assert 'store.update(.override(account, id, nil))' in page
+assert 'personalCatalog' in page and 'WinterSettings.Decoration.exceptionCatalog(own: own, peer:' in page
+trioView = (peer / 'PeerInfoScreen/Sources/WinterTrioView.swift').read_text()
+assert 'choice: settings.resolve(account: account, own: own, peer: peer)' in trioView
+assert 'visit.assignment' not in trioView
 print('PASS Winter source: exact PNG, Bazel inputs, SGNY emitter, wallpaper ownership, both Settings 2 routes, snow and decorations UI')
 
 model = (s / 'Sources/Jerkgram/WinterSettings.swift').read_text()

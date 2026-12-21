@@ -36,7 +36,7 @@ class Candidate(unittest.TestCase):
         manifest = (base / 'manifest.json').read_bytes()
         self.assertIn(hashlib.sha256(manifest).hexdigest(), WORKFLOW)
         data = json.loads(manifest)
-        self.assertEqual(len(data['owners']), 664)
+        self.assertEqual(len(data['owners']), 679)
         self.assertIn('//submodules/TelegramUI:TelegramUIResources', resource_targets(data['owners']))
         self.assertEqual(len(EXCLUSIVE_FILES), 44)
         self.assertEqual(EXCLUSIVE_FILES, {key for key in data['owners'] if '/JGEx1-' in key})
@@ -44,9 +44,9 @@ class Candidate(unittest.TestCase):
         self.assertEqual(TRIO_FILES, {key for key in data['owners'] if '/JGTrio1-' in key})
         self.assertIn('tests/winter/check-trio-bundle.py', WORKFLOW)
         seed = (base / 'winter-seed.json').read_bytes()
-        self.assertEqual(json.loads(seed)['artifact_id'], 17365544943)
-        self.assertEqual(json.loads(seed)['source_sha'], '234c7fd8e533a1134e5ecd9b69be56ad931e47d5')
-        self.assertEqual(json.loads(seed)['artifact_zip_sha256'], 'a85eeca202022142ec16bb2c8c4a9f8781883c3760f85ea576cbb8ce97aeab2c')
+        self.assertEqual(json.loads(seed)['artifact_id'], 17434456448)
+        self.assertEqual(json.loads(seed)['source_sha'], '9f1ccec4ad5f1c63a8911633a1aff627401e8987')
+        self.assertEqual(json.loads(seed)['artifact_zip_sha256'], '527fae4907474c3cea84be083ead13d23a8a51c0fb5fd829f8146a5d0d6896d9')
         self.assertIn(hashlib.sha256(seed).hexdigest(), WORKFLOW)
         self.assertIn('tests/winter/check_personalization.py', WORKFLOW)
         patch = (base / 'candidate.patch').read_bytes()
@@ -58,7 +58,7 @@ class Candidate(unittest.TestCase):
     def test_manual(self):
         self.assertIn("\non:\n  workflow_dispatch:", WORKFLOW)
         self.assertNotIn('\n  push:', WORKFLOW)
-        self.assertIn("github.ref == 'refs/heads/codex/winter-216'", WORKFLOW)
+        self.assertIn("github.ref == 'refs/heads/codex/winter-217'", WORKFLOW)
         self.assertIn('default: stop', WORKFLOW)
         package = WORKFLOW.split('\n  device-package:\n', 1)[1].split('\n  package-sealed-', 1)[0]
         self.assertIn('    needs: compile\n', package)
@@ -72,8 +72,8 @@ class Candidate(unittest.TestCase):
     def test_files(self):
         config = configuration()
         self.assertTrue(native_files_candidate(config))
-        for changes in [dict(build_number=205), dict(build_number=206), dict(build_number=207), dict(build_number=208), dict(build_number=209), dict(build_number=210), dict(build_number=211), dict(build_number=212), dict(build_number=213), dict(build_number=214), dict(build_number=215),
-                        dict(release_type='Stable'), dict(native_files_candidate=1)]:
+        for changes in ([dict(build_number=n) for n in range(205, 217)] +
+                        [dict(release_type='Stable'), dict(native_files_candidate=1), dict(native_files_candidate=False)]):
             with self.assertRaises(RuntimeError):
                 native_files_candidate({**config, **changes})
 

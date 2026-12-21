@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the compiled source app; the native Files device candidate omits the obsolete picker component."""
+"""Package the compiled source app; Winter loads the pinned Files image only on supported systems."""
 from pathlib import Path
 import hashlib
 import json
@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 import jerkgram_finalize_build126_keychain_package1 as keychain
 import jerkgram_finalize_build128_file_picker_package1 as picker
+import native_files
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_METADATA_KEY = "JerkgramReleaseMetadataVersion"
@@ -59,9 +60,9 @@ def update_release_metadata(plist, config):
 def native_files_candidate(config):
     value = config.get("native_files_candidate", False)
     require(type(value) is bool, "Invalid native Files candidate setting")
-    if value:
-        require(config.get("release_type") == "Candidate" and config.get("build_number") == 216,
-                "Native Files test configuration is limited to the individual Build216 candidate")
+    if value or config.get("build_number") == 217:
+        require(value and config.get("release_type") == "Candidate" and config.get("build_number") == 217,
+                "Native Files test configuration is limited to the individual Build217 candidate")
     return value
 
 
@@ -87,8 +88,7 @@ def verify(ipa, config, packaged_api_hash=None):
             require(p["CFBundleShortVersionString"] == config["bundle_short_version"], "Wrong version: " + name)
         required_assets = [("sideloadKeychainFix.dylib", keychain.EXPECTED_SHA256)]
         if native_files_candidate(config):
-            require(not any(Path(name).name == "FilePickerFix.dylib" for name in z.namelist()),
-                    "Obsolete Files compatibility component present in native Files candidate")
+            native_files.verify_ipa(ipa)
         else:
             required_assets.append(("FilePickerFix.dylib", picker.FILE_PICKER_SHA256))
         for name, expected in required_assets:
@@ -137,11 +137,12 @@ def main(config=None, *, packaged_api_hash=None):
     # Keep an untouched compiled archive before any packaging mutates the candidate.
     # Recovery is diagnostic only: it never bypasses verify() or marks a release valid.
     raw = preserve_raw_ipa(Path(sys.argv[1]), out, artifact_name, config)
+    guarded_files = native_files_candidate(config)
+    if guarded_files:
+        native_files.verify_ipa(raw, raw=True)
     writable_candidate(raw, ipa)
-    # Preserve the existing packaging path. The isolated native Files candidate
-    # leaves out the obsolete component that caused both iOS 15 startup crashes.
     keychain.package_ipa(ipa)
-    if not native_files_candidate(config):
+    if not guarded_files:
         picker.package_file_picker(ipa)
     with tempfile.TemporaryDirectory(prefix="jg13-package-") as tmp:
         root = Path(tmp)
@@ -149,6 +150,8 @@ def main(config=None, *, packaged_api_hash=None):
             infos = z.infolist()
             z.extractall(root)
         app = next((root / "Payload").glob("*.app"))
+        if guarded_files:
+            native_files.embed_picker(app)
         extensions = list((app / "PlugIns").glob("*.appex"))
         bundles = extensions + [app] if packaged_api_hash is not None else [app] + extensions
         require(len(bundles) == 7, "Unexpected main/extension topology")
@@ -187,6 +190,8 @@ def main(config=None, *, packaged_api_hash=None):
         replacement.replace(ipa)
     verify(ipa, config, packaged_api_hash)
     report = dict(config, ci_run_id=os.environ.get("GITHUB_RUN_ID"), ci_commit=os.environ.get("GITHUB_SHA"), ipa=ipa.name, ipa_sha256=sha256_file(ipa), status="COMPILED, NOT RUNTIME TESTED")
+    if guarded_files:
+        report.update(file_picker_sha256=picker.FILE_PICKER_SHA256, file_picker_load="app-delegate-ios26-speech")
     (out / (artifact_name + ".json")).write_text(json.dumps(report, indent=2) + "\n")
     print("IPA metadata VERIFIED; COMPILED, NOT RUNTIME TESTED")
 

@@ -372,10 +372,17 @@ class Owner {
  var owner:Owner? {self}
  var status:Owner {self}
  var text=""
+ let ru = true
+ var downloadSamples: [Int] = []
+ func showDownload(_ completed:Int,total:Int) {
+  precondition(total == 70 && completed >= (downloadSamples.last ?? 0) && completed < total)
+  downloadSamples.append(completed)
+ }
  func fail(){fatalError()}
  func run(){prepare(JGConversationWriter())}
  func write(_ job:JGConversationWriter) {
   precondition(active==0 && peak==3 && job.failures==[7:"timeout"])
+  precondition(Set(downloadSamples)==Set(0..<70))
   print("PASS 214 scheduler 70 transfers, out-of-order callbacks, limit 3, single timeout")
   exit(0)
  }

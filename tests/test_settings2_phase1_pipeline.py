@@ -40,14 +40,14 @@ class Settings2PipelineTests(unittest.TestCase):
         self.assertIn("--//Telegram:embedWatchApp=false", flags)
         self.assertIn("--features=disable_legacy_signing", flags)
 
-    def test_candidate_build_216_identity_is_packaging_metadata(self):
+    def test_candidate_build_217_identity_is_packaging_metadata(self):
         config = phase1.configuration()
-        self.assertEqual(config["build_number"], 216)
+        self.assertEqual(config["build_number"], 217)
         self.assertEqual(config["release_type"], "Candidate")
         self.assertTrue(native_files_candidate(config))
         self.assertFalse(native_files_candidate({"release_type": "Stable", "build_number": 203}))
         with self.assertRaises(RuntimeError):
-            native_files_candidate({"native_files_candidate": True, "release_type": "Stable", "build_number": 216})
+            native_files_candidate({"native_files_candidate": True, "release_type": "Stable", "build_number": 217})
         with self.assertRaises(RuntimeError):
             native_files_candidate({"native_files_candidate": True, "release_type": "Candidate", "build_number": 204})
         self.assertEqual(config["product_version"], "1.3.1")
@@ -55,20 +55,20 @@ class Settings2PipelineTests(unittest.TestCase):
         self.assertEqual(config["artifact_suffix"], "")
         self.assertEqual(release_metadata(config), {
             "JerkgramProductDisplayVersion": "1.3.1", "JerkgramProductTechnicalVersion": "1.3.1"})
-        self.assertIn("--define=buildNumber=216", phase1.release_flags())
+        self.assertIn("--define=buildNumber=217", phase1.release_flags())
         self.assertFalse(any("1.3.1" in flag for flag in phase1.release_flags()))
 
     def test_device_test_only_workflow_does_not_publish_release(self):
         workflow = (ROOT / ".github/workflows/build-official.yml").read_text()
-        self.assertIn("inputs.candidate == 'winter-216'", workflow)
+        self.assertIn("inputs.candidate == 'winter-217'", workflow)
         self.assertIn("device-test-only: true", workflow)
         self.assertNotIn("\n  package:\n", workflow)
         self.assertNotIn("\n  version-package:\n", workflow)
         self.assertIn("Audit actual iOS15 widget class layout before packaging", workflow)
         self.assertIn("steps.widget_layout.outcome == 'success'", workflow)
-        self.assertIn("Restore and verify the full AC/CAS from Build 214 or an explicit fallback", workflow)
+        self.assertIn("Restore and verify the full AC/CAS from Build 216 or an explicit fallback", workflow)
         package = (ROOT / ".github/workflows/settings2-phase1-package.yml").read_text()
-        self.assertIn("Jerkgram-1.3.1-Build216.ipa", package)
+        self.assertIn("Jerkgram-1.3.1-Build217.ipa", package)
         self.assertIn("DEVICE_TEST_ONLY", package)
         self.assertIn("check_native_files_candidate.py", package)
         self.assertIn("Audit actual iOS15 widget class layout before packaging", package)
