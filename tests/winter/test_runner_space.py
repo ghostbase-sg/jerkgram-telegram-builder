@@ -2,7 +2,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
-from winter_runner_space import DEVELOPER, GIB, POST_RESTORE, UNUSED, check_restored, prepare
+from winter_runner_space import DEVELOPER, GIB, POST_RESTORE, MINIMUM, TARGET, EXTRA, UNUSED, check_restored, prepare
 
 
 class Space(unittest.TestCase):
@@ -37,6 +37,34 @@ class Space(unittest.TestCase):
         check_restored(POST_RESTORE)
         with self.assertRaises(RuntimeError):
             check_restored(POST_RESTORE - 1)
+
+    def test_replay_measured_capacity_and_stop(self):
+        old = [Path('/Applications') / name for name in UNUSED]
+        actual = [44149837824, 47860621312, 51556601856, 55213862912]
+        self.assertEqual(MINIMUM, 53 * GIB)
+        self.assertEqual(TARGET, 55 * GIB)
+        self.assertLess(actual[-1], MINIMUM)
+
+        def measured():
+            count = len(self.released)
+            if count < len(actual):
+                return actual[count]
+            return actual[-1] + (count - len(old)) * (GIB // 2)
+
+        prepare(self.env, measured, set(), lambda _: True, self.released.append)
+        self.assertEqual(self.released, old + list(EXTRA[:8]))
+        self.assertGreaterEqual(measured(), TARGET)
+        self.assertLess(measured() - GIB // 2, TARGET)
+
+    def test_extra_paths_and_reserve(self):
+        self.assertTrue(all(path.parent in (Path('/Users/runner/.dotnet/sdk'), Path('/Applications'))
+                            and '..' not in path.parts for path in EXTRA))
+        self.assertFalse(any('Xcode' in str(path) for path in EXTRA))
+        protected = {EXTRA[0], EXTRA[-1]}
+        with self.assertRaises(RuntimeError):
+            prepare(self.env, lambda: 55213862912, protected,
+                    lambda p: p in EXTRA and p != EXTRA[1], self.released.append)
+        self.assertEqual(self.released, list(EXTRA[2:-1]))
 
     def test_sufficient_space(self):
         prepare(self.env, lambda: 56*GIB, set(), lambda _: True, self.released.append)
