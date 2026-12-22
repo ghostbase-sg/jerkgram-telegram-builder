@@ -36,7 +36,7 @@ class Candidate(unittest.TestCase):
         manifest = (base / 'manifest.json').read_bytes()
         self.assertIn(hashlib.sha256(manifest).hexdigest(), WORKFLOW)
         data = json.loads(manifest)
-        self.assertEqual(len(data['owners']), 679)
+        self.assertEqual(len(data['owners']), 698)
         self.assertIn('//submodules/TelegramUI:TelegramUIResources', resource_targets(data['owners']))
         self.assertEqual(len(EXCLUSIVE_FILES), 44)
         self.assertEqual(EXCLUSIVE_FILES, {key for key in data['owners'] if '/JGEx1-' in key})
@@ -44,9 +44,9 @@ class Candidate(unittest.TestCase):
         self.assertEqual(TRIO_FILES, {key for key in data['owners'] if '/JGTrio1-' in key})
         self.assertIn('tests/winter/check-trio-bundle.py', WORKFLOW)
         seed = (base / 'winter-seed.json').read_bytes()
-        self.assertEqual(json.loads(seed)['artifact_id'], 17434456448)
-        self.assertEqual(json.loads(seed)['source_sha'], '9f1ccec4ad5f1c63a8911633a1aff627401e8987')
-        self.assertEqual(json.loads(seed)['artifact_zip_sha256'], '527fae4907474c3cea84be083ead13d23a8a51c0fb5fd829f8146a5d0d6896d9')
+        self.assertEqual(json.loads(seed)['artifact_id'], 17470092930)
+        self.assertEqual(json.loads(seed)['source_sha'], '8bf3841f81cf7ce291ae995524f7b6659f7675bc')
+        self.assertEqual(json.loads(seed)['artifact_zip_sha256'], '7c5794ab02c6bbfb3bed042b78741a48f949d22f57583d3a2a59fa0a9965e3e3')
         self.assertIn(hashlib.sha256(seed).hexdigest(), WORKFLOW)
         self.assertIn('tests/winter/check_personalization.py', WORKFLOW)
         patch = (base / 'candidate.patch').read_bytes()
@@ -58,7 +58,7 @@ class Candidate(unittest.TestCase):
     def test_manual(self):
         self.assertIn("\non:\n  workflow_dispatch:", WORKFLOW)
         self.assertNotIn('\n  push:', WORKFLOW)
-        self.assertIn("github.ref == 'refs/heads/codex/winter-217'", WORKFLOW)
+        self.assertIn("github.ref == 'refs/heads/codex/winter-218'", WORKFLOW)
         self.assertIn('default: stop', WORKFLOW)
         package = WORKFLOW.split('\n  device-package:\n', 1)[1].split('\n  package-sealed-', 1)[0]
         self.assertIn('    needs: compile\n', package)
@@ -68,6 +68,25 @@ class Candidate(unittest.TestCase):
         self.assertIn('needs.compile.outputs.attempt == github.run_attempt', package)
         self.assertIn('    uses: ./.github/workflows/settings2-phase1-package.yml', package)
         self.assertIn('      device-test-only: true', package)
+
+    def test_preserve_accepted_picker_in_next_candidate(self):
+        for value in (None, True, 218.0, [], "0218", "+218", "2_18", "218.0", "218"):
+            with self.subTest(value=value), self.assertRaises(RuntimeError):
+                native_files_candidate(dict(build_number=value, release_type="Candidate", native_files_candidate=False))
+        for number in (217, 218):
+            enabled = dict(build_number=number, release_type="Candidate", native_files_candidate=True)
+            self.assertTrue(native_files_candidate(enabled))
+            for invalid in (
+                dict(build_number=number, release_type="Candidate"),
+                dict(enabled, native_files_candidate=False),
+                dict(enabled, native_files_candidate=1),
+                dict(enabled, release_type="Stable"),
+                dict(enabled, build_number=str(number), native_files_candidate=False),
+                dict(enabled, build_number=float(number)),
+                dict(enabled, build_number=219),
+            ):
+                with self.subTest(config=invalid), self.assertRaises(RuntimeError):
+                    native_files_candidate(invalid)
 
     def test_files(self):
         config = configuration()

@@ -1,7 +1,9 @@
 """Non-runnable, in-memory Mach-O fixtures for the Winter Files packaging gates."""
+import hashlib
 import io
 from pathlib import Path
 import plistlib
+import stat
 import struct
 import sys
 import tempfile
@@ -11,7 +13,11 @@ import warnings
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native_files as audit
+import native_files_loader as loader
+from native_files_source import check_fragment
+from native_files_fixture import IOS, LINK, ui_fixture
 import jerkgram_finalize_build126_keychain_package1 as keychain
 import jerkgram_finalize_build128_file_picker_package1 as picker
 
@@ -21,11 +27,12 @@ PICKER = APP + "Frameworks/FilePickerFix.dylib"
 KEYCHAIN = APP + "Frameworks/sideloadKeychainFix.dylib"
 
 
-def image(command=None, markers=()):
-    if command is None:
-        command = struct.pack("<II16s", 0x1B, 24, b"example")
-    return (struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 1, len(command), 0, 0)
-            + command + b"\0".join(markers))
+def image(command=None, markers=(), kind=2):
+    commands = [IOS]
+    if command is not None:
+        commands.append(command)
+    return (struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, kind, len(commands), sum(map(len, commands)), 0, 0)
+            + b"".join(commands) + b"\0".join(markers))
 
 
 def members(raw=False):
@@ -34,7 +41,7 @@ def members(raw=False):
     def add(kind, path, executable):
         items[path + "Info.plist"] = plistlib.dumps(dict(CFBundlePackageType=kind,
             CFBundleExecutable=executable, MinimumOSVersion="15.0"))
-        items[path + executable] = image(markers=audit.LOADER_MARKERS if path + executable == UI else ())
+        items[path + executable] = ui_fixture() if path + executable == UI else image(kind=6 if kind == "FMWK" else 2)
 
     add("APPL", APP, "Telegram")
     for n in range(6):
@@ -48,11 +55,13 @@ def members(raw=False):
     return items
 
 
-def fixture(entries):
+def fixture(entries, modes=None):
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
         for name, content in entries:
-            archive.writestr(name, content)
+            entry = zipfile.ZipInfo(name)
+            entry.external_attr = (modes or {}).get(name, stat.S_IFREG | (0o755 if name == PICKER else 0o644)) << 16
+            archive.writestr(entry, content)
     return data
 
 
@@ -117,8 +126,115 @@ class FilesTests(unittest.TestCase):
         for marker in audit.LOADER_MARKERS:
             with self.subTest(marker=marker):
                 contents = members()
-                contents[UI] = image(markers=[m for m in audit.LOADER_MARKERS if m != marker])
+                contents[UI] = ui_fixture().replace(marker, b"?" * len(marker))
+                with self.assertRaisesRegex(ValueError, "Missing FilePickerFix loader evidence"):
+                    audit.verify_ipa(fixture(contents.items()))
+
+    def test_fragments_allow_unrelated_changes_only(self):
+        begin, end = b"func review()", b"\n}\n"
+        block = begin + b" {\n    ready()" + end
+        expected = hashlib.sha256(block).hexdigest()
+
+        def verify(data):
+            check_fragment(data, begin, end, expected, "Review.swift")
+
+        verify(b"// unrelated\n" + block + b"// other code\n")
+        for data in (b"", block[:-2], block * 2, b"// " + block, block.replace(b"ready()", b"changed()")):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                verify(data)
+
+    def test_reject_string_only_loader_invalid_arguments_and_bad_branches(self):
+        contents = members()
+        contents[UI] = ui_fixture(shift=0x304)
+        audit.verify_ipa(fixture(contents.items()))
+        for fault in ("strings only", "weak", "no Speech", "wrong import", "version", "speech flags", "handle",
+                      "picker flags", "lookup argument", "filename", loader.VERSION, b"_dlopen", b"_dlsym", loader.IMP):
+            with self.subTest(fault=fault):
+                contents[UI] = (image(LINK, audit.LOADER_MARKERS, kind=6)
+                                if fault == "strings only" else ui_fixture(fault))
                 with self.assertRaisesRegex(ValueError, "loader evidence"):
+                    audit.verify_ipa(fixture(contents.items()))
+
+    def test_require_url_and_speech_ownership_on_both_picker_branches(self):
+        failures = {
+            "wrong append": "missing guarded calls",
+            "bad chained import": "missing loader targets",
+            "truncated speech guard": "missing zero-result guard",
+            "wrong receiver": "unexpected URL.path receiver",
+            "wrong path": "unexpected UTF8 source",
+            "wrong cstring": "unexpected picker path",
+            "immediate close": "missing or repeated cleanup",
+            "missing guard": "missing guarded calls",
+            "wrong guard": "missing picker handle guard",
+            "inverted guard": "missing picker result handling",
+            "wrong log": "wrong URL filename or failure log argument",
+            "overwrite speech": "dlclose must receive the Speech handle",
+            "close picker": "dlclose must receive the Speech handle",
+            "double close": "missing or repeated cleanup",
+            "missing failure cleanup": "unexpected exit before Speech cleanup",
+            "bad failure cleanup": "dlclose must receive the Speech handle",
+        }
+        for fault, reason in failures.items():
+            contents = members()
+            contents[UI] = ui_fixture(fault)
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, reason):
+                audit.verify_ipa(fixture(contents.items()))
+
+    def test_reject_path_aliases_hidden_images_and_bad_modes(self):
+        for raw in (False, True):
+            content = members(raw)
+            for name, data in [(APP + "./Resources/readme", b"other"), (UI.lower(), b"other"),
+                               (APP + "Resources/extra", picker.FILE_PICKER_ASSET.read_bytes()),
+                               (APP + "Resources/renamed", keychain.ASSET.read_bytes())]:
+                with self.subTest(raw=raw, name=name), self.assertRaises(ValueError):
+                    audit.verify_ipa(fixture([*content.items(), (name, data)]), raw=raw)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                audit.verify_ipa(fixture(content.items(), {UI: stat.S_IFLNK | 0o755}), raw=raw)
+        for mode in (stat.S_IFREG | 0o644, stat.S_IFIFO | 0o755, 0o755):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "0755"):
+                audit.verify_ipa(fixture(members().items(), {PICKER: mode}))
+
+    def test_reject_target_drift(self):
+        for name in (APP + "PlugIns/X0.appex/", APP + "Frameworks/F1.framework/"):
+            contents = members()
+            info = plistlib.loads(contents[name + "Info.plist"])
+            path = name + info["CFBundleExecutable"]
+            original = contents[path]
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "iOS target"):
+                contents[path] = original.replace(IOS, struct.pack("<6I", 0x32, 24, 7, 15 << 16, 0, 0))
+                audit.verify_ipa(fixture(contents.items()))
+            contents[path] = original
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Minimum iOS"):
+                contents[name + "Info.plist"] = plistlib.dumps(dict(info, MinimumOSVersion="26.0"))
+                audit.verify_ipa(fixture(contents.items()))
+
+    def test_reject_other_os_commands_alongside_ios(self):
+        for command in (0x24, 0x2f, 0x30, 0x25, 0x32):
+            contents = members()
+            extra = IOS if command == 0x32 else struct.pack("<4I", command, 16, 15 << 16, 0)
+            contents[APP + "Telegram"] = image(extra)
+            with self.subTest(command=command), self.assertRaisesRegex(ValueError, "iOS target"):
+                audit.verify_ipa(fixture(contents.items()))
+
+    def test_ipa_directories_are_empty_and_never_files(self):
+        for raw in (False, True):
+            entries = list(members(raw).items())
+            directory = APP + "Resources/"
+            modes = {directory: stat.S_IFDIR | 0o755}
+            audit.verify_ipa(fixture([*entries, (directory, b"")], modes), raw=raw)
+            with self.assertRaisesRegex(ValueError, "Nonempty IPA directory"):
+                audit.verify_ipa(fixture([*entries, (directory, image())], modes), raw=raw)
+            for name in (APP + "Frameworks", (APP + "Frameworks").upper(), APP + "PlugIns/X0.appex"):
+                for items in ([(name, b""), *entries], [*entries, (name, b"")]):
+                    with self.subTest(raw=raw, name=name), self.assertRaisesRegex(ValueError, "file used as directory"):
+                        audit.verify_ipa(fixture(items), raw=raw)
+
+    def test_reject_additional_loader_owner(self):
+        for path in (APP + "Telegram", APP + "PlugIns/X0.appex/X0", APP + "Frameworks/F1.framework/F1"):
+            for name in (picker.FILE_PICKER_NAME, picker.FILE_PICKER_NAME.lower(), picker.FILE_PICKER_NAME.swapcase()):
+                contents = members()
+                contents[path] += name.encode() + b"\0"
+                with self.subTest(path=path, name=name), self.assertRaisesRegex(ValueError, "outside TelegramUI"):
                     audit.verify_ipa(fixture(contents.items()))
 
     def test_reject_invalid_topology_and_headers(self):

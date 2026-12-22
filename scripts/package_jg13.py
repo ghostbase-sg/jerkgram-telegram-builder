@@ -60,9 +60,11 @@ def update_release_metadata(plist, config):
 def native_files_candidate(config):
     value = config.get("native_files_candidate", False)
     require(type(value) is bool, "Invalid native Files candidate setting")
-    if value or config.get("build_number") == 217:
-        require(value and config.get("release_type") == "Candidate" and config.get("build_number") == 217,
-                "Native Files test configuration is limited to the individual Build217 candidate")
+    number = config.get("build_number")
+    require(type(number) is int, "Invalid native Files build number")
+    if value or number in (217, 218):
+        require(number in (217, 218) and value and config.get("release_type") == "Candidate",
+                "Winter 217/218 candidates require the verified native Files path")
     return value
 
 

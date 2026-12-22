@@ -4,6 +4,10 @@ import hashlib
 import re
 import struct
 import json
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from native_files_source import verify_source
 
 u = Path("submodules/TelegramUI")
 s = Path("submodules/SettingsUI")
@@ -58,18 +62,19 @@ for i, route in enumerate(('winter', 'winterProfiles', 'tabs'), 1):
 assert appearance.index('strings.profileBackground)') < appearance.index('.winter.localizedTitle') < appearance.index('strings.interface)') < appearance.index('strings.backdropDiagnostics)')
 assert appearance.count('nil, .winterDiagnostics)') == 1
 navigation = (s / 'Sources/Jerkgram/JerkgramNavigationSettings.swift').read_text()
-for route, factory in [('tabs', 'jerkgramTabBarController'), ('music', 'jerkgramMusicController')]:
+for route, factory in [('tabs', 'jerkgramTabBarController')]:
     assert f'selectedPage == .{route}' in ghost and f'pushController?({factory}(context: context))' in ghost
     assert f'func {factory}(' in navigation
 assert 'case "jgTabs":' not in ghost
 assert 'isNewsFeedEnabled(appConfiguration:' in navigation and 'JerkgramTabs.visibility(' in navigation
 assert re.findall(r'\.init\(\d+, 0, \.toggle\(\.(\w+)', navigation) == ['contacts', 'calls', 'news']
 assert 'updateMusicPlaybackSettingsInteractively(' not in navigation and 'playlistControl(' not in navigation
-assert 'TidePlayerBackgroundMode.current = mode' in navigation and 'TidePlayerBackgroundMode.changed' in navigation
-assert 'TidePlayerBackgroundMode.allCases' in navigation and 'TidePlayerBackgroundMode.heading(' in navigation
-assert '.disclosure(3, 1, GhostBaseSettingsPage.music.localizedTitle(strings)' in ghost
+assert 'jerkgramMusicController' not in ghost + navigation and 'selectedPage == .music' not in ghost
+assert 'TidePlayerBackgroundMode' not in navigation
+assert 'GhostBaseSettingsPage.music' not in ghost and 'case .music:' not in ghost
 tide = Path('submodules/JerkgramTide')
 player = (tide / 'UI/PlayerScreen.swift').read_text()
+assert 'TidePlayerBackgroundMode.allCases' in player and 'TidePlayerBackgroundMode.heading(' in player
 assert 'TidePlayerBackgroundMode.current = choice' in player and 'TidePlayerBackgroundMode.changed' in player
 assert 'send(.setOrder(' in player and 'send(.setLooping(' in player
 assert not (tide / 'UI/MiniPlayer.swift').exists()
@@ -85,7 +90,15 @@ for view in ['PeerInfoScreen/Sources/PeerInfoSettingsItems.swift', 'ProfileScree
     assert 'jerkgramSettingsRootEntries(' in (peer / view).read_text()
 page = (s / 'Sources/Jerkgram/WinterSettingsController.swift').read_text()
 assert '.addException' in page and 'makePeerSelectionController(' in page and '.excludeSavedMessages' in page
-assert 'WinterSettings.Decoration.automatic(WinterSettings.rawUser(id))' in page
+model = (s / 'Sources/Jerkgram/WinterSettings.swift').read_text()
+assert 'Decoration.automatic(Self.rawUser(peer))' in model
+assert 'guard Assignment.defaults.contains(others)' in model and 'Decoration.allCases.contains($0)' in model
+assert 'Self.canApply(rule, own: own, peer: peer)' in model and 'let localFallback = decoration' in model
+assert 'items = WinterSettings.Decoration.allCases' in page and 'items = WinterSettings.Decoration.catalog(' in page
+assert 'case .profiles, .personal:' in page and 'WinterAppearanceHeader(' in page
+assert 'ThemeSettingsAppIconItem(' in page and 'sample = nil' in page and 'exampleAuthor' not in page
+assert 'add(0, 0, .chat(compact)' in page and 'add(2 + Int64(i), 0, .mode(value)' in page
+assert all(x not in page for x in ('Анна','Anna','Как у меня','По умолчанию','Случайно для каждого'))
 assert 'Flight' in page and '.combined' in page and 'WinterSettings.Area.allCases' in page
 ambient = (u / 'Sources/JerkgramAmbientCoordinator.swift').read_text()
 plane = (u / 'Images.xcassets/Jerkgram/Settings/AboutPlane.imageset/Plane.svg').read_bytes()
@@ -98,11 +111,12 @@ assert page.count('ItemListSwitchItem(') == 2 and 'WinterSettings.Intensity.allC
 assert 'data.strings.jerkgram' in page and 'case let .tab(' not in page
 assert '.sectionControl([mineTitle,' in page and 'add(10, 1, .all' not in page
 assert 'store.update(.area(area, $0))' in page and 'store.update(.area(area, !selected))' in page
-assert 'store.update(.override(account, id, value, own: context.account.peerId.toInt64()))' in page
+assert 'store.update(.override(account, target, rule, own: own))' in page
+assert 'store.update(.override(account, id, WinterSettings.Assignment.none, own: context.account.peerId.toInt64()))' in page
 assert 'store.update(.ownerChoice(' in page and 'store.update(.decorationsEnabled($0))' in page
-assert 'store.update(.mode(mode))' in page and 'store.update(.others(value))' in page
+assert 'store.update(.mode(mode))' in page and 'store.update(.others(rule))' in page and 'store.update(.others(.none))' in page
 assert 'store.update(.override(account, id, nil))' in page
-assert 'personalCatalog' in page and 'WinterSettings.Decoration.exceptionCatalog(own: own, peer:' in page
+assert 'items = WinterSettings.Decoration.exceptionCatalog(own: own, peer: id)' in page and 'case let .removeException(' in page
 trioView = (peer / 'PeerInfoScreen/Sources/WinterTrioView.swift').read_text()
 assert 'choice: settings.resolve(account: account, own: own, peer: peer)' in trioView
 assert 'visit.assignment' not in trioView
@@ -160,3 +174,6 @@ assert expected == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in 
 assert 'decorationsEnabled' in model and 'decorationsEnabled' in page
 assert 'ExclusiveArt' not in page
 print('PASS exclusive resources, master switch and private catalogue')
+
+verify_source(Path.cwd())
+print('PASS Files loader, launch, import, provider, batch and export source fragments')
