@@ -56512,13 +56512,14 @@ index 0000000000000000000000000000000000000000..dd998604c9c0d26550554cd9eba2a734
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/WinterAvatarTile.swift b/submodules/SettingsUI/Sources/Jerkgram/WinterAvatarTile.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..d1b7c0889a9c9d2d755ffe9a2d72a2278876bf8d
+index 0000000000000000000000000000000000000000..ea495510eb18d6d70f3492d558aa80a959bdc2cf
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/WinterAvatarTile.swift
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,65 @@
 +import Foundation
 +import UIKit
 +import AsyncDisplayKit
++import Display
 +import AvatarNode
 +import AccountContext
 +import TelegramCore
@@ -57271,7 +57272,7 @@ index 0000000000000000000000000000000000000000..e4e2e19a483508e2708569c0a82479f4
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift b/submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..b3dcac8bb6028fb76555e20f9f601bfcbc5a5751
+index 0000000000000000000000000000000000000000..eba838fdd8f891f26847ecaf5ea412cc405c76ab
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift
 @@ -0,0 +1,693 @@
@@ -57817,7 +57818,7 @@ index 0000000000000000000000000000000000000000..b3dcac8bb6028fb76555e20f9f601bfc
 +    let signal = combineLatest(context.sharedContext.presentationData, pageSettings,
 +                               actions.navigation.get(), snapshots(context, page), environment)
 +    |> deliverOnMainQueue
-+    |> map { data, settings, nav, peers, extra -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { [actions] data, settings, nav, peers, extra -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        // Change only the particle layer. The native conversation depends on layout and presentation.
 +        if page == .effects { actions.renderer?.updateEffects(settings.example) }
 +        let (title, entries) = content(page, context: context, data: data, settings: settings, nav: nav,

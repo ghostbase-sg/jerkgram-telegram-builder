@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "47fbb4629a07df93acaba1eed7fee954630d8c2a04c91cd40e4340099bb5c37d",
+  "patch_sha256": "573d9cc1756e3545fc67134264f3f5a7c67dc42e206e2b7e1bdcad1c6e74d551",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -1220,7 +1220,7 @@
     },
     "submodules/SettingsUI/Sources/Jerkgram/WinterAvatarTile.swift": {
       "before_sha256": null,
-      "after_sha256": "4e1a00bd5816692490670d3928434b4fef6a6ec4a80e5c4afc9139005e5622b7",
+      "after_sha256": "ecbd9bccd201cd58c3dee39bf8504d1ade89c1f6e48499e35cf8abf94b878384",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Jerkgram/WinterPreferences.swift": {
@@ -1235,7 +1235,7 @@
     },
     "submodules/SettingsUI/Sources/Jerkgram/WinterSettingsController.swift": {
       "before_sha256": null,
-      "after_sha256": "f33ed9764d750a468d1b3cf321533d0e1672b72edcc6247ae11932092f393fe9",
+      "after_sha256": "37b1f299505d401f36410a477363e9adb35e74f44687f4bc5eb77d509b6071c9",
       "upstream_blob": null
     },
     "submodules/SettingsUI/Sources/Language Selection/LocalizationListController.swift": {
