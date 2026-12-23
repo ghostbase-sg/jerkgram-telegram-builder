@@ -6,17 +6,17 @@ import subprocess
 import sys
 
 GIB = 1 << 30
-# 217 has 34.62 GiB of payload. Allow up to 36 GiB on disk. Check free blocks again after restoring it.
+# 218 occupied 37,975,424 KiB on APFS. Allow 38 GiB including setup overhead. Check free blocks again after restoring it.
 # 213-215 consumed up to 13.7 GiB after restore. Leave >3 GiB for variance,
 # the streaming index and the existing 2 GiB reserve.
 POST_RESTORE = 17 * GIB
-MINIMUM = 53 * GIB
-TARGET = 55 * GIB
+MINIMUM = 55 * GIB
+TARGET = 56 * GIB
 DEVELOPER = Path('/Applications/Xcode_27.1.app/Contents/Developer')
 UNUSED = ('Xcode_27.3_Release_Candidate.app', 'Xcode_27.2.app', 'Xcode_27.app')
 
 # On xcode-27-arm64 20261216.0451.1 removing the three inactive Xcodes
-# left 55,213,862,912 bytes. The full 217 seed needs the 53 GiB gate.
+# left 55,213,862,912 bytes. The full 218 seed needs the 55 GiB gate.
 # Only these preinstalled SDKs and browsers on the disposable compile VM
 # are additional candidates. Keep the .NET runtime, tools and all app inputs.
 DOTNET_SDK = Path('/Users/runner/.dotnet/sdk')
@@ -32,9 +32,9 @@ def prepare(env, free, protected, eligible, discard):
     if (env.get('GITHUB_ACTIONS') != 'true' or env.get('RUNNER_ENVIRONMENT') != 'github-hosted'
             or env.get('RUNNER_OS') != 'macOS' or env.get('GITHUB_JOB') != 'compile'
             or env.get('GITHUB_REPOSITORY') != 'ghostbase-sg/jerkgram-telegram-builder'
-            or env.get('GITHUB_REF') != 'refs/heads/codex/winter-218'
+            or env.get('GITHUB_REF') != 'refs/heads/codex/winter-219'
             or env.get('DEVELOPER_DIR') != str(DEVELOPER)):
-        raise RuntimeError('Expected the dedicated hosted Build 218 compile job')
+        raise RuntimeError('Expected the dedicated hosted Build 219 compile job')
     print('Free bytes before full cache restore:', free(), flush=True)
     for app in tuple(Path('/Applications') / name for name in UNUSED) + EXTRA:
         if free() >= TARGET:
