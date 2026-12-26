@@ -1,467 +1,130 @@
-name: Settings 2 · Winter 219 Candidate · device test only
-on:
-  workflow_dispatch:
-    inputs:
-      candidate:
-        description: "Select the approved device candidate or the separate display suite"
-        type: choice
-        required: true
-        default: stop
-        options: [stop, winter-219, display-only]
-      seed:
-        description: "Verified AC/CAS producer"
-        type: choice
-        required: true
-        default: 'pinned-v2'
-        options: ['205', '204', 'pinned-v2']
+name: Telegram 13.5 · RAM under clock
+on: workflow_dispatch
 permissions:
   contents: read
   actions: read
 jobs:
   compile:
-    if: >-
-      github.ref == 'refs/heads/codex/winter-219'
-      && github.event_name == 'workflow_dispatch'
-      && inputs.candidate == 'winter-219'
-    concurrency:
-      group: settings2-phase1-build219-ios15-test
-      cancel-in-progress: false
+    if: github.repository == 'ghostbase-sg/jerkgram-telegram-builder' && github.ref == 'refs/heads/codex/telegram-ram-13.5'
     runs-on: xcode-27
-    # Preserve the compilation allowance, cap the two cache steps separately.
-    timeout-minutes: 270
-    outputs:
-      raw: ${{ steps.seal.outputs.name }}
-      raw-id: ${{ steps.raw_upload.outputs.artifact-id }}
-      attempt: ${{ steps.seal.outputs.attempt }}
-      inventory: ${{ steps.baseline.outputs.index }}
-      namespace: ${{ steps.toolchain.outputs.namespace }}
-      baseline-id: ${{ steps.baseline_upload.outputs.artifact-id }}
-      baseline-digest: ${{ steps.baseline_upload.outputs.artifact-digest }}
+    timeout-minutes: 330
+    concurrency:
+      group: telegram-ram-device-135
+      cancel-in-progress: false
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       USE_BAZEL_VERSION: "9.2.0"
-      JG_SETTINGS2_PHASE1: "1"
-      JG_SETTINGS2_STORAGE_PROBE: "0"
+      GIT_TERMINAL_PROMPT: "0"
+      BUNDLE: com.ghostbase.telegram.ram
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Reject the previous Winter 218 projection
+      - name: Check Xcode and build tools
         run: |
-          set -euo pipefail
-          manifest=patches/settings2-13.5/manifest.json
-          test -s "$manifest"
-          test "$(shasum -a 256 "$manifest" | cut -d" " -f1)" != 8c3d99569f1e007ad19e99ef26218b21d4cdcffba6a0940a029fe88abd8d04ec
-          jq -e ' .patch_sha256 != "573d9cc1756e3545fc67134264f3f5a7c67dc42e206e2b7e1bdcad1c6e74d551" ' "$manifest" >/dev/null
-      - name: Confirm the Build 219 integration checkout
-        id: source
-        shell: bash
-        run: |
-          set -euo pipefail
-          checked_out=$(git rev-parse HEAD)
-          test "$checked_out" = "$GITHUB_SHA"
-          printf 'sha=%s\n' "$checked_out" >> "$GITHUB_OUTPUT"
-      - name: Verify canonical infrastructure version
-        env:
-          STANDARD_REF: 94713826a671a5cc5e96a9c5f539a1511e402813
-        run: |
-          set -euo pipefail
-          policy=$(mktemp -d)
-          git fetch --no-tags --depth 1 origin "$STANDARD_REF"
-          git show "$STANDARD_REF:tools/jg-build/check_version.py" > "$policy/check.py"
-          git show "$STANDARD_REF:tools/jg-build/release-lock.json" > "$policy/lock.json"
-          python3 -B "$policy/check.py" --directory "$PWD/tools/jg-build" --lock "$policy/lock.json"
-      - name: Verify the runner and pinned toolchain
-        id: toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(uname -m)" = arm64
-          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
-          command -v bazelisk >/dev/null || brew install bazelisk
-          command -v zstd >/dev/null || brew install zstd
-          python3 -c 'import hashlib; assert hasattr(hashlib, "file_digest")'
+          test "$(xcodebuild -version | head -1)" = "Xcode 27.1"
           fingerprint=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d' ' -f1)
-          [[ "$fingerprint" =~ ^[a-f0-9]{64}$ ]]
-          namespace="settings2-public-release-v1-$fingerprint"
-          echo "namespace=$namespace" >> "$GITHUB_OUTPUT"
-          cache=$(mktemp -d "$RUNNER_TEMP/$namespace.XXXXXX")
-          # baseline.restore requires a fresh, nonexistent destination.
-          printf 'SETTINGS2_RELEASE_CACHE=%s/cache\n' "$cache" >> "$GITHUB_ENV"
-      - name: Verify the exact Build 219 product candidate
-        env:
-          WINTER_SEED: ${{ inputs.seed }}
-        shell: bash
+          test "settings2-public-release-v1-$fingerprint" = "$(jq -r .toolchain_namespace ram/seed.json)"
+          command -v bazelisk >/dev/null || brew install bazelisk
+          openssl x509 -in ram/recipient.pem -noout -checkend 14400
+          python3 -c 'import hashlib; assert hasattr(hashlib, "file_digest")'
+          echo "CACHE=$RUNNER_TEMP/ram-disk-cache" >> "$GITHUB_ENV"
+      - name: Verify the official Telegram checkout and the complete RAM source tree
         run: |
-          set -euo pipefail
-          # The branch grows with compile-fix retries. Preserve the ancestry
-          # check even when its pinned streaming cache parent falls outside a shallow fetch.
-          git fetch --no-tags --depth 32 origin "$GITHUB_SHA"
-          if ! git merge-base --is-ancestor b7429bc2352d7363b49197ccee1738fd932ae685 HEAD 2>/dev/null; then
-            if [[ "$(git rev-parse --is-shallow-repository)" = true ]]; then
-              git fetch --no-tags --unshallow origin "$GITHUB_SHA"
-            fi
-          fi
-          git merge-base --is-ancestor b7429bc2352d7363b49197ccee1738fd932ae685 HEAD
-          test "$(git rev-parse HEAD^)" = 6f57eb10893854d1202d2d13cee2d0efe0d7c2cb
-          test "$(git rev-parse HEAD^^)" = 18d92110dc8ae4efdf25c5e88322e9b18f927595
-          test "$(git rev-parse HEAD^^^)" = 19927f5430e906a475b02dd079010b1a02dadd2d
-          test "$(git rev-parse HEAD^^^^)" = 479f7f4fe9f68cbb83d8ac761b28b8627f725c28
-          test "$(git rev-parse HEAD^^^^^)" = 4c68074df8df04d5c389f7c25e6d6384db0aecd2
-          test "$(git rev-parse HEAD^^^^^^)" = 228977c9950284469ffc060172d28d82229c9d72
-          test "$(git rev-parse HEAD^^^^^^^)" = 8bf3841f81cf7ce291ae995524f7b6659f7675bc
-          test "$(git rev-parse HEAD^^^^^^^^)" = 9f1ccec4ad5f1c63a8911633a1aff627401e8987
-          test "$(git rev-parse HEAD^^^^^^^^^)" = ec4c5273501190bdd493fc2646c2310d433d3be3
-          test "$(git rev-parse HEAD^^^^^^^^^^)" = ec2872bd840d355afdfe01262af7a851e115eb2e
-          test "$(git rev-parse HEAD^^^^^^^^^^^)" = e250dc25bda5120e0101aac038cc870191d6bd87
-          test "$(git rev-parse HEAD^^^^^^^^^^^^)" = acb95ee6fa1e06a2e772fdb041e1aa43fc9834d7
-          test "$(git rev-parse HEAD^^^^^^^^^^^^^)" = 8f006dfaa683c2e4fee050806cd625bfe1e44698
-          test "$(git rev-parse HEAD^^^^^^^^^^^^^^)" = 36261c26c4818362861c47842333dd16c3c96ce5
-          test "$(git rev-parse HEAD^^^^^^^^^^^^^^^)" = 234c7fd8e533a1134e5ecd9b69be56ad931e47d5
-          test "$(git rev-parse HEAD^^^^^^^^^^^^^^^^)" = 9a1d3b8e292e11fa1def710868a29ae0f707d7dd
-          test "$(git rev-parse HEAD^^^^^^^^^^^^^^^^^)" = 9504e104e8e004ab638e08e5ce963e595f5b500c
-          test "$(git rev-parse HEAD^^^^^^^^^^^^^^^^^^)" = 27b48344544fd2e9afcde2011ca239857767d412
-          test "$(git rev-parse HEAD^^^^^^^^^^^^^^^^^^^)" = 7fdc9dd8cd81262ad098633b49cb1de5dd46d3ef
-          echo "745376edd38840139626e82eeeccaaad39dc55fabe7a975df2c4667a7aa61dfb  patches/settings2-13.5/manifest.json" | shasum -a 256 -c -
-          jq -e '(.owners | length) == 911 and .patch_sha256 == "6bca66f006a8f8b2e50806c00ff212c48ad11c0584c28b48783a9e59956c53fc"' \
-            patches/settings2-13.5/manifest.json >/dev/null
-          python3 -B tests/test_settings2_phase1_pipeline.py
-          python3 -B tests/winter/test_candidate.py
-          python3 -B tests/runtime_recovery/test_native_files_candidate.py
-          python3 -B tests/test_winter_cache.py
-          if [[ "$WINTER_SEED" == pinned-v2 ]]; then
-            echo "56da2f41c19021b1b7fdf97c657df837caa59cfcc5aa6cb4e68505f8fdd7e8b8  patches/settings2-13.5/winter-seed.json" | shasum -a 256 -c -
-          fi
-          python3 -B scripts/settings2_release.py | jq -e '.build_number == 219 and .bundle_short_version == "13.5" and .product_display_version == "1.3.1" and .product_technical_version == "1.3.1" and .release_type == "Candidate" and .native_files_candidate == true'
-      - name: Fetch official Telegram 13.5
-        run: bash scripts/prepare_source_settings2_135.sh
-      - name: Run native preflight before restoring AC/CAS
-        id: preflight
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts
-          bash scripts/build_jerkgram_settings2.sh --preflight-only 2>&1 | tee artifacts/settings2-phase1.log
-          (cd work/swiftgram-src && python3 -B ../../tests/winter/audit.py)
-      - name: Reserve space for the full cache and final ProcessAndSign
-        run: |
-          set -euo pipefail
-          python3 -B tests/winter/test_runner_space.py
-          python3 -B scripts/winter_runner_space.py
-          test "$(xcodebuild -version | sed -n '1p')" = "Xcode 27.1"
-          xcrun --sdk iphoneos --show-sdk-build-version
-          df -k "$RUNNER_TEMP" >> artifacts/phase1/disk.log
-      - name: Restore and verify the full AC/CAS from Build 218 or an explicit fallback
-        id: cache_restore
+          bash scripts/prepare_source_settings2_135.sh
+          cd work/swiftgram-src
+          test "$(git rev-parse HEAD^{tree})" = 6e716b5e232030beea5b516410098996d893691e
+          cp -R ../../ram/submodules/. submodules/
+          git add -- submodules/DebugSettingsUI/Sources submodules/TelegramUI/Sources
+          git diff --cached --check
+          git diff --cached --stat
+          test "$(git write-tree)" = dee6a5133ad33ce6059f1166f6eab63f628c32fa
+          git submodule update --init --recursive --depth 1 --jobs 4
+          python3 -B ../../scripts/prepare_jg13_build_rules.py
+          echo "22a8904bb0fe067126071d285a20d9dd7dfe1c048d0b18a194807348d30a1284  build-system/bazel-rules/rules_apple/apple/internal/ios_rules.bzl" | shasum -a 256 -c -
+      - name: Reserve space for the verified device cache on this disposable VM
+        run: python3 -B ram/runner_space.py
+      - name: Validate the producer and restore its Bazel disk cache
         env:
           GH_TOKEN: ${{ github.token }}
-          TOOLCHAIN_NAMESPACE: ${{ steps.toolchain.outputs.namespace }}
-          SEED: ${{ inputs.seed }}
-        shell: bash
         run: |
-          set -euo pipefail
-          seed_namespace=settings2-public-release-v1-d72b665f59a6c5f834332b018f4d8dafc5b23f7962d50dffae3077a1c82e5882
-          test "$TOOLCHAIN_NAMESPACE" = "$seed_namespace"
-          repo="repos/$GITHUB_REPOSITORY/actions"
-          mkdir -p artifacts/phase1
-          bash scripts/winter_disk.sh restore
-          case "$SEED" in
-            pinned-v2)
-              policy=patches/settings2-13.5/winter-seed.json
-              jq -e --arg ns "$seed_namespace" '.toolchain_namespace == $ns' "$policy"
-              bash scripts/winter_restore.sh "$policy" "$SETTINGS2_RELEASE_CACHE"
-              du -sk "$SETTINGS2_RELEASE_CACHE" | awk '{print $1}' > artifacts/phase1/cache-restored-kib.txt
-              jq '{mode:"restored",toolchain_namespace,artifact_id}' "$policy" > artifacts/phase1/cache-origin.json
-              exit 0
-              ;;
-            205)
-              source_run=48558251346
-              source_sha=d47751e8d13271e6d7f7528963b01938387069d2
-              producer_branch=infra/settings2-build205-native-files-test
-              compile_id=149193243894
-              seed_id=16413139866
-              seed_digest=e6612c04b50dcde7384a7547cc4d6a90a51502d5f532a304cab6997e202beb57
-              ;;
-            204)
-              source_run=48539531319
-              source_sha=4a1771fb5eeade51e4a95d6557cd624f0fc9ea2e
-              producer_branch=infra/settings2-build204-ios15-test
-              compile_id=149127691299
-              seed_id=16406931524
-              seed_digest=f6c983bf119c438e7fb993ae33903fddfcf48e15e161be6afd928957cf71de33
-              ;;
-            *) exit 1 ;;
-          esac
-          gh api "$repo/runs/$source_run/attempts/1" | jq -e --arg sha "$source_sha" --arg repository "$GITHUB_REPOSITORY" --arg branch "$producer_branch" '
-            .head_sha == $sha and .head_branch == $branch
-            and .repository.full_name == $repository and .head_repository.full_name == $repository
-            and (.path | split("@")[0]) == ".github/workflows/settings2-phase1.yml"
-            and .event == "push" and .run_attempt == 1 and .status == "completed" and .conclusion == "success"'
-          gh api "$repo/runs/$source_run/attempts/1/jobs?per_page=100" | jq -e --argjson job "$compile_id" --arg seal "Seal complete Build $SEED AC/CAS" '
-            any(.jobs[]; .id == $job and .name == "compile" and .conclusion == "success"
-              and any(.steps[]; .name == "Run native preflight before restoring AC/CAS" and .conclusion == "success")
-              and any(.steps[]; .name == "Verify native coverage and compile the app once" and .conclusion == "success")
-              and any(.steps[]; .name == "Audit actual iOS15 widget class layout before packaging" and .conclusion == "success")
-              and any(.steps[]; .name == $seal and .conclusion == "success")
-              and any(.steps[]; .name == "Upload baseline independently of GitHub Cache" and .conclusion == "success"))
-            and any(.jobs[]; .name == "baseline-receipt" and .conclusion == "success")'
-          gh api "$repo/artifacts/$seed_id" | jq -e --arg sha "$source_sha" --argjson run "$source_run" --arg digest "sha256:$seed_digest" --arg name "settings2-build${SEED}-release-baseline-1" '
-            .name == $name and .size_in_bytes > 0 and .digest == $digest and (.expired | not)
-            and .workflow_run.id == $run and .workflow_run.head_sha == $sha'
-          installer=tools/jg-build/cache_snapshot.py
-          jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg sha "$source_sha" --arg run "$source_run" '
-            {source_sha:$sha,checkout_sha:$sha,source_run:$run,source_attempt:"1",
-             toolchain_namespace:$ns,installer_sha256:"1bf94b003f9e4ec959f4b7300a385e85b8978f26f6a174a7c83cb9516220639d"}' > "$RUNNER_TEMP/build219-seed-policy.json"
-          snapshot=$(mktemp -d "$RUNNER_TEMP/settings2-build219-seed.XXXXXX")
-          mkdir "$snapshot/cache"
-          gh api "$repo/artifacts/$seed_id/zip" > "$snapshot/cache.zip"
-          python3 -B - "$snapshot" "$seed_digest" <<'PY'
+          echo "$(jq -r .installer_sha256 ram/seed.json)  tools/jg-build/winter_cache.py" | shasum -a 256 -c -
+          python3 -B tools/jg-build/winter_cache.py fetch ram/seed.json "$CACHE"
+          python3 -B ram/runner_space.py --after-restore
+      - name: Configure the separate application identity
+        env:
+          APP_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
+          APP_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
+        run: |
+          cd work/swiftgram-src
+          umask 077
+          python3 - <<'PY'
+          import json, os, re, shutil
           from pathlib import Path
-          import sys
-          sys.path.insert(0, "tools/jg-build")
-          from baseline import unpack_verified
-          root = Path(sys.argv[1])
-          unpack_verified(root / "cache.zip", root / "cache", sys.argv[2])
-          (root / "cache.zip").unlink()
+          config = Path('build-input/configuration-repository')
+          example = Path('build-system/example-configuration')
+          (config/'provisioning').mkdir(parents=True)
+          for name in ['BUILD', 'provisioning/BUILD']:
+              shutil.copyfile(example/name, config/name)
+          (config/'MODULE.bazel').write_text('module(name = "build_configuration", version = "0.0.0")\n')
+          values = {'telegram_bundle_id': os.environ['BUNDLE'], 'telegram_api_id': os.environ['APP_ID'], 'telegram_api_hash': os.environ['APP_HASH']}
+          assert re.fullmatch('[1-9][0-9]+', values['telegram_api_id'])
+          assert re.fullmatch('[0-9a-fA-F]{32}', values['telegram_api_hash'])
+          text = (example/'variables.bzl').read_text()
+          for key,value in values.items():
+              text, n = re.subn('^'+key+' = .*$', key+' = '+json.dumps(value), text, flags=re.M)
+              assert n == 1
+          (config/'variables.bzl').write_text(text+'\ntelegram_bazel_path = "."\ntelegram_use_xcode_managed_codesigning = False\n')
           PY
-          python3 -B tools/jg-build/baseline.py restore "$snapshot/cache" "$SETTINGS2_RELEASE_CACHE" \
-            "$RUNNER_TEMP/build219-seed-policy.json" --installer "$installer"
-          python3 -B -c 'from pathlib import Path; import sys; (Path(sys.argv[1]) / "cache" / "cache.tar.zst").unlink()' "$snapshot"
-          test -d "$SETTINGS2_RELEASE_CACHE/cas"
-          test -d "$SETTINGS2_RELEASE_CACHE/ac"
-          mkdir -p artifacts/phase1
-          du -sk "$SETTINGS2_RELEASE_CACHE" | awk '{print $1}' > artifacts/phase1/cache-restored-kib.txt
-          jq -n --arg ns "$TOOLCHAIN_NAMESPACE" --arg id "$seed_id" \
-            '{mode:"restored",toolchain_namespace:$ns,artifact_id:($id|tonumber)}' > artifacts/phase1/cache-origin.json
-      - name: Check actual free space after restoring the full cache
-        run: python3 -B scripts/winter_runner_space.py --after-restore
-      - name: Verify native coverage and compile the app once
-        id: release
+      - name: Compile and link Telegram for arm64 iPhone
         run: |
-          set -euo pipefail
-          bash scripts/winter_disk.sh compile
-          bash scripts/build_jerkgram_settings2.sh --compile-prepared 2>&1 | tee -a artifacts/settings2-phase1.log
-      - name: Audit actual iOS15 widget class layout before packaging
-        id: widget_layout
-        if: ${{ !cancelled() && steps.release.outcome == 'success' }}
+          cd work/swiftgram-src
+          git diff --exit-code --ignore-submodules -- submodules Telegram
+          bazelisk --nosystem_rc --nohome_rc build -c opt --ios_multi_cpus=arm64 \
+            --check_direct_dependencies=off --//Telegram:disableExtensions=false \
+            --//Telegram:disableProvisioningProfiles=true --//Telegram:embedWatchApp=false \
+            --features=disable_legacy_signing --define=buildNumber=1 \
+            --disk_cache="$CACHE" --remote_cache= --remote_executor= \
+            --experimental_remote_downloader= --bes_backend= --noremote_upload_local_results \
+            --experimental_ui_max_stdouterr_bytes=10485760 //Telegram:Telegram
+          test -s bazel-bin/Telegram/Telegram.ipa
+          git diff --exit-code --ignore-submodules -- submodules Telegram
+          ditto -x -k bazel-bin/Telegram/Telegram.ipa "$RUNNER_TEMP/application"
+      - name: Check the app and extensions and prepare for personal signing
         run: |
-          set -euo pipefail
-          python3 -B tests/winter/check_bundle.py work/swiftgram-src/bazel-bin/Telegram/Telegram.ipa
-          python3 -B tests/winter/check-trio-bundle.py work/swiftgram-src/bazel-bin/Telegram/Telegram.ipa
-          python3 -B tests/winter/check_personalization.py work/swiftgram-src/bazel-bin/Telegram/Telegram.ipa
-          python3 -B tests/runtime_recovery/check_native_files_candidate.py --raw work/swiftgram-src/bazel-bin/Telegram/Telegram.ipa
-          python3 -B tests/runtime_recovery/inspect_widget_layout.py work/swiftgram-src/bazel-bin/Telegram/Telegram.ipa --gate | tee artifacts/phase1/widget-layout.log
-      - name: Seal original compiled IPA
-        if: ${{ !cancelled() && steps.release.outcome == 'success' && steps.widget_layout.outcome == 'success' }}
-        id: seal
+          python3 -B ram/package.py
+          cd "$RUNNER_TEMP/application"
+          mkdir "$RUNNER_TEMP/delivery"
+          COPYFILE_DISABLE=1 /usr/bin/zip -qry Telegram-RAM-13.5.ipa Payload
+          unzip -tq Telegram-RAM-13.5.ipa
+          shasum -a 256 Telegram-RAM-13.5.ipa | tee "$RUNNER_TEMP/delivery/SHA256SUMS"
+          openssl smime -encrypt -binary -aes256 -outform DER -in Telegram-RAM-13.5.ipa -out "$RUNNER_TEMP/delivery/Telegram-RAM-13.5.ipa.p7m" "$GITHUB_WORKSPACE/ram/recipient.pem"
+      - name: Preserve encrypted compiler output if signing templates fail
+        if: failure()
         run: |
-          python3 -B tools/jg-build/build.py seal artifacts/phase1-raw \
-            --raw work/swiftgram-src/bazel-bin/Telegram/Telegram.ipa \
-            --repository "$GITHUB_REPOSITORY" --source-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT" --variant settings2-135
-          echo "name=settings2-raw-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - name: Upload public RAW
-        id: raw_upload
-        if: ${{ !cancelled() && steps.seal.outcome == 'success' }}
+          cd work/swiftgram-src
+          if test -s bazel-bin/Telegram/Telegram.ipa; then
+            mkdir -p "$RUNNER_TEMP/recovery"
+            openssl smime -encrypt -binary -aes256 -outform DER -in bazel-bin/Telegram/Telegram.ipa -out "$RUNNER_TEMP/recovery/Telegram.ipa.p7m" "$GITHUB_WORKSPACE/ram/recipient.pem"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: Telegram-RAM-compiler-output-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/recovery/
+          compression-level: 0
+          if-no-files-found: ignore
+          retention-days: 2
+      - name: Upload only the encrypted IPA and checksum
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ steps.seal.outputs.name }}
-          path: artifacts/phase1-raw/
+          name: Telegram-RAM-13.5-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/delivery/
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
-      - name: Seal complete Build 219 AC/CAS
-        if: ${{ !cancelled() && steps.cache_restore.outcome == 'success' }}
-        id: baseline
-        timeout-minutes: 10
-        continue-on-error: true
-        env:
-          TOOLCHAIN_NAMESPACE: ${{ steps.toolchain.outputs.namespace }}
-          CHECKOUT_SHA: ${{ steps.source.outputs.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -d work/swiftgram-src ]]; then
-            (cd work/swiftgram-src && bazelisk --nosystem_rc --nohome_rc shutdown)
-          fi
-          du -sk "$SETTINGS2_RELEASE_CACHE" | awk '{print $1}' > artifacts/phase1/cache-final-kib.txt
-          jq -n --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            --arg sha "$GITHUB_SHA" --arg checkout "$CHECKOUT_SHA" --arg ns "$TOOLCHAIN_NAMESPACE" \
-            '{source_run:$run, source_attempt:$attempt, source_sha:$sha, checkout_sha:$checkout, toolchain_namespace:$ns}' \
-            > "$RUNNER_TEMP/build219-producer.json"
-          bash scripts/winter_disk.sh inventory
-          python3 -B tools/jg-build/winter_cache.py prepare "$RUNNER_TEMP/build219-producer.json" "$SETTINGS2_RELEASE_CACHE"
-      - name: Upload baseline independently of GitHub Cache
-        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
-        id: baseline_upload
-        timeout-minutes: 35
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: settings2-build219-release-baseline-${{ github.run_attempt }}
-          path: |
-            ${{ env.SETTINGS2_RELEASE_CACHE }}/ac
-            ${{ env.SETTINGS2_RELEASE_CACHE }}/cas
-            ${{ env.SETTINGS2_RELEASE_CACHE }}/winter-cache.json
-          include-hidden-files: true
-          compression-level: 1
-          if-no-files-found: error
-          retention-days: 7
-      - name: Record disk after streaming the full baseline
-        continue-on-error: true
-        if: ${{ !cancelled() }}
-        run: df -k "$RUNNER_TEMP" >> artifacts/phase1/disk.log
-      - name: Upload profile, spawn digests and job log
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: settings2-phase1-evidence-${{ github.run_attempt }}
-          path: |
-            artifacts/settings2-phase1.log
-            artifacts/phase1/
-          if-no-files-found: warn
-
-  baseline-receipt:
-    needs: compile
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-          sparse-checkout: tools/jg-build
-      - name: Require immutable baseline publication
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INDEX: ${{ needs.compile.outputs.inventory }}
-          NAMESPACE: ${{ needs.compile.outputs.namespace }}
-          ARTIFACT_ID: ${{ needs.compile.outputs.baseline-id }}
-          ARTIFACT_DIGEST: ${{ needs.compile.outputs.baseline-digest }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          digest=${ARTIFACT_DIGEST#sha256:}
-          if ! [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$digest" =~ ^[a-f0-9]{64}$ ]]; then
-            echo "::error::Build 219 compiled, but the full AC/CAS artifact was not published. Check the compile snapshot and upload steps."
-            exit 1
-          fi
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
-            jq -e --arg run "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" \
-              --arg name "settings2-build219-release-baseline-$GITHUB_RUN_ATTEMPT" \
-              --arg digest "sha256:$digest" '
-                select((.workflow_run.id | tostring) == $run and .workflow_run.head_sha == $sha
-                  and .name == $name and .digest == $digest and (.expired | not) and .size_in_bytes > 0)
-                | {id,name,digest,size_in_bytes,expires_at}' > artifact.json
-          python3 -B tools/jg-build/winter_cache.py receipt artifact.json winter-seed.json
-          {
-            echo '### Verified Winter seed (pin winter-seed.json in the next checkout)'
-            echo '```json'
-            cat winter-seed.json
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Preserve the verified producer policy
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: winter-seed-policy-${{ github.run_attempt }}
-          path: winter-seed.json
-          if-no-files-found: error
-          retention-days: 7
-
-  display-tests:
-    if: >-
-      github.ref == 'refs/heads/codex/winter-219'
-      && inputs.candidate == 'display-only'
-    runs-on: xcode-27
-    # The simulator boot and teardown are part of the test action's time.
-    # Leave room for the longer Bazel test timeout plus cold setup and reports.
-    timeout-minutes: 75
-    permissions:
-      contents: read
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      USE_BAZEL_VERSION: '9.2.0'
-      JG_DISPLAY_TEST_RUNTIME: '27.0'
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Reject the previous Winter 218 projection
-        run: |
-          set -euo pipefail
-          manifest=patches/settings2-13.5/manifest.json
-          test -s "$manifest"
-          test "$(shasum -a 256 "$manifest" | cut -d" " -f1)" != 8c3d99569f1e007ad19e99ef26218b21d4cdcffba6a0940a029fe88abd8d04ec
-          jq -e ' .patch_sha256 != "573d9cc1756e3545fc67134264f3f5a7c67dc42e206e2b7e1bdcad1c6e74d551" ' "$manifest" >/dev/null
-      - name: Materialize the exact candidate and verify simulator availability
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = arm64
-          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 27.1'
-          command -v bazelisk >/dev/null || brew install bazelisk
-          mkdir -p artifacts
-          xcrun simctl list -j > artifacts/display-simulators.json
-          bash scripts/prepare_source_settings2_135.sh
-          python3 -B scripts/settings2_phase1.py work/swiftgram-src --prepare-public
-          python3 -B scripts/prepare_build195_xctest.py work/swiftgram-src artifacts/display-simulators.json
-          git -C work/swiftgram-src submodule update --init --recursive --depth 1
-          python3 -B scripts/prepare_jg13_build_rules.py
-      - name: Run DisplayTests and native export lifecycle tests
-        run: |
-          set -euo pipefail
-          touch artifacts/display-started
-          cd work/swiftgram-src
-          bazelisk --nosystem_rc --nohome_rc test -c opt --ios_multi_cpus=sim_arm64 \
-            --check_direct_dependencies=off --//Telegram:disableProvisioningProfiles=true \
-            --features=disable_legacy_signing --define=buildNumber=219 --nocache_test_results --test_timeout=1800 \
-            --verbose_failures --test_output=all //submodules/Display:DisplayTests //submodules/LegacyMediaPickerUI:LegacyMediaPickerUITests 2>&1 | tee ../../artifacts/display-tests.log
-          grep -E 'Test Case .*test_swipeBack_keyboardStaysWithTheChatUntilTheSwipeLands.*passed' ../../artifacts/display-tests.log
-          grep -E 'Test Case .*test_chatSwipeReleasesRealResponderAndReopenedChatsCanType.*passed' ../../artifacts/display-tests.log
-          grep -E 'Test Case .*test_committedSystemKeyboardSwipeDoesNotGiveStaleInsetToRevealedScreen.*passed' ../../artifacts/display-tests.log
-          grep -E 'Test Case .*testDisappearanceDoesNotReleaseSourceBeforeLateResult.*passed' ../../artifacts/display-tests.log
-          grep -E 'Test Case .*testCancelAndRelease.*passed' ../../artifacts/display-tests.log
-          grep -E 'Test Case .*testDetachedPresenterReturnsOwnershipToCaller.*passed' ../../artifacts/display-tests.log
-      - name: Retain XCTest exit and crash diagnostics
-        if: always()
-        run: |
-          mkdir -p artifacts/display-crashes
-          if [[ -f artifacts/display-started && -d "$HOME/Library/Logs/DiagnosticReports" ]]; then
-            find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -type f -newer artifacts/display-started \
-              \( -iname '*xctest*.ips' -o -iname '*DisplayTests*.ips' -o -iname '*DisplayAccessibilityTestHost*.ips' \) \
-              -exec cp {} artifacts/display-crashes/ \;
-          fi
-          /usr/bin/log show --last 12m --style compact \
-            --predicate 'process == "xctest" OR process == "ReportCrash" OR process == "testmanagerd" OR process == "DisplayAccessibilityTestHost"' \
-            > artifacts/display-crashes/unified.log || true
-      - name: Retain DisplayTests evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: settings2-build219-display-tests-${{ github.run_attempt }}
-          path: |
-            artifacts/display-simulators.json
-            artifacts/display-tests.log
-            artifacts/display-crashes/
-          if-no-files-found: warn
-
-  device-package:
-    # Device tests consume only the sealed RAW. The independent receipt job
-    # stays mandatory for a green run and for use as a future cache producer.
-    needs: compile
-    if: >-
-      !cancelled() && needs.compile.result == 'success'
-      && needs.compile.outputs.raw-id != ''
-      && needs.compile.outputs.raw == format('settings2-raw-{0}', github.run_attempt)
-      && needs.compile.outputs.attempt == github.run_attempt
-    uses: ./.github/workflows/settings2-phase1-package.yml
-    with:
-      source-run: ${{ github.run_id }}
-      source-attempt: ${{ needs.compile.outputs.attempt }}
-      source-sha: ${{ github.sha }}
-      raw-name: ${{ needs.compile.outputs.raw }}
-      device-test-only: true
-    permissions:
-      contents: read
-      actions: read
-    secrets:
-      JERKGRAM_TELEGRAM_API_ID: ${{ secrets.JERKGRAM_TELEGRAM_API_ID }}
-      JERKGRAM_TELEGRAM_API_HASH: ${{ secrets.JERKGRAM_TELEGRAM_API_HASH }}
