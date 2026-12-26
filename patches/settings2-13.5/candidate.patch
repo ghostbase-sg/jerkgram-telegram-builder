@@ -97742,7 +97742,7 @@ index 7dcf0dc078351fe5d565bbcfeb611a12b2f7aead..6c995ca6b184371e2310f76a99446254
      for section in InfoSection.allCases {
          if let sectionItems = items[section], !sectionItems.isEmpty {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..5d5a46a3fc77e57ffa824918e0d45bd732310a50 100644
+index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..980a41d324323c4dbba68e2cd2325ad147fd2503 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 @@ -5,6 +5,7 @@ import AsyncDisplayKit
@@ -98160,10 +98160,11 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..5d5a46a3fc77e57ffa824918e0d45bd7
      }
      
      func scrollToTop() {
-@@ -3228,17 +3456,25 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+@@ -3227,18 +3455,26 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
+                 self.context.sharedContext.mediaManager.setPlaylist((self.context, PeerMessagesMediaPlaylist(context: self.context, location: playlistLocation, chatLocationContextHolder: nil)), type: .music, control: .playback(.play))
              }
              
-             Queue.mainQueue().after(0.1) {
+-            Queue.mainQueue().after(0.1) {
 -                let musicController = self.context.sharedContext.makeOverlayAudioPlayerController(
 -                    context: self.context,
 -                    chatLocation: .peer(id: peerId),
@@ -98175,6 +98176,7 @@ index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..5d5a46a3fc77e57ffa824918e0d45bd7
 -                )
 -                musicController.navigationPresentation = .flatModal
 -                self.controller?.push(musicController)
++            Queue.mainQueue().after(0.1) { [self] in
 +                guard let window = self.controller?.viewIfLoaded?.window else { return }
 +                TideHeader.presentMusic(context: self.context, profile: playlistLocation, in: window, isCurrent: { [weak self, weak window] in
 +                    guard let self, let window else { return false }

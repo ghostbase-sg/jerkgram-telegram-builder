@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "e0e0ae573839942cc4b5cf8ff95476ea4063a0d9ac2276aa40387533b813a315",
+  "patch_sha256": "6fd80f3a39f11ebcaa0c125716e3bd0e93d48c2aaeb51f5708a357444c42503b",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -3215,7 +3215,7 @@
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift": {
       "before_sha256": "9f95e35daa5ec7fe2acb3effcd12fb919e85208de11e0121722f5814ad73bc09",
-      "after_sha256": "0c188a54048aa418a9cb5657209ff1231be25dff6605fa3261a6ca63bb86fb79",
+      "after_sha256": "163c9073a41fd41a9a43ea26851db88525a965314f3ef5669debe428598b2eb5",
       "upstream_blob": "939eafa529e60afed9fabb4c4fde72e249d8fb0b"
     },
     "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenItemSectionContainerNode.swift": {
