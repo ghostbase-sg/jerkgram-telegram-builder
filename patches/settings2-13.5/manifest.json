@@ -1,7 +1,7 @@
 {
   "upstream_sha": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
   "upstream_version": "13.5",
-  "patch_sha256": "6fd80f3a39f11ebcaa0c125716e3bd0e93d48c2aaeb51f5708a357444c42503b",
+  "patch_sha256": "6bca66f006a8f8b2e50806c00ff212c48ad11c0584c28b48783a9e59956c53fc",
   "owners": {
     "Telegram/BUILD": {
       "before_sha256": "b6f46dded613057cbb22280e5410fbac4b8a6d98a0b13707bd11d5643682ce8d",
@@ -3370,7 +3370,7 @@
     },
     "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMusicHandler.swift": {
       "before_sha256": "c67e5dd40293a2e13591447172c1c6bf56b6d3a90def1997a3069d65ea85c6cc",
-      "after_sha256": "1f3e9fe926b7930f971c5d907ae6228c2a53bda16b4ddbd61180eaac93c93476",
+      "after_sha256": "2e3b002b599b7e7bce50e2364275c494de4c1ceef079e17f6f78c6e5259efb5b",
       "upstream_blob": "29328188a62424cc8a265e4537883598cb740aca"
     },
     "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMyProfileHandler.swift": {

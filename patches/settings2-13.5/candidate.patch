@@ -101589,7 +101589,7 @@ index e0ea4760c3f2ce831b0095b1eaaa9fba23b7673a..c33ac6a4bc8b0c9c9a27f0363713b4cd
                  |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
                      guard let self else {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMusicHandler.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMusicHandler.swift
-index 29328188a62424cc8a265e4537883598cb740aca..38743605b866bfa5d3b4b2fa43e4e2ae0274020a 100644
+index 29328188a62424cc8a265e4537883598cb740aca..0ebc087bf4047b2eb571b2c843ba19d11e97ff6e 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMusicHandler.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMusicHandler.swift
 @@ -4,6 +4,7 @@ import Display
@@ -101631,7 +101631,7 @@ index 29328188a62424cc8a265e4537883598cb740aca..38743605b866bfa5d3b4b2fa43e4e2ae
                  // An answered-empty list has nothing to show (P §5 #3).
                  return
              }
-             Queue.mainQueue().after(0.1) {
+-            Queue.mainQueue().after(0.1) {
 -                let musicController = context.sharedContext.makeOverlayAudioPlayerController(
 -                    context: context,
 -                    chatLocation: .peer(id: peerId),
@@ -101643,6 +101643,7 @@ index 29328188a62424cc8a265e4537883598cb740aca..38743605b866bfa5d3b4b2fa43e4e2ae
 -                )
 -                musicController.navigationPresentation = .flatModal
 -                controller.push(musicController)
++            Queue.mainQueue().after(0.1) { [controller] in
 +                guard let window = controller.viewIfLoaded?.window else { return }
 +                let native = { [weak controller] in
 +                    guard let controller, controller.viewIfLoaded?.window === window else { return }
