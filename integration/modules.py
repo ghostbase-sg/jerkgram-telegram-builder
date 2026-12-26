@@ -28,16 +28,17 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
 # Pin the exact source bindings as well as the ordered owner list.
 if sha(here.parent/'campaign02/compact.py') != 'cf3b42433a98f1ffa7aaa97a5f153c3b55f2a8a28e9f8c814ec50bc7179fff8c':
     raise ValueError('unreviewed compact decoder')
-if sha(here/'inputs.tsv') != '55779de2aefb293c59f26e7ba80d7bd4c9ea9a1c69fbc141584aba2210786388':
+if sha(here/'inputs.tsv') != '94f7f10bcfd9dae411cbca2462dc7a5b04ce0fa434b000dd93ba3e2f5b694dd7':
     raise ValueError('unreviewed compiler paths')
 if sha(here/'support.tsv') != '76032c4026ecc15f5337c522447b67d984078e068ab889e0b865588482778e2f':
     raise ValueError('unreviewed test support')
-if sha(here/'methods.tsv') != 'c527a8dcfe3b9053d3dc6a3131ba4acdd442d1ce56a1aa9d56618bdfe4254715':
+if sha(here/'methods.tsv') != 'c6c3264862baaaa6d3230c6275be314393956c708944d33f78f4cbba85472994':
     raise ValueError('unreviewed methods')
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
 for name, digest in {
     'native_extra.py': '0075506f342c12f9294127a7b306b409dcc1ce137b008010d931f94b95d46e48',
+    'native_streams.py': 'ba8a6c1e389c4a061615d85c8a966b59856275b7a155351bbaa4cf2e7e79e37d',
     'ui_bundle.py': 'cf416be2c25b800f3cd7bb5837f4e1bdc7f7d136bdea6faf223ed78c1c36b5b2',
     'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
     'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
@@ -45,14 +46,14 @@ for name, digest in {
 
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
-    'proof.py': 'af55b7128b8f5094cd1e73cabe9759136d6fececf04b354a3fb1abc937bf26a0',
+    'proof.py': '56bc3dbf19dcc197cff0d0e4ffb5e1c2d843aa69fe012f4495052d6785d05ee7',
     'driver.py': '6ae9c82f2f0d97acd875f31e7bb2dcbca9355def160cb53e42935152d90023e3',
     'artifacts.py': 'd19f4ccca28b723378db6b1a4978f6a6f4aee8ed5346f692c3360961f646f335',
     'bazel.py': 'f4781e7edbaad076c39283565b014d28335fc24e87f6731125375a889178c09a',
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': '9d1d885252a889126d63b1e3733b31701563fac4cbf25d3d95d05c18a25bbaea',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '7849722053483b30e085127ea0fd44a647cebb3afaa44d132afbf293436013d8',
+    'model-resources.json': '5eafa7cb7f4a4ec8c12c993e97ad3fe65b2077afde30abd854942d1a410599d3',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': '0d4ad6c66f23f197647fa54b08e185f83def58dd9c999d731eeec99c1be122ea',
 }.items():
@@ -62,7 +63,7 @@ required = proof.expected(manifest)
 targets = manifest['targets']
 # Importing the module from Swift need not compile the Objective-C archive.
 # Ask for its actual library output in this same production invocation.
-native_targets = ['//submodules/BuildConfig:BuildConfig', '//submodules/RMIntro:RMIntro', '//third-party/ZipArchive:ZipArchive']
+native_targets = ['//submodules/BuildConfig:BuildConfig', '//submodules/LegacyComponents:LegacyComponents', '//submodules/RMIntro:RMIntro', '//third-party/ZipArchive:ZipArchive']
 requested = [*targets, *native_targets]
 # The isolated simulator runner needs the same checked patch and dummy
 # configuration but no production outputs, AC/CAS restoration or deployment.

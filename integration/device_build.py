@@ -11,7 +11,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 HOST = 'com.jerkgram.ios.alpha'
-DISPLAY, PRODUCT, NUMBER = '2.0.0 Alpha 1','2.0.0','208'
+DISPLAY, PRODUCT, NUMBER = '2.0.0','2.0.0','230'
 OWNER = 'submodules/BuildConfig/Sources/BuildConfig.m'
 APP = '//Telegram:Telegram'
 API_KEY = 'JerkgramTelegramAPIHash'
@@ -109,7 +109,7 @@ def executable(data, framework):
             imports.append(data[pos+offset:pos+length].split(b'\0')[0].decode())
         pos += length
     require(pos==32+size and platforms==[2] and len(uuids)==1,'not a linked iOS device executable')
-    if NUMBER in ('207', '208'):
+    if NUMBER in ('207', '208', '230'):
         require(all(Path(dep).name != 'FilePickerFix.dylib' for dep in imports),'obsolete Files load command')
     return dict(arch='arm64',platform='iOS',uuid=uuids[0],imports=imports,sha256=hashlib.sha256(data).hexdigest())
 
@@ -154,8 +154,8 @@ def main():
     signed = proof.artifacts.load(EVIDENCE/'verified.json')
     require(os.environ['GITHUB_REPOSITORY']=='ghostbase-sg/jerkgram-telegram-builder'
             and signed==proof.artifacts.load(HERE/'source.json')
-            and checksum(HERE/'source.json')=='1e8ad4f92966a9fe0471865475d21bc9ff2cc649786057574737251ad00a2d8d'
-            and signed['head']=='183b8a8e75552d75aa72db8ced49554471fae59f' and signed['tree']=='7c2eb3577559a2c72c9f765de0205e8aac52618b'
+            and checksum(HERE/'source.json')=='bbb79e09ccb056ac5437c2139d7dd2416a7044107d48b77f027dcfb6e05dce93'
+            and signed['head']=='f537b99cddea59fba3df737cdb31ec3824cfcb43' and signed['tree']=='2746304a5d37327f239c54c2394afa39565b416d'
             and signed['head']==(HERE/'source-commit.txt').read_text().strip(),
             'device candidate does not match the compiled libraries')
     require(all((SOURCE/k).is_file() and not (SOURCE/k).is_symlink() and checksum(SOURCE/k)==v

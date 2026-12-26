@@ -69,6 +69,8 @@ def support(root=HERE):
     return result
 
 
+HEADER_OWNERS = {'third-party/ZipArchive/Sources/SSZipArchive.m': [], 'third-party/ZipArchive/Sources/minizip/mz_compat.c': [], 'third-party/ZipArchive/Sources/minizip/mz_crypt.c': [], 'third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c': [], 'third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c': [], 'third-party/ZipArchive/Sources/minizip/mz_zip.c': [], 'submodules/LegacyComponents/Sources/PGVideoMovie.m': [], 'submodules/LegacyComponents/Sources/TGMediaAssetsController.m': [], 'submodules/LegacyComponents/Sources/TGMediaEditingContext.m': ['submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaEditingContext.h'], 'submodules/LegacyComponents/Sources/TGMediaPickerGalleryInterfaceView.m': [], 'submodules/LegacyComponents/Sources/TGMediaPickerGalleryVideoItemView.m': ['submodules/LegacyComponents/PublicHeaders/LegacyComponents/TGMediaPickerGalleryVideoItemView.h'], 'submodules/LegacyComponents/Sources/TGVideoEditAdjustments.m': []}
+
 def expected(manifest, simulator=False):
     listing = catalog()
     require(listing.keys() == manifest['files'].keys(), 'unreviewed paths')
@@ -317,7 +319,7 @@ def events(stream, required, source, invocation=None, tests=None, *, action_keys
                         detail = declared[name]
                         version = artifacts.object_info(source, name, detail, parsed['triples'][0])
                         outputs[name] = dict(detail, **version)
-                headers = [] if active[0] in ['third-party/ZipArchive/Sources/SSZipArchive.m', 'third-party/ZipArchive/Sources/minizip/mz_compat.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c', 'third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c', 'third-party/ZipArchive/Sources/minizip/mz_zip.c'] else sorted(p for p in files if p.endswith('.h'))
+                headers = HEADER_OWNERS.get(active[0], sorted(p for p in files if p.endswith('.h')))
                 if headers or parsed['dependency']:
                     require(len(active) == 1 and mnemonic != 'SwiftCompile', 'ambiguous dependency owner')
                     parsed['dependency'] = artifacts.compiler_dependencies(
@@ -417,7 +419,7 @@ def verify(rows, required, simulator=False, model=False):
                     and info.get('minimum') == artifacts.deployment(row['triples'][0]),
                     ('wrong object', name))
         objects.update(outputs)
-        headers = [] if sources[0] in ['third-party/ZipArchive/Sources/SSZipArchive.m', 'third-party/ZipArchive/Sources/minizip/mz_compat.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt.c', 'third-party/ZipArchive/Sources/minizip/mz_crypt_apple.c', 'third-party/ZipArchive/Sources/minizip/mz_strm_wzaes.c', 'third-party/ZipArchive/Sources/minizip/mz_zip.c'] else sorted(p for p in files if p.endswith('.h'))
+        headers = HEADER_OWNERS.get(sources[0], sorted(p for p in files if p.endswith('.h')))
         dependency = row.get('dependency')
         if headers or dependency is not None:
             require(native and isinstance(dependency, dict)
@@ -472,7 +474,8 @@ def test_receipt(group, log, xml, required, **options):
     if group == MODEL_GROUP and options.get('module') == MODEL_MODULE and options.get('wrapper') == MODEL_WRAPPER:
         require(set(required) == model_methods(), 'incomplete swift_test method registry')
         swift_suite = MODEL_MODULE, MODEL_GROUP
-    return receipts.apple(group, log, xml, required, swift_suite=swift_suite, **options)
+    import native_streams
+    return native_streams.receipt(receipts, group, log, xml, required, swift_suite=swift_suite, **options)
 
 
 MODEL_GROUP = 'MessageTranscriberTests'
