@@ -505,7 +505,7 @@ def simulator_graph(required):
 def simulator_methods():
     groups = methods()
     hosted = {m for m in groups['UI'] if m.startswith(SWITCH_CLASS+'.')}
-    require(len(hosted)==2 and len(groups['UI'])==150 and 'Switch' not in groups, 'unexpected UIKit coverage')
+    require(len(hosted)==2 and len(groups['UI'])==151 and 'Switch' not in groups, 'unexpected UIKit coverage')
     groups['UI'] -= hosted
     groups['Switch'] = hosted
     return groups
@@ -518,7 +518,7 @@ def ui_filter():
 def logic_groups():
     names = simulator_methods()['UI']
     audio = {method for method in names if method.startswith('ConversionOwnershipTests.')}
-    require(len(audio)==5 and len(names-audio)==139,'unexpected logic test sets')
+    require(len(audio)==5 and len(names-audio)==144,'unexpected logic test sets')
     return {'UI':names-audio,'UIAudio':audio}
 
 

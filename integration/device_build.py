@@ -154,8 +154,8 @@ def main():
     signed = proof.artifacts.load(EVIDENCE/'verified.json')
     require(os.environ['GITHUB_REPOSITORY']=='ghostbase-sg/jerkgram-telegram-builder'
             and signed==proof.artifacts.load(HERE/'source.json')
-            and checksum(HERE/'source.json')=='dbaa66ff91da446a482e4c96df3540a45cc2c5c2f60a9ad226b07c2879f58d77'
-            and signed['head']=='0c77107c26350771508bccf406e8dc6b24ac14bd' and signed['tree']=='ab573d76542faaa1374d173f251288c3f906cf56'
+            and checksum(HERE/'source.json')=='27c8193eb78ed50f4c973a0728501407b74630772e976d882c32fc7c5b782caf'
+            and signed['head']=='90d7ab7566310932bb2a8d2890dcf0392543c506' and signed['tree']=='ded95d58ea1ae78afeaa6610cc02e52051685eb4'
             and signed['head']==(HERE/'source-commit.txt').read_text().strip(),
             'device candidate does not match the compiled libraries')
     require(all((SOURCE/k).is_file() and not (SOURCE/k).is_symlink() and checksum(SOURCE/k)==v

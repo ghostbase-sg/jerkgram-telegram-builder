@@ -28,11 +28,11 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
 # Pin the exact source bindings as well as the ordered owner list.
 if sha(here.parent/'campaign02/compact.py') != 'cf3b42433a98f1ffa7aaa97a5f153c3b55f2a8a28e9f8c814ec50bc7179fff8c':
     raise ValueError('unreviewed compact decoder')
-if sha(here/'inputs.tsv') != 'a0c41ab7e4253c8c2a5baffe6516510df2dff20b1f053b492a565ab79b98616f':
+if sha(here/'inputs.tsv') != '7dd3502f87b4e9632ef1f2c49f470a8d679d375d6a5bb73e6398dacc294d904c':
     raise ValueError('unreviewed compiler paths')
 if sha(here/'support.tsv') != '76032c4026ecc15f5337c522447b67d984078e068ab889e0b865588482778e2f':
     raise ValueError('unreviewed test support')
-if sha(here/'methods.tsv') != 'c813ee28d0f426355ca418d3c65d89bfc8ed7dfae03d82eb6a107fcf4481a7dd':
+if sha(here/'methods.tsv') != '1857dfbc4755dcb10c3a45e636e4d4d4eab62e0a479e2feac6415eb358d673c9':
     raise ValueError('unreviewed methods')
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
@@ -43,17 +43,18 @@ for name, digest in {
     'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
     'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
     'assets.py': 'f1711ca51aacbbf2b36cd9f4f19aa3b5368b7e1a5af521eb6a1eb082f5804ae8',
+    'controls.py': '1511b41ac3589d2bdc282c66e82cde74ed575a93b71c87b5ac8add60049f7c59',
 
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
-    'proof.py': '56bc3dbf19dcc197cff0d0e4ffb5e1c2d843aa69fe012f4495052d6785d05ee7',
+    'proof.py': '763319c4e08c09df0badf18656ca0121d5060a002137de74f07f681b62bb4c48',
     'driver.py': '6ae9c82f2f0d97acd875f31e7bb2dcbca9355def160cb53e42935152d90023e3',
     'artifacts.py': 'd19f4ccca28b723378db6b1a4978f6a6f4aee8ed5346f692c3360961f646f335',
     'bazel.py': 'f4781e7edbaad076c39283565b014d28335fc24e87f6731125375a889178c09a',
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': '9d1d885252a889126d63b1e3733b31701563fac4cbf25d3d95d05c18a25bbaea',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '86a1bc7fa15564553c35dcc926cbf0136ce14c0a87a3e56da74fb2bc87899c75',
+    'model-resources.json': '71d896731058bcc58e983019e08596230e7b4e2bb015c9869599f31bc395a6d1',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': '0d4ad6c66f23f197647fa54b08e185f83def58dd9c999d731eeec99c1be122ea',
 }.items():

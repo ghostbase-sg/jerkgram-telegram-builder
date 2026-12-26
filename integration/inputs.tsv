@@ -339,6 +339,7 @@ swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/TempBox.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxDecoder.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/Utils/Decoder/AdaptedPostboxUnkeyedDecodingContainer.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/Utils/Encoder/AdaptedPostboxEncoder.swift
+swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/ViewTracker.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/Views.swift
 test	Postbox	submodules/Postbox/Tests/ItemCacheKeysTests.swift
 test	Postbox	submodules/Postbox/Tests/MediaBoxContentTests.swift
