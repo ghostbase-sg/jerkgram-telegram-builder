@@ -129,7 +129,12 @@ def main():
             trace = capture(device, app, out)
             receipt.update(model=model, movie=digest(out / "tide.mp4"), trace=digest(out / "trace.json"))
             (out / "receipt.json").write_text(json.dumps(receipt, sort_keys=True, indent=2))
-            require({row['phase'] for row in trace if row['ready']} == {0, 1, 2, 3}, "incomplete drawing trace")
+            require({row['phase'] for row in trace if row['ready']} == {0, 1, 2, 3, 4}, "incomplete drawing trace")
+            require(len({row['samples'] for row in trace if row['phase'] > 0}) == 1, "unexpected motion read")
+            require(all(row['playing'] and row['field'] == 0 for row in trace if row['phase'] == 3),
+                    "thermal scenario lost playback")
+            require(all(not row['playing'] and row['field'] > 0 for row in trace if row['phase'] == 4),
+                    "pause scenario lost normal budget")
             print("Tide frames for manual inspection", model, len(trace), receipt["movie"])
         finally:
             sp.run(CTL + ["shutdown", device], check=False, timeout=60)

@@ -5640,7 +5640,7 @@ index 86cb0f2d489765309913c09d8f41e6798c14fcdf..500f4becfd80b338b7f19353414dee3d
  private let spacing: CGFloat = 10.0
  private let edgeInset: CGFloat = 10.0
 diff --git a/submodules/ItemListUI/Sources/Items/ItemListCheckboxItem.swift b/submodules/ItemListUI/Sources/Items/ItemListCheckboxItem.swift
-index 175f130132e0f47aa8419fd1d2d49734402df2df..4c69d9573abf44e6d9480e8537c676c5816d9452 100644
+index 175f130132e0f47aa8419fd1d2d49734402df2df..28db29ce7f7e8327fa00ed7eaacb4ff19b4637dd 100644
 --- a/submodules/ItemListUI/Sources/Items/ItemListCheckboxItem.swift
 +++ b/submodules/ItemListUI/Sources/Items/ItemListCheckboxItem.swift
 @@ -33,6 +33,7 @@ public class ItemListCheckboxItem: ListViewItem, ItemListItem {
@@ -5651,23 +5651,49 @@ index 175f130132e0f47aa8419fd1d2d49734402df2df..4c69d9573abf44e6d9480e8537c676c5
      let subtitle: String?
      let style: ItemListCheckboxItemStyle
      let color: ItemListCheckboxItemColor
-@@ -45,13 +46,14 @@ public class ItemListCheckboxItem: ListViewItem, ItemListItem {
+@@ -45,14 +46,29 @@ public class ItemListCheckboxItem: ListViewItem, ItemListItem {
      let deleteAction: (() -> Void)?
      public let tag: Any?
      
 -    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, iconSize: CGSize? = nil, iconPlacement: IconPlacement = .default, title: String, attributedTitle: NSAttributedString? = nil, subtitle: String? = nil, style: ItemListCheckboxItemStyle, color: ItemListCheckboxItemColor = .accent, textColor: TextColor = .primary, checked: Bool, enabled: Bool = true, zeroSeparatorInsets: Bool, sectionId: ItemListSectionId, action: @escaping () -> Void, deleteAction: (() -> Void)? = nil, tag: Any? = nil) {
-+    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, iconSize: CGSize? = nil, iconPlacement: IconPlacement = .default, title: String, attributedTitle: NSAttributedString? = nil, subtitle: String? = nil, style: ItemListCheckboxItemStyle, color: ItemListCheckboxItemColor = .accent, textColor: TextColor = .primary, checked: Bool, enabled: Bool = true, zeroSeparatorInsets: Bool, sectionId: ItemListSectionId, action: @escaping () -> Void, deleteAction: (() -> Void)? = nil, tag: Any? = nil, maximumTitleLines: Int = 1) {
++    public init(presentationData: ItemListPresentationData, systemStyle: ItemListSystemStyle = .legacy, icon: UIImage? = nil, iconSize: CGSize? = nil, iconPlacement: IconPlacement = .default, title: String, attributedTitle: NSAttributedString? = nil, subtitle: String? = nil, style: ItemListCheckboxItemStyle, color: ItemListCheckboxItemColor = .accent, textColor: TextColor = .primary, checked: Bool, enabled: Bool = true, zeroSeparatorInsets: Bool, sectionId: ItemListSectionId, action: @escaping () -> Void, deleteAction: (() -> Void)? = nil, tag: Any? = nil, maximumTitleLines: Int = 1, titleSample: NSAttributedString? = nil) {
          self.presentationData = presentationData
          self.systemStyle = systemStyle
          self.icon = icon
          self.iconSize = iconSize
          self.iconPlacement = iconPlacement
          self.title = title
+-        self.attributedTitle = enabled && attributedTitle?.string == title ? attributedTitle : nil
 +        self.maximumTitleLines = maximumTitleLines
-         self.attributedTitle = enabled && attributedTitle?.string == title ? attributedTitle : nil
++        // The sample is separate from the semantic label used by VoiceOver.
++        // Preserve both faces while a pending selection disables the item.
++        if let titleSample, let attributedTitle, attributedTitle.string == title {
++            let text = NSMutableAttributedString(attributedString: attributedTitle)
++            if text.length > 0 && titleSample.length > 0 {
++                text.append(NSAttributedString(string: "\n", attributes: attributedTitle.attributes(at: 0, effectiveRange: nil)))
++            }
++            text.append(titleSample)
++            if !enabled {
++                text.addAttribute(.foregroundColor, value: presentationData.theme.list.itemDisabledTextColor, range: NSRange(location: 0, length: text.length))
++            }
++            self.attributedTitle = text
++        } else {
++            self.attributedTitle = enabled && attributedTitle?.string == title ? attributedTitle : nil
++        }
          self.subtitle = subtitle
          self.style = style
-@@ -238,7 +240,7 @@ public class ItemListCheckboxItemNode: ItemListRevealOptionsItemNode {
+         self.color = color
+@@ -188,7 +204,8 @@ public class ItemListCheckboxItemNode: ItemListRevealOptionsItemNode {
+         self.addSubnode(self.activateArea)
+         
+         self.activateArea.activate = { [weak self] in
+-            self?.item?.action()
++            guard let item = self?.item, item.enabled else { return false }
++            item.action()
+             return true
+         }
+     }
+@@ -238,7 +255,7 @@ public class ItemListCheckboxItemNode: ItemListRevealOptionsItemNode {
                  titleColor = item.presentationData.theme.list.itemDisabledTextColor
              }
              
@@ -22643,7 +22669,7 @@ index 98a5be0060935386056f57d12c40f8ef4ae9eb56..a613d285d54ae1b1261310503a37d68f
 +    }
 +}
 diff --git a/submodules/Postbox/Sources/Postbox.swift b/submodules/Postbox/Sources/Postbox.swift
-index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace3518e5a5 100644
+index f0eda88c032619c98f4f1d892a4ac3ef6603e373..1090a22219dc07767817017950152f9474352753 100644
 --- a/submodules/Postbox/Sources/Postbox.swift
 +++ b/submodules/Postbox/Sources/Postbox.swift
 @@ -16,6 +16,22 @@ public enum MessageAttributeScanResult {
@@ -22812,7 +22838,21 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      public func messageExists(id: MessageId) -> Bool {
          if let postbox = self.postbox {
              return postbox.messageHistoryIndexTable.exists(id)
-@@ -1161,11 +1257,36 @@ public final class Transaction {
+@@ -359,6 +455,13 @@ public final class Transaction {
+         self.postbox?.deleteMessagesInRange(peerId: peerId, namespace: namespace, minId: minId, maxId: maxId, forEachMedia: forEachMedia)
+     }
+     
++    /// The outbox pins only the ordered keys between transactions. The
++    /// caller must read each batch again and reject moved or missing rows.
++    public func retainedHistoryIndices(peerId: PeerId, namespace: MessageId.Namespace) -> [MessageIndex] {
++        assert(!self.disposed)
++        return self.postbox?.messageHistoryTable.allMessageIndices(peerId: peerId, namespace: namespace) ?? []
++    }
++
+     public func withAllMessages(peerId: PeerId, namespace: MessageId.Namespace? = nil, _ f: (Message) -> Bool) {
+         self.postbox?.withAllMessages(peerId: peerId, namespace: namespace, f)
+     }
+@@ -1161,11 +1264,36 @@ public final class Transaction {
      
      /// Request another page using the last returned key. Independent
      /// transactions see their own current contents, not a frozen snapshot.
@@ -22850,7 +22890,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      public func clearItemCacheCollection(collectionId: ItemCacheCollectionId) {
          assert(!self.disposed)
          self.postbox?.clearItemCacheCollection(collectionId: collectionId)
-@@ -1224,6 +1345,11 @@ public final class Transaction {
+@@ -1224,6 +1352,11 @@ public final class Transaction {
          self.postbox?.enumeratePreferencesEntries(f)
      }
      
@@ -22862,7 +22902,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      public func getPreferencesEntry(key: ValueBoxKey) -> PreferencesEntry? {
          assert(!self.disposed)
          return self.postbox?.getPreferencesEntry(key: key)
-@@ -2269,6 +2395,7 @@ final class PostboxImpl {
+@@ -2269,6 +2402,7 @@ final class PostboxImpl {
      /// Opened by the main app, not an extension: only it runs the one-time counter conversion.
      let isMainProcess: Bool
      private let basePath: String
@@ -22870,7 +22910,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      let valueBox: SqliteValueBox
      private let tempDir: TempBoxDirectory?
      
-@@ -2576,13 +2703,14 @@ final class PostboxImpl {
+@@ -2576,13 +2710,14 @@ final class PostboxImpl {
          self.currentAfterCommitActions.append(f)
      }
  
@@ -22886,7 +22926,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
          self.seedConfiguration = seedConfiguration
          self.isMainProcess = isMainProcess
          self.tempDir = tempDir
-@@ -2910,7 +3038,7 @@ final class PostboxImpl {
+@@ -2910,7 +3045,7 @@ final class PostboxImpl {
          metaDisposable.set(disposable)
      }
      
@@ -22895,7 +22935,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
          // R2 holes below each new message only: one already stored is where it was, its spaces as they were. Each
          // anchored chat's anchor is read before its batch is stored, so a first read's initial anchor (the seed's hook)
          // sees the store as it was and a first store above the history never takes itself as the anchor. The derived
-@@ -2968,6 +3096,7 @@ final class PostboxImpl {
+@@ -2968,6 +3103,7 @@ final class PostboxImpl {
                  }
              }
              
@@ -22903,7 +22943,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
              if let bag = self.installedMessageActionsByPeerId[peerId] {
                  for f in bag.copyItems() {
                      f(peerMessages, transaction)
-@@ -4352,6 +4481,45 @@ final class PostboxImpl {
+@@ -4352,6 +4488,45 @@ final class PostboxImpl {
      
      let isInTransaction: Atomic<Bool>
      
@@ -22949,7 +22989,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      fileprivate func personalImport<T>(allowed: @escaping () -> Bool, _ body: @escaping (PersonalImportTransaction) -> T?, complete: @escaping (T?) -> Void) {
          self.queue.justDispatch {
              self.beginInternalTransaction {
-@@ -4396,7 +4564,15 @@ final class PostboxImpl {
+@@ -4396,7 +4571,15 @@ final class PostboxImpl {
          let result = f(transaction)
          let (updatedTransactionState, updatedMasterClientId) = self.beforeCommit(currentTransaction: transaction)
          transaction.disposed = true
@@ -22966,7 +23006,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
          let trimmed = self.memoryCacheTrim.run(tables: self.tables, timestamp: ProcessInfo.processInfo.systemUptime)
          if !trimmed.isEmpty {
              postboxLog("Postbox memory caches trimmed: \(trimmed.map { String(describing: type(of: $0)) })")
-@@ -4415,7 +4591,7 @@ final class PostboxImpl {
+@@ -4415,7 +4598,7 @@ final class PostboxImpl {
          }
          self.currentUpdatedState = nil
  
@@ -22975,7 +23015,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
          if !self.currentAfterCommitActions.isEmpty {
              let actions = self.currentAfterCommitActions
              self.currentAfterCommitActions = []
-@@ -4424,7 +4600,7 @@ final class PostboxImpl {
+@@ -4424,7 +4607,7 @@ final class PostboxImpl {
              }
          }
          
@@ -22984,7 +23024,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      }
      
      public func transactionSignal<T, E>(userInteractive: Bool = false, _ f: @escaping(Subscriber<T, E>, Transaction) -> Disposable, file: String = #file, line: Int = #line) -> Signal<T, E> {
-@@ -4614,14 +4790,14 @@ final class PostboxImpl {
+@@ -4614,14 +4797,14 @@ final class PostboxImpl {
          }
      }
      
@@ -23001,7 +23041,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
              }
                  
              return signal
-@@ -4672,7 +4848,8 @@ final class PostboxImpl {
+@@ -4672,7 +4855,8 @@ final class PostboxImpl {
          additionalData: [AdditionalMessageHistoryViewData],
          useRootInterfaceStateForThread: Bool,
          includeAnchorWhileLoading: Bool = false,
@@ -23011,7 +23051,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      ) -> Disposable {
          var topTaggedMessages: [MessageId.Namespace: MessageHistoryTopTaggedMessage?] = [:]
          var mainPeerIdForTopTaggedMessages: (peerId: PeerId, threadId: Int64?)?
-@@ -4785,7 +4962,7 @@ final class PostboxImpl {
+@@ -4785,7 +4969,7 @@ final class PostboxImpl {
              readStates = transientReadStates
          }
          
@@ -23020,7 +23060,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
          
          let initialUpdateType: ViewUpdateType = .Initial
          
-@@ -5566,18 +5743,11 @@ final class PostboxImpl {
+@@ -5566,18 +5750,11 @@ final class PostboxImpl {
          }
      }
      
@@ -23041,7 +23081,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
                  }
                  complete(verified == true)
              }
-@@ -5848,6 +6018,8 @@ public class Postbox {
+@@ -5848,6 +6025,8 @@ public class Postbox {
      
      let queue: Queue
      private let impl: QueueLocalObject<PostboxImpl>
@@ -23050,7 +23090,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
  
      public let seedConfiguration: SeedConfiguration
      public let mediaBox: MediaBox
-@@ -5867,6 +6039,7 @@ public class Postbox {
+@@ -5867,6 +6046,7 @@ public class Postbox {
          mediaEncryptionKey: MediaBoxEncryptionKey? = nil
      ) {
          self.queue = queue
@@ -23058,7 +23098,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
  
          self.seedConfiguration = seedConfiguration
  
-@@ -5877,11 +6050,13 @@ public class Postbox {
+@@ -5877,11 +6057,13 @@ public class Postbox {
          }
  
          let isInTransaction = self.isInTransaction
@@ -23072,7 +23112,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
                  seedConfiguration: seedConfiguration,
                  valueBox: valueBox,
                  timestampForAbsoluteTimeBasedOperations: timestampForAbsoluteTimeBasedOperations,
-@@ -5936,11 +6111,11 @@ public class Postbox {
+@@ -5936,11 +6118,11 @@ public class Postbox {
      }
  
      /// Read directly from the history and index tables in a fresh checked
@@ -23087,7 +23127,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
                      subscriber.putNext(verified)
                      subscriber.putCompletion()
                  })
-@@ -5949,6 +6124,37 @@ public class Postbox {
+@@ -5949,6 +6131,37 @@ public class Postbox {
          }
      }
  
@@ -23125,7 +23165,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      #if JERKGRAM_PERF_AUDIT
      public func interruptHistoryReadForTesting(_ kind: HistoryReadFault, after: Int = 0) {
          precondition(after >= 0)
-@@ -5960,6 +6166,20 @@ public class Postbox {
+@@ -5960,6 +6173,20 @@ public class Postbox {
      }
      #endif
  
@@ -23146,7 +23186,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      /// A nil result means refusal or storage failure. Never interpret it as
      /// proof that a cross-store operation was committed or rolled back.
      public func personalImport<T>(allowed: @escaping () -> Bool, _ body: @escaping (PersonalImportTransaction) -> T?) -> Signal<T?, NoError> {
-@@ -6091,7 +6311,8 @@ public class Postbox {
+@@ -6091,7 +6318,8 @@ public class Postbox {
          orderStatistics: MessageHistoryViewOrderStatistics,
          additionalData: [AdditionalMessageHistoryViewData] = [],
          useRootInterfaceStateForThread: Bool = false,
@@ -23156,7 +23196,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..f16f625a02d6101f73f25cb80bf2eace
      ) -> Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError> {
          return Signal { subscriber in
              let disposable = MetaDisposable()
-@@ -6114,7 +6335,8 @@ public class Postbox {
+@@ -6114,7 +6342,8 @@ public class Postbox {
                      orderStatistics: orderStatistics,
                      additionalData: additionalData,
                      useRootInterfaceStateForThread: useRootInterfaceStateForThread,
@@ -27303,7 +27343,7 @@ index 0000000000000000000000000000000000000000..12f081bad016b6caaeeefa432025de9c
 +}
 diff --git a/submodules/SettingsUI/Sources/Jerkgram/JerkgramFontsController.swift b/submodules/SettingsUI/Sources/Jerkgram/JerkgramFontsController.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..1e51629e301b6beca13e65003359155e2585f948
+index 0000000000000000000000000000000000000000..e4a61fe7086c2d2f38d8afa7b7586e0eb66b76f3
 --- /dev/null
 +++ b/submodules/SettingsUI/Sources/Jerkgram/JerkgramFontsController.swift
 @@ -0,0 +1,227 @@
@@ -27358,17 +27398,17 @@ index 0000000000000000000000000000000000000000..1e51629e301b6beca13e65003359155e
 +            }
 +            let size = p.fontSize.itemListBaseFontSize
 +            // The name and the reset option must remain legible even for a sparse display face.
-+            let label = NSMutableAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: size),
++            let label = NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: size),
 +                .foregroundColor: p.theme.list.itemPrimaryTextColor])
 +            let sample = actions.catalog?.sample(choice, size: size + 2)
 +            let ru = p.strings.jerkgram.languageCode.hasPrefix("ru")
 +            let example = sample == nil ? (ru ? "Недоступен" : "Unavailable") : (ru ? "Привет, мир!  Aa  123" : "Hello, world!  Яя  123")
-+            label.append(NSAttributedString(string: "\n" + example, font: sample ?? UIFont.systemFont(ofSize: size),
-+                textColor: p.theme.list.itemSecondaryTextColor))
-+            return ItemListCheckboxItem(presentationData: p, systemStyle: .glass, title: title, style: .right,
++            let preview = NSAttributedString(string: example, font: sample ?? UIFont.systemFont(ofSize: size),
++                textColor: p.theme.list.itemSecondaryTextColor)
++            return ItemListCheckboxItem(presentationData: p, systemStyle: .glass, title: title, attributedTitle: label, style: .right,
 +                checked: selected, enabled: !busy && sample != nil, zeroSeparatorInsets: false, sectionId: section,
 +                action: { actions.request(.select(choice), generation: self.generation) }, deleteAction: remove,
-+                attributedTitle: label, maximumTitleLines: 0)
++                maximumTitleLines: 0, titleSample: preview)
 +        }
 +    }
 +}
@@ -42896,18 +42936,10 @@ index d808db17e929b4b772e306e711475bcc3029166e..9bbb061f28beac96086f14474d003064
              continue
          }
 diff --git a/submodules/TelegramCore/Sources/State/HistoryViewStateValidation.swift b/submodules/TelegramCore/Sources/State/HistoryViewStateValidation.swift
-index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef5a0c13e2 100644
+index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..618f239753cebeddeb14e3304b3984c73e6aa571 100644
 --- a/submodules/TelegramCore/Sources/State/HistoryViewStateValidation.swift
 +++ b/submodules/TelegramCore/Sources/State/HistoryViewStateValidation.swift
-@@ -51,6 +51,7 @@ func historyValidationRetryDelay(batches: Int) -> Double {
-     return min(60.0, pow(2.0, Double(max(0, batches - 1))))
- }
- 
-+
- private enum HistoryState {
-     case channel(PeerId, ChannelState)
-     case scheduledMessages(PeerId)
-@@ -68,6 +69,7 @@ private enum HistoryState {
+@@ -68,6 +68,7 @@ private enum HistoryState {
      }
      
      func isMessageValid(_ message: Message) -> Bool {
@@ -42915,7 +42947,7 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef
          switch self {
          case let .channel(_, state):
              if let invalidatedPts = state.invalidatedPts {
-@@ -976,12 +978,9 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
+@@ -976,12 +977,9 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                                      }
                                      
                                      transaction.updateMessage(id, update: { currentMessage in
@@ -42930,7 +42962,7 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef
                                          } else {
                                              var storeForwardInfo: StoreMessageForwardInfo?
                                              if let forwardInfo = currentMessage.forwardInfo {
-@@ -1019,6 +1018,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
+@@ -1019,6 +1017,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                              if !validMessageIds.contains(id) {
                                  if let tag = tag {
                                      transaction.updateMessage(id, update: { currentMessage in
@@ -42938,17 +42970,17 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef
                                          var updatedTags = currentMessage.tags
                                          updatedTags.remove(tag)
                                          var storeForwardInfo: StoreMessageForwardInfo?
-@@ -1045,8 +1045,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
+@@ -1045,8 +1044,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                                          return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: updatedTags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
                                      })
                                  } else {
 -                                    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
 -                                    Logger.shared.log("HistoryValidation", "deleting message \(id) in \(id.peerId)")
-+                                    applyConfirmedHistoryAbsence(transaction: transaction, mediaBox: postbox.mediaBox, id: id, pts: channelPts)
++                                    applyConfirmedHistoryAbsence(transaction: transaction, mediaBox: postbox.mediaBox, id: id)
                                  }
                              }
                          }
-@@ -1057,6 +1056,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
+@@ -1057,6 +1055,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                  return postbox.transaction { transaction -> Void in
                      for id in previous.keys {
                          transaction.updateMessage(id, update: { currentMessage in
@@ -42956,7 +42988,7 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef
                              var storeForwardInfo: StoreMessageForwardInfo?
                              if let forwardInfo = currentMessage.forwardInfo {
                                  storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
-@@ -1211,12 +1211,9 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
+@@ -1211,12 +1210,9 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
                                  }
                                  
                                  transaction.updateMessage(id, update: { currentMessage in
@@ -42971,17 +43003,17 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef
                                      } else {
                                          var storeForwardInfo: StoreMessageForwardInfo?
                                          if let forwardInfo = currentMessage.forwardInfo {
-@@ -1249,8 +1246,7 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
+@@ -1249,8 +1245,7 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
                  
                      for id in removedMessageIds {
                          if !validMessageIds.contains(id) {
 -                            _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
 -                            Logger.shared.log("HistoryValidation", "deleting thread message \(id) in \(id.peerId)")
-+                            applyConfirmedHistoryAbsence(transaction: transaction, mediaBox: postbox.mediaBox, id: id, pts: channelPts)
++                            applyConfirmedHistoryAbsence(transaction: transaction, mediaBox: postbox.mediaBox, id: id)
                          }
                      }
                  }
-@@ -1452,12 +1448,9 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, stor
+@@ -1452,12 +1447,9 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, stor
              }
          }
          transaction.updateMessage(id, update: { currentMessage in
@@ -42996,7 +43028,7 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef
              }
              var storeForwardInfo: StoreMessageForwardInfo?
              if let forwardInfo = currentMessage.forwardInfo {
-@@ -1474,9 +1467,42 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, stor
+@@ -1474,9 +1466,33 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, stor
      return validMessageIds
  }
  
@@ -43014,20 +43046,11 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef
 +    return result
 +}
 +
-+// A confirmed absence removes a live cloud message. A permitted local copy
-+// already marked deleted is owned by explicit removal and retention. Stamp
-+// the channel version without changing the observation time or recapturing.
-+func applyConfirmedHistoryAbsence(transaction: Transaction, mediaBox: MediaBox, id: MessageId, pts: Int32?) {
-+    if let current = transaction.getMessage(id), jerkgramIsSavedHistoryDeletion(current) {
-+        if id.peerId.namespace == Namespaces.Peer.CloudChannel, let pts,
-+           !current.attributes.contains(where: { attribute in
-+               guard let version = attribute as? ChannelMessageStateVersionAttribute else { return false }
-+               return version.pts >= pts
-+           }) {
-+            syncCoreHistoryValidationStamp(transaction: transaction, id: id, pts: pts, removingTag: nil)
-+        }
-+        return
-+    }
++// Only explicit removal and retention can dispose of an existing local
++// deletion. It is already valid for sync, even while temporarily hidden.
++// A late absence must not update tags, channel version or capture time.
++func applyConfirmedHistoryAbsence(transaction: Transaction, mediaBox: MediaBox, id: MessageId) {
++    guard !jerkgramKeepsSynchronizedHistory(transaction, id) else { return }
 +    _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: [id])
 +    Logger.shared.log("HistoryValidation", "deleting message \(id) in \(id.peerId)")
 +}
@@ -43039,7 +43062,7 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef
          var storeForwardInfo: StoreMessageForwardInfo?
          if let forwardInfo = currentMessage.forwardInfo {
              storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
-@@ -1703,9 +1729,8 @@ extension AccountStateManager.Impl {
+@@ -1703,9 +1719,8 @@ extension AccountStateManager.Impl {
                  }
              }
              for id in box.absent where !box.answerIds.contains(id) && transaction.messageExists(id: id) {
@@ -43047,7 +43070,7 @@ index 436b47dbb574c59c29f6dfb81ebd567e92b9f39d..15affb18f95a883632ffe84b2f13ccef
 -                _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
 -                Logger.shared.log("HistoryValidation", "deleting message \(id) in \(id.peerId)")
 +                // The server no longer has it, whatever the view's tag.
-+                applyConfirmedHistoryAbsence(transaction: transaction, mediaBox: postbox.mediaBox, id: id, pts: pts)
++                applyConfirmedHistoryAbsence(transaction: transaction, mediaBox: postbox.mediaBox, id: id)
              }
              if let tag = box.validation.tag {
                  for id in box.untagged where !box.answerIds.contains(id) && transaction.messageExists(id: id) {
@@ -43762,7 +43785,7 @@ index 0000000000000000000000000000000000000000..bdf9f3a195a413a07be2d9d5cbfcf4af
 +}
 diff --git a/submodules/TelegramCore/Sources/State/JerkgramConversationMedia.swift b/submodules/TelegramCore/Sources/State/JerkgramConversationMedia.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..4408817811541d07c29a2142ac16855afe6beb87
+index 0000000000000000000000000000000000000000..86917cca96752b4729f735fb39e8470503215897
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/State/JerkgramConversationMedia.swift
 @@ -0,0 +1,1098 @@
@@ -44349,12 +44372,12 @@ index 0000000000000000000000000000000000000000..4408817811541d07c29a2142ac16855a
 +        return receipt
 +    }
 +
-+    static func preserveVerified(mediaBox: MediaBox, message: Message, media: Media) -> JerkgramRetainedResource? {
++    static func preserveVerified(mediaBox: MediaBox, messageId: MessageId, media: Media) -> JerkgramRetainedResource? {
 +        guard let spec = self.spec(media: media),
 +              let source = mediaBox.completedResourceStoragePath(spec.resource) else { return nil }
 +        return self.withExclusiveAccess {
 +            let root = self.root(mediaBox: mediaBox)
-+            let destination = self.fileURL(mediaBox: mediaBox, messageId: message.id, spec: spec)
++            let destination = self.fileURL(mediaBox: mediaBox, messageId: messageId, spec: spec)
 +            let fm = FileManager.default
 +            do {
 +                if try JerkgramRevokeMedia.directory(root) {
@@ -44368,7 +44391,7 @@ index 0000000000000000000000000000000000000000..4408817811541d07c29a2142ac16855a
 +                    let stage = JerkgramRevokeMedia.provisional(destination)
 +                    _ = try JerkgramRevokeMedia.directory(stage.deletingLastPathComponent().deletingLastPathComponent(), create: true)
 +                    _ = try JerkgramRevokeMedia.directory(stage.deletingLastPathComponent(), create: true)
-+                    guard self.copyCompleteResource(mediaBox: mediaBox, messageId: message.id, spec: spec, pending: stage) != nil else { return nil }
++                    guard self.copyCompleteResource(mediaBox: mediaBox, messageId: messageId, spec: spec, pending: stage) != nil else { return nil }
 +                    pending = stage
 +                }
 +                let receipt = JerkgramRetainedResource(source: source, retained: destination.path, expectedBytes: spec.resource.size.flatMap { $0 > 0 ? $0 : nil }, pending: pending)
@@ -44830,8 +44853,8 @@ index 0000000000000000000000000000000000000000..4408817811541d07c29a2142ac16855a
 +    }
 +}
 +
-+func jerkgramPreserveBeforeRevoke(mediaBox: MediaBox, message: Message, media: Media) -> JerkgramRetainedResource? {
-+    return ConversationMediaFiles.preserveVerified(mediaBox: mediaBox, message: message, media: media)
++func jerkgramPreserveBeforeRevoke(mediaBox: MediaBox, messageId: MessageId, media: Media) -> JerkgramRetainedResource? {
++    return ConversationMediaFiles.preserveVerified(mediaBox: mediaBox, messageId: messageId, media: media)
 +}
 +
 +// A user-confirmed local deletion may only remove the independent files
@@ -46137,10 +46160,10 @@ index 0000000000000000000000000000000000000000..a0c6f63f682e92b8e7fe85cec62de774
 +}
 diff --git a/submodules/TelegramCore/Sources/State/JerkgramRetainedConversation.swift b/submodules/TelegramCore/Sources/State/JerkgramRetainedConversation.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..f18ec162e3337eb1e393cc87c1e33178b81585f4
+index 0000000000000000000000000000000000000000..31328e5dcdcb6d1d63a7aac56ae81bf25dd2bb9b
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/State/JerkgramRetainedConversation.swift
-@@ -0,0 +1,1251 @@
+@@ -0,0 +1,1294 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -46346,7 +46369,9 @@ index 0000000000000000000000000000000000000000..f18ec162e3337eb1e393cc87c1e33178
 +    private var digests: [MessageId: [String]] = [:]
 +    private var retainedChecks: [MessageId: (Message) -> Bool] = [:]
 +    private var previousVersions: [MessageId: UInt32] = [:]
-+    private var previousMedia: [(Message, Media, String?)] = []
++    // A rendered row can retain a graph of replies, peers and page data.
++    // The file journal only needs the message key and the original media.
++    private var previousMedia: [(id: MessageId, media: Media, digest: String?, local: Bool)] = []
 +    private var upgrades = Set<MessageId>()
 +    private var knownCopies: [MessageId: UInt32] = [:]
 +    private var lastRead: Date?
@@ -46377,7 +46402,7 @@ index 0000000000000000000000000000000000000000..f18ec162e3337eb1e393cc87c1e33178
 +        self.revision = account.jerkgramArchiveRevision
 +    }
 +
-+    func allowed(_ tx: Transaction) -> Bool {
++    private func permitsLocalRecheck(_ tx: Transaction) -> Bool {
 +        guard ownsArchive, !account.supplementary,
 +              peer.namespace == Namespaces.Peer.CloudUser, peer != account.peerId,
 +              let state = tx.getState() as? AuthorizedAccountState, state.peerId == account.peerId,
@@ -46386,6 +46411,11 @@ index 0000000000000000000000000000000000000000..f18ec162e3337eb1e393cc87c1e33178
 +              apiInputPeer(user) != nil,
 +              let data = tx.getPeerCachedData(peerId: peer) as? CachedUserData,
 +              !data.flags.contains(.copyProtectionEnabled), !data.flags.contains(.myCopyProtectionEnabled) else { return false }
++        return true
++    }
++
++    func allowed(_ tx: Transaction) -> Bool {
++        guard permitsLocalRecheck(tx) else { return false }
 +        var pending = false
 +        var found = false
 +        tx.operationLogEnumerateEntries(peerId: peer, tag: OperationLogTags.CloudChatRemoveMessages) { entry in
@@ -46716,7 +46746,7 @@ index 0000000000000000000000000000000000000000..f18ec162e3337eb1e393cc87c1e33178
 +                    if !marker.isLocalHistoryCopy || (!entries.isEmpty && marker.localHistoryOrigin == nil) { upgrades.insert(row.id) }
 +                    previousVersions[row.id] = row.stableVersion
 +                    for (i, media) in entries.enumerated() {
-+                        previousMedia.append((row, media, saved.isEmpty ? nil : saved[i]))
++                        previousMedia.append((row.id, media, saved.isEmpty ? nil : saved[i], marker.isLocalHistoryCopy))
 +                    }
 +                }
 +                return true
@@ -46729,23 +46759,24 @@ index 0000000000000000000000000000000000000000..f18ec162e3337eb1e393cc87c1e33178
 +            guard ready else { return .single(false) }
 +            // Recover a missing legacy destination only from a completed
 +            // original, and only through the same no-replacement journal.
-+            for (row, media, digest) in previousMedia {
++            for (id, media, digest, local) in previousMedia {
 +                guard let resource = jerkgramConversationResource(media) else { phase = "VERIFY-MEDIA"; return .single(false) }
 +                receiptResources.append(resource)
-+                if let receipt = jerkgramPriorConversationMedia(mediaBox: account.postbox.mediaBox, id: row.id, media: media, digest: digest) {
++                if let receipt = jerkgramPriorConversationMedia(mediaBox: account.postbox.mediaBox, id: id, media: media, digest: digest) {
 +                    receipts.append(receipt)
-+                    receiptIds.append(row.id)
++                    receiptIds.append(id)
 +                    continue
 +                }
-+                guard !jerkgramIsLocalHistoryCopy(row), digest == nil,
-+                      let receipt = jerkgramPreserveBeforeRevoke(mediaBox: account.postbox.mediaBox, message: row, media: media),
++                guard !local, digest == nil,
++                      let receipt = jerkgramPreserveBeforeRevoke(mediaBox: account.postbox.mediaBox, messageId: id, media: media),
 +                      receipt.pending != nil else {
-+                    phase = knownCopies[row.id] == nil ? "VERIFY-MEDIA" : "VERIFY-RETAINED"
++                    phase = knownCopies[id] == nil ? "VERIFY-MEDIA" : "VERIFY-RETAINED"
 +                    return .single(false)
 +                }
 +                receipts.append(receipt)
-+                receiptIds.append(row.id)
++                receiptIds.append(id)
 +            }
++            previousMedia.removeAll()
 +            // New files must pass verification while still isolated in
 +            // the journal. Never expose a failed candidate as a saved file.
 +            var pending: [Int: JerkgramRetainedResource] = [:]
@@ -46816,7 +46847,7 @@ index 0000000000000000000000000000000000000000..f18ec162e3337eb1e393cc87c1e33178
 +        // attachment. A queued job must still carry the original checksum.
 +        guard items.count == saved.count || (!checkServer && deliveryIndex == nil && saved.isEmpty && marker.localHistoryOrigin == nil) else { return false }
 +        for (i, media) in items.enumerated() {
-+            previousMedia.append((row, media, saved.isEmpty ? nil : saved[i]))
++            previousMedia.append((row.id, media, saved.isEmpty ? nil : saved[i], marker.isLocalHistoryCopy))
 +        }
 +        return true
 +    }
@@ -46846,45 +46877,80 @@ index 0000000000000000000000000000000000000000..f18ec162e3337eb1e393cc87c1e33178
 +        } else if job.retainedOwner != nil { return .single(false) }
 +        let allowedIds = approved
 +        let allIds = required
-+        return account.postbox.transaction { [self] tx -> [Message]? in
++        return account.postbox.transaction { [self] tx -> [MessageIndex]? in
 +            guard allowed(tx) else { return nil }
-+            var rows: [Message] = []
++            var keys = tx.retainedHistoryIndices(peerId: peer, namespace: Namespaces.Message.Cloud)
 +            var missing = allIds
-+            var valid = true
-+            tx.withAllMessages(peerId: peer, namespace: Namespaces.Message.Cloud) { row in
-+                if deliveryIds != nil {
-+                    if missing.remove(row.id.id) == nil {
-+                        if row.id.id > upper { return true }
-+                        valid = false
-+                        return false
-+                    }
-+                } else if row.id.id > upper { return true }
-+                guard jerkgramIsLocalHistoryCopy(row) else { valid = false; return false }
-+                rows.append(row)
-+                return true
++            var count = 0
++            var hasTop = false
++            // Compact in place. A later cloud message is out of scope, but a
++            // signed local-only entry above the upper bound is still required.
++            for i in keys.indices {
++                let key = keys[i]
++                guard key.id.peerId == peer, key.id.namespace == Namespaces.Message.Cloud, key.id.id > 0 else { return nil }
++                if key.id.id > upper && !allIds.contains(key.id.id) { continue }
++                if deliveryIds != nil && missing.remove(key.id.id) == nil { return nil }
++                if key.id == job.topMessageId { hasTop = true }
++                keys[count] = key
++                count += 1
 +            }
-+            guard valid, missing.isEmpty, rows.contains(where: { $0.id == job.topMessageId }) else { return nil }
++            guard missing.isEmpty, hasTop else { return nil }
++            keys.removeLast(keys.count - count)
++            return keys
++        }
++        |> deliverOn(worker)
++        |> mapToSignal { [self] keys -> Signal<Bool, NoError> in
++            guard let keys else { return .single(false) }
++            return retainedHistorySteps(on: worker, starting: 0) { [self] start in
++                let end = start + min(128, keys.count - start)
++                return readPriorBatch(keys[start ..< end], approved: allowedIds, last: end == keys.count)
++            }
++        }
++        |> mapToSignal { [self] ok -> Signal<Bool, NoError> in
++            guard ok else { return .single(false) }
++            // Compare the entire signed operation again once, never once
++            // per batch. Only the constant-size permissions are read there.
++            return account.postbox.transaction { [self] tx in allowed(tx) }
++            |> deliverOn(worker)
++            |> mapToSignal { [self] current -> Signal<Bool, NoError> in
++                guard current else { return .single(false) }
++                lastRead = Date()
++                return retainedHistorySteps(on: worker, starting: Int32(0)) { [self] in deliveryPage($0) }
++            }
++        }
++    }
++
++    private func readPriorBatch(_ keys: ArraySlice<MessageIndex>, approved: Set<Int32>,
++                                last: Bool) -> Signal<RetainedStep<Int>, NoError> {
++        return account.postbox.transaction { [self] tx -> [Message]? in
++            guard permitsLocalRecheck(tx) else { return nil }
++            var rows = [Message]()
++            rows.reserveCapacity(keys.count)
++            for key in keys {
++                guard let row = tx.getMessage(key.id), row.index == key, jerkgramIsLocalHistoryCopy(row) else { return nil }
++                rows.append(row)
++            }
 +            return rows
 +        }
 +        |> deliverOn(worker)
-+        |> mapToSignal { [self] rows -> Signal<Bool, NoError> in
-+            guard let rows else { return .single(false) }
++        |> map { [self] rows -> RetainedStep<Int> in
++            guard let rows, ownsArchive else { return .finish(false) }
 +            for row in rows {
-+                let checkServer = deliveryIds == nil || allowedIds.contains(row.id.id)
-+                guard registerPrior(row, checkServer: checkServer) else { return .single(false) }
++                let checkServer = deliveryIds == nil || approved.contains(row.id.id)
++                guard versions[row.id] == nil, registerPrior(row, checkServer: checkServer) else { return .finish(false) }
 +                versions[row.id] = row.stableVersion
 +            }
-+            for (row, media, digest) in previousMedia {
-+                guard account.jerkgramArchiveAccessAllowed, let resource = jerkgramConversationResource(media),
++            for (id, media, digest, local) in previousMedia {
++                guard local, ownsArchive, account.jerkgramArchiveAccessAllowed,
++                      let resource = jerkgramConversationResource(media),
 +                      let receipt = jerkgramPriorConversationMedia(mediaBox: account.postbox.mediaBox,
-+                          id: row.id, media: media, digest: digest) else { return .single(false) }
++                          id: id, media: media, digest: digest) else { return .finish(false) }
 +                receipts.append(receipt)
-+                receiptIds.append(row.id)
++                receiptIds.append(id)
 +                receiptResources.append(resource)
 +            }
 +            previousMedia.removeAll()
-+            lastRead = Date()
-+            return retainedHistorySteps(on: worker, starting: Int32(0)) { [self] in deliveryPage($0) }
++            return last ? .finish(true) : .advance(keys.endIndex)
 +        }
 +    }
 +
@@ -47210,7 +47276,7 @@ index 0000000000000000000000000000000000000000..f18ec162e3337eb1e393cc87c1e33178
 +        }
 +        return transfer |> deliverOn(worker) |> mapToSignal { [self] ready -> Signal<RetainedStep<Int>, NoError> in
 +            guard ready, account.jerkgramArchiveAccessAllowed,
-+                  let receipt = jerkgramPreserveBeforeRevoke(mediaBox: box, message: m, media: media) else { return .single(.finish(false)) }
++                  let receipt = jerkgramPreserveBeforeRevoke(mediaBox: box, messageId: m.id, media: media) else { return .single(.finish(false)) }
 +            retained[m.id, default: [:]][resource.id] = resource.size ?? 0
 +            receipts.append(receipt)
 +            receiptIds.append(m.id)
@@ -52643,10 +52709,10 @@ index ad2431997bceefaf60688748f0aa5954ab1f2de3..2f97dc7eef3d46b40911fe9595f9d81a
  }
 diff --git a/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..b4906b9faa8bc8857f119dd44cde04463e185b65
+index 0000000000000000000000000000000000000000..6ec0b5144e004fd18934f24fa1bc249b48f445ed
 --- /dev/null
 +++ b/submodules/TelegramCore/Tests/JerkgramHistoryTests.swift
-@@ -0,0 +1,1319 @@
+@@ -0,0 +1,1327 @@
 +import Foundation
 +import Postbox
 +import XCTest
@@ -53305,7 +53371,7 @@ index 0000000000000000000000000000000000000000..b4906b9faa8bc8857f119dd44cde0446
 +                // A response confirmed before the local write can arrive after it.
 +                // Re-read the current row on every commit, including duplicates.
 +                for id in [absent, removed, own, removed] {
-+                    applyConfirmedHistoryAbsence(transaction: tx, mediaBox: box.mediaBox, id: id, pts: 100)
++                    applyConfirmedHistoryAbsence(transaction: tx, mediaBox: box.mediaBox, id: id)
 +                }
 +                XCTAssertNil(tx.getMessage(absent))
 +                XCTAssertEqual(history(tx, own)?.deletedObservedAtMs, observed)
@@ -53343,6 +53409,9 @@ index 0000000000000000000000000000000000000000..b4906b9faa8bc8857f119dd44cde0446
 +                    guard let moved = tx.getMessage(edited) else { return XCTFail("History refresh lost the row") }
 +                    XCTAssertEqual(moved.stableId, identity)
 +                    XCTAssertEqual(moved.timestamp, stamp)
++                    let positions = tx.retainedHistoryIndices(peerId: peer, namespace: Namespaces.Message.Cloud)
++                    XCTAssertEqual(positions.filter { $0.id == edited }, [moved.index])
++                    XCTAssertFalse(positions.contains { $0.id.peerId != peer || $0.id.namespace != Namespaces.Message.Cloud })
 +                    XCTAssertEqual(history(tx, edited)?.editHistoryTexts, ["first"])
 +                    var batch = JerkgramHistoryIndexBatch()
 +                    XCTAssertTrue(batch.admit(moved, settings: settings, transaction: tx))
@@ -53358,6 +53427,10 @@ index 0000000000000000000000000000000000000000..b4906b9faa8bc8857f119dd44cde0446
 +            try self.firstFoundationValue(box.transaction { tx -> Void in
 +                XCTAssertEqual(history(tx, edited)?.editHistoryTexts, ["first"])
 +                XCTAssertEqual(tx.getMessage(edited)?.text, "third")
++                let restoredKeys = tx.retainedHistoryIndices(peerId: peer, namespace: Namespaces.Message.Cloud)
++                XCTAssertEqual(restoredKeys.filter { $0.id == edited }, [MessageIndex(id: edited, timestamp: 156)])
++                XCTAssertEqual(restoredKeys.filter { $0.id == own }.count, 1)
++                XCTAssertTrue(restoredKeys.allSatisfy { tx.getMessage($0.id)?.index == $0 })
 +                XCTAssertNil(tx.getMessage(absent))
 +                XCTAssertEqual(history(tx, edited)?.editHistoryDates, ["301"])
 +                XCTAssertEqual(history(tx, removed)?.isDeleted, true)
@@ -53365,6 +53438,7 @@ index 0000000000000000000000000000000000000000..b4906b9faa8bc8857f119dd44cde0446
 +                deleteMessagesInteractively(transaction: tx, stateManager: nil, postbox: box,
 +                    messageIds: [own], type: .forLocalPeer, removeIfPossiblyDelivered: true, historyOptions: settings)
 +                XCTAssertNil(tx.getMessage(own))
++                XCTAssertFalse(tx.retainedHistoryIndices(peerId: peer, namespace: Namespaces.Message.Cloud).contains { $0.id == own })
 +                func reply(_ attributes: [MessageAttribute], with attachment: AnyMediaReference? = nil) -> EnqueueMessage {
 +                    let outgoing = EnqueueMessage.message(text: "reply", attributes: attributes, inlineStickers: [:],
 +                        mediaReference: attachment, threadId: nil,

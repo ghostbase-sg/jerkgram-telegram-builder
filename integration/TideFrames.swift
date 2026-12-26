@@ -85,6 +85,7 @@ private final class FramesController: UIViewController {
     private var phase = -1
     private var lastProbe = 0.0
     private var trace = [[String: Any]]()
+    private var samples = 0
 
     override var prefersStatusBarHidden: Bool { true }
     override func viewDidLoad() {
@@ -196,7 +197,7 @@ private final class FramesController: UIViewController {
             }
         }
         let t = first.map { now - $0 } ?? 0
-        let next = t < 3.8 ? 0 : (t < 6.6 ? 1 : (t < 9.5 ? 2 : 3))
+        let next = t < 3.8 ? 0 : (t < 6.6 ? 1 : (t < 9.5 ? 2 : (t < 11.9 ? 3 : 4)))
         if phase >= 0 && next != phase {
             phase = next
             if phase == 1 {
@@ -206,22 +207,25 @@ private final class FramesController: UIViewController {
             } else if phase == 2 {
                 overrideUserInterfaceStyle = .dark
                 applyCover(2)
-            } else {
+            } else if phase == 4 {
                 select(.system)
             }
         }
         let budget = TideBudget(display: 60, lyrics: true, power: phase == 2, warm: false, hot: phase == 3,
                                 reduce: false, opaque: false)
         pane.quality = budget.textQuality
-        let contentTime = min(t, 9.5)
+        let contentTime = min(t, 11.9)
         pane.render(at: contentTime, host: now, animated: true)
-        backdrop.update(at: now, motion: { LabMotion(bass: 0.4, level: 0.6, beat: 0.3) },
-                        playing: phase < 3, budget: budget)
+        backdrop.update(at: now, motion: {
+            samples += 1
+            return LabMotion(bass: 0.4, level: 0.6, beat: 0.3)
+        }, playing: phase < 4, budget: budget)
         guard first != nil else { return }
         if t - lastProbe >= 0.12 || trace.isEmpty {
             lastProbe = t
             let font = sample.font!
             let info: [String: Any] = [
+                "playing": phase < 4, "samples": samples, "lyricClock": contentTime,
                 "seconds": t, "phase": phase, "dynamic": backdrop.dynamic, "visible": backdrop.fieldVisible,
                 "tier": backdrop.qualityTier, "failure": backdrop.failureCode, "field": budget.fieldFPS,
                 "font": font.fontName, "import": family ?? "", "fontHeight": font.lineHeight,
@@ -232,7 +236,7 @@ private final class FramesController: UIViewController {
             ]
             trace.append(info)
         }
-        if t >= 11.6 {
+        if t >= 14 {
             sender.invalidate()
             display = nil
             mark("done.json")

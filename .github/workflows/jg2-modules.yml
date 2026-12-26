@@ -428,9 +428,9 @@ jobs:
         if: "!cancelled() && steps.snapshot.outcome == 'success'"
         run: |
           set -euo pipefail
-          echo 'bf45bc5ff5a7c04ee897dfa4cff5286b5589b08bbbdf9fab65f04320c9ee7308  integration/native_frames.py' | shasum -a 256 -c -
-          echo '0a71e5020c9720037fa0dda13722c7a619d63c064301e7c2f463f6714edb12d4  integration/TideFrames.swift' | shasum -a 256 -c -
-          echo '6622ccdb13be42efac7aa99ac606177f57b022320eeaa884531c777103a4c929  integration/source.json' | shasum -a 256 -c -
+          echo 'd61f081e819dff10fbbad6f6ef883e6d79f01bb8bdf6dbc0815a30154f2ae0ba  integration/native_frames.py' | shasum -a 256 -c -
+          echo '42be43df1ad3809936b2d08c8e535356b32d8dadeb1953b1ec3d8a25d42c422e  integration/TideFrames.swift' | shasum -a 256 -c -
+          echo '857d463709150393360dc93d63cd51df0af57c9103a193b62453a11a66fa10c7  integration/source.json' | shasum -a 256 -c -
           python3 -B integration/native_frames.py "$CAMPAIGN_SCRATCH/official" "$RUNNER_TEMP/tide-frames"
       - name: Retain frames for manual inspection
         if: "!cancelled() && steps.snapshot.outcome == 'success'"
