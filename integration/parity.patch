@@ -110758,10 +110758,10 @@ index 0000000000000000000000000000000000000000..1ac7600fe181c1746bf7c829587d41a0
 +}
 diff --git a/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift b/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..0e0de595285750e02f6d9cd58458dac9339b942d
+index 0000000000000000000000000000000000000000..43a0f0b3056d13aa2b0d2845958823b729bf960f
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,424 @@
 +import UIKit
 +import Display
 +import AccountContext
@@ -110769,6 +110769,7 @@ index 0000000000000000000000000000000000000000..0e0de595285750e02f6d9cd58458dac9
 +import SettingsUI
 +import PeerInfoScreen
 +import SwiftSignalKit
++import WallpaperBackgroundNode
 +import AppBundle
 +import ContactListUI
 +import CallListUI

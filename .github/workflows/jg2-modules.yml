@@ -430,7 +430,7 @@ jobs:
           set -euo pipefail
           echo 'd61f081e819dff10fbbad6f6ef883e6d79f01bb8bdf6dbc0815a30154f2ae0ba  integration/native_frames.py' | shasum -a 256 -c -
           echo '42be43df1ad3809936b2d08c8e535356b32d8dadeb1953b1ec3d8a25d42c422e  integration/TideFrames.swift' | shasum -a 256 -c -
-          echo '857d463709150393360dc93d63cd51df0af57c9103a193b62453a11a66fa10c7  integration/source.json' | shasum -a 256 -c -
+          echo '990446f28b9204f490de0fa435dca97fabae1f502c6fffe279d12081c8a6c2c6  integration/source.json' | shasum -a 256 -c -
           python3 -B integration/native_frames.py "$CAMPAIGN_SCRATCH/official" "$RUNNER_TEMP/tide-frames"
       - name: Retain frames for manual inspection
         if: "!cancelled() && steps.snapshot.outcome == 'success'"

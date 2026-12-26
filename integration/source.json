@@ -1,8 +1,8 @@
 {
   "base": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
-  "head": "dec303b5b1bcfa95c9de8275c4e0477f380a5033",
-  "tree": "0bac748047a5d47182aebb8bbfe68e63805ff6a9",
-  "patch": "20a6eb18b298ce91e72631d8841ada89ac77e4742a9f7370f0862fef37375f04",
+  "head": "437f6d5dec48ca4085ae75dd4fcc3ef504e1288e",
+  "tree": "62c583afbe092639341259f5ebbb587911c4c6b2",
+  "patch": "ab05763d4fca0350a41082d5b2eb8bc50b6f9085b4b0312bb774701fc799cfd1",
   "layers": {
     "source.patch": "77b0532b7aea7fa9ecef5946be9545a09bfb53044fffa6f8ff3aaed4a71e1f42",
     "application.patch": "25cb815b42c190931a454de8c55bfd209c9ee1748cbacecc8dd9851691f2c021"
@@ -1036,7 +1036,7 @@
     "submodules/TelegramUI/Sources/JGChatExport.swift": "db6a406e7232d7a1f7bb1f80925a247208cc64f2fa18d7e12077c47d1d8398d1",
     "submodules/TelegramUI/Sources/JGMediaWorkspace.swift": "2660f30da6e30201358fc8d9c5c1a6f236c0ce2e871271556642b3c089f1e0b7",
     "submodules/TelegramUI/Sources/JGRoundEditor.swift": "69676a550ea38c077f3ee9b9b856c8edc3661b3b3660b0e640715793e8cc62f2",
-    "submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift": "8e19b91d6e8c4a9c701d8beba9560242f232d9387df91a70df51a144f3461e56",
+    "submodules/TelegramUI/Sources/JerkgramAmbientCoordinator.swift": "a2e90541261c00d53b4a8e955800a6d004c61464515533a3ead688884efe32ab",
     "submodules/TelegramUI/Sources/JerkgramContactReference.swift": "15c2e985b5797b9b10d5d8703359460a0caade7d359b238af8a119abb60de23e",
     "submodules/TelegramUI/Sources/JerkgramExcludedChatInputPanelNode.swift": "076b7bbd2ceafde2d4c058aa34cd0d5a4c7a2178f67a9adfd201a47aebd3e5d2",
     "submodules/TelegramUI/Sources/JerkgramMemoryDisplay.swift": "3e545059458c268d39caae70e01f75b8dda7cde6dd98c2c0566b471b08ea4e27",
