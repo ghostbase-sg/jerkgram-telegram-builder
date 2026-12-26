@@ -423,3 +423,21 @@ jobs:
           if-no-files-found: error
           compression-level: 1
           retention-days: 14
+
+      - name: Record synthetic Tide and font transitions
+        if: "!cancelled() && steps.snapshot.outcome == 'success'"
+        run: |
+          set -euo pipefail
+          echo 'bf45bc5ff5a7c04ee897dfa4cff5286b5589b08bbbdf9fab65f04320c9ee7308  integration/native_frames.py' | shasum -a 256 -c -
+          echo '0a71e5020c9720037fa0dda13722c7a619d63c064301e7c2f463f6714edb12d4  integration/TideFrames.swift' | shasum -a 256 -c -
+          echo '6622ccdb13be42efac7aa99ac606177f57b022320eeaa884531c777103a4c929  integration/source.json' | shasum -a 256 -c -
+          python3 -B integration/native_frames.py "$CAMPAIGN_SCRATCH/official" "$RUNNER_TEMP/tide-frames"
+      - name: Retain frames for manual inspection
+        if: "!cancelled() && steps.snapshot.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jg2-frames-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tide-frames/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 7

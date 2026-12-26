@@ -43,7 +43,7 @@ for name, digest in {
     'settings-methods.txt': '22857e71c3365886341de9125b200e9a70e4c223abf6c6e157e2519a0add6e67',
     'retain.py': 'df631c600244c5293b7285da27981035a63f515da5c8e01627534674bd7b3b08',
     'assets.py': 'f1711ca51aacbbf2b36cd9f4f19aa3b5368b7e1a5af521eb6a1eb082f5804ae8',
-    'controls.py': '1511b41ac3589d2bdc282c66e82cde74ed575a93b71c87b5ac8add60049f7c59',
+    'controls.py': '4083694cef694daa3898f6b1c6ebf35c71c34047689b4f39826494383257dda3',
 
     'prior_tests.py': 'c8f41b57d3ca7244bb48b35132412ecec2ef05bdf2f956073b7d848b2ad47151',
     'simulator_device.py': 'fe34142d349894d956ab73acbb1bf5910ec1a3eff5c2e146f7a3f8fd7b50150d',
@@ -54,7 +54,7 @@ for name, digest in {
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': '9d1d885252a889126d63b1e3733b31701563fac4cbf25d3d95d05c18a25bbaea',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '71d896731058bcc58e983019e08596230e7b4e2bb015c9869599f31bc395a6d1',
+    'model-resources.json': 'f1385f56e398164f1554d2e171f33cfe1c57c16bd5b739573247b164372c7f01',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': '0d4ad6c66f23f197647fa54b08e185f83def58dd9c999d731eeec99c1be122ea',
 }.items():
