@@ -2623,7 +2623,7 @@ index 257fe6fb91f663507e3bfd00554d896819507d7e..9e0911c6aef8db18d6e02be3929df43b
  }
  
 diff --git a/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift b/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
-index c744e62eaadf8318744aa23b49ebb6e58b7117ee..f89e5247e51a04b78997c5309a950f75fb901448 100644
+index c744e62eaadf8318744aa23b49ebb6e58b7117ee..006d08773a36e1361dd36b697b71128d85e749a1 100644
 --- a/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
 +++ b/submodules/ChatListUI/Sources/Node/ChatListNodeLocation.swift
 @@ -540,7 +540,7 @@ public func chatListFolderLinksForSharing(context: AccountContext, folder: ChatL
@@ -2825,15 +2825,17 @@ index c744e62eaadf8318744aa23b49ebb6e58b7117ee..f89e5247e51a04b78997c5309a950f75
                                      replacement?.skipped.insert(id)
                                  } else {
                                      replacement?.id = message.id
-@@ -1052,15 +1083,16 @@ private final class GroupPreviewRead {
+@@ -1052,6 +1083,9 @@ private final class GroupPreviewRead {
                              }
                          }
                      }
--                    cacheable = !view.isLoading
-+                    cacheable = !view.isLoading && (!needsPrevious || !visible.isEmpty)
++                    // An entirely hidden, fully loaded window is also a result.
++                    // History, author and scope changes invalidate it just like
++                    // a visible replacement. Never cache an unresolved view.
+                     cacheable = !view.isLoading
                      let top = item.messages.map { ($0.index, $0.stableVersion, groupPreviewAuthor($0._asMessage(), peerId: peerId, accountId: self.accountId)) }
                      window = GroupUnreadWindows.Window(index: item.index, counters: item.readCounters, top: top, counts: counts, replacement: replacement)
-                 }
+@@ -1059,8 +1093,9 @@ private final class GroupPreviewRead {
                  if var window {
                      if cached == nil {
                          self.histories.insert(peerId)
@@ -2845,7 +2847,7 @@ index c744e62eaadf8318744aa23b49ebb6e58b7117ee..f89e5247e51a04b78997c5309a950f75
                          if cacheable { self.next[peerId] = window }
                      }
                      hiddenCount = window.hiddenCount
-@@ -1082,8 +1114,8 @@ private final class GroupPreviewRead {
+@@ -1082,8 +1117,8 @@ private final class GroupPreviewRead {
          while self.summaryCursor < summaryEnd {
              guard !self.cancelled.with({ $0 }) else { return .cancelled }
              switch self.summaries[self.summaryCursor] {
@@ -15244,10 +15246,10 @@ index 0000000000000000000000000000000000000000..7674b90b840549ed081ec7110818fe8a
 +}
 diff --git a/submodules/JerkgramTide/UI/TelegramSession.swift b/submodules/JerkgramTide/UI/TelegramSession.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..8c2d561c275560f5b71c62328f1c57bdb18ada22
+index 0000000000000000000000000000000000000000..afc4ee6f94ae5b911aed48f2e28270306ceb6861
 --- /dev/null
 +++ b/submodules/JerkgramTide/UI/TelegramSession.swift
-@@ -0,0 +1,752 @@
+@@ -0,0 +1,760 @@
 +import AVFoundation
 +import AccountContext
 +import AudioFeatureExtraction
@@ -15518,6 +15520,14 @@ index 0000000000000000000000000000000000000000..8c2d561c275560f5b71c62328f1c57bd
 +    private static func musicFile(_ item: MessageMediaPlaylistItem) -> FileMediaReference? {
 +        guard item.message.id.peerId.namespace != Namespaces.Peer.SecretChat,
 +              !item.message.isCopyProtected(), item.message.minAutoremoveOrClearTimeout == nil,
++              !item.message.attributes.contains(where: {
++                  $0 is EphemeralMessageAttribute || ($0 as? RestrictedContentMessageAttribute)?.rules.isEmpty == false
++              }),
++              // Poll attachments lose their nested timer during API conversion.
++              // Only ordinary documents with verifiable access may enter Tide.
++              !item.message.effectiveMedia.contains(where: {
++                  $0 is TelegramMediaPaidContent || $0 is TelegramMediaExpiredContent || ($0 as? TelegramMediaPoll)?.attachedMedia != nil
++              }),
 +              let data = item.playbackData, case .music = data.type,
 +              case let .telegramFile(file, false, false) = data.source else { return nil }
 +        if item.isSavedMusic {
@@ -21586,6 +21596,18 @@ index 5fb1aaf5d9347f66076f9a89283d10f2c99149e0..cabee8317a7f29691d7693a31d269b82
  
  final class GroupInfoSearchNavigationContentNode: NavigationBarContentNode, ItemListControllerSearchNavigationContentNode {
      private struct Params: Equatable {
+diff --git a/submodules/Postbox/Sources/Database.swift b/submodules/Postbox/Sources/Database.swift
+index 32a31a5c96287b7958514c0b6a405c5980d09429..81e08c932cff4eb7ed0430e94742dbae9a38a286 100644
+--- a/submodules/Postbox/Sources/Database.swift
++++ b/submodules/Postbox/Sources/Database.swift
+@@ -102,6 +102,7 @@ public final class Database {
+         if res == SQLITE_OK {
+             return true
+         } else {
++            RetainedHistorySQL.recordFailure(self.handle)
+             if let error = sqlite3_errmsg(self.handle), let str = NSString(utf8String: error) {
+                 print("SQL error \(res): \(str) on SQL")
+             } else {
 diff --git a/submodules/Postbox/Sources/ItemCacheTable.swift b/submodules/Postbox/Sources/ItemCacheTable.swift
 index 15a741b35ed81a0cbe01b89d35cbde50550f1abb..e155c7780532715a06e1b89183d4f75f2d98abd3 100644
 --- a/submodules/Postbox/Sources/ItemCacheTable.swift
@@ -21785,6 +21807,19 @@ index 2d83a9b0f3f47d2c42df54e9e9b8024d96d89c95..00a5a01dd634539a6d7429c3edee7075
                  }
              } else {
                  self.justInsertMessage(message, operations: &operations)
+diff --git a/submodules/Postbox/Sources/MessageHistoryMetadataTable.swift b/submodules/Postbox/Sources/MessageHistoryMetadataTable.swift
+index 1261d4bc9d3988ffc65544305625eb90ab3e4643..3ada2d65bbd7dfeab902a0e91c0c0d05d0ca92c7 100644
+--- a/submodules/Postbox/Sources/MessageHistoryMetadataTable.swift
++++ b/submodules/Postbox/Sources/MessageHistoryMetadataTable.swift
+@@ -604,6 +604,8 @@ final class MessageHistoryMetadataTable: Table {
+         self.updatedPeerNextMessageIdByNamespace.removeAll()
+         self.nextMessageStableId = nil
+         self.nextMessageStableIdUpdated = false
++        self.nextPeerOperationLogIndex = nil
++        self.nextPeerOperationLogIndexUpdated = false
+         self.chatListTotalUnreadStates.removeAll()
+         self.updatedChatListTotalUnreadStates.removeAll()
+     }
 diff --git a/submodules/Postbox/Sources/MessageHistoryTable.swift b/submodules/Postbox/Sources/MessageHistoryTable.swift
 index 2b20b97d2d8360035cd09d26a343489fbc4fa508..174a62fa869aa0256559c6e3045a2f5929f12d06 100644
 --- a/submodules/Postbox/Sources/MessageHistoryTable.swift
@@ -22476,7 +22511,7 @@ index 98a5be0060935386056f57d12c40f8ef4ae9eb56..0538435bc9f26cf79c098bffddbc3e8b
 +    }
 +}
 diff --git a/submodules/Postbox/Sources/Postbox.swift b/submodules/Postbox/Sources/Postbox.swift
-index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc32bfb384f 100644
+index f0eda88c032619c98f4f1d892a4ac3ef6603e373..41102e94f2fae590db65f9f98f56a07ecaa89b17 100644
 --- a/submodules/Postbox/Sources/Postbox.swift
 +++ b/submodules/Postbox/Sources/Postbox.swift
 @@ -16,6 +16,22 @@ public enum MessageAttributeScanResult {
@@ -22728,7 +22763,53 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
              if let bag = self.installedMessageActionsByPeerId[peerId] {
                  for f in bag.copyItems() {
                      f(peerMessages, transaction)
-@@ -4614,14 +4743,14 @@ final class PostboxImpl {
+@@ -4352,6 +4481,45 @@ final class PostboxImpl {
+     
+     let isInTransaction: Atomic<Bool>
+     
++    // Only the explicit keep-and-revoke path needs this barrier. Flush the
++    // normal tables, but publish neither message views nor the operation log
++    // until SQLite has acknowledged the entire transaction.
++    fileprivate func retainedHistoryTransaction(_ body: @escaping (Transaction) -> Bool, complete: @escaping (Bool) -> Void) {
++        self.queue.justDispatch {
++            self.beginInternalTransaction {
++                let _ = self.isInTransaction.swap(true)
++                let transaction = Transaction(queue: self.queue, postbox: self)
++                var views: PostboxTransaction?
++                var version: Int64?
++                let committed = self.valueBox.withRetainedHistoryWrite {
++                    self.afterBegin(transaction: transaction)
++                    let accepted = body(transaction)
++                    version = self.beforeCommit(currentTransaction: transaction, deferViews: { views = $0 }).updatedTransactionStateVersion
++                    return accepted
++                }
++                if committed {
++                    if let version, let views {
++                        self.transactionStateVersion = version
++                        self.viewTracker.updateViews(postbox: self, currentTransaction: transaction, transaction: views)
++                    }
++                } else {
++                    for table in self.tables { table.clearMemoryCache() }
++                }
++                transaction.disposed = true
++                let actions = self.currentAfterCommitActions
++                self.currentAfterCommitActions = []
++                let state = self.currentUpdatedState
++                self.currentUpdatedState = nil
++                let _ = self.isInTransaction.swap(false)
++                if committed {
++                    if let state { self.statePipe.putNext(state) }
++                    for action in actions { action() }
++                }
++                complete(committed)
++            }
++        }
++    }
++
+     fileprivate func personalImport<T>(allowed: @escaping () -> Bool, _ body: @escaping (PersonalImportTransaction) -> T?, complete: @escaping (T?) -> Void) {
+         self.queue.justDispatch {
+             self.beginInternalTransaction {
+@@ -4614,14 +4782,14 @@ final class PostboxImpl {
          }
      }
      
@@ -22745,7 +22826,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
              }
                  
              return signal
-@@ -4672,7 +4801,8 @@ final class PostboxImpl {
+@@ -4672,7 +4840,8 @@ final class PostboxImpl {
          additionalData: [AdditionalMessageHistoryViewData],
          useRootInterfaceStateForThread: Bool,
          includeAnchorWhileLoading: Bool = false,
@@ -22755,7 +22836,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
      ) -> Disposable {
          var topTaggedMessages: [MessageId.Namespace: MessageHistoryTopTaggedMessage?] = [:]
          var mainPeerIdForTopTaggedMessages: (peerId: PeerId, threadId: Int64?)?
-@@ -4785,7 +4915,7 @@ final class PostboxImpl {
+@@ -4785,7 +4954,7 @@ final class PostboxImpl {
              readStates = transientReadStates
          }
          
@@ -22764,7 +22845,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
          
          let initialUpdateType: ViewUpdateType = .Initial
          
-@@ -5566,18 +5696,11 @@ final class PostboxImpl {
+@@ -5566,18 +5735,11 @@ final class PostboxImpl {
          }
      }
      
@@ -22785,7 +22866,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
                  }
                  complete(verified == true)
              }
-@@ -5848,6 +5971,8 @@ public class Postbox {
+@@ -5848,6 +6010,8 @@ public class Postbox {
      
      let queue: Queue
      private let impl: QueueLocalObject<PostboxImpl>
@@ -22794,7 +22875,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
  
      public let seedConfiguration: SeedConfiguration
      public let mediaBox: MediaBox
-@@ -5867,6 +5992,7 @@ public class Postbox {
+@@ -5867,6 +6031,7 @@ public class Postbox {
          mediaEncryptionKey: MediaBoxEncryptionKey? = nil
      ) {
          self.queue = queue
@@ -22802,7 +22883,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
  
          self.seedConfiguration = seedConfiguration
  
-@@ -5877,11 +6003,13 @@ public class Postbox {
+@@ -5877,11 +6042,13 @@ public class Postbox {
          }
  
          let isInTransaction = self.isInTransaction
@@ -22816,7 +22897,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
                  seedConfiguration: seedConfiguration,
                  valueBox: valueBox,
                  timestampForAbsoluteTimeBasedOperations: timestampForAbsoluteTimeBasedOperations,
-@@ -5936,11 +6064,11 @@ public class Postbox {
+@@ -5936,11 +6103,11 @@ public class Postbox {
      }
  
      /// Read directly from the history and index tables in a fresh checked
@@ -22831,7 +22912,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
                      subscriber.putNext(verified)
                      subscriber.putCompletion()
                  })
-@@ -5949,6 +6077,37 @@ public class Postbox {
+@@ -5949,6 +6116,37 @@ public class Postbox {
          }
      }
  
@@ -22869,7 +22950,28 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
      #if JERKGRAM_PERF_AUDIT
      public func interruptHistoryReadForTesting(_ kind: HistoryReadFault, after: Int = 0) {
          precondition(after >= 0)
-@@ -6091,7 +6250,8 @@ public class Postbox {
+@@ -5960,6 +6158,20 @@ public class Postbox {
+     }
+     #endif
+ 
++    /// Returning false from the body rejects the complete batch. A true
++    /// signal value is emitted only after the history and its log committed.
++    public func retainedHistoryTransaction(_ body: @escaping (Transaction) -> Bool) -> Signal<Bool, NoError> {
++        return Signal { subscriber in
++            self.impl.with { impl in
++                impl.retainedHistoryTransaction(body, complete: { result in
++                    subscriber.putNext(result)
++                    subscriber.putCompletion()
++                })
++            }
++            return EmptyDisposable
++        }
++    }
++
+     /// A nil result means refusal or storage failure. Never interpret it as
+     /// proof that a cross-store operation was committed or rolled back.
+     public func personalImport<T>(allowed: @escaping () -> Bool, _ body: @escaping (PersonalImportTransaction) -> T?) -> Signal<T?, NoError> {
+@@ -6091,7 +6303,8 @@ public class Postbox {
          orderStatistics: MessageHistoryViewOrderStatistics,
          additionalData: [AdditionalMessageHistoryViewData] = [],
          useRootInterfaceStateForThread: Bool = false,
@@ -22879,7 +22981,7 @@ index f0eda88c032619c98f4f1d892a4ac3ef6603e373..16a0914f6b4c9f9339386c3f31dafbc3
      ) -> Signal<(MessageHistoryView, ViewUpdateType, InitialMessageHistoryData?), NoError> {
          return Signal { subscriber in
              let disposable = MetaDisposable()
-@@ -6114,7 +6274,8 @@ public class Postbox {
+@@ -6114,7 +6327,8 @@ public class Postbox {
                      orderStatistics: orderStatistics,
                      additionalData: additionalData,
                      useRootInterfaceStateForThread: useRootInterfaceStateForThread,
@@ -22928,10 +23030,80 @@ index 3da3ee2c3f7f9583bec4ace565e7fa69f815698c..f207abc361136b44a18a7bcd78dba249
          var result: [ValueBoxKey] = []
          
 diff --git a/submodules/Postbox/Sources/SqliteValueBox.swift b/submodules/Postbox/Sources/SqliteValueBox.swift
-index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47f63194cf 100644
+index cb25bfd0a2986a5852f65caf629b75f70c83b057..707b92542e63a4f662d975dc8e79f8ab9e7acde6 100644
 --- a/submodules/Postbox/Sources/SqliteValueBox.swift
 +++ b/submodules/Postbox/Sources/SqliteValueBox.swift
-@@ -250,6 +250,7 @@ public enum HistoryReadFault: Equatable {
+@@ -49,6 +49,53 @@ private func checkTableKey(_ table: ValueBoxTable, _ key: ValueBoxKey) {
+     }
+ }
+ 
++// Only the retained-history writer can turn a local decision into a remote
++// clear. Keep normal Postbox transactions and extension error policy unchanged.
++// This synchronous scope never leaves the serial database queue.
++final class RetainedHistorySQL {
++    private static let key = "Postbox.RetainedHistorySQL"
++    private let handle: OpaquePointer
++    private var failed = false
++    private var committing = false
++
++    private init(_ handle: OpaquePointer) {
++        self.handle = handle
++    }
++
++    // Ordinary successful statements never look up the thread dictionary.
++    static func recordFailure(_ handle: OpaquePointer?) {
++        if let scope = Thread.current.threadDictionary[key] as? RetainedHistorySQL, scope.handle == handle {
++            scope.failed = true
++        }
++    }
++
++    static func run(_ handle: OpaquePointer, _ body: () -> Bool) -> Bool {
++        let local = Thread.current.threadDictionary
++        guard local[key] == nil, sqlite3_get_autocommit(handle) != 0,
++              sqlite3_exec(handle, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
++        let scope = RetainedHistorySQL(handle)
++        local[key] = scope
++        // SQLITE_FULL / RAISE(ROLLBACK) can end the transaction inside a
++        // statement. Veto any later implicit commit, including the outbox.
++        sqlite3_commit_hook(handle, { raw in
++            guard let raw else { return 1 }
++            let state = Unmanaged<RetainedHistorySQL>.fromOpaque(raw).takeUnretainedValue()
++            return state.committing && !state.failed ? 0 : 1
++        }, Unmanaged.passUnretained(scope).toOpaque())
++        defer {
++            sqlite3_commit_hook(handle, nil, nil)
++            local.removeObject(forKey: key)
++            if sqlite3_get_autocommit(handle) == 0 {
++                sqlite3_exec(handle, "ROLLBACK", nil, nil, nil)
++                precondition(sqlite3_get_autocommit(handle) != 0, "Retained history rollback failed")
++            }
++        }
++        guard body(), !scope.failed, sqlite3_get_autocommit(handle) == 0 else { return false }
++        scope.committing = true
++        return sqlite3_exec(handle, "COMMIT", nil, nil, nil) == SQLITE_OK && sqlite3_get_autocommit(handle) != 0
++    }
++}
++
+ struct SqlitePreparedStatement {
+     let statement: OpaquePointer?
+     
+@@ -80,6 +127,7 @@ struct SqlitePreparedStatement {
+     func step(handle: OpaquePointer?, _ initial: Bool = false, pathToRemoveOnError: String?) -> Bool {
+         let res = sqlite3_step(statement)
+         if res != SQLITE_ROW && res != SQLITE_DONE {
++            RetainedHistorySQL.recordFailure(handle)
+             let errorString: String
+             if let error = sqlite3_errmsg(handle), let str = NSString(utf8String: error) {
+                 errorString = "SQL error \(res): \(str) on step"
+@@ -112,6 +160,7 @@ struct SqlitePreparedStatement {
+     func tryStep(handle: OpaquePointer?, _ initial: Bool = false, pathToRemoveOnError: String?) -> Result<Void, SqlError> {
+         let res = sqlite3_step(statement)
+         if res != SQLITE_ROW && res != SQLITE_DONE {
++            RetainedHistorySQL.recordFailure(handle)
+             if let error = sqlite3_errmsg(handle), let str = NSString(utf8String: error) {
+                 postboxLog("SQL error \(res): \(str) on step")
+             } else {
+@@ -250,6 +299,7 @@ public enum HistoryReadFault: Equatable {
  // to this transaction. SQLite can end the transaction itself (e.g. FULL).
  private final class CheckedImportSQL {
      private let handle: OpaquePointer
@@ -22939,7 +23111,7 @@ index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47
      private var statements: [String: OpaquePointer] = [:]
      private(set) var tables: [Int32: SqliteValueBoxTable]
      private(set) var failure: Int32?
-@@ -281,8 +282,9 @@ private final class CheckedImportSQL {
+@@ -281,8 +331,9 @@ private final class CheckedImportSQL {
      }
      #endif
  
@@ -22950,7 +23122,7 @@ index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47
          self.tables = tables
      }
  
-@@ -362,10 +364,16 @@ private final class CheckedImportSQL {
+@@ -362,10 +413,16 @@ private final class CheckedImportSQL {
              self.statements[sql] = ptr
              statement = ptr
          }
@@ -22968,7 +23140,7 @@ index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47
          }
          let code = bind(statement)
          guard code == SQLITE_OK else { self.fail(code); return }
-@@ -415,17 +423,26 @@ private final class CheckedImportSQL {
+@@ -415,17 +472,26 @@ private final class CheckedImportSQL {
          return found
      }
  
@@ -22997,7 +23169,7 @@ index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47
          return result
      }
  
-@@ -433,6 +450,9 @@ private final class CheckedImportSQL {
+@@ -433,6 +499,9 @@ private final class CheckedImportSQL {
                 values: (ValueBoxKey, ReadBuffer) -> Bool, limit: Int) {
          guard self.known(table) else { return }
          guard table.keyType == .binary, start < end, limit > 0 else { self.fail(SQLITE_MISUSE); return }
@@ -23007,7 +23179,18 @@ index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47
          withoutActuallyEscaping(values) { consume in
              self.execute("SELECT key,value FROM t\(table.id) WHERE key>? AND key<? ORDER BY key LIMIT ?", bind: { statement in
                  var code = self.bind(statement, table, key: start)
-@@ -544,7 +564,7 @@ public final class SqliteValueBox: ValueBox {
+@@ -541,10 +610,18 @@ private final class CheckedImportSQL {
+ public final class SqliteValueBox: ValueBox {
+     private var checkedImport: CheckedImportSQL?
+ 
++    func withRetainedHistoryWrite(_ body: () -> Bool) -> Bool {
++        precondition(self.queue.isCurrent())
++        guard self.checkedImport == nil, !self.isReadOnly, let handle = self.database.handle else { return false }
++        let committed = RetainedHistorySQL.run(handle, body)
++        if !committed { self.reloadTables(database: self.database) }
++        return committed
++    }
++
      func checkedHistoryRead<T>(_ body: () -> T?) -> T? {
          precondition(self.queue.isCurrent())
          guard self.checkedImport == nil, let handle = self.database.handle else { return nil }
@@ -23016,7 +23199,7 @@ index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47
          #if JERKGRAM_PERF_AUDIT
          batch.interruptRead = self.interruptHistoryRead
          #endif
-@@ -1383,23 +1403,20 @@ public final class SqliteValueBox: ValueBox {
+@@ -1383,23 +1460,20 @@ public final class SqliteValueBox: ValueBox {
          }
      }
      
@@ -23052,7 +23235,7 @@ index cb25bfd0a2986a5852f65caf629b75f70c83b057..b45c790d7760e2bc98c3c2b695b14b47
          resultStatement.reset()
          
          switch table.keyType {
-@@ -2194,7 +2211,9 @@ public final class SqliteValueBox: ValueBox {
+@@ -2194,7 +2268,9 @@ public final class SqliteValueBox: ValueBox {
      
      public func get(_ table: ValueBoxTable, key: ValueBoxKey) -> ReadBuffer? {
          precondition(self.queue.isCurrent())
@@ -23078,7 +23261,7 @@ index 7c41c90c7a1c53dd5cc8047629b1fa13e8589b0c..edf5608042613e0aa18c959d78cbd2b2
                  XCTAssertThrowsError(try table.prepare(payload, resolve: resolve, applying: preview, allowed: { true }))
                  XCTAssertThrowsError(try PersonalTagArchiveTable(box: box, peer: 10).export(resolve: resolve))
 diff --git a/submodules/Postbox/Tests/SqliteValueBoxRecoveryPolicyTests.swift b/submodules/Postbox/Tests/SqliteValueBoxRecoveryPolicyTests.swift
-index 85aa0311ba74627247d5fabf49f10045c4a64e55..41cb94a68d2a5bffc67ecd1ebf73de0af98a3c7a 100644
+index 85aa0311ba74627247d5fabf49f10045c4a64e55..5ddf926bf6ef5704d8521de3dab0a22b9c6a9c31 100644
 --- a/submodules/Postbox/Tests/SqliteValueBoxRecoveryPolicyTests.swift
 +++ b/submodules/Postbox/Tests/SqliteValueBoxRecoveryPolicyTests.swift
 @@ -37,10 +37,10 @@ final class SqliteValueBoxRecoveryPolicyTests: XCTestCase {
@@ -23094,7 +23277,65 @@ index 85aa0311ba74627247d5fabf49f10045c4a64e55..41cb94a68d2a5bffc67ecd1ebf73de0a
              if let result = result {
                  self.openedBoxes.append(result)
              }
-@@ -295,6 +295,28 @@ final class SqliteValueBoxRecoveryPolicyTests: XCTestCase {
+@@ -256,6 +256,57 @@ final class SqliteValueBoxRecoveryPolicyTests: XCTestCase {
+ 
+     // MARK: - Encrypted databases (SQLCipher upgrade regression guards)
+ 
++    func testRetainedHistoryRefusalAndRetryAreAtomicAfterReopen() throws {
++        let parameters = self.makeEncryptionParameters(seed: 9)
++        let writer = try XCTUnwrap(self.open(isTemporary: false, isReadOnly: false, removeDatabaseOnError: false, encryptionParameters: parameters))
++        self.writeRow(writer, key: 1, value: [7])
++        self.queue.sync {
++            XCTAssertFalse(writer.withRetainedHistoryWrite {
++                writer.set(self.table, key: self.key(1), value: MemoryBuffer(data: Data([2])))
++                writer.set(self.table, key: self.key(2), value: MemoryBuffer(data: Data([3])))
++                return false
++            })
++        }
++        XCTAssertEqual(self.readRow(writer, key: 1), [7])
++        XCTAssertNil(self.readRow(writer, key: 2))
++        self.queue.sync {
++            XCTAssertTrue(writer.withRetainedHistoryWrite {
++                writer.set(self.table, key: self.key(1), value: MemoryBuffer(data: Data([8])))
++                writer.set(self.table, key: self.key(3), value: MemoryBuffer(data: Data([9])))
++                return true
++            })
++        }
++        self.close(writer)
++        let reader = try XCTUnwrap(self.open(isTemporary: true, isReadOnly: false, removeDatabaseOnError: false, encryptionParameters: parameters))
++        XCTAssertEqual(self.readRow(reader, key: 1), [8])
++        XCTAssertNil(self.readRow(reader, key: 2))
++        XCTAssertEqual(self.readRow(reader, key: 3), [9])
++        self.close(reader)
++    }
++
++    func testRetainedHistoryRejectsImplicitAndFailedCommits() throws {
++        var handle: OpaquePointer?
++        XCTAssertEqual(sqlite3_open(":memory:", &handle), SQLITE_OK)
++        let db = try XCTUnwrap(handle)
++        defer { sqlite3_close(db) }
++        func execute(_ text: String) -> Int32 { sqlite3_exec(db, text, nil, nil, nil) }
++        XCTAssertEqual(execute("PRAGMA foreign_keys=ON; CREATE TABLE messages(id INTEGER PRIMARY KEY); CREATE TABLE sends(id INTEGER REFERENCES messages(id) DEFERRABLE INITIALLY DEFERRED)"), SQLITE_OK)
++        XCTAssertFalse(RetainedHistorySQL.run(db) {
++            XCTAssertEqual(execute("INSERT INTO messages VALUES (1)"), SQLITE_OK)
++            XCTAssertNotEqual(execute("INSERT OR ROLLBACK INTO messages VALUES (1)"), SQLITE_OK)
++            XCTAssertNotEqual(execute("INSERT INTO messages VALUES (2)"), SQLITE_OK)
++            return true
++        })
++        XCTAssertFalse(RetainedHistorySQL.run(db) {
++            XCTAssertEqual(execute("INSERT INTO sends VALUES (5)"), SQLITE_OK)
++            return true
++        })
++        XCTAssertTrue(RetainedHistorySQL.run(db) {
++            execute("INSERT INTO messages VALUES (1),(2); INSERT INTO sends VALUES (1)") == SQLITE_OK
++        })
++        XCTAssertEqual(sqlite3_get_autocommit(db), 1)
++    }
++
+     func testEncryptedDatabaseRoundTripsThroughCloseAndReopen() {
+         let parameters = self.makeEncryptionParameters(seed: 7)
+ 
+@@ -295,6 +346,28 @@ final class SqliteValueBoxRecoveryPolicyTests: XCTestCase {
          XCTAssertNil(rekeyedOwner.flatMap { self.readRow($0, key: 1) }, "the recreated database is empty")
      }
  
@@ -44036,10 +44277,10 @@ index 0000000000000000000000000000000000000000..2d3d1229e4ca59604355fb9ccd5504bc
 +}
 diff --git a/submodules/TelegramCore/Sources/State/JerkgramMessageHistory.swift b/submodules/TelegramCore/Sources/State/JerkgramMessageHistory.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..9d9b91d5d6ffd48b114a8ce58197b408878a8714
+index 0000000000000000000000000000000000000000..2eb430f601e451d28b67ec30cd83952563e4bb4f
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/State/JerkgramMessageHistory.swift
-@@ -0,0 +1,499 @@
+@@ -0,0 +1,525 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -44126,18 +44367,24 @@ index 0000000000000000000000000000000000000000..9d9b91d5d6ffd48b114a8ce58197b408
 +// Compute the write set before a multi-message local copy can commit.
 +// The caller writes these keys in the transaction that creates the outbox entry.
 +struct JerkgramHistoryIndexBatch {
++    private(set) var lookupFailed = false
 +    private var entries: [(ItemCacheEntryId, CodableEntry)] = []
 +
 +    mutating func admit(_ message: Message, settings: JerkgramOptions, transaction: Transaction) -> Bool {
 +        let id = ItemCacheEntryId(collectionId: historyCollection, key: historyKey(message.id))
 +        switch transaction.checkedItemCacheEntry(id: id) {
-+        case .failed: return false
++        case .failed:
++            lookupFailed = true
++            return false
 +        case let .entry(previous):
 +            guard let marker = previous.get(HistoryIndexEntry.self), CodableEntry(marker) == previous else { return false }
 +            return marker.version == 2 && marker.accountId == settings.accountId && marker.matches(message.stableId)
 +        case .missing:
 +            guard let entry = CodableEntry(HistoryIndexEntry(version: 2, accountId: settings.accountId,
-+                                                             stableId: message.stableId)) else { return false }
++                                                             stableId: message.stableId)) else {
++                lookupFailed = true
++                return false
++            }
 +            entries.append((id, entry))
 +            return true
 +        }
@@ -44148,10 +44395,23 @@ index 0000000000000000000000000000000000000000..9d9b91d5d6ffd48b114a8ce58197b408
 +    }
 +}
 +
++// An interactive removal can delete an edited live message as well as a
++// previously saved deletion. Never invalidate another account's marker, a
++// reused message id, or a marker written by a future version.
++func removeJerkgramHistoryIndex(_ message: Message, settings: JerkgramOptions, transaction: Transaction) {
++    guard message.id.namespace == Namespaces.Message.Cloud, ownsHistory(transaction, settings),
++          message.attributes.contains(where: { $0 is GhostBaseMessageAttribute }) else { return }
++    let item = ItemCacheEntryId(collectionId: historyCollection, key: historyKey(message.id))
++    guard case let .entry(raw) = transaction.checkedItemCacheEntry(id: item),
++          let proof = raw.get(HistoryIndexEntry.self), proof.version == 2, CodableEntry(proof) == raw,
++          proof.accountId == settings.accountId, proof.matches(message.stableId) else { return }
++    transaction.removeItemCacheEntry(id: item)
++}
++
 +private func indexHistory(_ message: Message, settings: JerkgramOptions, transaction: Transaction) -> Bool {
 +    var batch = JerkgramHistoryIndexBatch()
 +    guard batch.admit(message, settings: settings, transaction: transaction) else {
-+        settings.historyCapture.missed()
++        if batch.lookupFailed { settings.historyCapture.missed() }
 +        return false
 +    }
 +    batch.apply(in: transaction)
@@ -44383,7 +44643,14 @@ index 0000000000000000000000000000000000000000..9d9b91d5d6ffd48b114a8ce58197b408
 +                continue
 +            }
 +            let id = MessageId(peerId: PeerId(key.getInt64(0)), namespace: key.getInt32(8), id: key.getInt32(12))
-+            guard let message = transaction.getMessage(id), message.id == id, proof.matches(message.stableId),
++            guard let message = transaction.getMessage(id) else {
++                // Older interactive deletions left valid owner markers behind.
++                // A failed read or an intact index with a missing body is not
++                // proof of deletion. Export does not modify the source.
++                if !transaction.confirmedMissingHistoryIndex(id) { self.incomplete = true }
++                continue
++            }
++            guard message.id == id, proof.matches(message.stableId),
 +                  message.canDisplayJerkgramHistory else {
 +                self.incomplete = true
 +                continue
@@ -45101,10 +45368,10 @@ index 0000000000000000000000000000000000000000..a0c6f63f682e92b8e7fe85cec62de774
 +}
 diff --git a/submodules/TelegramCore/Sources/State/JerkgramRetainedConversation.swift b/submodules/TelegramCore/Sources/State/JerkgramRetainedConversation.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881ed07cd271
+index 0000000000000000000000000000000000000000..f6fadbc3f1d88b10581b86748625983174a43bc0
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/State/JerkgramRetainedConversation.swift
-@@ -0,0 +1,1135 @@
+@@ -0,0 +1,1181 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -45221,6 +45488,46 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +            } catch {
 +                return false
 +            }
++        }
++    }
++}
++
++// Serialise scans without retaining a mapToSignal subscription for every
++// earlier page. A cached attachment can complete synchronously. In that case
++// the next cursor must still wait until the current start() has returned.
++private enum RetainedStep<Cursor> {
++    case advance(Cursor)
++    case finish(Bool)
++}
++
++private func retainedHistorySteps<Cursor>(on queue: Queue, starting first: Cursor,
++    _ step: @escaping (Cursor) -> Signal<RetainedStep<Cursor>, NoError>) -> Signal<Bool, NoError> {
++    return Signal { subscriber in
++        let current = MetaDisposable()
++        let closed = Atomic<Bool>(value: false)
++        func finish(_ value: Bool) {
++            guard !closed.swap(true) else { return }
++            subscriber.putNext(value)
++            subscriber.putCompletion()
++        }
++        func run(_ cursor: Cursor) {
++            guard !closed.with({ $0 }) else { return }
++            current.set(nil)
++            var emitted = false
++            current.set((step(cursor) |> take(1) |> deliverOn(queue)).start(next: { transition in
++                emitted = true
++                switch transition {
++                case let .finish(value): finish(value)
++                case let .advance(next): queue.justDispatch { run(next) }
++                }
++            }, completed: {
++                if !emitted { finish(false) }
++            }))
++        }
++        queue.justDispatch { run(first) }
++        return ActionDisposable {
++            _ = closed.swap(true)
++            current.dispose()
 +        }
 +    }
 +}
@@ -45403,7 +45710,7 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +    }
 +
 +    private func stage(_ messages: [Message]) -> Signal<Bool, NoError> {
-+        return account.postbox.transaction { [self] tx -> Bool in
++        return account.postbox.retainedHistoryTransaction { [self] tx -> Bool in
 +            guard allowed(tx) else { return false }
 +            for m in messages where tx.getMessage(m.id) == nil {
 +                _ = tx.addMessages([store(m, attributes: m.attributes)], location: .Random)
@@ -45671,7 +45978,7 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +            // The first pass captured offsets. Revisit oldest pages first,
 +            // ending with the most recent (and most often edited) messages.
 +            guard let last = offsets.popLast() else { return .single(false) }
-+            return page(last, verifying: true)
++            return scan(last, verifying: true)
 +        }
 +    }
 +
@@ -45767,11 +46074,11 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +            }
 +            previousMedia.removeAll()
 +            lastRead = Date()
-+            return deliveryPage(0)
++            return retainedHistorySteps(on: worker, starting: Int32(0)) { [self] in deliveryPage($0) }
 +        }
 +    }
 +
-+    private func deliveryPage(_ offset: Int32) -> Signal<Bool, NoError> {
++    private func deliveryPage(_ offset: Int32) -> Signal<RetainedStep<Int32>, NoError> {
 +        return jgExportPage(account: account, peerId: peer, offset: offset, until: 0, checkingThrough: upper, invalidContent: { [self] issue in
 +            phase = "DELIVERY-" + issue
 +        }, validatePage: { [self] count, total in
@@ -45782,46 +46089,46 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +        })
 +        |> timeout(45, queue: worker, alternate: .single(nil))
 +        |> deliverOn(worker)
-+        |> mapToSignal { [self] result -> Signal<Bool, NoError> in
++        |> mapToSignal { [self] result -> Signal<RetainedStep<Int32>, NoError> in
 +            guard let (messages, next) = result, !messages.isEmpty, next > 0, freshRead(),
 +                  account.jerkgramArchiveAccessAllowed else {
 +                repeatDeliveryCheck = account.jerkgramArchiveAccessAllowed && !phase.hasPrefix("DELIVERY-")
-+                return .single(false)
++                return .single(.finish(false))
 +            }
 +            lastRead = Date()
 +            for row in messages {
-+                guard row.id.peerId == peer, verifiedIds.insert(row.id).inserted else { return .single(false) }
++                guard row.id.peerId == peer, verifiedIds.insert(row.id).inserted else { return .single(.finish(false)) }
 +                // Messages received later are never part of the approved range.
 +                if row.id.id > upper { continue }
-+                guard eligible(row) else { return .single(false) }
++                guard eligible(row) else { return .single(.finish(false)) }
 +                if !deliveryAuthenticated, priorOrigins[row.id] == nil {
 +                    for media in jerkgramConversationAttachments(row) {
-+                        guard let resource = jerkgramConversationResource(media) else { return .single(false) }
++                        guard let resource = jerkgramConversationResource(media) else { return .single(.finish(false)) }
 +                        freshResources[resource.id] = resource
 +                    }
 +                }
 +                guard checks[row.id]?(row) == true else {
 +                    repeatDeliveryCheck = true
-+                    return .single(false)
++                    return .single(.finish(false))
 +                }
 +            }
-+            if verifiedIds.count != expected { return deliveryPage(next) }
++            if verifiedIds.count != expected { return .single(.advance(next)) }
 +            // An unsealed attachment with lost timer metadata must have
 +            // passed raw validation in this pass, including after DC proof.
-+            guard requiredRawDeliveryIds.isSubset(of: verifiedIds) else { return .single(false) }
++            guard requiredRawDeliveryIds.isSubset(of: verifiedIds) else { return .single(.finish(false)) }
 +            // No target left after a lost response. Never send an empty clear.
-+            guard verifiedIds.contains(where: { $0.id <= upper }) else { return .single(false) }
++            guard verifiedIds.contains(where: { $0.id <= upper }) else { return .single(.finish(false)) }
 +            if !deliveryAuthenticated {
 +                // Check old queued jobs against fresh file references,
 +                // then read history once more after any network proof.
-+                guard let jobs = originJobs() else { return .single(false) }
++                guard let jobs = originJobs() else { return .single(.finish(false)) }
 +                deliveryAuthenticated = true
 +                if !jobs.isEmpty {
-+                    return verifyOrigins(jobs) |> mapToSignal { [self] ok -> Signal<Bool, NoError> in
-+                        guard ok else { return .single(false) }
++                    return verifyOrigins(jobs) |> mapToSignal { [self] ok -> Signal<RetainedStep<Int32>, NoError> in
++                        guard ok else { return .single(.finish(false)) }
 +                        verifiedIds.removeAll()
 +                        lastRead = Date()
-+                        return deliveryPage(0)
++                        return .single(.advance(0))
 +                    }
 +                }
 +            }
@@ -45840,7 +46147,7 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +                guard ok, missing.isEmpty, let user = tx.getPeer(peer), let input = apiInputPeer(user) else { return false }
 +                deliveryPeer = input
 +                return true
-+            }
++            } |> map { .finish($0) }
 +        }
 +    }
 +
@@ -45854,7 +46161,7 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +
 +    private func enqueueVerifiedHistory() -> Signal<Bool, NoError> {
 +        phase = "TRANSACTION"
-+        return account.postbox.transaction { [self] tx -> Bool in
++        return account.postbox.retainedHistoryTransaction { [self] tx -> Bool in
 +            guard allowed(tx), expected == versions.count, verifiedIds.count == versions.count, upper > 0 else { return false }
 +            var index = JerkgramHistoryIndexBatch()
 +            var missing = Set(versions.keys)
@@ -45930,7 +46237,11 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +    // A locally stable row can still be older than Telegram. Read the
 +    // history a second time after the downloads and require a bijection
 +    // with the snapshots. This is a read barrier, not a server-side lock.
-+    func page(_ offset: Int32, verifying: Bool = false) -> Signal<Bool, NoError> {
++    private func scan(_ offset: Int32, verifying: Bool) -> Signal<Bool, NoError> {
++        return retainedHistorySteps(on: worker, starting: offset) { [self] in page($0, verifying: verifying) }
++    }
++
++    private func page(_ offset: Int32, verifying: Bool) -> Signal<RetainedStep<Int32>, NoError> {
 +        phase = verifying ? "RECHECK-PAGE" : "PAGE"
 +        let seen = verifying ? verifiedIds.count : versions.count
 +        return jgExportPage(account: account, peerId: peer, offset: offset, until: 0, invalidContent: { [self] issue in
@@ -45946,28 +46257,28 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +        })
 +        |> timeout(45, queue: worker, alternate: .single(nil))
 +        |> deliverOn(worker)
-+        |> mapToSignal { [self] result -> Signal<Bool, NoError> in
-+            if verifying && !freshRead() { return .single(false) }
++        |> mapToSignal { [self] result -> Signal<RetainedStep<Int32>, NoError> in
++            if verifying && !freshRead() { return .single(.finish(false)) }
 +            guard account.jerkgramArchiveAccessAllowed, let (messages, next) = result,
-+                  next > 0, !messages.isEmpty else { return .single(false) }
++                  next > 0, !messages.isEmpty else { return .single(.finish(false)) }
 +            phase = verifying ? "RECHECK" : "CONTENT"
-+            guard messages.allSatisfy(eligible) else { return .single(false) }
++            guard messages.allSatisfy(eligible) else { return .single(.finish(false)) }
 +
 +            if verifying {
 +                lastRead = Date()
 +                for message in messages {
 +                    guard verifiedIds.insert(message.id).inserted, checks[message.id]?(message) == true else {
 +                        phase = "RECHECK-PAYLOAD"
-+                        return .single(false)
++                        return .single(.finish(false))
 +                    }
 +                }
-+                if let offset = offsets.popLast() { return page(offset, verifying: true) }
-+                guard verifiedIds.count == expected else { phase = "RECHECK-COUNT"; return .single(false) }
-+                return enqueueVerifiedHistory()
++                if let offset = offsets.popLast() { return .single(.advance(offset)) }
++                guard verifiedIds.count == expected else { phase = "RECHECK-COUNT"; return .single(.finish(false)) }
++                return enqueueVerifiedHistory() |> map { .finish($0) }
 +            }
 +
 +            offsets.append(offset)
-+            guard messages.allSatisfy(codecMatches) else { phase = "SNAPSHOT-INCOMPLETE"; return .single(false) }
++            guard messages.allSatisfy(codecMatches) else { phase = "SNAPSHOT-INCOMPLETE"; return .single(.finish(false)) }
 +            // Never install provisional files over an already retained ID,
 +            // even if an old server page still names it.
 +            phase = "MEDIA"
@@ -46010,22 +46321,23 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +                        transfers.append(contentsOf: jerkgramConversationAttachments(message).map { (message, $0) })
 +                    }
 +                }
-+                return retain(transfers, at: 0)
++                guard !transfers.isEmpty else { return .single(true) }
++                return retainedHistorySteps(on: worker, starting: 0) { [self] in retain(transfers, at: $0) }
 +            }
-+            |> mapToSignal { [self] ok -> Signal<Bool, NoError> in
-+                guard ok else { return .single(false) }
++            |> mapToSignal { [self] ok -> Signal<RetainedStep<Int32>, NoError> in
++                guard ok else { return .single(.finish(false)) }
 +                phase = "SNAPSHOT"
-+                return stage(messages) |> deliverOn(worker) |> mapToSignal { [self] saved -> Signal<Bool, NoError> in
-+                    guard saved else { return .single(false) }
-+                    if expected == versions.count { return prepareForRecheck() }
-+                    return page(next)
++                return stage(messages) |> deliverOn(worker) |> mapToSignal { [self] saved -> Signal<RetainedStep<Int32>, NoError> in
++                    guard saved else { return .single(.finish(false)) }
++                    if expected == versions.count { return prepareForRecheck() |> map { .finish($0) } }
++                    return .single(.advance(next))
 +                }
 +            }
 +        }
 +    }
 +
 +    func attempt() -> Signal<Bool, NoError> {
-+        return page(0)
++        return scan(0, verifying: false)
 +        |> deliverOn(worker)
 +        |> mapToSignal { [self] queued -> Signal<Bool, NoError> in
 +            // Retry only before a durable decision, under the same owner lease.
@@ -46070,11 +46382,12 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +        }
 +    }
 +
-+    private func retain(_ items: [(Message, Media)], at i: Int) -> Signal<Bool, NoError> {
-+        guard i < items.count else { return .single(true) }
++    private func retain(_ items: [(Message, Media)], at i: Int) -> Signal<RetainedStep<Int>, NoError> {
++        guard ownsArchive else { return .single(.finish(false)) }
++        guard i < items.count else { return .single(.finish(true)) }
 +        let (m, media) = items[i]
 +        let box = account.postbox.mediaBox
-+        guard let resource = jerkgramConversationResource(media) else { return .single(false) }
++        guard let resource = jerkgramConversationResource(media) else { return .single(.finish(false)) }
 +        let content: MediaResourceUserContentType
 +        if let file = media as? TelegramMediaFile {
 +            content = MediaResourceUserContentType(file: file)
@@ -46089,7 +46402,7 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +            receipts.append(prior)
 +            receiptIds.append(m.id)
 +            receiptResources.append(resource)
-+            return .single(true) |> deliverOn(worker) |> mapToSignal { [self] _ in retain(items, at: i + 1) }
++            return .single(.advance(i + 1))
 +        }
 +        let transfer: Signal<Bool, NoError>
 +        if box.completedResourcePath(resource) != nil {
@@ -46102,14 +46415,14 @@ index 0000000000000000000000000000000000000000..53bb6fd71438ba71a6ad4a74eff5881e
 +                |> `catch` { _ -> Signal<Bool, NoError> in .single(false) }
 +                |> timeout(180, queue: worker, alternate: .single(false))
 +        }
-+        return transfer |> deliverOn(worker) |> mapToSignal { [self] ready -> Signal<Bool, NoError> in
++        return transfer |> deliverOn(worker) |> mapToSignal { [self] ready -> Signal<RetainedStep<Int>, NoError> in
 +            guard ready, account.jerkgramArchiveAccessAllowed,
-+                  let receipt = jerkgramPreserveBeforeRevoke(mediaBox: box, message: m, media: media) else { return .single(false) }
++                  let receipt = jerkgramPreserveBeforeRevoke(mediaBox: box, message: m, media: media) else { return .single(.finish(false)) }
 +            retained[m.id, default: [:]][resource.id] = resource.size ?? 0
 +            receipts.append(receipt)
 +            receiptIds.append(m.id)
 +            receiptResources.append(resource)
-+            return retain(items, at: i + 1)
++            return .single(.advance(i + 1))
 +        }
 +    }
 +}
@@ -47775,7 +48088,7 @@ index 9a03eaba5a64f286c3a8d756485ff153b16c22fd..7c2f11f8c3036f9c7f9efb3d6f500eb1
          transaction.applyMarkUnread(peerId: peer.id, namespace: principalNamespace, value: false, interactive: true)
          return
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
-index 493cf607c1209470c0be09d0356205852689c500..f6d6827eccb149396aa7b6a0d70365a88f123ed2 100644
+index 493cf607c1209470c0be09d0356205852689c500..2037eba89013a63ff4c0dd37e3e30ab45abff1d3 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessagesInteractively.swift
 @@ -50,7 +50,7 @@ func _internal_deleteMessagesInteractively(account: Account, messageIds: [Messag
@@ -47796,7 +48109,7 @@ index 493cf607c1209470c0be09d0356205852689c500..f6d6827eccb149396aa7b6a0d70365a8
      var messageIds: [MessageAndThreadId] = []
      if deleteAllInGroup {
          var tempIds: [MessageId] = initialMessageIds
-@@ -185,9 +185,23 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
+@@ -185,9 +185,25 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
          }
      }
      let deletedIds = messageIds.map(\.messageId)
@@ -47807,7 +48120,9 @@ index 493cf607c1209470c0be09d0356205852689c500..f6d6827eccb149396aa7b6a0d70365a8
 +    if !removedIds.isEmpty {
 +        if let options = historyOptions, ownsHistory(transaction, options) {
 +            for id in removedIds {
-+                if let message = transaction.getMessage(id), message.canDisplayJerkgramHistory,
++                guard let message = transaction.getMessage(id) else { continue }
++                removeJerkgramHistoryIndex(message, settings: options, transaction: transaction)
++                if message.canDisplayJerkgramHistory,
 +                   message.attributes.contains(where: { ($0 as? GhostBaseMessageAttribute)?.isDeleted == true }) {
 +                    removeJerkgramAttachment(transaction: transaction, mediaBox: postbox.mediaBox, options: options, message: message)
 +                }
@@ -108356,10 +108671,10 @@ index 6967ab3c5246263548548dfa168b9e3e210b2e98..d8ec488595217c3bf72a2d766357a5f2
  final class HorizontalListContextResultsChatInputPanelItemNode: ListViewItemNode {
 diff --git a/submodules/TelegramUI/Sources/JGChatExport.swift b/submodules/TelegramUI/Sources/JGChatExport.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..c0ccb59e63364344f887bef5b833a4adf463cad4
+index 0000000000000000000000000000000000000000..af137b9197ef5afc39ed6cb6030964a1325f4ea1
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/JGChatExport.swift
-@@ -0,0 +1,680 @@
+@@ -0,0 +1,704 @@
 +import UIKit
 +import TelegramCore
 +import TelegramPresentationData
@@ -108630,17 +108945,28 @@ index 0000000000000000000000000000000000000000..c0ccb59e63364344f887bef5b833a4ad
 +            // Present directly from this attached form. A system alert followed
 +            // by dismiss() could dismiss only the alert, leaving the form on top.
 +            if !ready.requestPresentation(from: self, dark: overrideUserInterfaceStyle == .dark, completion: { [weak self] urls in
-+                guard let self, !urls.isEmpty, self.writer === job else { return }
-+                self.ready = nil
++                guard let self, self.writer === job else { return }
++                guard self.available else { self.stop(); return }
++                // Files owns the single-use directory even on cancellation.
++                guard !urls.isEmpty else {
++                    self.resetPreparation()
++                    self.status.text = self.ru ? "Сохранение отменено." : "Saving cancelled."
++                    return
++                }
++                self.run.isEnabled = true
 +                self.saved = true
 +                self.status.text = (self.ru ? "Архив сохранён\n" : "Archive saved\n") + job.report
 +                self.run.setTitle(self.ru ? "Готово" : "Done", for: .normal)
 +                self.cancel.isHidden = true
 +            }) {
 +                status.text = (ru ? "Не удалось открыть «Файлы». Повторите сохранение.\n" : "Could not open Files. Try saving again.\n") + job.report
++            } else {
++                self.ready = nil
++                self.run.isEnabled = false
 +            }
 +            return
 +        }
++        guard self.writer == nil else { return }
 +        let calendar = Calendar.current
 +        let lower = calendar.startOfDay(for: start.date)
 +        guard let upper = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end.date)), upper > lower else { status.text = ru ? "Дата начала позже даты окончания." : "The start date is after the end date."; return }
@@ -108659,11 +108985,15 @@ index 0000000000000000000000000000000000000000..c0ccb59e63364344f887bef5b833a4ad
 +    }
 +
 +    private func fail(_ reason: String? = nil) {
++        resetPreparation()
++        let detail = reason ?? (ru ? "Проверьте соединение и свободное место." : "Check your connection and free storage.")
++        status.text = (ru ? "Экспорт не завершён. " : "Export failed. ") + detail
++    }
++
++    private func resetPreparation() {
 +        task.set(nil)
 +        activity.stopAnimating()
 +        progress.isHidden = true
-+        let detail = reason ?? (ru ? "Проверьте соединение и свободное место." : "Check your connection and free storage.")
-+        status.text = (ru ? "Экспорт не завершён. " : "Export failed. ") + detail
 +        writer?.cancelled.cancel()
 +        writer = nil
 +        ready = nil
@@ -108689,7 +109019,6 @@ index 0000000000000000000000000000000000000000..c0ccb59e63364344f887bef5b833a4ad
 +                guard !job.cancelled.isCancelled else { return }
 +                do {
 +                    try job.append(messages)
-+                    if job.download { job.fetchRequests(messages) }
 +                    // Dates can be out of order within a page. An isolated
 +                    // old row cannot terminate the rest of the selection.
 +                    let more = next != 0 && (messages.isEmpty || messages.contains { $0.timestamp >= job.lower })
@@ -108832,31 +109161,40 @@ index 0000000000000000000000000000000000000000..c0ccb59e63364344f887bef5b833a4ad
 +    var plans: [Plan] = []
 +    var requests: [(EngineRawMediaResourceId, Signal<String, NoError>)] = []
 +    private var seen = Set<EngineRawMediaResourceId>()
-+    func fetchRequests(_ messages: [EngineRawMessage]) {
++    private static func photoResources(_ image: TelegramMediaImage) -> [EngineRawMediaResource] {
++        return image.representations.enumerated().sorted { lhs, rhs in
++            let a = lhs.element.dimensions
++            let b = rhs.element.dimensions
++            let left = Int64(max(0, a.width)) * Int64(max(0, a.height))
++            let right = Int64(max(0, b.width)) * Int64(max(0, b.height))
++            return left == right ? lhs.offset < rhs.offset : left > right
++        }.map { $0.element.resource }
++    }
++
++    private func enqueue(_ resource: EngineRawMediaResource, message: EngineRawMessage, media: EngineRawMedia) {
++        guard download, !cancelled.isCancelled, seen.insert(resource.id).inserted else { return }
 +        let storage = context.engine.resources
 +        let ru = self.ru
-+        for message in messages where message.timestamp >= lower && message.timestamp < upper && eligible(message) {
-+            for media in message.media {
-+                let resource: EngineRawMediaResource
-+                let content: MediaResourceUserContentType
-+                if selection[0], let image = media as? TelegramMediaImage, let best = image.representations.last {
-+                    resource = best.resource
-+                    content = .image
-+                } else if let file = media as? TelegramMediaFile, selection[kind(file)] {
-+                    resource = file.resource
-+                    content = MediaResourceUserContentType(file: file)
-+                } else { continue }
-+                guard !cancelled.isCancelled, seen.insert(resource.id).inserted, storage.completedResourceStoragePath(id: EngineMediaResource.Id(resource.id)) == nil else { continue }
-+                let reference = AnyMediaReference.message(message: MessageReference(message), media: media)
-+                let transfer: Signal<String, NoError> = storage.fetch(reference: reference.resourceReference(resource), userLocation: .other, userContentType: content)
-+                |> filter { _ in false }
-+                |> map { _ in "" }
-+                |> `catch` { _ -> Signal<String, NoError> in .single(ru ? "Ошибка загрузки" : "Download failed") }
-+                |> then(.single(""))
-+                |> timeout(180, queue: .mainQueue(), alternate: .single(ru ? "Истекло время загрузки" : "Download timed out"))
-+                requests.append((resource.id, transfer))
-+            }
++        if storage.completedResourceStoragePath(id: EngineMediaResource.Id(resource.id)) != nil {
++            // MediaBox treats this path as complete. Never remove a user's
++            // cache entry to force a fetch. renderPage verifies actual bytes.
++            failures[resource.id] = ru ? "Файл в кэше неполный или недоступен" : "Cached file incomplete or unavailable"
++            return
 +        }
++        let content: MediaResourceUserContentType
++        if let file = media as? TelegramMediaFile {
++            content = MediaResourceUserContentType(file: file)
++        } else {
++            content = .image
++        }
++        let reference = AnyMediaReference.message(message: MessageReference(message), media: media)
++        let transfer: Signal<String, NoError> = storage.fetch(reference: reference.resourceReference(resource), userLocation: .other, userContentType: content)
++        |> filter { _ in false }
++        |> map { _ in "" }
++        |> `catch` { _ -> Signal<String, NoError> in .single(ru ? "Ошибка загрузки" : "Download failed") }
++        |> then(.single(""))
++        |> timeout(180, queue: .mainQueue(), alternate: .single(ru ? "Истекло время загрузки" : "Download timed out"))
++        requests.append((resource.id, transfer))
 +    }
 +
 +    func append(_ messages: [EngineRawMessage]) throws {
@@ -108891,7 +109229,7 @@ index 0000000000000000000000000000000000000000..c0ccb59e63364344f887bef5b833a4ad
 +                let filename: String
 +                let expectedSize: Int64?
 +                if selection[0], let image = media as? TelegramMediaImage {
-+                    resources = image.representations.reversed().map { $0.resource }
++                    resources = Self.photoResources(image)
 +                    filename = "photo.jpg"
 +                    expectedSize = nil
 +                } else if let file = media as? TelegramMediaFile, selection[kind(file)] {
@@ -108899,6 +109237,7 @@ index 0000000000000000000000000000000000000000..c0ccb59e63364344f887bef5b833a4ad
 +                    expectedSize = file.size
 +                    filename = file.fileName ?? (kind(file) == 1 ? "video.mp4" : "file")
 +                } else { continue }
++                if let best = resources.first { enqueue(best, message: message, media: media) }
 +                let ext = (filename as NSString).pathExtension.lowercased()
 +                let suffix = ["mp4","mov","jpg","jpeg","png","pdf","mp3","ogg","m4a","webp"].contains(ext) ? ext : "bin"
 +                let relative = "media/\(id)_\(index).\(suffix)"
@@ -108946,7 +109285,7 @@ index 0000000000000000000000000000000000000000..c0ccb59e63364344f887bef5b833a4ad
 +                } else {
 +                    let unavailable = download
 +                        ? (ru ? "Нет файла после загрузки" : "File missing after download")
-+                        : (ru ? "Не в кэше, загрузка выключена" : "Not cached, download disabled")
++                        : (ru ? "В кэше нет полного файла, загрузка выключена" : "No complete cached file, download disabled")
 +                    let reason = plan.resources.first.map { failures[$0.id] ?? unavailable } ?? (ru ? "Нет ресурса" : "Resource unavailable")
 +                    missing += 1
 +                    reasons[reason, default: 0] += 1
@@ -110068,17 +110407,26 @@ index 6182073cca8334142f9da00c7d9ca1e54567820e..e428fd3ad9f15efcf113e0b4b40f8a79
              translateChat: translateChat
          )
 diff --git a/submodules/TelegramUI/Sources/SharedMediaPlayer.swift b/submodules/TelegramUI/Sources/SharedMediaPlayer.swift
-index fcfa7ce1d83ca8b8578a39dd794cfa604711be4d..aba9f5f2c4df0c1a5c5fed1042f7e75e96c15413 100644
+index fcfa7ce1d83ca8b8578a39dd794cfa604711be4d..2a991c95a095898ba476d3fb801ef709d5dee065 100644
 --- a/submodules/TelegramUI/Sources/SharedMediaPlayer.swift
 +++ b/submodules/TelegramUI/Sources/SharedMediaPlayer.swift
-@@ -437,6 +437,12 @@ final class SharedMediaPlayer {
+@@ -437,6 +437,21 @@ final class SharedMediaPlayer {
          }
      }
      
 +    func matchesMusicItem(_ expected: SharedMediaPlayerItemPlaybackState) -> Bool {
 +        guard self.playerIndex == expected.playerIndex, self.playlist.id.isEqual(to: expected.playlistId),
-+              let current = self.stateValue?.item, self.playbackItem != nil else { return false }
-+        return current.id.isEqual(to: expected.item.id)
++              let current = self.stateValue?.item, self.playbackItem != nil,
++              current.id.isEqual(to: expected.item.id), current.stableId == expected.item.stableId,
++              let playing = current.playbackData, let selected = expected.item.playbackData,
++              playing.type == .music, selected.type == .music else { return false }
++        // Edits can replace the document without moving the message. A token
++        // renewal on the same document, on the other hand, keeps its identity.
++        switch (playing.source, selected.source) {
++        case let (.telegramFile(live, protected, once), .telegramFile(previous, wasProtected, wasOnce)):
++            return protected == wasProtected && once == wasOnce
++                && live.media.fileId == previous.media.fileId && live.media.resource.id == previous.media.resource.id
++        }
 +    }
 +
      func control(_ action: SharedMediaPlayerControlAction) {

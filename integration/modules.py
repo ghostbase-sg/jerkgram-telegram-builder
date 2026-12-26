@@ -28,11 +28,11 @@ for k,v in dict(telegram_bundle_id='org.example.jerkgram.compatibility',telegram
 # Pin the exact source bindings as well as the ordered owner list.
 if sha(here.parent/'campaign02/compact.py') != 'cf3b42433a98f1ffa7aaa97a5f153c3b55f2a8a28e9f8c814ec50bc7179fff8c':
     raise ValueError('unreviewed compact decoder')
-if sha(here/'inputs.tsv') != '94f7f10bcfd9dae411cbca2462dc7a5b04ce0fa434b000dd93ba3e2f5b694dd7':
+if sha(here/'inputs.tsv') != 'a0c41ab7e4253c8c2a5baffe6516510df2dff20b1f053b492a565ab79b98616f':
     raise ValueError('unreviewed compiler paths')
 if sha(here/'support.tsv') != '76032c4026ecc15f5337c522447b67d984078e068ab889e0b865588482778e2f':
     raise ValueError('unreviewed test support')
-if sha(here/'methods.tsv') != 'c6c3264862baaaa6d3230c6275be314393956c708944d33f78f4cbba85472994':
+if sha(here/'methods.tsv') != 'c813ee28d0f426355ca418d3c65d89bfc8ed7dfae03d82eb6a107fcf4481a7dd':
     raise ValueError('unreviewed methods')
 if sha(here/'model-methods.txt') != 'c91a2b99ccf44905bfdaceedc126c802027f7809151e08a71065f173e57bd3d0':
     raise ValueError('unreviewed model methods')
@@ -53,7 +53,7 @@ for name, digest in {
     'receipts.py': 'efd65b149b522ec97ed389fe5483ab594493cfc891f7d06b2ebb859dfeedf5c5',
     'model.py': '9d1d885252a889126d63b1e3733b31701563fac4cbf25d3d95d05c18a25bbaea',
     'resources.py': '09001feb684ef8ec683d1d9d496e2e96ec351011dd6a01dd457290c739e50e78',
-    'model-resources.json': '5eafa7cb7f4a4ec8c12c993e97ad3fe65b2077afde30abd854942d1a410599d3',
+    'model-resources.json': '86a1bc7fa15564553c35dcc926cbf0136ce14c0a87a3e56da74fb2bc87899c75',
     'model-probe.swift.inc': 'f4cb5cd4f9e7d64549d3ceef9bda859104b30e95e61e0657dc013f9a9c97c51f',
     'acceptance.py': '0d4ad6c66f23f197647fa54b08e185f83def58dd9c999d731eeec99c1be122ea',
 }.items():

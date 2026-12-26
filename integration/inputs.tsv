@@ -320,11 +320,13 @@ swift	//submodules/PeerInfoUI:PeerInfoUI	submodules/PeerInfoUI/Sources/ChannelDi
 swift	//submodules/PeerInfoUI:PeerInfoUI	submodules/PeerInfoUI/Sources/ChannelDiscussionGroupSetupSearchItem.swift
 swift	//submodules/PeerInfoUI:PeerInfoUI	submodules/PeerInfoUI/Sources/GroupInfoSearchNavigationContentNode.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/Coding.swift
+swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/Database.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/ItemCacheTable.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/LocalSavedTags.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/MediaBoxContent.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/Message.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/MessageHistoryIndexTable.swift
+swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/MessageHistoryMetadataTable.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/MessageHistoryTable.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/MessageHistoryView.swift
 swift	//submodules/Postbox:Postbox	submodules/Postbox/Sources/MessageHistoryViewState.swift
