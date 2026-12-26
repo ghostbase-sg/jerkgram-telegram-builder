@@ -62,9 +62,9 @@ def native_files_candidate(config):
     require(type(value) is bool, "Invalid native Files candidate setting")
     number = config.get("build_number")
     require(type(number) is int, "Invalid native Files build number")
-    if value or number in (217, 218, 219):
-        require(number in (217, 218, 219) and value and config.get("release_type") == "Candidate",
-                "Winter 217/218/219 candidates require the verified native Files path")
+    if value or number in (217, 218, 219, 220):
+        require(number in (217, 218, 219, 220) and value and config.get("release_type") == "Candidate",
+                "Winter 217/218/219/220 candidates require the verified native Files path")
     return value
 
 

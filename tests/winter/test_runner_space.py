@@ -9,7 +9,7 @@ class Space(unittest.TestCase):
     def setUp(self):
         self.env = dict(GITHUB_ACTIONS='true', RUNNER_ENVIRONMENT='github-hosted',
                         GITHUB_REPOSITORY='ghostbase-sg/jerkgram-telegram-builder',
-                        GITHUB_REF='refs/heads/codex/winter-219', GITHUB_JOB='compile',
+                        GITHUB_REF='refs/heads/codex/winter-220', GITHUB_JOB='compile',
                         RUNNER_OS='macOS', DEVELOPER_DIR=str(DEVELOPER))
         self.released = []
 
@@ -22,7 +22,7 @@ class Space(unittest.TestCase):
     def test_stop_after_reaching_target(self):
         paths = [Path('/Applications') / name for name in UNUSED]
         self.assertNotIn(DEVELOPER.parents[1], paths)
-        prepare(self.env, lambda: (41 + 15 * len(self.released)) * GIB,
+        prepare(self.env, lambda: (41 + 16 * len(self.released)) * GIB,
                 {paths[0]}, lambda _: True, self.released.append)
         self.assertEqual(self.released, [paths[1]])
 
@@ -41,8 +41,8 @@ class Space(unittest.TestCase):
     def test_replay_measured_capacity_and_stop(self):
         old = [Path('/Applications') / name for name in UNUSED]
         actual = [44149837824, 47860621312, 51556601856, 55213862912]
-        self.assertEqual(MINIMUM, 55 * GIB)
-        self.assertEqual(TARGET, 56 * GIB)
+        self.assertEqual(MINIMUM, 56 * GIB)
+        self.assertEqual(TARGET, 57 * GIB)
         self.assertLess(actual[-1], MINIMUM)
 
         def measured():
@@ -52,7 +52,7 @@ class Space(unittest.TestCase):
             return actual[-1] + (count - len(old)) * (GIB // 2)
 
         prepare(self.env, measured, set(), lambda _: True, self.released.append)
-        self.assertEqual(self.released, old + list(EXTRA[:10]))
+        self.assertEqual(self.released, old + list(EXTRA[:12]))
         self.assertGreaterEqual(measured(), TARGET)
         self.assertLess(measured() - GIB // 2, TARGET)
 
@@ -80,8 +80,12 @@ class Space(unittest.TestCase):
                 attempt()
         self.assertFalse(self.released)
 
+    def test_full_219_reserve(self):
+        # Pessimistic block rounding per entry, plus an extra GiB of setup.
+        self.assertGreaterEqual(MINIMUM - 40229535051 - 4095 * 106871 - GIB, POST_RESTORE)
+
     def test_sufficient_space(self):
-        prepare(self.env, lambda: 56*GIB, set(), lambda _: True, self.released.append)
+        prepare(self.env, lambda: 57*GIB, set(), lambda _: True, self.released.append)
         self.assertFalse(self.released)
 
 
